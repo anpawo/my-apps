@@ -222,7 +222,7 @@ fn shows_ready_and_the_status_bar_of_a_connected_session(page: &Page) -> Result<
     same(&dump["chips"][0]["color"], json!("rgb(71 92 179)"), "the directory's colour")
 }
 
-fn names_each_status_chip_by_the_command_it_writes(page: &Page) -> Result<(), String> {
+fn shows_no_tooltip_on_the_chips_or_the_sidebar(page: &Page) -> Result<(), String> {
     let mut snapshot = demo()?;
     snapshot["usage"] = json!("42% · 2h");
     snapshot["repositoryChanges"] = json!(["M src/main.rs", "?? notes.txt"]);
@@ -231,8 +231,8 @@ fn names_each_status_chip_by_the_command_it_writes(page: &Page) -> Result<(), St
 
     page.show(&snapshot)?;
 
-    let titles = page.eval("Object.fromEntries([...document.querySelectorAll('#chips [data-chip]:not([data-ghost])')].map(node => [node.dataset.chip, node.title]))")?;
-    same(&titles, json!({"directory": "/dir ", "model": "/model claude ", "mode": "/perms ", "tokens": "/tokens", "usage": "/usage", "repo": "M src/main.rs\n?? notes.txt", "pullRequest": "https://github.com/demo/vcx/pull/12"}), "the chips' tooltips")
+    let titled = page.eval("[...document.querySelectorAll('[title]')].map(node => node.outerHTML.slice(0, 80))")?;
+    same(&titled, json!([]), "the elements with a tooltip")
 }
 
 fn names_the_window_after_its_folder_and_tells_the_core(page: &Page) -> Result<(), String> {
@@ -1041,7 +1041,7 @@ const TESTS: [(&str, Test); 57] = [
     ("opens the pull request from its chip", opens_the_pull_request_from_its_chip),
     ("shows the whole update while the pointer is on its chip", shows_the_whole_update_while_the_pointer_is_on_its_chip),
     ("shows ready and the status bar of a connected session", shows_ready_and_the_status_bar_of_a_connected_session),
-    ("names each status chip by the command it writes", names_each_status_chip_by_the_command_it_writes),
+    ("shows no tooltip on the chips or the sidebar", shows_no_tooltip_on_the_chips_or_the_sidebar),
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
     ("shows thinking, what runs and the elapsed time during a turn", shows_thinking_what_runs_and_the_elapsed_time_during_a_turn),
     ("shows the first line of the newest thought beside thinking", shows_the_first_line_of_the_newest_thought_beside_thinking),

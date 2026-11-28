@@ -94,7 +94,6 @@
     head.append(make('span', 'question-icon'), make('span', 'question-title', [title, asked.header].filter(Boolean).join(' · ')));
     const cancel = make('button', 'question-cancel b b-ghost sm', 'Cancel');
     cancel.type = 'button';
-    cancel.title = 'Answer nothing and let the agent continue';
     cancel.addEventListener('click', () => answer({ answers: {} }));
     head.append(cancel);
     const options = make('div', 'options');

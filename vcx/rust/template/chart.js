@@ -75,7 +75,7 @@
   function frame(id, mode) {
     const element = document.createElement('iframe');
     element.setAttribute('sandbox', 'allow-scripts');
-    element.title = 'Chart';
+    element.setAttribute('aria-label', 'Chart');
     element.src = `vcx://chart/${id}?view=${mode}`;
     return element;
   }
@@ -83,7 +83,6 @@
   function button(icon, label, action) {
     const element = make('button', `chart-button ${icon}`);
     element.type = 'button';
-    element.title = label;
     element.setAttribute('aria-label', label);
     element.innerHTML = ICONS[icon];
     element.addEventListener('click', event => { event.stopPropagation(); action() });
@@ -108,8 +107,7 @@
     if (changed || !pin.firstChild) pin.innerHTML = ICONS[on ? 'unpin' : 'pin'];
     if (changed && !reduced()) pin.firstChild.animate({ opacity: [0, 0.5] }, { duration: PIN_MS, easing: SPRING });
     pin.classList.toggle('on', on);
-    pin.title = on ? 'Unpin the chart' : 'Pin the chart above the chat';
-    pin.setAttribute('aria-label', pin.title);
+    pin.setAttribute('aria-label', on ? 'Unpin the chart' : 'Pin the chart above the chat');
   }
 
   function strip() {

@@ -104,8 +104,6 @@
   $('send').append(icon('M12 19V5', 'm5 12 7-7 7 7'));
   $('stop').className = 'b';
   $('stop').append(icon('M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'));
-  $('stop').title = 'Stop generation (Escape)';
-  $('send').title = 'Send message (Return)';
   const field = make('div', 'field');
   const marks = make('div', 'marks');
   marks.setAttribute('aria-hidden', 'true');
@@ -345,7 +343,6 @@
       const expand = icon('M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7');
       expand.classList.add('expand');
       button.append(words, expand);
-      button.title = place.chip.path;
       return button;
     }));
     pictures.hidden = shown.length === 0;
@@ -427,7 +424,6 @@
     const { chip, token } = place;
     const node = make('span', `attachment ${chip.kind}`);
     node.dataset.token = token;
-    node.title = chip.kind === 'paste' ? chip.text.slice(0, 600) : chip.path;
     if (chip.preview) {
       const picture = make('img');
       picture.src = chip.preview;
@@ -863,7 +859,6 @@
   function describe(next) {
     meta = next || {};
     $('stop').hidden = !meta.busy;
-    $('send').title = meta.busy ? 'Send guidance' : 'Send message (Return)';
     dimSend();
     if (palette.kind === 'command') updatePalette();
   }

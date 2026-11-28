@@ -41,8 +41,8 @@ pub fn to_html(markdown: &str) -> String {
                 events.push(Event::Html(code_block(&kind, &code, &markdown[range]).into()));
             }
             Event::Html(raw) | Event::InlineHtml(raw) => events.push(Event::Text(raw)),
-            Event::Start(Tag::Link { link_type, dest_url, title, id }) => events.push(Event::Start(Tag::Link { link_type, dest_url: safe_target(dest_url), title, id })),
-            Event::Start(Tag::Image { link_type, dest_url, title, id }) => events.push(Event::Start(Tag::Image { link_type, dest_url: image_target(dest_url), title, id })),
+            Event::Start(Tag::Link { link_type, dest_url, id, .. }) => events.push(Event::Start(Tag::Link { link_type, dest_url: safe_target(dest_url), title: "".into(), id })),
+            Event::Start(Tag::Image { link_type, dest_url, id, .. }) => events.push(Event::Start(Tag::Image { link_type, dest_url: image_target(dest_url), title: "".into(), id })),
             other => events.push(other),
         }
     }
@@ -193,7 +193,7 @@ fn code_block(kind: &CodeBlockKind<'_>, code: &str, source: &str) -> String {
     if tags.first().map(String::as_str) == Some("chart") && closed {
         let id = assets::chart(code);
         let pin = tags.iter().any(|tag| tag == "pin");
-        return format!("<div class=\"chart\" data-chart=\"{id}\" data-pin=\"{pin}\"><iframe sandbox=\"allow-scripts\" src=\"vcx://chart/{id}\" title=\"Chart\"></iframe></div>");
+        return format!("<div class=\"chart\" data-chart=\"{id}\" data-pin=\"{pin}\"><iframe sandbox=\"allow-scripts\" src=\"vcx://chart/{id}\" aria-label=\"Chart\"></iframe></div>");
     }
     let markdown = matches!(kind, CodeBlockKind::Fenced(_)) && (MARKDOWN_LANGUAGES.contains(&tags.first().map(String::as_str).unwrap_or_default()) || fence > PLAIN_FENCE);
     let label = match (language.is_empty(), markdown) {
@@ -201,7 +201,7 @@ fn code_block(kind: &CodeBlockKind<'_>, code: &str, source: &str) -> String {
         (true, true) => "Markdown".to_owned(),
         (true, false) => "Code".to_owned(),
     };
-    let head = format!("<figcaption><span class=\"language\">{label}</span><button type=\"button\" class=\"copy b b-ghost icon sm\" aria-label=\"Copy code\" title=\"Copy code\">{COPY_ICONS}</button></figcaption>");
+    let head = format!("<figcaption><span class=\"language\">{label}</span><button type=\"button\" class=\"copy b b-ghost icon sm\" aria-label=\"Copy code\">{COPY_ICONS}</button></figcaption>");
     if markdown {
         return format!("<figure class=\"code markdown\">{head}<div class=\"prose\">{}</div><pre class=\"source\" hidden><code>{}</code></pre></figure>", to_html(code), escape(code));
     }

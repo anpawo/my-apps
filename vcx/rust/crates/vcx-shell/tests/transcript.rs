@@ -390,20 +390,17 @@ fn folds_a_sections_actions_into_one_block_with_each_actions_detail(page: &Page)
     check(order == json!(["user", "work", "assistant"]), format!("the section reads {order}, its note out of the chat"))
 }
 
-fn names_what_a_click_on_the_work_blocks_header_does(page: &Page) -> Result<(), String> {
+fn shows_no_tooltip_anywhere_in_the_conversation(page: &Page) -> Result<(), String> {
     let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
-    page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", true)]}))?;
-    let title = || page.eval("document.querySelector('.work > summary').title");
-
-    let shut = title()?;
+    let answer = "See [the docs](https://example.com \"Docs\") and `sudo ls`.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\nls\n```";
+    page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", answer, true)]}))?;
     page.click(".work > summary")?;
     page.eval(FINISH_MOTION)?;
-    let held = title()?;
-    page.click(".work > summary")?;
-    page.eval(FINISH_MOTION)?;
-    let collapsed = title()?;
+    page.eval("document.querySelector('.prose td').dispatchEvent(new MouseEvent('mouseover', {bubbles: true}))")?;
 
-    check(json!([shut, held, collapsed]) == json!(["Keep open (hovering the arrow opens it)", "Collapse", "Keep open (hovering the arrow opens it)"]), format!("the header's tooltip reads {shut}, {held}, {collapsed}"))
+    let titled = page.eval("[...document.querySelectorAll('[title]')].map(node => node.outerHTML.slice(0, 80))")?;
+
+    check(titled == json!([]), format!("these elements show a tooltip: {titled}"))
 }
 
 fn draws_a_notice_with_its_log_and_messages_between_sessions(page: &Page) -> Result<(), String> {
@@ -617,13 +614,13 @@ fn copies_the_previewed_picture_on_a_click_and_shows_it_was_copied(page: &Page) 
     let clicked = Instant::now();
     page.click("#preview img")?;
     let copied = page.heard("copyImage")?;
-    let shown = page.eval("({label: document.querySelector('#preview .copied')?.innerText.trim(), open: !document.getElementById('preview').hidden, hint: document.querySelector('#preview img').title})")?;
+    let shown = page.eval("({label: document.querySelector('#preview .copied')?.innerText.trim(), open: !document.getElementById('preview').hidden, tooltip: document.querySelector('#preview img').title})")?;
     page.until("the Copied label to go", &format!("({FINISH_MOTION}, !document.querySelector('#preview .copied'))"), |gone| gone == true)?;
     let held = clicked.elapsed();
     page.press(Key::Escape, NONE)?;
 
     check(copied == FromPage::CopyImage { path: picture }, format!("the core read {copied:?}"))?;
-    check(shown["label"] == "Copied" && shown["open"] == true && shown["hint"] == "Click to copy the image", format!("after the click the preview shows {shown}"))?;
+    check(shown["label"] == "Copied" && shown["open"] == true && shown["tooltip"] == "", format!("after the click the preview shows {shown}"))?;
     check(held >= COPIED_IMAGE_SHOWN, format!("the Copied label went after {held:?}"))
 }
 
@@ -794,7 +791,7 @@ const TESTS: [(&str, Test); 31] = [
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
     ("steps_with_the_find_arrows_and_closes_with_its_button", steps_with_the_find_arrows_and_closes_with_its_button),
     ("opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves", opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves),
-    ("names_what_a_click_on_the_work_blocks_header_does", names_what_a_click_on_the_work_blocks_header_does),
+    ("shows_no_tooltip_anywhere_in_the_conversation", shows_no_tooltip_anywhere_in_the_conversation),
     ("shows_a_local_picture_of_an_answer_at_chat_width_and_enlarges_it", shows_a_local_picture_of_an_answer_at_chat_width_and_enlarges_it),
     ("shows_a_pasted_picture_served_by_the_core_and_previews_it", shows_a_pasted_picture_served_by_the_core_and_previews_it),
     ("draws_a_waiting_prompt_and_a_message_from_another_window", draws_a_waiting_prompt_and_a_message_from_another_window),
