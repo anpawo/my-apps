@@ -529,14 +529,29 @@
     return meta.backgroundTasks > 0 ? 'Pending action' : 'Ready';
   }
 
-  // What runs now: the newest step the agent has not finished.
+  function firstLine(html) {
+    const parsed = document.createElement('template');
+    parsed.innerHTML = html;
+    const block = [...parsed.content.children].find(node => node.textContent.trim());
+    return block ? block.textContent.trim().split('\n')[0].trim() : '';
+  }
+
+  // What runs now: the first line of this turn's newest thought (a message more work followed, kept out of the chat),
+  // else the newest step the agent has not finished.
   function doing() {
+    let after = false, running = '';
     for (const id of [...state.order].reverse()) {
       const row = state.rows.get(id);
-      const running = row && [...row.items].reverse().find(item => item.status === 'inProgress' && item.title);
-      if (running) return running.title;
+      if (!row || row.kind === 'user') break;
+      if (row.kind === 'assistant' && after) {
+        const line = firstLine(row.items.map(item => item.html || '').join(''));
+        if (line) return line;
+      }
+      const step = [...row.items].reverse().find(item => item.status === 'inProgress' && item.title);
+      running = running || (step ? step.title : '');
+      after = true;
     }
-    return '';
+    return running;
   }
 
   function elapsed() {

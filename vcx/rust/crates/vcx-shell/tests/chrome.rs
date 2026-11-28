@@ -265,6 +265,18 @@ fn shows_thinking_what_runs_and_the_elapsed_time_during_a_turn(page: &Page) -> R
     same(&json!([&dump["status"], &dump["doing"], &dump["elapsed"]]), json!(["Ready", "", ""]), "the status once the turn ended")
 }
 
+fn shows_the_first_line_of_the_newest_thought_beside_thinking(page: &Page) -> Result<(), String> {
+    let step = json!({"id": "t9", "type": "commandExecution", "command": "ls", "status": "inProgress"});
+    let note = json!({"id": "R2a", "type": "agentMessage", "text": "Checking the logins.\nThen the rest.", "endedTurn": false});
+    let snapshot = json!({"ready": true, "busy": true, "status": "Working", "rows": [
+        {"id": "R1", "kind": "user", "items": [{"id": "R1u", "type": "userMessage", "content": [{"type": "text", "text": "go"}]}]},
+        {"id": "R2", "kind": "assistant", "items": [note]}, {"id": "R3", "kind": "activity", "items": [step]}]});
+
+    page.show(&snapshot)?;
+
+    same(&page.dump()?["doing"], json!("· Checking the logins."), "what the agent says it does")
+}
+
 fn says_not_connected_and_why(page: &Page) -> Result<(), String> {
     let snapshot = json!({"model": "Codex", "ready": false, "busy": false, "status": "Connecting to the worker…", "rows": []});
 
@@ -930,7 +942,7 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 52] = [
+const TESTS: [(&str, Test); 53] = [
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
@@ -941,6 +953,7 @@ const TESTS: [(&str, Test); 52] = [
     ("names each status chip by the command it writes", names_each_status_chip_by_the_command_it_writes),
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
     ("shows thinking, what runs and the elapsed time during a turn", shows_thinking_what_runs_and_the_elapsed_time_during_a_turn),
+    ("shows the first line of the newest thought beside thinking", shows_the_first_line_of_the_newest_thought_beside_thinking),
     ("says not connected and why", says_not_connected_and_why),
     ("shows a pending action while background tasks run", shows_a_pending_action_while_background_tasks_run),
     ("asks for permission and answers allow through a real click", asks_for_permission_and_answers_allow_through_a_real_click),

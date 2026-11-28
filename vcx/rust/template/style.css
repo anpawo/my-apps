@@ -19,7 +19,6 @@
   --accent-wash: rgb(110 59 191 / 0.08);
   --accent-wash-strong: rgb(110 59 191 / 0.1);
   --accent-hover: rgb(110 59 191 / 0.16);
-  --thought-band: #eeeaf7;
   --short-band: #d6f5d6;
   --done-band: #ffe1c3;
   --next-band: #d6e6ff;
@@ -153,12 +152,6 @@ body { display: flex; flex-direction: column; }
 .prose p.answer.short { background: var(--short-band); }
 .prose p.answer.done { background: var(--done-band); }
 .prose p.answer.next { background: var(--next-band); }
-/* A thought (a note before the answer, or the answer still being written): each paragraph in its own lavender bubble. */
-.row.thought .prose > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote) { padding: 12px 12px 14px; border-radius: 10px; background: var(--thought-band); }
-.row.thought .prose > ul, .row.thought .prose > ol { padding-left: 34px; }
-.row.thought .prose > p.answer.short { background: var(--thought-band); }
-.row.thought .prose > p.answer.done { background: var(--done-band); }
-.row.thought .prose > p.answer.next { background: var(--next-band); }
 
 /* Swift's CodeBlock: a faint card with a hairline, its header band the copy button, the code wrapped. */
 figure.code { border: 1px solid rgb(0 0 0 / 0.06); border-radius: 12px; background: rgb(0 0 0 / 0.045); overflow: hidden; }

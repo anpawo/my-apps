@@ -333,9 +333,9 @@ fn cancels_a_question_with_no_answer(page: &Page) -> Result<(), String> {
     check(answer == FromPage::Answer { params: json!({"rpcID": "q", "method": QUESTION_METHOD, "result": {"answers": {}}}) }, format!("the core read {answer:?}"))
 }
 
-fn draws_notes_as_thoughts_and_the_answer_being_written_as_the_answer_with_its_bands(page: &Page) -> Result<(), String> {
+fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands(page: &Page) -> Result<(), String> {
     let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "go"), assistant("R2", "Reading the code.", false), assistant("R3", "⟶ It works.\n\nDetails.\n\n✓ Done: shipped.\n\n⟶ Next: ship it?", !busy)]});
-    let bands = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(row => ({thought: row.classList.contains('thought'), label: getComputedStyle(row.querySelector('.label')).display, bands: [...row.querySelectorAll('.prose > p')].map(p => getComputedStyle(p).backgroundColor)}))";
+    let bands = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(row => ({id: row.dataset.row, label: getComputedStyle(row.querySelector('.label')).display, bands: [...row.querySelectorAll('.prose > p')].map(p => getComputedStyle(p).backgroundColor)}))";
     page.show(rows(true))?;
     let working = page.eval(bands)?;
     page.show(rows(false))?;
@@ -344,14 +344,12 @@ fn draws_notes_as_thoughts_and_the_answer_being_written_as_the_answer_with_its_b
     page.show(json!({"busy": true, "rows": [user("R1", "go"), assistant("R2", "Checking those now.", false), {"id": "R3", "kind": "activity", "items": command}]}))?;
     let checking = page.eval(bands)?;
 
-    let (thought, clear) = ("rgb(238, 234, 247)", "rgba(0, 0, 0, 0)");
+    let clear = "rgba(0, 0, 0, 0)";
     let (green, orange, blue) = ("rgb(214, 245, 214)", "rgb(255, 225, 195)", "rgb(214, 230, 255)");
-    check(working[0]["thought"] == true && working[0]["bands"] == json!([thought]), format!("a note is a thought: {}", working[0]))?;
-    check(working[1]["thought"] == false && working[1]["bands"] == json!([green, clear, orange, blue]), format!("the answer being written is no thought: {}", working[1]))?;
-    check(working[1]["label"] == "none" && working[0]["label"] == "block", "only the first message of the exchange names its provider")?;
-    check(done[0]["thought"] == true && done[1]["thought"] == false, format!("the finished answer is no thought: {done}"))?;
-    check(done[1]["bands"] == json!([green, clear, orange, blue]), format!("the finished answer's bands are {}", done[1]))?;
-    check(checking[0]["thought"] == true, format!("a last message that work follows is a thought: {checking}"))
+    let answer = json!([{"id": "R3", "label": "block", "bands": [green, clear, orange, blue]}]);
+    check(working == answer, format!("only the answer being written is in the chat, naming its provider: {working}"))?;
+    check(done == answer, format!("only the finished answer is in the chat: {done}"))?;
+    check(checking == json!([]), format!("a last message that work follows stays out of the chat: {checking}"))
 }
 
 fn draws_a_debate_round_with_each_model_in_its_colour(page: &Page) -> Result<(), String> {
@@ -390,7 +388,7 @@ fn folds_a_sections_actions_into_one_block_with_each_actions_detail(page: &Page)
     check(action[0]["open"] == true && action[0]["title"] == "List files" && action[0]["clock"] == "1:15" && action[0]["detail"] == json!(["ls -la", "a\nb\nExit: 0"]), format!("the first action is {}", action[0]))?;
     check(action[1]["failed"] == true && action[1]["title"] == "false", format!("the failed action is {}", action[1]))?;
     check(action[2]["clock"].as_str().is_some_and(|clock| clock.starts_with("0:0")) && ticked.as_str().is_some_and(|clock| clock.starts_with("0:")), format!("the running step shows {} then {ticked}", action[2]["clock"]))?;
-    check(order == json!(["user", "work", "assistant", "assistant"]), format!("the section reads {order}"))
+    check(order == json!(["user", "work", "assistant"]), format!("the section reads {order}, its note out of the chat"))
 }
 
 fn names_what_a_click_on_the_work_blocks_header_does(page: &Page) -> Result<(), String> {
@@ -773,8 +771,8 @@ fn streams_into_a_thread_of_five_thousand_rows_touching_only_its_row(page: &Page
     let touched = page.eval(&format!("(() => {{ const watch = new MutationObserver(() => {{}}); watch.observe(document.getElementById('rows'), {{subtree: true, childList: true, attributes: true, characterData: true}}); vcx.receive({{type: 'patch', serial: 2, rows: [{{id: '{last}', kind: 'assistant', items: [{{id: '{last}a', type: 'agentMessage', html: '<p>streamed</p>', endedTurn: true}}]}}]}}); const own = document.querySelector('[data-row={last}]'); const outside = watch.takeRecords().filter(record => !own.contains(record.target)).map(record => record.target.className || record.target.nodeName); watch.disconnect(); return outside.slice(0, 5); }})()"))?;
     let drawn = page.eval(&format!("({{rows: document.querySelectorAll('#rows .row').length, text: document.querySelector('[data-row={last}] .prose').textContent}})"))?;
 
-    check(drawn == json!({"rows": LONG_THREAD_SECTIONS * 4, "text": "streamed"}), format!("the thread reads {drawn}"))?;
-    check(touched == json!([]), format!("a streamed patch also rewrote {touched}: each of the {} rows is laid out again", LONG_THREAD_SECTIONS * 4))
+    check(drawn == json!({"rows": LONG_THREAD_SECTIONS * 3, "text": "streamed"}), format!("the thread reads {drawn}, its notes out of the chat"))?;
+    check(touched == json!([]), format!("a streamed patch also rewrote {touched}: each of the {} rows is laid out again", LONG_THREAD_SECTIONS * 3))
 }
 
 type Test = fn(&Page) -> Result<(), String>;
@@ -788,7 +786,7 @@ const TESTS: [(&str, Test); 30] = [
     ("draws_a_waiting_prompt_and_a_message_from_another_window", draws_a_waiting_prompt_and_a_message_from_another_window),
     ("answers_a_question_card_by_click_and_by_number", answers_a_question_card_by_click_and_by_number),
     ("cancels_a_question_with_no_answer", cancels_a_question_with_no_answer),
-    ("draws_notes_as_thoughts_and_the_answer_being_written_as_the_answer_with_its_bands", draws_notes_as_thoughts_and_the_answer_being_written_as_the_answer_with_its_bands),
+    ("keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands", keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands),
     ("draws_a_debate_round_with_each_model_in_its_colour", draws_a_debate_round_with_each_model_in_its_colour),
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
     ("draws_a_notice_with_its_log_and_messages_between_sessions", draws_a_notice_with_its_log_and_messages_between_sessions),
