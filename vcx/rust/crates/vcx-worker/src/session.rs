@@ -961,7 +961,8 @@ impl Session {
     /// The Swift `updateUsage`; a Codex window used up rests its account.
     pub fn rate_limits(&mut self, limits: &Object) -> Option<Effect> {
         let now = crate::fallback::now();
-        self.last_rate = limits.clone();
+        // A turn reports only the windows the server sends (Claude's weekly one alone, often): the others keep their read.
+        self.last_rate.extend(limits.iter().map(|(key, value)| (key.clone(), value.clone())));
         self.last_rate_at = now;
         vcx_config::usage::record(Path::new(&self.state_directory), self.account["id"].as_str().unwrap_or_default(), &Value::Object(limits.clone()), now);
         self.redraw_usage(now);
@@ -1796,6 +1797,22 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_reporting_only_the_weekly_window_keeps_the_five_hour_one() {
+        let state = scratch();
+        let mut session = Session::new("/tmp", &state.to_string_lossy());
+        (session.provider, session.account) = ("claude".into(), json!({"id": "claude-a", "provider": "claude"}));
+        let full = json!({"primary": {"usedPercent": 3.0, "windowDurationMins": 300}, "secondary": {"usedPercent": 70.0, "windowDurationMins": 10080}});
+
+        session.rate_limits(full.as_object().unwrap());
+        session.rate_limits(json!({"secondary": {"usedPercent": 71.0, "windowDurationMins": 10080}}).as_object().unwrap());
+
+        let shared = vcx_config::usage::read(&state, "claude-a").map(|(rate, _)| rate);
+        let _ = std::fs::remove_dir_all(&state);
+        let expected = json!({"primary": {"usedPercent": 3.0, "windowDurationMins": 300}, "secondary": {"usedPercent": 71.0, "windowDurationMins": 10080}});
+        assert_eq!((Value::Object(session.last_rate.clone()), shared), (expected.clone(), Some(expected)));
+    }
+
+    #[test]
     fn a_session_shows_the_newer_usage_another_session_read_on_the_same_account() {
         let state = scratch();
         let session = |account: &str| {
@@ -1818,8 +1835,12 @@ mod tests {
     #[test]
     fn a_periodic_refresh_reads_codex_usage_once_a_minute_and_never_polls_claude() {
         let now = 1_000_000.0;
+        let state = scratch();
         let mut codex = opened();
         let mut claude = opened();
+        for session in [&mut codex, &mut claude] {
+            session.state_directory = state.to_string_lossy().into_owned();
+        }
         claude.provider = "claude".into();
         claude.last_rate = json!({"primary": {"usedPercent": 5.0, "windowDurationMins": 300, "resetsAt": now + 120.0}}).as_object().unwrap().clone();
 
@@ -1828,6 +1849,7 @@ mod tests {
 
         assert_eq!(codex_reads, [true, false, true, true]);
         assert_eq!(claude_reads, [false, false, true]);
+        let _ = std::fs::remove_dir_all(&state);
         assert_eq!(claude.usage, "5% usage - reset now");
     }
 
