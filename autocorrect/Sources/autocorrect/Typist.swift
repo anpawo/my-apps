@@ -15,6 +15,8 @@
 struct Typist {
     enum Key: Equatable {
         case char(Character), backspace, reset, left, right
+        /// ⌥⌫: the word goes, a fix made on it neither taken back nor counted as kept.
+        case deleteWord
         /// A click, another app or a shortcut: the caret is at the start of a word far more often
         /// than inside one.
         case focus
@@ -63,7 +65,7 @@ struct Typist {
 
     mutating func handle(_ key: Key) -> Act {
         switch key {
-        case .focus, .reset: settle()
+        case .focus, .reset, .deleteWord: settle()
         case .char(let c) where !Self.inWord(c): settle()
         default: break
         }
@@ -77,7 +79,7 @@ struct Typist {
     /// Keeps `line` and `caret` as the key and what this did with it leave them.
     private mutating func follow(_ key: Key, _ act: Act) {
         let newLine = key == .char("\r") || key == .char("\n")
-        guard var text = line, key != .focus, key != .reset, !newLine, text.count < 4000 else {
+        guard var text = line, key != .focus, key != .reset, key != .deleteWord, !newLine, text.count < 4000 else {
             line = []; caret = 0; revising = nil; fixedOnLine = [:]
             return
         }
@@ -143,7 +145,7 @@ struct Typist {
             word = []; tail = []; clean = false; prev = nil
             return .edit(delete: u.delete, type: u.type, thenKey: true)
         }
-        if case .backspace = key {} else if let k = kept {
+        if key == .deleteWord { kept = nil } else if case .backspace = key {} else if let k = kept {
             // A space it put back (isthe: is the) makes two words of his.
             for word in k.word.split(separator: " ") { words.learn(String(word)) }
             if let typed = k.typed { words.keep(typed, k.word) }
@@ -152,6 +154,10 @@ struct Typist {
         switch key {
         case .reset, .focus, .left, .right:
             word = []; tail = []; clean = key == .focus; fr = 0.5; prev = nil
+            return .pass
+        case .deleteWord:
+            // The caret is left where a word starts.
+            word = []; tail = []; clean = true; prev = nil
             return .pass
         case .backspace:
             if let u = last {
