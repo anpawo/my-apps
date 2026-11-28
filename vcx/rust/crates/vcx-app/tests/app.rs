@@ -973,6 +973,30 @@ fn drops_a_closed_window_from_the_other_task_bars_without_waiting_for_the_tick()
 }
 
 #[test]
+fn gives_a_page_reloaded_by_a_page_install_its_sessions_list_again() {
+    let Some(mut run) = Run::new("taskreload") else { return };
+    let page = vcx_config::Homes::under(&run.root).page();
+    let template = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../template");
+    fs::create_dir_all(page.parent().unwrap()).unwrap();
+    assert!(Command::new("cp").arg("-R").arg(&template).arg(&page).status().unwrap().success());
+    let folder = run.folder("reloaded");
+    run.start(&["--cwd", folder.to_str().unwrap(), "keep my card"]);
+    let cards = |report: &Value| windows(report).first().and_then(|window| window["page"]["tasks"].as_array()).map_or(0, Vec::len);
+    let id = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1) && cards(report) == 1)["windows"][0]["sessionId"].as_str().unwrap().to_owned();
+    let script = page.join("chrome.js");
+
+    fs::write(&script, fs::read_to_string(&script).unwrap() + "\nwindow.reloadedByTest = true;\n").unwrap();
+
+    let reloaded = || run.ask(&json!({"evaluate": {"to": id, "script": "String(window.reloadedByTest === true)"}})).is_some_and(|answer| answer["result"].as_str().is_some_and(|result| result.contains("true")));
+    let deadline = Instant::now() + WAIT;
+    while !reloaded() {
+        assert!(Instant::now() < deadline, "the page never reloaded after its script changed");
+        thread::sleep(POLL);
+    }
+    run.wait_for(|report| cards(report) == 1);
+}
+
+#[test]
 fn ends_its_sessions_and_clears_its_list_when_asked_to_quit() {
     let Some(mut run) = Run::new("quit") else { return };
     let folder = run.folder("quit");
