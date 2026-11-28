@@ -150,6 +150,13 @@ impl Run {
 
 impl Drop for Run {
     fn drop(&mut self) {
+        // A new build started by an update runs beside the app, then in its place: it is no child of this test.
+        for socket in ["state/control.sock", "state/successor.sock"] {
+            if let Some(pid) = control::ask(&self.root.join(socket), &json!({"report": {}})).and_then(|report| report["pid"].as_i64()).filter(|pid| Some(*pid as u32) != self.app.as_ref().map(Child::id)) {
+                // SAFETY: the pid answered on this run's own socket.
+                unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+            }
+        }
         self.kill_app();
         self.kill_workers();
         let _ = fs::remove_dir_all(&self.root);
@@ -273,7 +280,7 @@ fn closes_the_window_of_a_session_whose_agent_ended_on_purpose_and_keeps_the_oth
 }
 
 #[test]
-fn becomes_the_newly_installed_build_when_asked_and_reopens_its_window_on_the_same_session() {
+fn moves_its_window_to_the_newly_installed_build_on_the_same_session_when_asked() {
     let Some(mut run) = Run::new("relaunch") else { return };
     let folder = run.folder("relaunch");
     run.start(&["--cwd", folder.to_str().unwrap(), "before the update"]);
@@ -290,19 +297,63 @@ fn becomes_the_newly_installed_build_when_asked_and_reopens_its_window_on_the_sa
     // SAFETY: the pid is this run's own app, as build-rust.sh --install signals the installed one.
     unsafe { libc::kill(pid as i32, libc::SIGUSR1) };
 
-    // The new image binds a fresh control socket once it runs; its report, which waits on the reopened page, is the
-    // next wait, so a loaded Mac's slow page never eats into the exec's own time.
+    // The new build binds a fresh control socket once the old one has handed it every window and quit.
     let deadline = Instant::now() + WAIT;
     while fs::metadata(&control).map(|info| info.ino()).ok() == Some(listening) {
         assert!(Instant::now() < deadline, "the app never came back as the new build");
         thread::sleep(POLL);
     }
     let after = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
+    let quit = run.wait_for_exit();
     let _ = probe.kill();
     let _ = probe.wait();
-    assert_eq!(after["pid"], json!(pid));
+    assert!(quit, "the old build never quit once its window had moved");
+    assert_ne!(after["pid"], json!(pid));
     assert_eq!(windows(&after)[0]["sessionId"], windows(&before)[0]["sessionId"]);
     assert_eq!(fs::read_to_string(&taken).unwrap(), "0", "another process took the state folder's lock during the relaunch");
+}
+
+#[test]
+fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none_is_left() {
+    let Some(mut run) = Run::new("handoff") else { return };
+    let (idle, busy) = (run.folder("idle"), run.folder("busy"));
+    run.start(&["--cwd", idle.to_str().unwrap(), "answered"]);
+    let answered = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
+    let held = open(&run, &busy, "fixture:hold");
+    run.wait_for(|report| windows(report).iter().any(|window| window["sessionId"] == held && window["state"] == "working"));
+    let pid = run.app.as_ref().unwrap().id();
+    let successor = run.root.join("state/successor.sock");
+    let ids = |report: &Value| -> Vec<String> { let mut ids: Vec<String> = windows(report).iter().filter_map(|window| window["sessionId"].as_str().map(str::to_owned)).collect(); ids.sort(); ids };
+
+    // SAFETY: the pid is this run's own app, as build-rust.sh --install signals the installed one.
+    unsafe { libc::kill(pid as i32, libc::SIGUSR1) };
+
+    let deadline = Instant::now() + WAIT;
+    let moved = loop {
+        let report = control::ask(&successor, &json!({"report": {}}));
+        if let Some(report) = report.filter(|report| report["windows"].as_array().is_some_and(|listed| listed.len() == 1 && drew_turns(&listed[0], 1))) {
+            break report;
+        }
+        assert!(Instant::now() < deadline, "the idle window never moved to the new build");
+        thread::sleep(POLL);
+    };
+    thread::sleep(HELD_FOR);
+    let both = run.report().unwrap();
+    let old_running = run.app.as_mut().unwrap().try_wait().unwrap().is_none();
+    let still_one = control::ask(&successor, &json!({"report": {}})).map(|report| ids(&report));
+    run.ask(&json!({"evaluate": {"to": held, "script": "window.ipc.postMessage(JSON.stringify({type: 'stop'}))"}}));
+    let quit = run.wait_for_exit();
+    let after = run.wait_for(|report| windows(report).len() == 2 && windows(report).iter().all(|window| window["idle"] == true));
+
+    assert_eq!(ids(&moved), vec![answered.clone()]);
+    assert_eq!(still_one, Some(vec![answered.clone()]), "the busy window moved while its agent worked");
+    assert!(old_running, "the old build quit while a window was still busy in it");
+    let mut expected = vec![answered, held];
+    expected.sort();
+    assert_eq!(ids(&both), expected, "a report during the move lists both builds' windows");
+    assert!(quit, "the old build never quit once its last window had moved");
+    assert_ne!(after["pid"], json!(pid));
+    assert_eq!(ids(&after), expected);
 }
 
 #[test]

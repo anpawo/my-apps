@@ -47,9 +47,9 @@ pub fn read(folder: &Path, now: f64) -> Option<Build> {
     parse(&text, last.unwrap_or(DEFAULT_SECONDS), now)
 }
 
-/// The chip while an installed build waits for the windows to be out of sight (`relaunch::out_of_sight`).
+/// The chip while the windows move to an installed build, each once its agent is idle (`app/handoff.rs`).
 pub fn ready() -> Value {
-    json!({"type": "update", "words": "installed, applies once VCX is out of sight", "fraction": 1.0})
+    json!({"type": "update", "words": "installed, each window moves to it once idle", "fraction": 1.0})
 }
 
 /// The page's message; empty words hide the chip.

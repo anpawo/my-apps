@@ -1,6 +1,8 @@
 //! Many session windows in one process: one tao event loop, one pane per window, each pane with its own session and
 //! worker link on plain threads. The window list, Fleet presence and the control socket live here too.
 
+pub(crate) mod handoff;
+
 use crate::control::{self, Request};
 use crate::settings::{self, Settings};
 use crate::windows::{self, Frame, Saved};
@@ -8,7 +10,7 @@ use crate::worker::{self, Reaper};
 use crate::menus::MenuAction;
 use crate::{confirm, desktops, fleet, focus, folder, freeze, local, login, menus, metrics, placement, progress, quota, relaunch, requests, scroll, sheet, takeover, tasks, terminate, update};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 use std::fs::{File, OpenOptions};
 use std::os::fd::AsRawFd;
@@ -44,8 +46,6 @@ const EXIT_FAILED: i32 = 1;
 const CANNOT_CLOSE: &str = "Cannot close before saving the draft: ";
 /// A page still loading never answers a script: a report gives up on it after this long and says so.
 const PAGE_READ_WAIT: Duration = Duration::from_secs(2);
-/// How long an update waits for the pages to say where they are scrolled: a stuck page must not hold it back.
-const ANCHOR_WAIT: Duration = Duration::from_millis(500);
 /// The page's find bar (`template/find.js`), opened or closed as Swift `toggleFind` does.
 const TOGGLE_FIND: &str = "window.vcxFind && (document.getElementById('find').hidden ? vcxFind.open() : vcxFind.close())";
 
@@ -102,10 +102,10 @@ pub enum AppEvent {
     CloseFinished(String),
     /// The main thread's beat, for the freeze watchdog.
     Beat,
-    /// A window's scroll anchor, read from its page before an update, as the web view encodes it.
-    Anchor(u64, String),
-    /// The update waits no longer on pages that have not answered.
-    AnchorsDue,
+    /// Where a window about to move to the new build is scrolled, as the web view encodes it.
+    HandAnchor(u64, String),
+    /// The new build's answer to a window handed over; none when it did not answer.
+    HandedOver(u64, Box<Saved>, Option<Value>),
     /// Where a window's page was scrolled, read just before it loads the page edit waiting for it.
     PageAnchor(u64, String),
     /// A window's page is back where it was scrolled before the update.
@@ -131,8 +131,7 @@ pub(crate) struct Win {
     progress_samples: Vec<(f64, f64)>,
     /// The desktop last read for the window, so a move to another desktop, which sends no event, is saved.
     desktop: Option<usize>,
-    /// Where the transcript was scrolled before an update: read for the save, then put back in the new image.
-    anchor: Option<Value>,
+    /// Where the transcript was scrolled before an update, put back once the rows are drawn.
     scroll: Option<Value>,
     /// The worker's state folder, where its conversation record is; the app's own unless taken from the Swift app.
     state_directory: Option<PathBuf>,
@@ -152,6 +151,8 @@ struct Spec {
     carry: Option<(Value, i64)>,
     /// The frame a Swift window had, in AppKit's terms, put on the new window as it is.
     swift_frame: Option<[f64; 4]>,
+    /// The old app's window this one is handed over from, which it opens right under.
+    below: Option<isize>,
 }
 
 struct Reopen {
@@ -171,11 +172,11 @@ fn plan(saved: &[Saved], running: &[worker::Running]) -> Vec<Reopen> {
             continue;
         }
         let request = AttachRequest { session_id: entry.session_id.clone(), cwd: entry.cwd.clone(), prompt: String::new(), resume: if live { None } else { resume }, existing_only: live };
-        reopened.push(Reopen { spec: Spec { socket: entry.socket.clone(), request, frame: entry.frame, record_id: entry.record_id.clone(), focus: false, desktop: entry.desktop, scroll: entry.scroll.clone(), state_directory: entry.state_directory.clone(), carry: None, swift_frame: None }, start_worker: !live });
+        reopened.push(Reopen { spec: Spec { socket: entry.socket.clone(), request, frame: entry.frame, record_id: entry.record_id.clone(), focus: false, desktop: entry.desktop, scroll: entry.scroll.clone(), state_directory: entry.state_directory.clone(), carry: None, swift_frame: None, below: None }, start_worker: !live });
     }
     for session in running.iter().filter(|session| !session.attached && !saved.iter().any(|entry| entry.session_id == session.session_id)) {
         let request = AttachRequest { session_id: session.session_id.clone(), cwd: "/".into(), existing_only: true, ..AttachRequest::default() };
-        reopened.push(Reopen { spec: Spec { socket: session.socket.clone(), request, frame: None, record_id: None, focus: false, desktop: None, scroll: None, state_directory: None, carry: None, swift_frame: None }, start_worker: false });
+        reopened.push(Reopen { spec: Spec { socket: session.socket.clone(), request, frame: None, record_id: None, focus: false, desktop: None, scroll: None, state_directory: None, carry: None, swift_frame: None, below: None }, start_worker: false });
     }
     reopened
 }
@@ -249,20 +250,28 @@ pub(crate) struct App {
     ending: BTreeMap<u64, Win>,
     /// Closes a crash cut short, finished at launch: saved until their worker confirms them.
     closes: Vec<Saved>,
-    /// The windows an update waits on for their scroll anchor; none while no update is under way.
-    anchoring: Option<BTreeSet<u64>>,
-    /// A new build is installed and waits for every window to be out of sight before the app becomes it.
+    /// A new build is installed and starts beside this app at the next tick.
     update_ready: bool,
+    /// The new build this app hands its windows to.
+    successor: Option<handoff::Successor>,
+    /// The app this one takes the windows over from, until it is gone.
+    predecessor: Option<i32>,
+    /// Windows handed over, waiting to be drawn.
+    arrivals: HashMap<u64, handoff::Arrival>,
 }
 
 pub fn run(options: Options) -> Result<Infallible, String> {
     worker::keep_build_lock_out();
     let lock = lock(&options.homes)?;
+    let predecessor = relaunch::predecessor();
     let (settings, notice) = settings::read(&options.homes.settings());
     let settings = settings.or_installed_page(&options.homes.page());
     let mut event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
     if options.windowless {
         event_loop.set_activation_policy(ActivationPolicy::Accessory);
+    }
+    // A successor starts while he works elsewhere: it must not take the focus.
+    if options.windowless || predecessor.is_some() {
         event_loop.set_activate_ignoring_other_apps(false);
     }
     // The Edit menu is what carries ⌘C, ⌘V, ⌘X, ⌘A and ⌘Z to the web view.
@@ -275,7 +284,9 @@ pub fn run(options: Options) -> Result<Infallible, String> {
     let to_menu = proxy.clone();
     menus::install(mtm, move |action| drop(to_menu.send_event(AppEvent::Menu(action))));
     let to_loop = proxy.clone();
-    control::serve(&options.homes.control(), move |request| drop(to_loop.send_event(AppEvent::Control(request))))?;
+    // A successor answers the old app alone until it is gone (`handoff`).
+    let socket = if predecessor.is_some() { handoff::socket(&options.homes) } else { options.homes.control() };
+    control::serve(&socket, move |request| drop(to_loop.send_event(AppEvent::Control(request))))?;
     relaunch::listen();
     let to_focus = proxy.clone();
     focus::listen(move |id| drop(to_focus.send_event(AppEvent::Focus(id))));
@@ -321,8 +332,10 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         asking_quit: false,
         ending: BTreeMap::new(),
         closes: Vec::new(),
-        anchoring: None,
         update_ready: false,
+        successor: None,
+        predecessor,
+        arrivals: HashMap::new(),
     };
     event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
@@ -358,11 +371,12 @@ fn lock(homes: &Homes) -> Result<File, String> {
 
 impl App {
     fn start(&mut self, target: &EventLoopWindowTarget<AppEvent>) -> Option<i32> {
-        self.restore(target);
-        match self.first.take() {
+        // A successor opens only the windows handed to it until the old app is gone.
+        let first = if self.predecessor.is_some() { None } else { self.restore(target); self.first.take() };
+        match first {
             Some(open) => drop(self.new_session(target, open)),
             // A launch while Swift windows wait to be taken over (the switch starts the app before it asks) opens none.
-            None if self.windows.is_empty() && !self.windowless && !takeover::waiting(&takeover::default_folder(&vcx_config::homes::home_directory())) => {
+            None if self.predecessor.is_none() && self.windows.is_empty() && !self.windowless && !takeover::waiting(&takeover::default_folder(&vcx_config::homes::home_directory())) => {
                 let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
                 drop(self.new_session(target, Open { cwd: home, focus: true, ..Open::default() }));
             }
@@ -380,7 +394,8 @@ impl App {
 
     /// Reopens the windows of the last run, and any session its workers still hold that no frontend shows.
     fn restore(&mut self, target: &EventLoopWindowTarget<AppEvent>) {
-        let saved = windows::read(&self.homes.windows());
+        // A successor that becomes the app holds the windows handed over already.
+        let saved: Vec<Saved> = windows::read(&self.homes.windows()).into_iter().filter(|entry| !self.windows.values().any(|win| win.session_id == entry.session_id)).collect();
         let running = worker::running(&self.homes);
         self.finish_closes(saved.iter().filter(|entry| entry.closing), &running);
         let first = self.next;
@@ -470,7 +485,7 @@ impl App {
         let (state_directory, carry) = (entry.state_directory, entry.draft);
         if !gone(&entry.socket) {
             let request = AttachRequest { session_id: entry.session_id.clone(), cwd: entry.cwd, prompt: String::new(), resume: None, existing_only: true };
-            self.open_window(target, Spec { socket: entry.socket, request, frame: None, record_id: entry.record_id, focus: false, desktop: entry.desktop, scroll: None, state_directory, carry, swift_frame: entry.frame })?;
+            self.open_window(target, Spec { socket: entry.socket, request, frame: None, record_id: entry.record_id, focus: false, desktop: entry.desktop, scroll: None, state_directory, carry, swift_frame: entry.frame, below: None })?;
             return Some(entry.session_id);
         }
         let resume = entry.record_id.as_ref().map(|record| format!("native:{record}"))?;
@@ -478,7 +493,7 @@ impl App {
         let socket = worker::socket_for(&self.homes, &session_id);
         self.start_worker(&socket, &entry.cwd, state_directory.as_deref());
         let request = AttachRequest { session_id: session_id.clone(), cwd: entry.cwd, prompt: String::new(), resume: Some(resume), existing_only: false };
-        self.open_window(target, Spec { socket, request, frame: None, record_id: entry.record_id, focus: false, desktop: entry.desktop, scroll: None, state_directory, carry, swift_frame: entry.frame })?;
+        self.open_window(target, Spec { socket, request, frame: None, record_id: entry.record_id, focus: false, desktop: entry.desktop, scroll: None, state_directory, carry, swift_frame: entry.frame, below: None })?;
         Some(session_id)
     }
 
@@ -502,7 +517,7 @@ impl App {
         let socket = worker::socket_for(&self.homes, &session_id);
         self.start_worker(&socket, &open.cwd, None);
         let request = AttachRequest { session_id: session_id.clone(), cwd: open.cwd, prompt: open.prompt, resume: open.resume, existing_only: false };
-        self.open_window(target, Spec { socket, request, frame: None, record_id: None, focus: open.focus, desktop: None, scroll: None, state_directory: None, carry: None, swift_frame: None });
+        self.open_window(target, Spec { socket, request, frame: None, record_id: None, focus: open.focus, desktop: None, scroll: None, state_directory: None, carry: None, swift_frame: None, below: None });
         self.schedule_save();
         session_id
     }
@@ -546,7 +561,10 @@ impl App {
         }
         placement::dress(&window);
         if let (false, Some(mtm)) = (self.windowless, objc2_foundation::MainThreadMarker::new()) {
-            placement::show(&window, mtm, spec.frame.is_none() && spec.swift_frame.is_none() && self.settings.window_size.is_none(), spec.focus);
+            match spec.below {
+                Some(number) => placement::show_below(&window, number),
+                None => placement::show(&window, mtm, spec.frame.is_none() && spec.swift_frame.is_none() && self.settings.window_size.is_none(), spec.focus),
+            }
         }
         let key = self.next;
         self.next += 1;
@@ -569,7 +587,7 @@ impl App {
         }
         pane.hold_pages();
         self.keys.insert(window.id(), key);
-        self.windows.insert(key, Win { window, pane, session_id, socket: spec.socket, cwd, record_id: spec.record_id, summary: None, arrived: BTreeMap::new(), titlebar, tasks_shown: Value::Null, progress_shown: Value::Null, progress_samples: Vec::new(), desktop: None, anchor: None, scroll: spec.scroll, state_directory: spec.state_directory, carry: spec.carry });
+        self.windows.insert(key, Win { window, pane, session_id, socket: spec.socket, cwd, record_id: spec.record_id, summary: None, arrived: BTreeMap::new(), titlebar, tasks_shown: Value::Null, progress_shown: Value::Null, progress_samples: Vec::new(), desktop: None, scroll: spec.scroll, state_directory: spec.state_directory, carry: spec.carry });
         self.schedule_publish();
         Some(key)
     }
@@ -624,11 +642,15 @@ impl App {
                 self.follow_desktops();
                 self.load_due_pages();
                 self.update_ready |= relaunch::requested();
-                if self.update_ready && (self.windowless || relaunch::out_of_sight(self.windows.values().map(|win| &win.window))) {
-                    self.update_ready = false;
-                    self.relaunch();
+                if self.predecessor.is_some_and(|pid| !relaunch::alive(pid)) {
+                    self.become_primary(target);
                 }
-                None
+                self.show_arrivals();
+                if self.update_ready && self.successor.is_none() && self.predecessor.is_none() {
+                    self.update_ready = false;
+                    self.start_handoff();
+                }
+                self.hand_over_next(target)
             }
             AppEvent::Menu(action) => self.menu(target, action),
             AppEvent::Focus(id) => {
@@ -647,21 +669,12 @@ impl App {
                 freeze::beat(active);
                 None
             }
-            AppEvent::Anchor(key, answer) => {
-                if let Some(win) = self.windows.get_mut(&key) {
-                    win.anchor = scroll::anchor(&answer);
-                }
-                if let Some(waiting) = &mut self.anchoring {
-                    waiting.remove(&key);
-                }
-                self.anchored();
+            AppEvent::HandAnchor(key, answer) => {
+                self.hand_anchor(key, &answer);
                 None
             }
-            AppEvent::AnchorsDue => {
-                if let Some(waiting) = &mut self.anchoring {
-                    waiting.clear();
-                }
-                self.anchored();
+            AppEvent::HandedOver(key, saved, answer) => {
+                self.handed_over(key, *saved, answer);
                 None
             }
             AppEvent::PageAnchor(key, answer) => {
@@ -675,6 +688,9 @@ impl App {
             AppEvent::Scrolled(key) => {
                 if let Some(win) = self.windows.get_mut(&key) {
                     win.scroll = None;
+                }
+                if self.arrivals.contains_key(&key) {
+                    self.arrival_drawn(key);
                 }
                 None
             }
@@ -713,23 +729,21 @@ impl App {
     }
 
     fn noted(&mut self, key: u64, note: Note) {
+        match note {
+            Note::Rendered(serial) => {
+                if self.arrivals.contains_key(&key) {
+                    self.arrival_drawn(key);
+                }
+                return self.noted_render(key, serial);
+            }
+            Note::Closed(_) if self.taken_by_successor(key) => return,
+            Note::Focus(id, _) if self.focus_elsewhere(&id) => return,
+            _ => {}
+        }
         let Some(win) = self.windows.get_mut(&key) else { return };
         match note {
             Note::Arrived { serial, at } => drop(win.arrived.insert(serial, at)),
-            Note::Rendered(serial) => {
-                // Tried after each render until the anchor's row is drawn with room enough below it to sit as it did.
-                if let Some(anchor) = &win.scroll {
-                    let proxy = self.proxy.clone();
-                    win.pane.read(&scroll::restore(anchor), move |done| {
-                        if done == "true" {
-                            let _ = proxy.send_event(AppEvent::Scrolled(key));
-                        }
-                    });
-                }
-                let drawn = Instant::now();
-                let later = win.arrived.split_off(&(serial + 1));
-                self.delays.extend(std::mem::replace(&mut win.arrived, later).into_values().map(|at| drawn - at));
-            }
+            Note::Rendered(_) => {}
             Note::Summary(summary) => self.summarized(key, summary),
             Note::Closed(reason) => {
                 eprintln!("vcx-rust: {reason}");
@@ -989,7 +1003,7 @@ impl App {
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()));
         let build = update::read(&update::folder(&home), now);
-        let message = if build.is_none() && self.update_ready { update::ready() } else { update::message(build.as_ref(), now) };
+        let message = if build.is_none() && (self.update_ready || self.successor.is_some()) { update::ready() } else { update::message(build.as_ref(), now) };
         if message != self.update_shown {
             for win in self.windows.values() {
                 win.pane.to_page(&message);
@@ -1001,10 +1015,11 @@ impl App {
     /// Reads every window's task file and gives each page the list that changed for it, each window under the one name
     /// Fleet and `--sessions` give it too.
     fn show_tasks(&mut self) {
-        let entries: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
+        let mut entries: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
             let summary = win.summary.as_ref()?;
             Some(tasks::Entry { id: win.session_id.clone(), group: tasks::group(&win.cwd), task: tasks::name(summary), state: summary.state })
         }).collect();
+        entries.extend(self.peer_tasks());
         for win in self.windows.values_mut() {
             let message = tasks::message(&entries, &win.session_id);
             if message != win.tasks_shown {
@@ -1106,37 +1121,11 @@ impl App {
         }
     }
 
-    /// A new build was installed: each page says where it is scrolled, then the windows are saved and the app becomes
-    /// that build, which reopens them.
-    fn relaunch(&mut self) {
-        if self.anchoring.is_some() {
-            return;
-        }
-        for (&key, win) in &self.windows {
-            let proxy = self.proxy.clone();
-            win.pane.read(scroll::READ, move |answer| drop(proxy.send_event(AppEvent::Anchor(key, answer))));
-        }
-        self.anchoring = Some(self.windows.keys().copied().collect());
-        self.after(ANCHOR_WAIT, AppEvent::AnchorsDue);
-        self.anchored();
-    }
-
-    fn anchored(&mut self) {
-        if !self.anchoring.as_ref().is_some_and(BTreeSet::is_empty) {
-            return;
-        }
-        self.anchoring = None;
-        self.save_now();
-        let problem = relaunch::exec(self.windowless, &self.lock);
-        eprintln!("vcx-rust: {problem}");
-        for win in self.windows.values_mut() {
-            // Kept only for this update: a later save, then a crash, would scroll back to a stale place.
-            win.anchor = None;
-            win.pane.note(format!("Automatic update paused: {problem}"));
-        }
-    }
-
     pub(crate) fn save_now(&self) {
+        // The old app writes the list until the successor takes over from it.
+        if self.predecessor.is_some() {
+            return;
+        }
         let mut wins: Vec<&Win> = self.windows.values().collect();
         // Front to back, so the next launch stacks them again as they were (Swift `orderedWindows`).
         if let (false, Some(mtm)) = (self.windowless, objc2_foundation::MainThreadMarker::new()) {
@@ -1144,11 +1133,32 @@ impl App {
             wins.sort_by_key(|win| placement::rank(&order, desktops::window_number(&win.window)));
         }
         let closing = self.ending.values().map(|win| (win, true));
-        let mut saved: Vec<Saved> = wins.into_iter().map(|win| (win, false)).chain(closing).map(|(win, closing)| Saved { session_id: win.session_id.clone(), socket: win.socket.clone(), cwd: win.cwd.clone(), frame: Some(frame(win)), record_id: win.record_id.clone(), state_directory: win.state_directory.clone(), desktop: self.desktop_of(win), closing, scroll: win.anchor.clone() }).collect();
+        let mut saved: Vec<Saved> = wins.into_iter().map(|win| (win, false)).chain(closing).map(|(win, closing)| self.saved(win, closing)).collect();
         saved.extend(self.closes.iter().cloned());
+        saved.extend(self.successor.iter().flat_map(|successor| successor.handed.iter().cloned()));
         if let Err(problem) = windows::write(&self.homes.windows(), &saved) {
             eprintln!("vcx-rust: {problem}");
         }
+    }
+
+    fn noted_render(&mut self, key: u64, serial: u64) {
+        let Some(win) = self.windows.get_mut(&key) else { return };
+        // Tried after each render until the anchor's row is drawn with room enough below it to sit as it did.
+        if let Some(anchor) = &win.scroll {
+            let proxy = self.proxy.clone();
+            win.pane.read(&scroll::restore(anchor), move |done| {
+                if done == "true" {
+                    let _ = proxy.send_event(AppEvent::Scrolled(key));
+                }
+            });
+        }
+        let drawn = Instant::now();
+        let later = win.arrived.split_off(&(serial + 1));
+        self.delays.extend(std::mem::replace(&mut win.arrived, later).into_values().map(|at| drawn - at));
+    }
+
+    fn saved(&self, win: &Win, closing: bool) -> Saved {
+        Saved { session_id: win.session_id.clone(), socket: win.socket.clone(), cwd: win.cwd.clone(), frame: Some(frame(win)), record_id: win.record_id.clone(), state_directory: win.state_directory.clone(), desktop: self.desktop_of(win), closing, scroll: None }
     }
 
     fn publish_now(&self) {
