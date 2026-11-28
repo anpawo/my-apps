@@ -149,7 +149,11 @@ impl<E: Fn(Output)> Session<E> {
                 self.page_ready = true;
                 self.full();
             }
-            Message::PageGone => self.page_ready = false,
+            // The next page starts empty: once given the whole state it is opened again, and the app sends it the task bar again.
+            Message::PageGone => {
+                self.page_ready = false;
+                self.open = false;
+            }
             Message::Act { action, params } => match &self.link {
                 Some(link) => drop(link.send(Command::Perform { action, params })),
                 None => self.page(json!({"type": "notice", "text": DEMO})),
@@ -344,6 +348,23 @@ mod tests {
         assert_eq!(sent[0]["type"], "full");
         assert_eq!(sent[0]["serial"], 1);
         assert_eq!(sent[0]["rows"][0]["items"][0]["text"], "hi");
+    }
+
+    #[test]
+    fn opens_a_reloaded_page_again_once_it_holds_the_whole_state() {
+        let (mut session, outputs, _commands) = session(false);
+        let mut ready = attachment(4);
+        ready.state.insert("ready".into(), json!(true));
+        session.handle(Message::Connecting(1));
+        session.handle(Message::Attached(1, Ok(ready)));
+        session.handle(Message::PageReady);
+        let opens = |outputs: &Outputs| outputs.try_iter().filter(|output| matches!(output, Output::Open(_))).count();
+        let first = opens(&outputs);
+
+        session.handle(Message::PageGone);
+        session.handle(Message::PageReady);
+
+        assert_eq!((first, opens(&outputs)), (1, 1));
     }
 
     #[test]
