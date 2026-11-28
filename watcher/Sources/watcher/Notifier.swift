@@ -51,7 +51,9 @@ final class Notifier: NSObject {
                   json["dropped"] == nil, json["fired"] != nil else { continue }
             let name = json["name"] as? String ?? json["what"] as? String ?? "A check"
             let how = (json["fired"] as? [String: Any])?["how"] as? String
-            post(title: "Arrived: \(name)", body: how == "resumed" ? "A follow-up session is on it." : json["what"] as? String ?? "",
+            let body = how == "resumed" ? "A follow-up session is on it."
+                : how?.hasPrefix("opened") == true ? "A session opened in VCX on it." : json["what"] as? String ?? ""
+            post(title: "Arrived: \(name)", body: body,
                  line: nil)
         }
     }
