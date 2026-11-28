@@ -18,7 +18,15 @@ window.vcx = (() => {
     document.body.style.transformOrigin = '0 0'; document.body.style.transform = s > 1 ? `translate(${x}px,${y}px) scale(${s})` : '';
   };
   // The page's own height is where its last element ends: the document's scrollHeight never drops below the frame's.
-  const height = () => s > 1 || !document.body ? 0 : Math.ceil(Math.max(0, ...Array.from(document.body.children, e => e.getBoundingClientRect().bottom + scrollY)));
+  // The body's bottom padding and border and each child's bottom margin count too: left out, they were room to scroll,
+  // and a page that fits took the wheel from the chat.
+  const px = value => parseFloat(value) || 0;
+  const height = () => {
+    if (s > 1 || !document.body) return 0;
+    const body = getComputedStyle(document.body);
+    const last = Math.max(0, ...Array.from(document.body.children, e => e.getBoundingClientRect().bottom + px(getComputedStyle(e).marginBottom) + scrollY));
+    return Math.ceil(last + px(body.paddingBottom) + px(body.borderBottomWidth));
+  };
   let told = 0;
   const measure = () => { const h = height(); if (h > 0 && h !== told) { told = h; tell({ type: 'size', height: h }) } };
   const box = e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) };
