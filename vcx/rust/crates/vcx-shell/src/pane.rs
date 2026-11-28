@@ -213,8 +213,8 @@ impl Pane {
                 self.tell(Message::Act { action: "send", params });
                 vec![Note::Sent]
             }
-            FromPage::Stop => {
-                self.tell(Message::Act { action: "stop", params: json!({}) });
+            FromPage::Stop { source } => {
+                self.tell(Message::Act { action: "stop", params: source.map_or_else(|| json!({}), |source| json!({"source": source})) });
                 Vec::new()
             }
             FromPage::Rendered { serial } => vec![Note::Rendered(serial)],
