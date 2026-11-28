@@ -534,16 +534,16 @@
       children.push(workBlock(`work:${section.id}`, part.trail, 'trail'));
     }
     children.push(...part.debates.map(row => rows.get(row.id)));
-    const spoken = part.last ? [...part.notes, part.last] : part.notes;
     // A last message that tool work or thinking follows is not the answer yet: "Checking those now." then a command.
     const workedAfter = working && part.last && section.rows.slice(section.rows.indexOf(part.last) + 1).some(row => part.trail.includes(row) || part.debates.includes(row));
+    // A thought (a note, or a last message work follows) stays out of the chat: the status bar shows its first line.
+    const spoken = (part.last ? [...part.notes, part.last] : part.notes)
+      .filter(row => ended(row) || (row === part.last && !workedAfter));
     spoken.forEach((row, at) => {
       const node = rows.get(row.id);
       const final = row === part.last;
       node.classList.toggle('lead', at === 0);
       node.classList.toggle('final', final);
-      // The answer being written is drawn as the answer: it turns into a thought only once later work makes it a note.
-      node.classList.toggle('thought', final ? Boolean(workedAfter) && !ended(row) : !ended(row));
       node.classList.toggle('settled', final && !working);
       children.push(node);
     });
