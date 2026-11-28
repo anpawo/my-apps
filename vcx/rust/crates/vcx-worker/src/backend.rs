@@ -345,6 +345,10 @@ impl SessionBackend {
         session.client_version = version;
         session.provider_label = provider::label(&account.provider);
         session.model = session.provider_label.clone();
+        if session.account["id"] != json!(account.id) {
+            // Usage windows are merged report after report, so another account's never carry over.
+            (session.last_rate, session.last_rate_at) = (Object::new(), 0.0);
+        }
         session.account = json!({"id": account.id, "name": account.name, "provider": account.provider});
         if let Some(home) = &account.home {
             session.account["home"] = json!(home);
