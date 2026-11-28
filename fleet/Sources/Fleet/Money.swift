@@ -220,8 +220,11 @@ enum Money {
     /// month, a debit of a kind earlier months had covered is not spent either while its cover
     /// is not in: the month's figure would otherwise carry an instalment for the weeks its
     /// cover takes to come.
+    /// `own`: words of a transfer's wording that name one of his own accounts, money moved, never spent.
+    /// `returned`: words that name a sender of `income` he sends money back to: it comes off the month's earned, not on its spending.
     static func months(csv: String, rules: [Rule] = [], income: [String] = [],
-                       payers: [String] = [], invested: [String] = []) -> (months: [Month], latest: String?) {
+                       payers: [String] = [], invested: [String] = [],
+                       own: [String] = [], returned: [String] = []) -> (months: [Month], latest: String?) {
         var months: [String: Month] = [:]
         var covers: [String: [Kind: Double]] = [:]
         var refunds: [String: Double] = [:], earned: [String: Double] = [:], salaried: Set<String> = []
@@ -233,11 +236,16 @@ enum Money {
             latest = max(latest ?? row[0], row[0])
             let id = String(row[0].prefix(7))
             let kind = Kind(category: row[2], bankCode: row.count > 6 ? row[6] : "", merchant: row.count > 3 ? row[3] : "")
+            let wording = row.count > 4 ? row[4] : ""
+            let names = { (words: [String]) in words.contains { wording.localizedCaseInsensitiveContains($0) } }
             let saving = row[2].localizedCaseInsensitiveContains("saving")
                 || row.dropFirst(3).prefix(2).joined(separator: " ").localizedCaseInsensitiveContains("bourse direct")
                 || row.count > 3 && invested.contains(row[3])
+                || amount < 0 && names(own)
             if saving {
                 continue
+            } else if amount < 0, names(returned) {
+                earned[id, default: 0] += amount
             } else if amount > 0 {
                 let salary = row[2].localizedCaseInsensitiveContains("salary")
                 if salary { salaried.insert(id) }
@@ -269,7 +277,7 @@ enum Money {
         let newest = months.keys.max()
         for id in months.keys {
             months[id]?.refunds = refunds[id] ?? 0
-            months[id]?.earned = earned[id] ?? 0
+            months[id]?.earned = max(0, earned[id] ?? 0)
             months[id]?.salaried = salaried.contains(id)
             months[id]?.repaid = repaid[id] ?? 0
             for (kind, paid) in months[id]?.spent ?? [:] {
@@ -363,7 +371,7 @@ final class MoneyStore: ObservableObject {
     init() { rereadIfWritten() }
 
     func rereadIfWritten() {
-        let files = [file] + ["payback.json", "income.json", "payers.json", "balances.json", "invested.json"]
+        let files = [file] + ["payback.json", "income.json", "payers.json", "balances.json", "invested.json", "moves.json"]
             .map { file.deletingLastPathComponent().appending(path: $0) }
         let dates = files.map { (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
         guard dates != written || dates[0] == nil else { return }
@@ -375,9 +383,11 @@ final class MoneyStore: ObservableObject {
         let payers = (try? Data(contentsOf: files[3])).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
         // The exact merchant names a transfer to his own broker accounts goes to.
         let invested = (try? Data(contentsOf: files[5])).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+        // Words of a transfer's wording: `own`, his own accounts; `returned`, money sent back to an income sender.
+        let moves = (try? Data(contentsOf: files[6])).flatMap { try? JSONDecoder().decode([String: [String]].self, from: $0) }
         let read = (try? String(contentsOf: file, encoding: .utf8))
             .map { Money.months(csv: $0, rules: rules ?? [], income: income ?? [], payers: payers ?? [],
-                                invested: invested ?? []) }
+                                invested: invested ?? [], own: moves?["own"] ?? [], returned: moves?["returned"] ?? []) }
         months = read?.months ?? []
         latest = read?.latest
         balances = (try? Data(contentsOf: files[4]))
