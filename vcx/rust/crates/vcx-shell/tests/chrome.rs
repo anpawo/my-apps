@@ -660,6 +660,21 @@ fn never_says_there_is_no_session(page: &Page) -> Result<(), String> {
     same(&page.eval("document.querySelector('#tasks .bar').hidden")?, json!(true), "the empty task bar")
 }
 
+// A window behind the one in front is hidden and draws no frames: a motion started there would only play once a click
+// on its card brings it up, the whole list sliding and fading in as the page shows.
+fn changes_the_task_list_of_a_hidden_window_without_motion(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    let card = |id: &str, group: &str, state: &str| json!({"id": id, "group": group, "task": id, "state": state, "current": id == "W1"});
+    page.deliver(json!({"type": "tasks", "entries": [card("W1", "/a", "working"), card("W2", "/b", "ready")]}))?;
+    page.settle()?;
+
+    page.deliver(json!({"type": "tasks", "entries": [card("W3", "/a", "waiting"), card("W1", "/a", "ready"), card("W4", "/c", "ready")]}))?;
+
+    same(&page.eval("document.visibilityState")?, json!("hidden"), "the test window's page")?;
+    same(&page.eval("document.querySelector('#tasks').getAnimations({ subtree: true }).length")?, json!(0), "the motions left to play")?;
+    same(&page.eval("document.querySelectorAll('#tasks [data-ghost]').length")?, json!(0), "the cards left fading out")
+}
+
 fn tells_the_link_and_the_last_problem_apart(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
 
@@ -999,7 +1014,7 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 55] = [
+const TESTS: [(&str, Test); 56] = [
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
@@ -1034,6 +1049,7 @@ const TESTS: [(&str, Test); 55] = [
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("never says there is no session", never_says_there_is_no_session),
+    ("changes the task list of a hidden window without motion", changes_the_task_list_of_a_hidden_window_without_motion),
     ("tells the link and the last problem apart", tells_the_link_and_the_last_problem_apart),
     ("counts what the session loaded on its cards", counts_what_the_session_loaded_on_its_cards),
     ("opens a capability list and narrows it to what is typed", opens_a_capability_list_and_narrows_it_to_what_is_typed),

@@ -246,10 +246,11 @@
     new MutationObserver(changes => {
       if (!changes.some(c => [...c.addedNodes, ...c.removedNodes].some(n => n instanceof HTMLElement && !n.dataset.ghost))) return;
       for (const card of bar.querySelectorAll('.card')) number(card);
-      const now = read(), calm = still();
+      // A hidden page (a window behind another) draws no frames, so its motions would wait and play once it shows.
+      const now = read(), unseen = document.hidden, calm = still() || unseen;
       for (const [k, was] of at) {
         const e = was.el;
-        if (now.has(k) || (e.isConnected && bar.contains(e))) continue;
+        if (unseen || now.has(k) || (e.isConnected && bar.contains(e))) continue;
         e.dataset.ghost = '1'; e.inert = true;
         Object.assign(e.style, { position: 'absolute', top: `${was.top}px`, left: `${was.left}px`, width: `${was.width}px`, margin: '0', pointerEvents: 'none' });
         bar.append(e);
@@ -257,7 +258,7 @@
       }
       for (const [k, is] of now) {
         const was = at.get(k);
-        if (!was) is.el.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], how);
+        if (!was && !unseen) is.el.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], how);
         else if (!calm && was.top !== is.top) is.el.animate([{ transform: `translateY(${was.top - is.top}px)` }, { transform: 'none' }], { ...how, composite: 'add' });
       }
       const from = grow?.playState === 'running' ? bar.offsetHeight : tall;
