@@ -346,7 +346,6 @@
     const first = (item.text || '').split('\n')[0];
     const peer = make('p', item.failed ? 'peer-line failed' : 'peer-line', item.title + (first ? ` · ${first}` : ''));
     peer.dataset.direction = item.direction || 'received';
-    peer.title = item.text || '';
     // Swift `PeerLine`: a click asks Fleet to bring up the window or tab of the session on the other end.
     peer.role = 'button';
     peer.classList.add('react');
@@ -445,12 +444,6 @@
       block = fold(key, `work ${className}`, make('span', 'chevron'), make('span', 'count'));
       block.dataset.work = key;
       hoverOpens(block);
-      const summary = block.firstElementChild;
-      // Swift's header: held open by a click, it collapses; shut or opened by the hover, a click keeps it open.
-      const name = () => { summary.title = block.classList.contains('opened') && block.dataset.hovered !== 'true' ? 'Collapse' : 'Keep open (hovering the arrow opens it)'; };
-      for (const type of ['click', 'pointerenter']) summary.addEventListener(type, name);
-      block.addEventListener('toggle', name);
-      name();
       sectionNodes.set(key, block);
     }
     const count = block.querySelector('.count');

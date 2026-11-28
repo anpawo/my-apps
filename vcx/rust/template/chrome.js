@@ -409,7 +409,6 @@
       row.dataset.card = title;
       row.dataset.count = '0';
       row.ariaExpanded = 'false';
-      row.title = title === 'RAG' ? "ERRORS lines sent with this session's prompts" : `Browse ${title.toLowerCase()}`;
       const num = make('span', 'num');
       num.append(make('span', '', '0'));
       row.innerHTML = icon(glyph, 'glyph');
@@ -421,7 +420,6 @@
     rows.append(make('hr'), ...SETTINGS_TABS.map(name => {
       const row = button('fold-row', '', () => openSettings(name));
       row.dataset.tab = name;
-      row.title = `${name} settings`;
       row.innerHTML = icon(SETTINGS_GLYPHS[name], 'glyph');
       row.append(make('span', 'name', name.toUpperCase()));
       return row;
@@ -651,15 +649,15 @@
     const meta = state.meta, list = [];
     if (state.update) list.push({ kind: 'update', glide: true, label: 'updating', text: cutWords(state.update.words || ''), fraction: state.update.fraction || 0 });
     if (state.progress) list.push({ kind: 'progress', glide: true, label: cut(state.progress.label || ''), text: state.progress.detail || '', fraction: state.progress.fraction || 0 });
-    list.push({ kind: 'directory', text: directoryLabel(meta), color: COLORS.directory, title: '/dir ' });
-    list.push({ kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta), title: `/model ${provider(meta)} ` });
-    list.push({ kind: 'mode', text: meta.activeMode === 'bypass' ? 'bypass' : 'ask', color: COLORS.mode, title: '/perms ' });
+    list.push({ kind: 'directory', text: directoryLabel(meta), color: COLORS.directory });
+    list.push({ kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta) });
+    list.push({ kind: 'mode', text: meta.activeMode === 'bypass' ? 'bypass' : 'ask', color: COLORS.mode });
     const models = debateModels();
-    if (models) list.push({ kind: 'models', text: `${models.length} models`, color: DEBATE_COLORS.codex, title: "Models in this conversation's debates" });
-    list.push({ kind: 'tokens', text: contextLabel(meta), color: COLORS.tokens, title: '/tokens' });
-    if (showsUsage(meta)) list.push({ kind: 'usage', text: meta.usage || (meta.usageLoading ? 'Loading…' : 'Not reported'), color: usageColor(meta), loading: meta.usageLoading === true, title: '/usage' });
-    list.push({ kind: 'repo', text: repositoryLabel(meta), color: repositoryColor(meta), title: (meta.repositoryChanges || []).join('\n') || '/repo' });
-    if (meta.pullRequest) list.push({ kind: 'pullRequest', text: meta.pullRequest, color: COLORS.pullRequest, title: meta.pullRequestURL || '' });
+    if (models) list.push({ kind: 'models', text: `${models.length} models`, color: DEBATE_COLORS.codex });
+    list.push({ kind: 'tokens', text: contextLabel(meta), color: COLORS.tokens });
+    if (showsUsage(meta)) list.push({ kind: 'usage', text: meta.usage || (meta.usageLoading ? 'Loading…' : 'Not reported'), color: usageColor(meta), loading: meta.usageLoading === true });
+    list.push({ kind: 'repo', text: repositoryLabel(meta), color: repositoryColor(meta) });
+    if (meta.pullRequest) list.push({ kind: 'pullRequest', text: meta.pullRequest, color: COLORS.pullRequest });
     return list;
   }
 
@@ -702,7 +700,6 @@
     const known = shown.chips.get(spec.kind);
     const node = known ? known.node : newChip(spec);
     node.dataset.chip = spec.kind;
-    node.title = spec.title || '';
     if (spec.glide) {
       node.firstElementChild.replaceChildren(make('b', '', spec.label), make('span', 'dim', ' · '), spec.text);
       progress(node.querySelector('.pg'), Math.round(Math.min(1, Math.max(0, spec.fraction)) * 1000) / 10);
@@ -978,7 +975,6 @@
     card.dataset.state = entry.state;
     card.style.setProperty('--full', TASK_COLORS[entry.state]);
     if (entry.current) card.setAttribute('aria-current', 'true');
-    card.title = entry.current ? `This window: ${TASK_STATES[entry.state]}` : `Bring this session to the front: ${TASK_STATES[entry.state]}`;
     card.setAttribute('aria-label', `${entry.task}, ${TASK_STATES[entry.state]}`);
     card.append(make('span', 'name', entry.task));
     return card;
@@ -1059,7 +1055,6 @@
     const id = state.meta.threadID;
     const copy = $('session-id');
     copy.disabled = !id;
-    copy.title = id ? `Copy ${id}` : 'No session yet';
     if (capability.open) drawCapability();
   }
 
@@ -1120,7 +1115,6 @@
     if (title === 'Hooks') {
       for (const detail of item.detail.split('\n\n')) {
         const line = make('div', 'line');
-        line.title = detail;
         line.append(make('span', '', detail.split(' · ')[0]));
         if (detail.split(' · ').includes('disabled')) line.append(make('span', 'off', 'disabled'));
         row.append(line);
@@ -1148,7 +1142,6 @@
     const node = button('round react', '', action);
     node.innerHTML = icon('close');
     node.ariaLabel = label;
-    node.title = label;
     return node;
   }
 
@@ -1338,7 +1331,6 @@
     row.role = 'button';
     row.tabIndex = 0;
     const words = make('span', code ? 'val code' : 'val', value);
-    words.title = value;
     row.append(make('span', 'key', name), words);
     row.addEventListener('click', () => showCommands(command));
     row.addEventListener('keydown', event => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), showCommands(command)));

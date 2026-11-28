@@ -4,7 +4,6 @@
 // the last one. Edits are kept by the block's original text, so a block drawn again comes back edited.
 (() => {
   const EDITED = ' · edited';
-  const EDIT_HINT = 'Edit: copy takes your version, and your next message sends it';
   const ICONS = '<svg class="ready" viewBox="0 0 24 24"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/></svg>'
     + '<svg class="done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
 
@@ -62,7 +61,6 @@
     if (Boolean(block.area) === editing) return;
     figure.classList.toggle('editing', editing);
     block.button.classList.toggle('editing', editing);
-    block.button.title = editing ? 'Done editing' : EDIT_HINT;
     block.button.ariaLabel = editing ? 'Done editing' : 'Edit code';
     const pre = block.code.closest('pre');
     if (!editing) {
@@ -108,7 +106,6 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'edit b b-ghost icon sm';
-      button.title = EDIT_HINT;
       button.ariaLabel = 'Edit code';
       button.innerHTML = ICONS;
       // The text area keeps the focus on a press here, so its blur does not close it before the click toggles it.

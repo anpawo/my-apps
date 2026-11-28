@@ -6,7 +6,6 @@
   // Swift `ImagePreview`: the Copied label stays 1.5 s; `ProseView`: the cell's veil 1.2 s.
   const IMAGE_COPIED_MS = 1500;
   const CELL_COPIED_MS = 1200;
-  const CELL_HINT = '⌘-click copies the cell, ⌘-double-click the row';
   // Swift's Copied badge settles from this scale in its 0.25 s ease-out.
   const COPIED_SCALE = 0.9;
   const COPIED_FADE_MS = 250;
@@ -28,7 +27,6 @@
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 
   const image = document.querySelector('#preview img');
-  image.title = 'Click to copy the image';
   image.setAttribute('role', 'button');
   image.setAttribute('aria-label', 'Copy image');
 
@@ -85,8 +83,4 @@
     window.vcx.post({ type: 'copy', text });
     cellCopied(whole ? row : cell);
   }, true);
-  document.addEventListener('mouseover', event => {
-    const table = event.target.closest?.('.prose table');
-    if (table && !table.title) table.title = CELL_HINT;
-  });
 })();

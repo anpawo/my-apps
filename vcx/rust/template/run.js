@@ -52,7 +52,6 @@
       const play = make('button', 'run');
       play.type = 'button';
       play.innerHTML = PLAY;
-      play.title = 'Run in VCX: the output shows above the composer, a password stays in VCX';
       play.ariaLabel = 'Run command';
       const copy = caption.querySelector('button.copy');
       if (copy) copy.before(play);
@@ -63,7 +62,6 @@
       code.classList.add('run-link');
       code.tabIndex = 0;
       code.role = 'link';
-      code.title = 'Run in VCX: a password stays in VCX';
     }
   }
 
@@ -124,7 +122,6 @@
     });
     const cancel = button('ub outline', 'Cancel', close);
     const stop = button('ub outline', 'Stop', () => post({ type: 'runStop', id: run.id }));
-    stop.title = 'Send a hangup to the command';
     const go = button('ub primary', 'Run', start);
     foot.append(where, field, cancel, stop, go);
     card.append(head, body, foot);
