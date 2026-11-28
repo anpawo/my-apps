@@ -144,6 +144,11 @@ enum SelfCheck {
         _ = t.handle(.backspace)
         for c in "res" { _ = t.handle(.char(c)) }
         expect(t.handle(.char(" ")), .edit(delete: 2, type: "ès", thenKey: true), "⌫ inside a word follows it")
+        for c in "tres" { _ = t.handle(.char(c)) }
+        _ = t.handle(.char(" "))
+        expect(t.handle(.deleteWord), .pass, "⌥⌫ after a fix deletes the word, the fix not taken back")
+        for c in "tres" { _ = t.handle(.char(c)) }
+        expect(t.handle(.char(" ")), .edit(delete: 2, type: "ès", thenKey: true), "and the word typed again is fixed again")
 
         var r = Typist(words)
         _ = r.handle(.focus)

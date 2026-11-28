@@ -85,6 +85,7 @@ final class Tap {
     private static func key(_ event: CGEvent) -> Typist.Key? {
         if !event.flags.isDisjoint(with: [.maskCommand, .maskControl]) { return .focus }
         switch event.getIntegerValueField(.keyboardEventKeycode) {
+        case 51 where event.flags.contains(.maskAlternate): return .deleteWord
         case 51: return .backspace
         case 36, 76: return .char("\r")
         // ← and → alone move the caret a letter: the line can still be followed. With ⇧ or ⌥ they select or jump.
