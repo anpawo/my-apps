@@ -1,5 +1,5 @@
 use crate::assets;
-use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 use std::path::Path;
 
 /// Link targets the page may follow; anything else (`javascript:`, `data:`) is cut.
@@ -15,6 +15,12 @@ const COPY_ICONS: &str = r#"<svg class="ready" viewBox="0 0 24 24"><rect width="
 
 /// The answer lines Marius's replies open and close with, each drawn as its own coloured band.
 const ANSWER_LINES: [(&str, &str, &str); 3] = [("⟶ Next:", "next", "+ Next:"), ("⟶ ", "short", ""), ("✓ Done:", "done", "✓ Done:")];
+/// Addresses written bare in the text, linked as GitHub does; CommonMark links only `<https://…>`.
+const BARE_SCHEMES: [&str; 2] = ["https://", "http://"];
+/// Punctuation that ends the sentence rather than the address it follows.
+const TRAILING_PUNCTUATION: [char; 10] = ['.', ',', ':', ';', '!', '?', '\'', '"', '*', '_'];
+/// Brackets cut off an address's end only when it does not open them itself, as `(see https://a.b/c_(d))`.
+const CLOSING_BRACKETS: [(char, char); 2] = [('(', ')'), ('[', ']')];
 
 /// Agent Markdown as HTML the page can insert as is: raw HTML in the source comes out as text.
 pub fn to_html(markdown: &str) -> String {
@@ -41,7 +47,7 @@ pub fn to_html(markdown: &str) -> String {
         }
     }
     mark_answer_lines(&mut events);
-    let events = number_tables(events);
+    let events = link_bare_urls(number_tables(events));
     let mut output = String::with_capacity(markdown.len() * 3 / 2);
     html::push_html(&mut output, events.into_iter());
     output
@@ -57,6 +63,76 @@ fn mark_answer_lines(events: &mut [Event<'_>]) {
         let rest = format!("{shown}{}", &text[prefix.len()..]);
         events[index] = Event::Text(rest.into());
         events[index - 1] = Event::Html(format!("<p class=\"answer {class}\">").into());
+    }
+}
+
+/// Every bare address outside a link, an image's text and code becomes a link the page opens like the others.
+fn link_bare_urls(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
+    let mut linked = Vec::with_capacity(events.len());
+    // Pulldown splits a text at escapes and entities, which can fall inside an address.
+    let mut text = String::new();
+    let mut inside_link = 0;
+    for event in events {
+        if let (Event::Text(piece), 0) = (&event, inside_link) {
+            text.push_str(piece);
+            continue;
+        }
+        push_linked(&mut linked, std::mem::take(&mut text));
+        match event {
+            Event::Start(Tag::Link { .. } | Tag::Image { .. }) => inside_link += 1,
+            Event::End(TagEnd::Link | TagEnd::Image) => inside_link -= 1,
+            _ => {}
+        }
+        linked.push(event);
+    }
+    push_linked(&mut linked, text);
+    linked
+}
+
+fn push_linked(events: &mut Vec<Event<'_>>, text: String) {
+    let mut rest = text.as_str();
+    while let Some((start, end)) = bare_url(rest) {
+        if start > 0 {
+            events.push(Event::Text(rest[..start].to_owned().into()));
+        }
+        let url = &rest[start..end];
+        events.push(Event::Start(Tag::Link { link_type: LinkType::Autolink, dest_url: url.to_owned().into(), title: "".into(), id: "".into() }));
+        events.push(Event::Text(url.to_owned().into()));
+        events.push(Event::End(TagEnd::Link));
+        rest = &rest[end..];
+    }
+    if !rest.is_empty() {
+        events.push(Event::Text(rest.to_owned().into()));
+    }
+}
+
+/// The byte range of the first address in the text that is not glued to a word before it.
+fn bare_url(text: &str) -> Option<(usize, usize)> {
+    let mut from = 0;
+    while let Some((start, scheme)) = BARE_SCHEMES.iter().filter_map(|scheme| text[from..].find(scheme).map(|at| (from + at, scheme.len()))).min() {
+        let glued = text[..start].chars().next_back().is_some_and(char::is_alphanumeric);
+        let tail = &text[start..];
+        let end = start + address_end(&tail[..tail.find(|letter: char| letter.is_whitespace() || matches!(letter, '<' | '>' | '"' | '`')).unwrap_or(tail.len())]);
+        if !glued && end > start + scheme {
+            return Some((start, end));
+        }
+        from = start + scheme;
+    }
+    None
+}
+
+fn address_end(mut url: &str) -> usize {
+    loop {
+        let before = url.len();
+        url = url.trim_end_matches(TRAILING_PUNCTUATION);
+        if let Some((open, close)) = CLOSING_BRACKETS.iter().find(|(_, close)| url.ends_with(*close))
+            && url.matches(*close).count() > url.matches(*open).count()
+        {
+            url = &url[..url.len() - close.len_utf8()];
+        }
+        if url.len() == before {
+            return url.len();
+        }
     }
 }
 
@@ -307,5 +383,19 @@ mod tests {
         assert!(html.contains("<p class=\"answer done\">✓ Done: shipped.</p>"), "{html}");
         assert!(html.contains("<p class=\"answer next\">+ Next: ship it?</p>"), "{html}");
         assert!(html.contains("<p>Details.</p>"), "{html}");
+    }
+
+    #[test]
+    fn links_every_bare_address_and_leaves_code_and_written_links_alone() {
+        let markdown = "⟶ Next: can you open https://login.tailscale.com/a/gb2e (on your phone), log in?\n\n- see (https://a.b/c_(d)), then http://x.y/z.\n- `https://code.only` [named](https://named.link) <https://angle.link> xhttps://glued.no\n\n✓ Done: https://done.link/a?b=1&c=2";
+
+        let html = to_html(markdown);
+
+        assert!(html.contains("<p class=\"answer next\">+ Next: can you open <a href=\"https://login.tailscale.com/a/gb2e\">https://login.tailscale.com/a/gb2e</a> (on your phone)"), "{html}");
+        assert!(html.contains("see (<a href=\"https://a.b/c_(d)\">https://a.b/c_(d)</a>), then <a href=\"http://x.y/z\">http://x.y/z</a>.</li>"), "{html}");
+        assert!(html.contains("<code>https://code.only</code>"), "{html}");
+        assert!(html.contains("<a href=\"https://named.link\">named</a>") && html.contains("<a href=\"https://angle.link\">https://angle.link</a>"), "{html}");
+        assert!(html.contains("xhttps://glued.no") && !html.contains("href=\"https://glued.no"), "{html}");
+        assert!(html.contains("<p class=\"answer done\">✓ Done: <a href=\"https://done.link/a?b=1&amp;c=2\">https://done.link/a?b=1&amp;c=2</a></p>"), "{html}");
     }
 }
