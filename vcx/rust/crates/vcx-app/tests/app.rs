@@ -989,6 +989,31 @@ fn drops_a_closed_window_from_the_other_task_bars_without_waiting_for_the_tick()
 }
 
 #[test]
+fn turns_the_task_card_to_working_as_a_prompt_is_sent_without_waiting_for_the_tick() {
+    // Under the 2 s task tick, so only the state change itself can have redrawn the card.
+    const REDRAWN_WITHIN: Duration = Duration::from_millis(1200);
+    let Some(mut run) = Run::new("taskstate") else { return };
+    let folder = run.folder("asked");
+    run.start(&["--cwd", folder.to_str().unwrap(), "first turn"]);
+    let state = |report: &Value| windows(report).first().and_then(|window| window["page"]["tasks"][0]["state"].as_str()).map(str::to_owned);
+    let id = run.wait_for(|report| drew_turns(&windows(report)[0], 1) && state(report).as_deref() == Some("ready"))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
+
+    let sent = run.ask(&json!({"send": {"to": id, "from": id, "text": "fixture:hold"}})).unwrap();
+
+    let deadline = Instant::now() + REDRAWN_WITHIN;
+    let mut last = Value::Null;
+    while Instant::now() < deadline {
+        last = run.report().unwrap_or(Value::Null);
+        if state(&last).as_deref() == Some("working") {
+            break;
+        }
+        thread::sleep(POLL);
+    }
+    assert!(sent.get("error").is_none(), "{sent}");
+    assert_eq!(state(&last).as_deref(), Some("working"), "{last:#}");
+}
+
+#[test]
 fn gives_a_page_reloaded_by_a_page_install_its_sessions_list_again() {
     let Some(mut run) = Run::new("taskreload") else { return };
     let page = vcx_config::Homes::under(&run.root).page();
