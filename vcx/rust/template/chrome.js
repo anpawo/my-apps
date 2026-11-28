@@ -376,7 +376,7 @@
     header.append(make('span', 'name', 'SESSIONS'), make('span', 'count'));
     const bar = make('div', 'bar');
     tasks.append(header, bar);
-    cardBar(bar, { onChoose: card => post({ type: 'focus', id: card.dataset.id }) });
+    cardBar(bar, { onChoose: card => post({ type: 'focus', id: card.dataset.id, scroll: tasks.scrollTop }) });
     const layer = make('div', 'pop');
     layer.id = 'popover';
     layer.hidden = true;
@@ -1553,6 +1553,7 @@
     else if (message.type === 'progress') state.progress = message.label ? message : null;
     else if (message.type === 'update') state.update = message.words ? message : null;
     else if (message.type === 'tasks') state.tasks = message.entries || [];
+    else if (message.type === 'tasksScroll') $('tasks').scrollTop = message.top;
     else if (message.type === 'quota') state.quota = message.lines || [];
     else if (message.type === 'settings') state.settings = ordered(message);
     // A typed /settings: the core asks the page to open the sheet (Swift `showingSettings`).
