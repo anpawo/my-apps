@@ -20,7 +20,7 @@
       border-radius: 999px; background: rgb(255 255 255 / 0.72); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
       color: var(--ink); font: 500 13px/18px -apple-system, system-ui, sans-serif; pointer-events: none; }
     #preview .copied svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    /* Effect: file name chip that copies on click (WT-038), its fill in Swift's green veil. */
+    /* Effect: file name chip that copies on click (template 93), its fill in Swift's green veil. */
     .prose :is(td, th, tr) { transition: background-color 250ms ease-out; }
     .prose :is(td, th, tr).copied { background-color: rgb(52 199 89 / 0.18); }
     @media (prefers-reduced-motion: reduce) { .prose :is(td, th, tr) { transition-duration: 100ms; } }
@@ -56,7 +56,7 @@
     imageCopied();
   });
 
-  // ---- Effect: file name chip that copies on click (WT-038): marked copied for `hold` ms, a new click starts it again ----
+  // ---- Effect: file name chip that copies on click (template 93): marked copied for `hold` ms, a new click starts it again ----
   let marked = null;
   let cellTimer;
   function cellCopied(node) {

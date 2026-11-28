@@ -25,7 +25,7 @@
   const PALETTE_OPEN_MS = 250;
   const PALETTE_OPEN_RISE_PX = 70;
   const PICTURES_SHOW_MS = 250;
-  // The address pills' glide, WT-061.
+  // The address pills' glide, template 32.
   const PILL_GLIDE_MS = 300;
   const PROVIDERS = ['claude', 'codex', 'qwen', 'agy'];
   // Their values run as soon as they are chosen; the others go into the composer to be read before Return.

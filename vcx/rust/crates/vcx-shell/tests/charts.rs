@@ -532,7 +532,7 @@ fn shows_the_value_under_the_pointer(page: &Page) -> Result<(), String> {
     let shown = page.read(FRAME, ".vcx-plot")?;
     check(texts(&legend) == ["Close 112.00"], format!("the legend shows the hovered day's value: {legend}"))?;
     let corner = first_box(&legend).ok_or("no legend box")?;
-    check((corner[0] - plot[0]).abs() <= LEGEND_INSET && (corner[1] - plot[1]).abs() <= LEGEND_INSET, format!("the legend sits at the plot's top left (WT-012's legend): legend {corner:?}, plot {plot:?}"))?;
+    check((corner[0] - plot[0]).abs() <= LEGEND_INSET && (corner[1] - plot[1]).abs() <= LEGEND_INSET, format!("the legend sits at the plot's top left (template 42's legend): legend {corner:?}, plot {plot:?}"))?;
     check(items(&shown)[0]["className"].as_str().unwrap_or_default().contains("hover"), "the legend is shown")
 }
 

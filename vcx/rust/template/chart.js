@@ -126,7 +126,7 @@
   }
 
   // One chart per chat stays above the transcript, live; the same chart pinned again comes off (the pin() of the
-  // WT-119 template, the block a frame).
+  // template 1 template, the block a frame).
   function toggle(id) {
     pinned = pinned === id ? null : id;
     const area = strip();
