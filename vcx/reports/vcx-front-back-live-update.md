@@ -102,5 +102,25 @@ Marius asked that each window take an update on its own once its agent has answe
 edits: a page edit waits staged in the template store (the page on screen keeps its own files) and each window loads it
 at the first 2 s tick where its turn is over, no permission waits and it is not the key window, its scroll anchor read
 first and restored once drawn. Observed: the new windowless case `holds_a_page_edit_while_the_agent_works_and_keeps_the_page_on_screen`
-fails without the hold and passes with it; `vcx-app` integration 43 passed (1 ignored), `vcx-shell` unit 79. App binary updates still apply to
+fails without the hold and passes with it; `vcx-shell` unit 79. Correction: the `vcx-app` integration count given here (43 passed) was a run without `VCX_SWIFT_BINARY`, where most cases skip; run with the worker they read 42 passed, 2 failed, the same 2 that fail at HEAD. App binary updates still apply to
 every window at once (rank 3's deferral); per-window app updates need rank 5's two-process handoff.
+
+## Outcome, 28/11/2026 (de9cd05)
+
+Rank 5, as Marius asked: app binary updates now reach each window on its own, once its agent has answered. SIGUSR1
+spawns the new build beside the running one (sharing its single-instance lock) instead of exec'ing it. The old app hands
+over one window at a time when its turn is over, no question or draft is pending, no queued message or close waits on it,
+it is not the key window and it is not hidden with the app. The new app opens it transparent, ignoring clicks, ordered
+right under the old window's number; once drawn, scrolled back and on the same desktops (or after 10 s) it is ordered
+under the old window again and made opaque, and the old window closes. A minimized window arrives minimized. The old
+app quits once it holds no window; the new one then binds `control.sock`, writes `windows.json` and restores anything
+left. Until then the old app forwards `open`, `quit` and requests it cannot answer to the new one, merges both reports,
+and the task bar lists both apps' sessions. If the new build dies, the old app reopens what it handed over.
+
+- Observed: the new windowless case `moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none_is_left`
+  passes and fails when busy windows are allowed to move; the relaunch case now checks a new pid on the same session.
+  With `VCX_SWIFT_BINARY`: `vcx-app` lib 85, integration 42 passed and 2 failed (the same 2 as at HEAD), cutover 4. A
+  second full run beside other builds failed 4 more timing cases, which pass alone.
+- Not observed: the on-screen part (cross-process `orderWindow:relativeTo:`, the alpha reveal, Spaces) runs only with
+  windows, which the tests do not open; it is read from AppKit's documented behaviour, not filmed.
+- Transition: the running app predates this, so the next install of the app part still uses rank 3's deferred exec once.
