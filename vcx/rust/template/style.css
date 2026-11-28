@@ -202,9 +202,9 @@ details > summary::-webkit-details-marker { display: none; }
 .action .output { color: rgb(0 0 0 / 0.6); max-height: 320px; overflow: auto; }
 
 .debate { display: flex; flex-direction: column; gap: 12px; }
-.turn-bubble { --speaker: 0, 0, 0; display: flex; flex-direction: column; gap: 8px; max-width: calc(100% - 60px); padding: 16px; border-radius: 17px; background: rgb(var(--speaker) / 0.07); }
+.turn-bubble { --speaker: 0, 0, 0; display: flex; flex-direction: column; gap: 8px; max-width: calc(100% - 60px); padding: 16px; border-radius: 17px; background: rgba(var(--speaker), 0.07); }
 .turn-bubble.right { align-self: flex-end; }
-.turn-bubble .speaker { align-self: flex-start; padding: 4px 8px; border-radius: 7px; background: rgb(var(--speaker) / 0.14); color: rgb(var(--speaker)); font-size: 11px; font-weight: 600; }
+.turn-bubble .speaker { align-self: flex-start; padding: 4px 8px; border-radius: 7px; background: rgba(var(--speaker), 0.14); color: rgb(var(--speaker)); font-size: 11px; font-weight: 600; }
 .turn-bubble:not([style]) .speaker { color: rgb(0 0 0 / 0.6); }
 .turn-bubble .waiting { display: flex; align-items: center; gap: 8px; margin: 0; color: rgb(0 0 0 / 0.6); }
 /* A small spinner while the round runs, as Swift's ProgressView. */
