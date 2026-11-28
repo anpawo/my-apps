@@ -391,6 +391,25 @@ fn a_real_codex_turn_stopped_mid_command_ends_and_the_next_one_answers() {
     }
 }
 
+#[test]
+#[ignore = "real agent: VCX_REAL_AGENTS=1, spends his quota"]
+fn a_real_claude_prompt_stopped_by_escape_before_any_output_goes_back_into_the_composer() {
+    if !enabled() {
+        return;
+    }
+    let worker = RealWorker::start("claude-escape", &this_build(), "claude", "bypass");
+    let mut held = open(&worker);
+
+    held.lease.perform(&held.peer.client, "send", prompt(PONG)).unwrap();
+    follow(&mut held, TURN_WAIT, "the busy turn", busy);
+    held.lease.perform(&held.peer.client, "stop", json!({"source": "Escape"})).expect("the worker takes the stop");
+    follow(&mut held, STOP_WAIT, "the end of the stopped turn", |state| !busy(state));
+
+    let state = held.replica.state().unwrap();
+    assert!(!state.rows.iter().any(|row| row.kind == "user"), "{}", describe(state));
+    assert_eq!(state.draft, [json!({"type": "text", "text": PONG})], "{}", describe(state));
+}
+
 fn resumes_the_conversation_after_the_worker_was_killed(provider: &str) {
     let mut worker = RealWorker::start(&format!("{provider}-resume"), &this_build(), provider, "bypass");
     let word = format!("kiwi{}", std::process::id());

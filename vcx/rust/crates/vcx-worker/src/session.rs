@@ -32,6 +32,9 @@ const WEBSOCKET_FALLBACK: &str = "Falling back from WebSockets to HTTPS transpor
 const AGENT_ERROR: &str = "Codex reported an error.";
 /// Claude reports a model's window only when a turn ends; remembering it shows the percentage from a new session's first message.
 const CONTEXT_WINDOWS_FILE: &str = "claude-context-windows.json";
+/// A prompt the worker puts back into the draft must outrank the page's own count: the page counts one more after its
+/// send and one per edit it has not saved yet, and it ignores a draft that is not newer than its count.
+const RESTORED_DRAFT_LEAP: i64 = 1_000;
 /// Each provider's last model list, shared by every session, so the model picker shows another provider's models before
 /// switching to it.
 const PROVIDER_MODELS_FILE: &str = "provider-models.json";
@@ -947,7 +950,7 @@ impl Session {
         let Some(content) = self.turn_prompt.as_ref().and_then(|id| self.items.get(id)).and_then(|item| item.get("content")).and_then(Value::as_array).cloned() else { return false };
         self.remove_row(&row);
         let restored = draft::withdrawn(&content, &self.draft);
-        self.set_draft(restored, self.draft_generation);
+        self.set_draft(restored, self.draft_generation + RESTORED_DRAFT_LEAP);
         true
     }
 
@@ -1312,7 +1315,7 @@ impl Session {
             restored.push(json!({"type": "text", "text": "\n"}));
         }
         restored.extend(self.draft.iter().cloned());
-        self.set_draft(restored, self.draft_generation);
+        self.set_draft(restored, self.draft_generation + RESTORED_DRAFT_LEAP);
         self.needs_attention = !self.busy;
         self.notice(&format!("Prompt was not sent: {message}"));
         self.status = if self.busy { "Working…" } else { "Send failed" }.into();
@@ -1923,7 +1926,9 @@ mod tests {
     #[test]
     fn escape_before_any_output_takes_the_prompt_back_into_the_draft_without_a_notice() {
         let mut session = opened();
-        session.begin_send("fix [Image #1]", &["/a.png".into()], None, None, false).unwrap();
+        let sent_generation = 5;
+        session.set_draft(Vec::new(), sent_generation);
+        session.begin_send("fix [Image #1]", &["/a.png".into()], Some(Vec::new()), Some(sent_generation), false).unwrap();
         started(&mut session);
 
         session.begin_stop("Escape");
@@ -1931,6 +1936,7 @@ mod tests {
 
         assert!(kinds(&session).is_empty());
         assert_eq!(session.draft, [json!({"type": "text", "text": "fix "}), json!({"type": "localImage", "path": "/a.png"})]);
+        assert!(session.draft_generation > sent_generation + 1, "the page, one past its send, would ignore generation {}", session.draft_generation);
         assert_eq!((session.status.as_str(), session.needs_attention), ("Ready", false));
     }
 
