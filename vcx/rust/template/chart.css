@@ -13,7 +13,7 @@
 .chart-button:focus-visible { box-shadow: 0 0 0 3px rgb(76 144 240 / .5); }
 .chart-button.pin svg { fill: currentColor; stroke: none; }
 
-/* The pinned chart is the pinned block at the top of a scrolling chat (new template WT-119), scoped to #chart-pin
+/* The pinned chart is the pinned block at the top of a scrolling chat (new template template 1), scoped to #chart-pin
    in the transcript; the frame itself is held to PINNED_MAX_PX, so the block is not cut. */
 #chart-pin { --pin-max: none; }
 /* ---- Effect: pinned block at the top of a scrolling chat. Copy from here ---- */

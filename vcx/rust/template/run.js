@@ -97,7 +97,7 @@
     return run.code === 0 ? 'Done · exit 0' : `Failed · exit ${run.code}`;
   }
 
-  // In the bar dialog (WT-072), as the permission prompt. Built once a run, then changed in place, so output that
+  // In the bar dialog (template 33), as the permission prompt. Built once a run, then changed in place, so output that
   // arrives while he types never takes the field's focus or its text.
   function build() {
     parts?.card.remove();

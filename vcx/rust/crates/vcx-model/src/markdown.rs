@@ -10,7 +10,7 @@ const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 /// A fence longer than three marks exists only to hold nested fences: its content is a Markdown document.
 const PLAIN_FENCE: usize = 3;
 const MARKDOWN_LANGUAGES: [&str; 2] = ["md", "markdown"];
-/// The copy icon, and the check it turns into once copied (the dashboard's button, WT-033).
+/// The copy icon, and the check it turns into once copied (the dashboard's button, template 26).
 const COPY_ICONS: &str = r#"<svg class="ready" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="done" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>"#;
 
 /// The answer lines Marius's replies open and close with, each drawn as its own coloured band.

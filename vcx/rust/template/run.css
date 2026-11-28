@@ -1,5 +1,5 @@
-/* The run panel: the bar dialog (WT-072, its classes in chrome.css) placed above the composer as the permission prompt
-   is. Its output box, its input field (the ring of the text area that grows, WT-035) and a code block's Run button
+/* The run panel: the bar dialog (template 33, its classes in chrome.css) placed above the composer as the permission prompt
+   is. Its output box, its input field (the ring of the text area that grows, template 53) and a code block's Run button
    have no template and are drawn in the dialog's style. */
 #run { position: relative; z-index: auto; top: auto; left: auto; translate: none; width: 100%; margin-bottom: 10px;
   font: 13px/1.45 -apple-system, system-ui, sans-serif; }

@@ -94,7 +94,7 @@ body { display: flex; flex-direction: column; }
 .picture .words { display: flex; flex-direction: column; gap: 4px; }
 .picture .name { font-size: 12px; font-weight: 600; }
 .picture .hint { font-size: 10px; opacity: 0.6; }
-/* A picture's preview is the zoom and blur popup (WT-118), its image on the glass. */
+/* A picture's preview is the zoom and blur popup (template 22), its image on the glass. */
 #preview { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; cursor: zoom-out; }
 #preview[hidden] { display: none; }
 #preview.closing, #preview.closing * { pointer-events: none; }
@@ -222,7 +222,7 @@ details > summary::-webkit-details-marker { display: none; }
 #find { position: fixed; top: 10px; right: 24px; z-index: 10; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: #fff;
   box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 2px 6px rgb(0 0 0 / .22); color: rgb(0 0 0 / .6); font-size: 10px; font-weight: 600; }
 #find[hidden] { display: none; }
-/* The find field is the search field of the filter lists (WT-030), on the window's white. */
+/* The find field is the search field of the filter lists (template 35), on the window's white. */
 /* ---- Effect: search field and filter button with value lists. Copy from here ---- */
 #find .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #find .find { display: flex; align-items: center; width: var(--w, 320px); height: 32px; padding-left: 8px; border-radius: 10px; border: 1px solid #404854;
@@ -310,7 +310,7 @@ footer { padding: 8px var(--side-gap) 20px; }
 }
 
 /* The page's own buttons (find, Back to latest, a question's Cancel, a code block's copy) are the dashboard's
-   button (WT-033), nested under their parts so the composer's and the chrome's own .b keep their look. */
+   button (template 26), nested under their parts so the composer's and the chrome's own .b keep their look. */
 /* :where keeps them as light as a bare .b, so the page's own rules (hidden, positions) still win. */
 :where(#find, #jump, #question, figure.code, #preview) {
   /* ---- Effect: button in the dashboard's variants. Copy from here ---- */
