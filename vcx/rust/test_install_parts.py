@@ -196,10 +196,27 @@ class Parts(unittest.TestCase):
         self.assertFalse(cache.exists())
         self.verify_signature()
 
-    def test_an_app_install_replaces_and_relaunches_only_the_app(self):
+    def test_an_app_install_of_resources_alone_replaces_them_and_restarts_nothing(self):
         before, session = self.state(), self.window()[1]
         runner = self.bundle / 'Contents/Resources/background.py'
+        page = self.bundle / 'Contents/Resources/template/chrome.css'
         replace(runner, runner.read_bytes() + b'\n# stale\n')
+        replace(page, page.read_bytes() + b'\n/* stale */\n')
+
+        result = self.install('app')
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('app: unchanged', result.stdout)
+        self.assertNotIn('updating', result.stdout)
+        self.assertEqual((runner.read_bytes(), page.read_bytes()), ((HERE.parent / 'background.py').read_bytes(), (TEMPLATE / 'chrome.css').read_bytes()))
+        self.assertEqual((self.state(), self.window()[1]), (before, session))
+        self.verify_signature()
+
+    def test_an_app_install_replaces_and_relaunches_only_the_app(self):
+        before, session = self.state(), self.window()[1]
+        # A byte inside the code, not after it: removing the signature would also drop a byte appended at the end.
+        replace(self.frontend, self.frontend.read_bytes().replace(b'Cannot find the installed build', b'Cannot find the installed buile', 1))
+        subprocess.run(['codesign', '--force', '--sign', '-', '--identifier', 'vcx-rust-stale', str(self.frontend)], check=True, capture_output=True)
         cache = self.plant_byte_code()
 
         result = self.install('app')

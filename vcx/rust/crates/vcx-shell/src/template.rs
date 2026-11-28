@@ -28,24 +28,11 @@ const SETTLE: Duration = Duration::from_millis(120);
 const MAX_PICTURE_BYTES: u64 = 64 * 1024 * 1024;
 const IMAGE_HOST: &str = "image";
 
-const BUILT_IN: &[(&str, &[u8])] = &[
-    (MANIFEST, include_bytes!("../../../template/manifest.json")),
-    (ENTRY, include_bytes!("../../../template/index.html")),
-    ("style.css", include_bytes!("../../../template/style.css")),
-    ("app.js", include_bytes!("../../../template/app.js")),
-    ("composer.css", include_bytes!("../../../template/composer.css")),
-    ("composer.js", include_bytes!("../../../template/composer.js")),
-    ("find.js", include_bytes!("../../../template/find.js")),
-    ("define.js", include_bytes!("../../../template/define.js")),
-    ("copy.js", include_bytes!("../../../template/copy.js")),
-    ("questions.js", include_bytes!("../../../template/questions.js")),
-    ("chrome.css", include_bytes!("../../../template/chrome.css")),
-    ("chrome.js", include_bytes!("../../../template/chrome.js")),
-    ("run.css", include_bytes!("../../../template/run.css")),
-    ("run.js", include_bytes!("../../../template/run.js")),
-    ("codeedit.css", include_bytes!("../../../template/codeedit.css")),
-    ("codeedit.js", include_bytes!("../../../template/codeedit.js")),
-];
+/// The template shipped with the build, read at run time and never compiled in: a page edit then leaves the app binary
+/// as it was, and an install restarts no window for it. In the bundle it sits in `Resources/template` beside the
+/// executable's folder; a build run from the repository reads the source folder.
+const BUNDLED: &str = "../Resources/template";
+const SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../template");
 
 #[derive(Debug, PartialEq)]
 pub struct Template {
@@ -63,8 +50,16 @@ pub enum Change {
 
 impl Template {
     pub fn built_in() -> Self {
-        let files = BUILT_IN.iter().chain(chart::BUILT_IN.iter()).map(|(name, bytes)| ((*name).to_owned(), bytes.to_vec())).collect();
-        Self::checked(files).expect("the built-in template is valid")
+        let bundled = std::env::current_exe().ok().and_then(|image| Some(image.parent()?.join(BUNDLED)));
+        bundled.iter().map(PathBuf::as_path).chain([Path::new(SOURCE)]).find_map(|folder| Self::load(folder).ok()).unwrap_or_else(Self::missing)
+    }
+
+    /// A bundle whose page files are gone still opens a window that says so.
+    fn missing() -> Self {
+        let manifest = serde_json::json!({"name": "missing", "contract": CONTRACT_VERSION}).to_string();
+        let page = "<!doctype html><meta charset=\"utf-8\"><p style=\"font: 14px system-ui; margin: 24px\">This build has no page files: install it again.</p>";
+        let files = HashMap::from([(MANIFEST.to_owned(), manifest.into_bytes()), (ENTRY.to_owned(), page.as_bytes().to_vec())]);
+        Self::checked(files).expect("the missing page names this build's contract")
     }
 
     pub fn load(folder: &Path) -> Result<Self, String> {
@@ -246,7 +241,8 @@ mod tests {
             let path = std::env::temp_dir().join(format!("vcx-template-{}-{name}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
-            for (file, bytes) in BUILT_IN {
+            for (file, bytes) in &Template::built_in().files {
+                fs::create_dir_all(path.join(file).parent().unwrap()).unwrap();
                 fs::write(path.join(file), bytes).unwrap();
             }
             Self(path)
@@ -347,7 +343,7 @@ mod tests {
         let reloaded = store.reload();
 
         assert!(reloaded.unwrap_err().contains("not JSON"));
-        assert_eq!(store.respond(Some("template"), "/manifest.json").body().as_ref(), BUILT_IN[0].1);
+        assert_eq!(store.respond(Some("template"), "/manifest.json").body().as_ref(), Template::built_in().files["manifest.json"].as_slice());
     }
 
     #[test]
@@ -363,6 +359,6 @@ mod tests {
 
         assert!(reverted);
         assert!(!again);
-        assert_eq!(store.respond(Some("template"), "/app.js").body().as_ref(), BUILT_IN[3].1);
+        assert_eq!(store.respond(Some("template"), "/app.js").body().as_ref(), Template::built_in().files["app.js"].as_slice());
     }
 }

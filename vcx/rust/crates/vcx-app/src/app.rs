@@ -249,6 +249,8 @@ pub(crate) struct App {
     closes: Vec<Saved>,
     /// The windows an update waits on for their scroll anchor; none while no update is under way.
     anchoring: Option<BTreeSet<u64>>,
+    /// A new build is installed and waits for every window to be out of sight before the app becomes it.
+    update_ready: bool,
 }
 
 pub fn run(options: Options) -> Result<Infallible, String> {
@@ -318,6 +320,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         ending: BTreeMap::new(),
         closes: Vec::new(),
         anchoring: None,
+        update_ready: false,
     };
     event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
@@ -616,7 +619,9 @@ impl App {
                 self.show_update();
                 self.refresh_on_screen();
                 self.follow_desktops();
-                if relaunch::requested() {
+                self.update_ready |= relaunch::requested();
+                if self.update_ready && (self.windowless || relaunch::out_of_sight(self.windows.values().map(|win| &win.window))) {
+                    self.update_ready = false;
                     self.relaunch();
                 }
                 None
@@ -966,7 +971,8 @@ impl App {
     fn show_update(&mut self) {
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()));
-        let message = update::message(update::read(&update::folder(&home), now).as_ref(), now);
+        let build = update::read(&update::folder(&home), now);
+        let message = if build.is_none() && self.update_ready { update::ready() } else { update::message(build.as_ref(), now) };
         if message != self.update_shown {
             for win in self.windows.values() {
                 win.pane.to_page(&message);

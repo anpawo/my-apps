@@ -1,7 +1,11 @@
 //! The app moving to a newly installed build (Swift `replaceFrontend`): `build-rust.sh --install` sends SIGUSR1, and
 //! the app, its windows saved, execs the binary now at its own path. The workers outlive the old image, so the new one
-//! reopens every window from `windows.json` on the same sessions, drafts included (the workers keep them).
+//! reopens every window from `windows.json` on the same sessions, drafts included (the workers keep them). The exec
+//! waits until no window is in sight (`out_of_sight`); installs meanwhile fold into that one exec.
 
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_foundation::{NSDictionary, NSNumber, NSString};
 use std::ffi::{CString, OsStr};
 use std::fs::File;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
@@ -37,6 +41,26 @@ pub fn listen() {
 
 pub fn requested() -> bool {
     ASKED.swap(false, Ordering::SeqCst)
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGSessionCopyCurrentDictionary() -> *mut NSDictionary<NSString, AnyObject>;
+    fn CGMainDisplayID() -> u32;
+    fn CGDisplayIsAsleep(display: u32) -> u32;
+}
+
+/// An exec closes and reopens every window, so it waits until he cannot see one: none open, every one minimized, the
+/// screen locked or the display asleep. A window merely covered by another app is one switch away and does not count.
+pub fn out_of_sight<'a>(mut windows: impl Iterator<Item = &'a tao::window::Window>) -> bool {
+    windows.all(|window| window.is_minimized()) || screen_locked() || unsafe { CGDisplayIsAsleep(CGMainDisplayID()) != 0 }
+}
+
+fn screen_locked() -> bool {
+    // SAFETY: the function follows the Copy rule, so the dictionary it returns, when any, is this call's to release.
+    let Some(session) = (unsafe { Retained::from_raw(CGSessionCopyCurrentDictionary()) }) else { return false };
+    let locked = session.objectForKey(&NSString::from_str("CGSSessionScreenIsLocked"));
+    locked.and_then(|value| value.downcast::<NSNumber>().ok()).is_some_and(|value| value.boolValue())
 }
 
 /// Replaces this image with the build at its own path, handing it `lock`; it returns only when that failed. No window

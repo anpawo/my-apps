@@ -575,9 +575,8 @@
   function apply(message) {
     if (window.composer) composer.receive(message);
     if (message.type === 'full') {
-      rows.clear();
-      data.clear();
-      sectionNodes.clear();
+      // Rows already drawn keep their nodes, so a worker's swap or reconnect does not fade the transcript in again;
+      // order() and arrange() drop the ones the new state no longer holds.
       describe(message.meta);
       for (const row of message.rows) draw(row);
       order(message.rows.map(row => row.id));
