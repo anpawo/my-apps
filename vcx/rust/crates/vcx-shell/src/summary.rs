@@ -25,6 +25,8 @@ pub struct Summary {
     /// A permission the agent asked for waits on his answer.
     pub deciding: bool,
     pub prompt: Option<String>,
+    /// The conversation's first prompt, the task the window was opened for: what names a window its agent left unlabelled.
+    pub first_prompt: Option<String>,
     pub last_prompt_at: Option<f64>,
     pub context: Option<String>,
     pub thread_id: Option<String>,
@@ -74,6 +76,7 @@ pub fn of(state: &SessionState) -> Summary {
         draft_generation: state.draft_generation,
         deciding: waiting,
         prompt: prompt.map(|prompt| clipped(&prompt)),
+        first_prompt: state.rows.iter().find(|row| row.kind == "user").map(|row| clipped(&row.items.iter().filter_map(|id| state.items.get(id)).map(user_text).collect::<Vec<_>>().join("\n"))),
         last_prompt_at: user_items.last().and_then(|item| item.get("sentAt")).and_then(Value::as_f64),
         context: text(meta, "fleetContext").filter(|context| !context.is_empty()),
         thread_id: text(meta, "threadID").filter(|thread| !thread.is_empty()),

@@ -32,7 +32,7 @@ fn session(pid: u32, started_at: u64, window: &Window, now: f64) -> Value {
         "pid": pid, "startedAt": started_at, "sessionId": window.session_id,
         "cwd": if summary.cwd.is_empty() { window.cwd } else { &summary.cwd },
         "state": if window.summary.is_some() { summary.state } else { "fresh" },
-        "preview": preview, "updatedAt": now,
+        "preview": preview, "updatedAt": now, "name": crate::tasks::name(&summary),
     });
     let snapshot = snapshot_path(&summary).map(Value::from);
     let optional = [("prompt", summary.prompt.map(Value::from)), ("lastPromptAt", summary.last_prompt_at.map(Value::from)), ("context", summary.context.map(Value::from)), ("threadId", summary.thread_id.map(Value::from)), ("snapshotPath", snapshot), ("windowId", window.window_number.map(Value::from))];
@@ -101,6 +101,17 @@ mod tests {
         assert_eq!(focused["sessions"].as_array().unwrap().len(), 2);
         assert_eq!((&focused["windowId"], &focused["prompt"], &focused["pid"]), (&json!(7), &json!("build it"), &json!(1)));
         assert_eq!(record(1, 2, &[], None), None);
+    }
+
+    #[test]
+    fn names_each_window_by_its_label_else_by_its_first_prompt_never_a_short_follow_up() {
+        let unlabelled = Summary { first_prompt: Some("dans m, c quoi les fichiers de clôtures par mail ?".into()), ..summary("ready", "base = s3 ?") };
+        let labelled = Summary { context: Some("Student data".into()), ..unlabelled.clone() };
+        let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&unlabelled), window_number: None }, Window { session_id: "B", cwd: "/p", summary: Some(&labelled), window_number: None }];
+
+        let listed = record(1, 2, &windows, None).unwrap();
+
+        assert_eq!((&listed["sessions"][0]["name"], &listed["sessions"][1]["name"]), (&json!("fichiers clôtures mail"), &json!("Student data")));
     }
 
     #[test]

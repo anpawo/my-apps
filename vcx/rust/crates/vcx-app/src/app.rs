@@ -970,14 +970,12 @@ impl App {
         }
     }
 
-    /// Reads every window's task file and gives each page the list that changed for it; a window whose agent wrote
-    /// none keeps its card under the name Fleet and `--sessions` give it, so the bar lists every window Fleet does.
+    /// Reads every window's task file and gives each page the list that changed for it, each window under the one name
+    /// Fleet and `--sessions` give it too.
     fn show_tasks(&mut self) {
         let entries: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
             let summary = win.summary.as_ref()?;
-            let written = summary.task_file.as_ref().and_then(|file| tasks::task(std::path::Path::new(file)));
-            let task = written.unwrap_or_else(|| vcx_cli::fleet::name(summary.context.as_deref(), summary.prompt.as_deref()));
-            Some(tasks::Entry { id: win.session_id.clone(), group: tasks::group(&win.cwd), task, state: summary.state })
+            Some(tasks::Entry { id: win.session_id.clone(), group: tasks::group(&win.cwd), task: tasks::name(summary), state: summary.state })
         }).collect();
         for win in self.windows.values_mut() {
             let message = tasks::message(&entries, &win.session_id);
@@ -1160,7 +1158,7 @@ fn describe(win: &Win, page: Option<Value>) -> Value {
         // A snapshot came from the worker: the switch counts a window taken over only then, and once its draft is carried.
         "attached": win.summary.is_some(), "carried": win.carry.is_none(), "draftGeneration": summary.draft_generation,
         "state": summary.state, "idle": summary.idle, "taskFile": summary.task_file, "progressFile": summary.progress_file, "prompt": summary.prompt, "threadId": summary.thread_id,
-        "name": vcx_cli::fleet::name(summary.context.as_deref(), summary.prompt.as_deref()),
+        "name": crate::tasks::name(&summary),
         "page": page.unwrap_or(Value::Null),
     })
 }

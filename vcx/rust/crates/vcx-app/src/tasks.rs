@@ -26,6 +26,12 @@ pub fn task(path: &Path) -> Option<String> {
     (!line.is_empty()).then(|| line.chars().take(LONGEST_TASK).collect())
 }
 
+/// The window's one name (`vcx_cli::fleet::name`), from its Fleet label, its task goal and its first prompt.
+pub fn name(summary: &vcx_shell::summary::Summary) -> String {
+    let goal = summary.task_file.as_ref().and_then(|file| task(Path::new(file)));
+    vcx_cli::fleet::name(summary.context.as_deref(), goal.as_deref(), summary.first_prompt.as_deref())
+}
+
 /// The project a task is filed under: its folder with links resolved.
 pub fn group(cwd: &str) -> String {
     fs::canonicalize(cwd).map_or_else(|_| cwd.to_owned(), |path| path.to_string_lossy().into_owned())
