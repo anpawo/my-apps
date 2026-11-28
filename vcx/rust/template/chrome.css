@@ -4,9 +4,10 @@
    WT-085, the card bar WT-050, the button
    variants WT-033, the search field WT-030, the copy check WT-020, the blocks WT-080, the drag list WT-040, the status line WT-120, the keyboard
    shortcuts WT-121. */
-/* The side panel (Settings, then the task bar), as wide as its longest task name from 168 to 360 px, then the
-   transcript over the composer. */
-body { display: grid; grid-template-columns: fit-content(360px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+/* The side panel (Settings, then the task bar), then the transcript over the composer. The panel never changes width:
+   256 px holds the widest session name of 602 measured (28/11, "URSSAF/papers: Malt attestation", 248.4 px plus its
+   7 px margin); a longer one ends in an ellipsis. */
+body { --side-width: 256px; display: grid; grid-template-columns: var(--side-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
 /* Only the transcript scrolls: a wheel over the side panel, or past the transcript's end, never bounces the page. */
 html, body { overflow: hidden; overscroll-behavior: none; }
 #transcript { grid-column: 2; grid-row: 1; }
