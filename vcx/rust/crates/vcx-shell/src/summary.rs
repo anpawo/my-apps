@@ -17,6 +17,8 @@ pub struct Summary {
     pub idle: bool,
     /// What a close or quit warns about (Swift `runningWork`): a turn under way, and background tasks still running.
     pub busy: bool,
+    /// The agent exited on purpose (the session closed itself): Swift `status == "Ended"` closes its window.
+    pub ended: bool,
     pub background_tasks: u64,
     /// The composer holds text or a picture not sent yet, as last checkpointed to the worker.
     pub draft: bool,
@@ -71,6 +73,7 @@ pub fn of(state: &SessionState) -> Summary {
         state: fleet_state,
         idle: flag("ready") && !flag("busy") && !flag("changing"),
         busy: flag("busy"),
+        ended: text(meta, "status").as_deref() == Some("Ended"),
         background_tasks: background,
         draft: state.draft.iter().any(|part| part.get("type").and_then(Value::as_str) != Some("text") || part.get("text").and_then(Value::as_str).is_some_and(|text| !text.is_empty())),
         draft_generation: state.draft_generation,
@@ -130,6 +133,17 @@ mod tests {
 
     fn state(value: Value) -> SessionState {
         SessionState::from_snapshot(value.as_object().unwrap())
+    }
+
+    #[test]
+    fn marks_a_session_ended_only_when_its_agent_exited_on_purpose() {
+        let ended = state(json!({"status": "Ended", "rows": []}));
+        let disconnected = state(json!({"status": "Disconnected", "rows": []}));
+
+        let (ended, disconnected) = (of(&ended), of(&disconnected));
+
+        assert!(ended.ended);
+        assert!(!disconnected.ended);
     }
 
     #[test]
