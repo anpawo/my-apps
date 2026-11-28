@@ -100,3 +100,27 @@ fn ends_an_agy_turn_stopped_mid_command_as_interrupted_with_the_command_failed()
     assert!(failed, "the running command closes as failed: {steps:?}");
     assert!(matches!(&inbound.last(), Some(Inbound::Event(Event { kind: Kind::TurnCompleted { status: TurnStatus::Interrupted, .. }, .. }))));
 }
+
+#[test]
+fn keeps_the_turn_open_for_a_prompt_claude_queued_while_it_wrote_the_answer() {
+    let mut stream = ClaudeStream::new(PROJECT, "ask", claude_paths());
+    let text = |words: &str| vec![json!({"type": "text", "text": words})];
+    let line = |value: serde_json::Value| value.as_object().unwrap().clone();
+    let (_, mut effects) = stream.prompt("A", text("why?"), false);
+    effects.extend(stream.prompt("B", text("and then?"), true).1);
+
+    for message in [
+        json!({"type": "command_lifecycle", "command_uuid": "B", "state": "queued"}),
+        json!({"type": "result", "subtype": "success", "user_message_uuids": ["A"], "queued_turn_count": 0}),
+        json!({"type": "command_lifecycle", "command_uuid": "A", "state": "completed"}),
+        json!({"type": "command_lifecycle", "command_uuid": "B", "state": "started"}),
+    ] {
+        effects.extend(stream.receive(&line(message)));
+    }
+    let after_first = steps(&events(std::mem::take(&mut effects)));
+    effects.extend(stream.receive(&line(json!({"type": "result", "subtype": "success", "user_message_uuids": ["B"], "queued_turn_count": 0}))));
+    let after_second = steps(&events(effects));
+
+    assert!(!after_first.iter().any(|step| step.starts_with("turn Completed")), "{after_first:?}");
+    assert_eq!(after_second, ["turn Completed"]);
+}

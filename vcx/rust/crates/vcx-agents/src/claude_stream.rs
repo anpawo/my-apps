@@ -6,7 +6,7 @@ use crate::Object;
 use crate::directory::shell_directory;
 use crate::shape::{Effect, int, new_id, now, number, obj, object, pretty, suffix, text};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// A tool result is kept to its last 16 KB, as the Swift adapter keeps it.
@@ -67,6 +67,8 @@ pub struct ClaudeStream {
     pub stopped: bool,
     pub sending_now: bool,
     pub pending_users: Vec<String>,
+    /// Prompts Claude holds in its queue (`command_lifecycle` "queued"), by the id Claude was sent, not yet taken into a turn.
+    queued_users: HashSet<String>,
     pub resent: HashMap<String, String>,
     pub steered: HashMap<String, Object>,
     pub metadata: Option<Object>,
@@ -94,6 +96,7 @@ impl ClaudeStream {
             stopped: false,
             sending_now: false,
             pending_users: Vec::new(),
+            queued_users: HashSet::new(),
             resent: HashMap::new(),
             steered: HashMap::new(),
             metadata: None,
@@ -125,6 +128,7 @@ impl ClaudeStream {
         self.tools.clear();
         self.blocks.clear();
         self.pending_users.clear();
+        self.queued_users.clear();
         self.steered.clear();
         self.turn.clone()
     }
@@ -173,6 +177,7 @@ impl ClaudeStream {
     /// The process was killed by a watch: what it held is gone.
     pub fn forget_process(&mut self) {
         self.pending_users.clear();
+        self.queued_users.clear();
         self.tools.clear();
         self.controls.clear();
     }
@@ -217,8 +222,14 @@ impl ClaudeStream {
             // "queued" while a prompt waits for the running turn, "started" once the turn has taken it in.
             "command_lifecycle" => {
                 if let Some(id) = text(message, "command_uuid") {
+                    let queued = text(message, "state") == Some("queued");
+                    if queued {
+                        self.queued_users.insert(id.to_owned());
+                    } else {
+                        self.queued_users.remove(id);
+                    }
                     let id = self.resent.get(id).map_or(id, String::as_str);
-                    out.push(self.event("vcx/userQueue", object(json!({"id": id, "queued": text(message, "state") == Some("queued")}))));
+                    out.push(self.event("vcx/userQueue", object(json!({"id": id, "queued": queued}))));
                 }
             }
             "control_request" => self.control_request(message, &mut out),
@@ -493,8 +504,12 @@ impl ClaudeStream {
             return;
         }
         let failed = self.rate_limited || is_error;
-        if queued == Some(0) || self.stopped || failed {
+        if self.stopped || failed {
             self.pending_users.clear();
+        } else if queued == Some(0) {
+            // A prompt queued while the answer was written still reads queued_turn_count 0 (claude 2.1.x): it runs next.
+            let waiting = &self.queued_users;
+            self.pending_users.retain(|id| waiting.contains(id));
         }
         if !self.pending_users.is_empty() || queued.unwrap_or(0) > 0 {
             return;
