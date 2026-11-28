@@ -237,16 +237,36 @@ impl Settings {
         true
     }
 
-    /// The accounts to try for `provider` (`auto` for the default order), as the Swift app orders them: the
-    /// provider first, then the others; Qwen and agy are one built-in account each.
-    pub fn candidates(&self, provider: &str) -> Vec<Account> {
+    /// His fallback order, as account ids (`fallbackOrder`); none until he reorders them in Settings.
+    pub fn fallback_order(&self) -> Vec<String> {
+        let Some(ids) = self.get("fallbackOrder").and_then(Json::as_array) else { return Vec::new() };
+        ids.iter().filter_map(Json::as_str).map(str::to_owned).collect()
+    }
+
+    pub fn set_fallback_order(&mut self, ids: &[String]) {
+        self.set("fallbackOrder", Json::Array(ids.iter().map(|id| Json::from(id.as_str())).collect()));
+    }
+
+    /// Every account, disabled ones and the built-in Qwen and agy included, in his fallback order; one the order
+    /// does not name comes after those it names, in the Swift app's order (`PROVIDERS`, then the file's).
+    pub fn ordered(&self) -> Vec<Account> {
         let accounts = self.accounts();
-        let first = if PROVIDERS.contains(&provider) { Some(provider) } else { None };
-        first.into_iter().chain(PROVIDERS.into_iter().filter(|name| Some(*name) != first)).flat_map(|name| match name {
+        let mut all: Vec<Account> = PROVIDERS.into_iter().flat_map(|name| match name {
             "qwen" => vec![Account::new("qwen", "Qwen", "qwen")],
             "agy" => vec![Account::new("agy", "Antigravity", "agy")],
-            _ => accounts.iter().filter(|account| account.provider == name && account.enabled).cloned().collect(),
-        }).collect()
+            _ => accounts.iter().filter(|account| account.provider == name).cloned().collect(),
+        }).collect();
+        let order = self.fallback_order();
+        all.sort_by_key(|account| order.iter().position(|id| *id == account.id).unwrap_or(order.len()));
+        all
+    }
+
+    /// The enabled accounts to try for `provider` (`auto` for his order alone): the provider's own first, then the
+    /// others, each in his fallback order.
+    pub fn candidates(&self, provider: &str) -> Vec<Account> {
+        let (mut first, others): (Vec<Account>, Vec<Account>) = self.ordered().into_iter().filter(|account| account.enabled).partition(|account| account.provider == provider);
+        first.extend(others);
+        first
     }
 
     /// What the Settings sheet draws, as one page message: an account still limited at `now` carries the time it
@@ -256,12 +276,17 @@ impl Settings {
             let after = self.limit(&account.id).filter(|reset| *reset > now);
             serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider, "enabled": account.enabled, "home": account.home, "availableAfter": after})
         }).collect();
+        let order: Vec<serde_json::Value> = self.ordered().into_iter().map(|account| {
+            let after = self.limit(&account.id).filter(|reset| *reset > now);
+            serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider, "enabled": account.enabled, "availableAfter": after})
+        }).collect();
         let qwen = self.qwen();
         serde_json::json!({
             "type": "settings",
             "provider": self.default_provider(),
             "mode": self.mode(),
             "accounts": accounts,
+            "fallbackOrder": order,
             "qwen": {"host": qwen.host(), "url": qwen.url, "proxy": qwen.proxy, "model": qwen.model, "wake": qwen.wake},
         })
     }
@@ -397,6 +422,20 @@ mod tests {
 
         assert_eq!(ids(settings.candidates("auto")), ["claude-default", "codex-default", "qwen", "agy"]);
         assert_eq!(ids(settings.candidates("qwen")), ["qwen", "claude-default", "codex-default", "agy"]);
+    }
+
+    #[test]
+    fn follows_his_fallback_order_and_keeps_the_accounts_it_does_not_name_after_it() {
+        let mut settings = Settings::default();
+        settings.add_account(&Account { id: "c2".into(), name: "Second".into(), provider: "claude".into(), home: Some("/p".into()), enabled: false });
+        settings.set_fallback_order(&["agy".into(), "c2".into(), "codex-default".into()]);
+
+        let ids = |accounts: Vec<Account>| accounts.into_iter().map(|account| account.id).collect::<Vec<_>>();
+
+        assert_eq!(ids(settings.ordered()), ["agy", "c2", "codex-default", "claude-default", "qwen"]);
+        assert_eq!(ids(settings.candidates("auto")), ["agy", "codex-default", "claude-default", "qwen"]);
+        assert_eq!(ids(settings.candidates("claude")), ["claude-default", "agy", "codex-default", "qwen"]);
+        assert_eq!(settings.page(0.0)["fallbackOrder"][1], serde_json::json!({"id": "c2", "name": "Second", "provider": "claude", "enabled": false, "availableAfter": null}));
     }
 
     #[test]

@@ -255,3 +255,16 @@ fn saves_qwen_settings_and_imports_a_profile() {
     assert_eq!(imported.map(|account| (account["provider"].clone(), account["name"].clone())), Some((json!("codex"), json!("codex-profile"))));
     assert_eq!(menu, "/qwen ");
 }
+
+#[test]
+fn saves_the_fallback_order_and_refuses_one_naming_an_unknown_account() {
+    let worker = codex("command-fallback", json!({}));
+    let mut held = held(&worker);
+
+    command(&mut held, "/fallback qwen codex-default agy claude-default");
+    command(&mut held, "/fallback qwen nobody");
+    held.follow(noticed("Use /fallback <account id>… with each account once."));
+
+    let settings: Value = serde_json::from_str(&std::fs::read_to_string(worker.directory.join("config/settings.json")).unwrap()).unwrap();
+    assert_eq!(settings["fallbackOrder"], json!(["qwen", "codex-default", "agy", "claude-default"]));
+}

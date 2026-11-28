@@ -2,7 +2,7 @@
    (~/self/templates/web), copied between its effect markers, then scoped to its element and given light colours
    where the template is dark: the status pill WT-037, the progress bar WT-104, the bar dialog WT-072, the table
    WT-085, the card bar WT-050, the button
-   variants WT-033, the search field WT-030, the copy check WT-020, the tabs WT-105, the name and value blocks WT-055, the status line WT-120, the keyboard
+   variants WT-033, the search field WT-030, the copy check WT-020, the blocks WT-080, the drag list WT-040, the status line WT-120, the keyboard
    shortcuts WT-121. */
 /* The side panel (Settings, then the task bar), as wide as its longest task name from 168 to 360 px, then the
    transcript over the composer. */
@@ -338,87 +338,110 @@ footer { grid-column: 2; grid-row: 2; }
 #capability .beside.on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #capability { animation: capability-fade 100ms cubic-bezier(.32, .72, 0, 1); } #capability .beside { transition-duration: 100ms; } }
 
-/* The Settings sheet (Swift `SettingsPopup`, 480 by 520): opaque over a veil, its title and round close, the tabs, a divider. */
+/* The Settings sheet (Swift `SettingsPopup`): opaque over a veil, its title and round close, then the side bar of
+   panels beside the panel it picked. */
 #settings-veil { position: fixed; inset: 0; z-index: 59; background: rgb(0 0 0 / .25); animation: veil-in 200ms ease-out; }
 #settings-veil[hidden] { display: none; }
 @keyframes veil-in { from { opacity: 0; } }
-#settings { --width: 480px; z-index: 60; height: min(520px, calc(100dvh - 2rem)); gap: 0; padding: 0; background: rgb(250 250 250); color: rgb(0 0 0 / .92);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 18px 40px rgb(0 0 0 / .18); font: 13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
-#settings .bar { flex: none; grid-template-columns: 1fr auto; align-items: center; min-height: 0; margin: 0; padding: 20px 20px 12px; border: 0; border-radius: 14px 14px 0 0; background: none; }
+#settings { --width: 680px; z-index: 60; height: min(540px, calc(100dvh - 2rem)); gap: 0; padding: 0; overflow: hidden; background: rgb(248 248 249); color: rgb(0 0 0 / .88);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 18px 40px rgb(0 0 0 / .18); font: 13px/1.45 Inter, -apple-system, system-ui, sans-serif; }
+#settings .bar { flex: none; grid-template-columns: 1fr auto; align-items: center; min-height: 0; margin: 0; padding: 12px 14px 12px 20px;
+  border-bottom: 1px solid rgb(0 0 0 / .08); border-radius: 14px 14px 0 0; background: none; }
 #settings .bar > div { justify-self: start; max-width: none; padding: 0; border: 0; background: none; }
-#settings .bar p { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: 0; }
-#settings .body { position: relative; display: block; margin: 0; padding: 20px; border-top: 1px solid rgb(0 0 0 / .1); }
-/* ---- Effect: tabs. Copy from here ---- */
-#settings {
-  --foreground: oklch(0.985 0 0); --muted: oklch(0.269 0 0); --muted-foreground: oklch(0.708 0 0); --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0); --radius: 0.625rem;
-  .tb-list { display: inline-flex; align-items: center; height: 36px; padding: 3px; border-radius: var(--radius); background: var(--muted); color: var(--muted-foreground); }
-  .tb-trigger { flex: 1; display: inline-flex; align-items: center; justify-content: center; height: calc(100% - 1px); padding: 4px 8px;
-    border: 1px solid transparent; border-radius: calc(var(--radius) - 2px); color: var(--muted-foreground); font-weight: 500; white-space: nowrap;
-    transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s; }
-  .tb-trigger:is(:hover, .hover) { color: var(--foreground); }
-  .tb-trigger.on { border-color: var(--input); background: color-mix(in oklab, var(--input) 30%, transparent); color: var(--foreground);
-    box-shadow: 0 1px 3px rgb(0 0 0 / .1), 0 1px 2px -1px rgb(0 0 0 / .1); }
-  .tb-panel:not(.on) { display: none; }
-  .tb-panel.on { animation: tb-in var(--dur, 200ms) ease-out; }
-  @media (prefers-reduced-motion: reduce) { .tb-panel.on { animation: none; } }
-}
-/* A keyframes rule cannot nest. */
-@keyframes tb-in { from { opacity: 0; translate: 0 4px; } }
+#settings .bar p { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; letter-spacing: -.01em; }
+#settings .body { display: grid; grid-template-columns: 176px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-content: stretch; gap: 0; min-height: 0; margin: 0; padding: 0; overflow: hidden; }
+
+/* ---- Effect: side bar of count cards with a sliding glass selector (WT-050). Copy from here ---- */
+/* The bar's outline is drawn by ::before so that it can open on the right where the chosen card's glass runs into
+   it; light here, where the template is dark: the glass is the panel's white, so the chosen card opens into it. */
+@property --cut-a { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --cut-b { syntax: "<length>"; inherits: true; initial-value: 0px; }
+#settings .side { --edge: rgb(0 0 0 / .1); --reach: 12px; position: relative; display: flex; flex-direction: column; gap: 14px; padding: 12px; }
+#settings .side::before { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 1px; background: var(--edge); pointer-events: none;
+  mask: linear-gradient(#000 var(--cut-a), transparent 0 var(--cut-b), #000 0); }
+#settings .bar-group { display: flex; flex-direction: column; gap: 2px; }
+#settings .bar-head { margin: 0; padding: 4px 10px; font-size: 10.5px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgb(0 0 0 / .42); }
+#settings .card { position: relative; isolation: isolate; display: flex; align-items: center; gap: 9px; padding: 7px 10px; border: 0; border-radius: 8px;
+  background: transparent; color: rgb(0 0 0 / .62); font: 500 13px/18px Inter, -apple-system, system-ui, sans-serif; text-align: left; cursor: pointer; outline: none;
+  transition: background-color 100ms ease-out, color 100ms ease-out, transform 150ms cubic-bezier(.16, 1, .3, 1); }
+#settings .card:not([aria-current]):hover { background: rgb(0 0 0 / .045); color: rgb(0 0 0 / .85); }
+#settings .card[aria-current] { color: #1c2127; }
+#settings .card:focus-visible { box-shadow: 0 0 0 2px #4c90f0; }
+#settings .card:active { transform: scale(.97); }
+#settings .card .glyph { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#settings .card .name { flex: 1; white-space: nowrap; }
+#settings .card-glass { --tint: #fff; position: absolute; z-index: -2; top: -3px; bottom: -3px; left: calc(-1 * var(--reach)); right: calc(-1px - var(--reach));
+  pointer-events: none; visibility: hidden;
+  background: linear-gradient(var(--edge) 0 0) top left / calc(100% - 13px) 1px no-repeat,
+              linear-gradient(var(--edge) 0 0) bottom left / calc(100% - 13px) 1px no-repeat,
+              linear-gradient(var(--tint) 0 0) 0 1px / 100% calc(100% - 2px) no-repeat; }
+#settings .card-glass::before, #settings .card-glass::after { content: ""; position: absolute; right: 0; width: 13px; height: 13px;
+  --ring: transparent 11.75px, var(--edge) 12.25px 12.75px, var(--tint) 13.25px; }
+#settings .card-glass::before { bottom: calc(100% - 1px); background: radial-gradient(circle at 0 0, var(--ring)); }
+#settings .card-glass::after { top: calc(100% - 1px); background: radial-gradient(circle at 0 100%, var(--ring)); }
+#settings .card[aria-current] .card-glass { visibility: visible; }
+@media (prefers-reduced-motion: reduce) { #settings .card { transition: none; } #settings .card:active { transform: none; } }
 /* ---- End of effect ---- */
-/* As the native segmented picker: a grey track, the chosen segment white and raised. */
-#settings { --foreground: rgb(0 0 0 / .85); --muted: rgb(0 0 0 / .06); --muted-foreground: rgb(0 0 0 / .85); --input: transparent; --radius: 8px; }
-#settings .tb-list { flex: none; display: flex; height: 28px; margin: 0 20px 12px; padding: 2px; }
-#settings .tb-trigger { padding: 0 8px; background: none; font: 13px -apple-system, system-ui, sans-serif; cursor: pointer; }
-#settings .tb-trigger.on { background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .2), 0 0 0 .5px rgb(0 0 0 / .06); }
-/* Swift `.id(tab).transition(.opacity)`: the tab that leaves fades out over the one that comes in, 250 ms. */
-#settings .tb-panel:not(.on) { display: flex; position: absolute; inset: 20px 20px auto; max-height: calc(100% - 40px); overflow: hidden;
-  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 250ms ease-out, visibility 0s 250ms; }
-#settings .tb-panel.on { animation: none; opacity: 1; transition: opacity 250ms ease-out; }
-@media (prefers-reduced-motion: reduce) { #settings .tb-panel:is(.on, :not(.on)) { transition: none; } }
-/* ---- Effect: name and value blocks. Copy from here ---- */
-/* Its `.pill` is `.val` here: `.pill` is the status pill's. */
-#settings {
-  .tb-panel dl { display: grid; gap: 8px; margin: 0; }
-  .fact { display: flex; min-width: 0; align-items: center; gap: 12px; padding: 6px 12px; line-height: 24px; white-space: nowrap;
-    border: 1px solid #c5cbd3; border-radius: 8px; background: rgb(255 255 255 / .6); font-size: 14px; }
-  .fact dt { flex: none; }
-  .fact dd { display: flex; min-width: 0; margin: 0 0 0 auto; }
-  .val { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 2px 10px; border-radius: 999px; line-height: 20px;
-    background-color: rgb(28 33 39 / .08); color: #1c2127; font-variant-numeric: tabular-nums;
-    transition: background-color var(--dur, 300ms) ease-out; }
-  .val.f-green { background-color: oklch(from #c6efce l calc(c * 1.7) h); }
-  .val.f-orange { background-color: oklch(from #f4b084 l calc(c * 1.5) h); }
-  .val.f-red { background-color: oklch(from color-mix(in srgb, #ffc7ce, #f87171 40%) l calc(c * 1.3) h); }
-  .val.f-blue { background-color: oklch(from #bdd7ee l calc(c * 1.7) h); }
-  .val > span { display: inline-block; transition: opacity 120ms ease-out; }
-  .fact.described { flex-wrap: wrap; align-items: flex-start; padding: 10px 12px; white-space: normal; }
-  .fact.described .about { display: block; flex: 1 0 100%; margin: 0; color: rgb(28 33 39 / .6); font-size: 12px; line-height: 1.45; }
-  @media (prefers-reduced-motion: reduce) { .val { transition-duration: 100ms; } }
-}
+
+/* Swift `.id(tab).transition(.opacity)`: the panel that leaves fades out quickly, the one that comes in fades and rises
+   in after it, so their words barely overlap. */
+#settings .panels { position: relative; min-height: 0; background: #fff; }
+#settings .panel { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 20px; overflow-y: auto;
+  opacity: 0; visibility: hidden; translate: 0 4px; pointer-events: none; transition: opacity 120ms ease-out, translate 120ms ease-out, visibility 0s 120ms; }
+#settings .panel.on { opacity: 1; visibility: visible; translate: none; pointer-events: auto; transition: opacity 220ms ease-out 80ms, translate 220ms ease-out 80ms; }
+@media (prefers-reduced-motion: reduce) { #settings .panel { translate: none; transition: opacity 100ms ease-out, visibility 0s 100ms; } #settings .panel.on { transition: opacity 100ms ease-out; } }
+
+/* ---- Effect: text always sits in a block (WT-080). Copy from here ---- */
+/* No text on nothing: every part of a panel is a block, a hairline and a faint fill, radius 12, its name on a grey
+   band over what it holds; light here. */
+#settings .part { flex: none; overflow: hidden; border: 1px solid rgb(0 0 0 / .1); border-radius: 12px; background: rgb(0 0 0 / .012); }
+#settings .band { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; padding: 6px 12px;
+  border-bottom: 1px solid rgb(0 0 0 / .08); background: rgb(0 0 0 / .035); font-size: 12px; font-weight: 500; }
+#settings .band .band-side { flex: none; color: var(--accent); font-size: 11.5px; }
+#settings .part-body { display: flex; flex-direction: column; padding: 0 12px; }
 /* ---- End of effect ---- */
-/* Swift's plain rows: the name grey on the left, the value on the right, a tint under the pointer reaching 6 pt past them. */
-#settings .tb-panel { flex-direction: column; gap: 6px; }
-#settings .tb-panel.on { display: flex; }
-#settings .fact { --outset: 6px; align-items: flex-start; gap: 8px; padding: 8px 0; border: 0; border-radius: 8px; background: none; font-size: 12px; line-height: 16px; white-space: normal; }
-#settings .fact dt { color: rgb(0 0 0 / .55); }
-#settings .fact dd { flex: 1; justify-content: flex-end; }
-#settings .val { padding: 0; border-radius: 0; background: none; color: inherit; line-height: inherit; text-align: right; overflow-wrap: anywhere; transition: none; }
-#settings .val > span { display: inline; }
-#settings div[role=button].fact { cursor: pointer; }
-#settings div[role=button].fact:focus-visible { outline: 2px solid #4c90f0; outline-offset: 1px; }
-#settings .none, #settings .intro { margin: 0; color: rgb(0 0 0 / .6); font-size: 11px; }
-/* Swift's background task cards: white, a fine border, the title, its state in the accent on the right, the detail under them. */
-#settings .fact.described { row-gap: 4px; padding: 12px; border: 1px solid rgb(0 0 0 / .12); border-radius: 10px; background: #fff; }
-#settings .fact.described dt { color: inherit; font-weight: 500; }
-#settings .fact.described .val { color: var(--accent); font-size: 11px; }
-#settings .fact.described .about { font-size: 11px; line-height: 1.45; }
+#settings .about, #settings .none { margin: 10px 0; color: rgb(0 0 0 / .6); font-size: 12px; line-height: 1.5; }
+
+/* Swift's setting rows: the name grey on the left, the value on the right, a tint under the pointer. */
+#settings .fact { display: flex; align-items: baseline; gap: 16px; margin: 0 -12px; padding: 8px 12px; border-top: 1px solid rgb(0 0 0 / .06);
+  cursor: pointer; outline: none; transition: background-color 120ms ease-out; }
+#settings .fact:first-child { border-top: 0; }
+#settings .fact:hover { background: rgb(0 0 0 / .035); }
+#settings .fact:active { background: rgb(0 0 0 / .06); }
+#settings .fact:focus-visible { box-shadow: inset 0 0 0 2px #4c90f0; }
+#settings .fact .key { flex: none; color: rgb(0 0 0 / .55); }
+#settings .fact .val { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+#settings .fact .val.code { font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
+
+/* ---- Effect: priority list reordered by drag (WT-040). Copy from here ---- */
+/* Each place's number in a block of its own, then the item in a block with a grip at both ends. A drag lifts the
+   item with a shadow and moves it up or down, the others sliding out of its way; let go, it glides into its place.
+   The numbers stay: they are the places. Light here, where the template is dark. */
+#settings .rank { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; }
+#settings .rank .place { display: flex; align-items: center; gap: 8px; }
+#settings .rank .num { display: grid; place-items: center; align-self: stretch; flex: none; width: 32px; border: 1px solid rgb(0 0 0 / .1); border-radius: 8px;
+  background: rgb(0 0 0 / .03); color: rgb(0 0 0 / .6); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+#settings .rank .item { position: relative; display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; padding: 7px 8px; border: 1px solid rgb(0 0 0 / .1);
+  border-radius: 8px; background: #fff; white-space: nowrap; cursor: grab; -webkit-user-select: none; user-select: none; touch-action: none;
+  transition: background-color 150ms cubic-bezier(.4, 0, .2, 1), box-shadow 150ms cubic-bezier(.4, 0, .2, 1); }
+#settings .rank .item:hover { background: rgb(250 250 251); }
+#settings .rank .item.held { z-index: 10; cursor: grabbing; background: #fff; box-shadow: 0 10px 15px -3px rgb(0 0 0 / .12), 0 4px 6px -4px rgb(0 0 0 / .1); }
+#settings .rank .item b { font-weight: 500; }
+#settings .rank .item .grip { width: 14px; height: 14px; flex: none; fill: rgb(0 0 0 / .28); }
+#settings .rank .item .grip:last-child { margin-left: auto; }
+/* ---- End of effect ---- */
+#settings .rank .item .kind { color: rgb(0 0 0 / .45); font-size: 12px; }
+#settings .rank .item .state { margin-left: auto; padding: 0 8px; border-radius: 999px; background: rgb(0 0 0 / .06); color: rgb(0 0 0 / .6); font-size: 11px; line-height: 18px; }
+#settings .rank .item .state + .grip { margin-left: 0; }
+#settings .rank .item.off :is(b, .kind) { opacity: .5; }
+
 /* ---- Effect: keyboard shortcuts (WT-121). Copy from here ---- */
-#settings .key { display: flex; align-items: center; gap: 16px; padding: 6px 0; font-size: 12px; }
-#settings .key .caps { display: flex; gap: 3px; }
-#settings .key .action { margin-left: auto; color: rgb(0 0 0 / .55); text-align: right; }
-#settings kbd { display: inline-grid; place-items: center; min-width: 15px; height: 15px; padding: 0 3px; border: .5px solid rgb(0 0 0 / .2); border-radius: 4px;
-  background: rgb(0 0 0 / .04); font: 500 9px -apple-system, system-ui, sans-serif; }
+#settings .shortcut { display: flex; align-items: center; gap: 16px; padding: 7px 0; border-top: 1px solid rgb(0 0 0 / .06); font-size: 12px; }
+#settings .shortcut:first-child { border-top: 0; }
+#settings .shortcut .caps { display: flex; flex: none; gap: 3px; }
+#settings .shortcut .action { margin-left: auto; color: rgb(0 0 0 / .6); text-align: right; }
+#settings kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: .5px solid rgb(0 0 0 / .2); border-radius: 4px;
+  background: rgb(0 0 0 / .04); font: 500 10px -apple-system, system-ui, sans-serif; }
 /* ---- End of effect ---- */
 
 /* The sign-in panel (Swift `loginStatus`), above the composer like the permission prompt. */
