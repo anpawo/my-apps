@@ -249,6 +249,7 @@ impl SessionBackend {
                 self.switch_thread(Some(argument), true).await;
                 Ok(None)
             }
+            "/fallback" => self.order_fallbacks(argument).map(|()| None),
             "/fork" => self.fork().await.map(|()| None),
             "/reconnect" => {
                 self.idle()?;
@@ -550,6 +551,20 @@ impl SessionBackend {
         })?;
         self.session.borrow_mut().notice("Profile added. Select it with /account.");
         Ok(())
+    }
+
+    /// `/fallback <account id>…`: the order a usage limit hands the turn on in (the Settings sheet's Fallback panel
+    /// sends it on each drop); every id must be one of his accounts, each once.
+    fn order_fallbacks(&self, argument: &str) -> Result<(), String> {
+        let ids: Vec<String> = argument.split_whitespace().map(str::to_owned).collect();
+        SettingsFile::new(&self.config.settings).update(|settings| {
+            let known: HashSet<String> = settings.ordered().into_iter().map(|account| account.id).collect();
+            let unique: HashSet<&String> = ids.iter().collect();
+            if !ids.is_empty() && unique.len() == ids.len() && ids.iter().all(|id| known.contains(id)) {
+                settings.set_fallback_order(&ids);
+            }
+        })
+        .and_then(|settings| if settings.fallback_order() == ids { Ok(()) } else { Err("Use /fallback <account id>… with each account once.".into()) })
     }
 
     /// `/qwen url|proxy|model|host <value>` changes his Qwen settings; a running Qwen reconnects to them.

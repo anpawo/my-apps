@@ -64,13 +64,19 @@
     user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
     activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    order: '<path d="m3 16 4 4 4-4M7 20V4M21 8l-4-4-4 4M17 4v16"/>',
+    grip: '<circle cx="9" cy="5" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="9" cy="19" r="1.6"/><circle cx="15" cy="5" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="15" cy="19" r="1.6"/>',
     keyboard: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/>',
     brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>',
   };
   // An ERRORS line starts with its date, then a colon or a dash (Swift `capabilityItems`).
   const RULE_DATE = /^[0-9/, -]+?(: | \u2014 )/;
-  const SETTINGS_TABS = ['Session', 'Accounts', 'Qwen', 'Background', 'Keys'];
-  const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Qwen: 'cpu', Background: 'activity', Keys: 'keyboard' };
+  // The Settings sheet's panels, under the side bar's group titles.
+  const SETTINGS_GROUPS = [['This window', ['Session']], ['Agents', ['Accounts', 'Fallback', 'Qwen']], ['VCX', ['Background', 'Keys']]];
+  const SETTINGS_TABS = SETTINGS_GROUPS.flatMap(([, names]) => names);
+  const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Fallback: 'order', Qwen: 'cpu', Background: 'activity', Keys: 'keyboard' };
+  // A dropped fallback order is read back once the worker has written it.
+  const FALLBACK_READ_BACK_MS = 400;
   const QWEN_HOSTS = { mac: 'This Mac', pc: 'Windows PC' };
   // Swift `SettingsPopup`'s own figures: the resends after a dropped connection, the conversation a new turn is handed.
   const NETWORK_RESUMES = 3;
@@ -88,7 +94,7 @@
   const $ = id => document.getElementById(id);
   const post = message => window.ipc.postMessage(JSON.stringify(message));
   const state = { meta: {}, rows: new Map(), order: [], notes: { link: '', problem: '' }, progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
-  const sheet = { open: false, signature: '' };
+  const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null };
   const shown = { chips: new Map(), separators: new Map(), kinds: null, tasks: '', title: '', status: '', request: '' };
   let popover = null;
   // The provider whose models the model picker lists; the session switches only once one of them is picked.
@@ -201,11 +207,32 @@
       });
     }
 
+    // The glass, for a bar whose cards carry one (the Settings sheet's): where the outline opens, from the top of
+    // its upper curve to the foot of its lower one; a click slides it from the card that had it.
+    const opening = (card, glass) => {
+      const top = bar.clientTop + card.offsetTop + card.clientTop + glass.offsetTop - 12;
+      return [top, top + glass.offsetHeight + 24];
+    };
+    const open = () => {
+      const card = bar.querySelector('.card[aria-current]'), glass = card?.querySelector('.card-glass');
+      const [a, b] = glass ? opening(card, glass) : [0, 0];
+      bar.style.setProperty('--cut-a', `${a}px`); bar.style.setProperty('--cut-b', `${b}px`);
+    };
+    if (bar.querySelector('.card-glass')) new ResizeObserver(open).observe(bar);
     const choose = card => {
       const was = bar.querySelector('.card[aria-current]');
       if (was === card) return;
       was?.removeAttribute('aria-current');
       card.setAttribute('aria-current', 'true');
+      const glass = card.querySelector('.card-glass');
+      if (!glass) return;
+      open();
+      const d = was ? was.getBoundingClientRect().top - card.getBoundingClientRect().top : 0;
+      if (!d || still() || !bar.offsetParent) return;
+      const [a, b] = opening(card, glass);
+      card.style.zIndex = 1;
+      glass.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], how).finished.finally(() => { card.style.zIndex = ''; });
+      bar.animate([{ '--cut-a': `${a + d}px`, '--cut-b': `${b + d}px` }, { '--cut-a': `${a}px`, '--cut-b': `${b}px` }], how);
     };
     bar.addEventListener('click', e => {
       const card = e.target.closest('.card');
@@ -1160,19 +1187,62 @@
     if (fresh || focused) input.focus();
   }
 
-  // ---- Effect: tabs (WT-105) ----
-  // tabs(root): the n-th .tb-trigger shows the n-th .tb-panel.
-  function tabs(root) {
-    const triggers = [...root.querySelectorAll('.tb-trigger')], panels = [...root.querySelectorAll('.tb-panel')];
-    triggers.forEach((t, i) => t.addEventListener('click', () => {
-      if (t.classList.contains('on')) return;
-      triggers.forEach((x, k) => { x.classList.toggle('on', k === i); x.ariaSelected = k === i; });
-      panels.forEach((p, k) => p.classList.toggle('on', k === i));
-    }));
+  // ---- Effect: priority list reordered by drag (WT-040) ----
+  // A press on an item and a move of 4 px or more starts the drag; the item follows the pointer, held inside the
+  // list, and the place it would take is the nearest one. `change(items)` hears the new order. The window listens
+  // only while an item is pressed: the sheet draws a new list each time the settings change.
+  function rankList(list, { slide = 200, change } = {}) {
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches, curve = 'cubic-bezier(.2, .8, .2, 1)';
+    let held = null;
+    const items = () => [...list.querySelectorAll('.item')];
+    const move = e => {
+      const h = held;
+      if (!h) return;
+      const dy = Math.max(-h.i * h.pitch, Math.min((h.all.length - 1 - h.i) * h.pitch, e.clientY - h.y));
+      if (!h.moved && Math.abs(dy) < 4) return;
+      if (!h.moved) { h.moved = true; h.item.classList.add('held'); }
+      h.dy = dy; h.to = Math.round(h.i + dy / h.pitch);
+      h.item.style.transform = `translateY(${dy}px)`;
+      h.all.forEach((el, j) => {
+        if (el === h.item) return;
+        const shift = h.i < j && j <= h.to ? -h.pitch : h.to <= j && j < h.i ? h.pitch : 0;
+        el.style.transition = still ? 'none' : `transform ${slide}ms ${curve}, background-color 150ms`;
+        el.style.transform = shift ? `translateY(${shift}px)` : '';
+      });
+    };
+    const drop = () => {
+      const h = held;
+      held = null;
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', drop);
+      removeEventListener('pointercancel', drop);
+      if (!h?.moved) return;
+      h.item.classList.remove('held');
+      for (const el of h.all) { el.style.transition = 'none'; el.style.transform = ''; }
+      const places = [...list.querySelectorAll('.place')], order = h.all.filter(el => el !== h.item);
+      order.splice(h.to, 0, h.item);
+      order.forEach((el, j) => places[j].append(el));
+      void list.offsetHeight;
+      for (const el of h.all) el.style.transition = '';
+      // the item let go glides from where the pointer left it into its place
+      const off = h.dy - (h.to - h.i) * h.pitch;
+      if (off && !still) h.item.animate([{ transform: `translateY(${off}px)` }, { transform: 'none' }], { duration: slide, easing: curve });
+      if (h.to !== h.i) change?.(order);
+    };
+    list.addEventListener('pointerdown', e => {
+      const item = e.target.closest('.item');
+      if (!item || e.button) return;
+      const all = items(), i = all.indexOf(item);
+      held = { item, all, i, y: e.clientY, to: i, dy: 0, moved: false, pitch: all.length > 1 ? all[1].getBoundingClientRect().top - all[0].getBoundingClientRect().top : 0 };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', drop);
+      addEventListener('pointercancel', drop);
+    });
   }
   // ---- End of effect ----
 
-  // Swift `SettingsPopup`, as the bar dialog (WT-072) with the tabs (WT-105); each setting is a name and value block (WT-055).
+  // Swift `SettingsPopup`, as the bar dialog (WT-072): the side bar of cards (WT-050) picks a panel, its glass running
+  // into it; every part of a panel is a block (WT-080).
   function settingsSheet() {
     const node = make('section', 'dialog');
     node.id = 'settings';
@@ -1183,23 +1253,39 @@
     const title = make('div');
     title.append(make('p', '', 'Settings'));
     bar.append(title, roundButton('Close settings', closeSettings));
-    const list = make('div', 'tb-list');
-    list.role = 'tablist';
-    list.ariaLabel = 'Settings section';
-    const body = make('div', 'body');
-    for (const [index, name] of SETTINGS_TABS.entries()) {
-      const trigger = make('button', index ? 'tb-trigger' : 'tb-trigger on', name);
-      trigger.type = 'button';
-      trigger.role = 'tab';
-      trigger.ariaSelected = !index;
-      const panel = make('div', index ? 'tb-panel' : 'tb-panel on');
-      panel.dataset.tab = name;
-      list.append(trigger);
-      body.append(panel);
+    const nav = make('nav', 'side');
+    nav.ariaLabel = 'Settings section';
+    for (const [group, names] of SETTINGS_GROUPS) {
+      const section = make('section', 'bar-group');
+      section.append(make('h2', 'bar-head', group));
+      for (const name of names) {
+        const card = make('button', 'card');
+        card.type = 'button';
+        card.dataset.card = name;
+        card.innerHTML = `<span class="card-glass" aria-hidden="true"></span>${icon(SETTINGS_GLYPHS[name], 'glyph')}`;
+        card.append(make('span', 'name', name));
+        section.append(card);
+      }
+      nav.append(section);
     }
-    node.append(bar, list, body);
-    tabs(node);
+    const panels = make('div', 'panels');
+    for (const name of SETTINGS_TABS) {
+      const panel = make('div', 'panel');
+      panel.dataset.tab = name;
+      panel.role = 'region';
+      panel.ariaLabel = name;
+      panels.append(panel);
+    }
+    const body = make('div', 'body');
+    body.append(nav, panels);
+    node.append(bar, body);
+    sheet.choose = cardBar(nav, { onChoose: card => showPanel(card.dataset.card) });
     return node;
+  }
+
+  function showPanel(name) {
+    sheet.tab = name;
+    for (const panel of $('settings').querySelectorAll('.panel')) panel.classList.toggle('on', panel.dataset.tab === name);
   }
 
   function openSettings(tab = SETTINGS_TABS[0]) {
@@ -1209,10 +1295,11 @@
     sheet.open = true;
     sheet.signature = '';
     $('settings-veil').hidden = false;
-    $('settings').querySelector(`.tb-trigger:nth-child(${SETTINGS_TABS.indexOf(tab) + 1})`).click();
     // The core answers with the accounts, the limits, Qwen and what runs in the background.
     post({ type: 'settings' });
     drawSettings();
+    sheet.choose($('settings').querySelector(`.card[data-card="${tab}"]`));
+    showPanel(tab);
     $('settings').focus();
   }
 
@@ -1228,72 +1315,131 @@
     window.composer.showCommands(text, keepEmpty);
   }
 
-  // Swift `SettingsPopup.setting`: the name on the left, the value on the right, tinted under the pointer.
-  function fact(name, value, command) {
-    const block = make('div', 'fact react');
-    block.role = 'button';
-    block.tabIndex = 0;
-    const words = make('span', 'val');
+  // A block of the panel (WT-080): its name on a grey band, then what it holds; `side` goes on the band's right.
+  function part(name, children, side) {
+    const block = make('div', 'part');
+    if (name) {
+      const band = make('p', 'band');
+      band.append(make('span', '', name));
+      if (side) band.append(make('span', 'band-side', side));
+      block.append(band);
+    }
+    const body = make('div', 'part-body');
+    body.append(...children);
+    block.append(body);
+    return block;
+  }
+
+  // Swift `SettingsPopup.setting`: the name on the left, the value on the right, tinted under the pointer; a click
+  // puts its command in the composer.
+  function fact(name, value, command, code = false) {
+    const row = make('div', 'fact');
+    row.role = 'button';
+    row.tabIndex = 0;
+    const words = make('span', code ? 'val code' : 'val', value);
     words.title = value;
-    words.append(make('span', '', value));
-    const dd = make('dd');
-    dd.append(words);
-    block.append(make('dt', '', name), dd);
-    block.addEventListener('click', () => showCommands(command));
-    block.addEventListener('keydown', event => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), showCommands(command)));
-    const line = make('dl');
-    line.append(block);
-    return line;
+    row.append(make('span', 'key', name), words);
+    row.addEventListener('click', () => showCommands(command));
+    row.addEventListener('keydown', event => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), showCommands(command)));
+    return row;
   }
 
   function capitalized(word) {
     return word ? word[0].toUpperCase() + word.slice(1) : '';
   }
 
-  function sessionFacts() {
+  function availableAfter(account) {
+    const reset = (account.availableAfter || 0) * MS_PER_SECOND;
+    return reset > clock() ? new Date(reset).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '';
+  }
+
+  function waiting(text) {
+    return [part('', [make('p', 'none', text)])];
+  }
+
+  function sessionSettings() {
     const meta = state.meta, modelCommand = `/model ${provider(meta)} `, effort = effectiveEffort(meta);
-    return [
+    return [part('This window', [
       fact('Provider', meta.providerLabel || 'Not connected', '/model '),
       fact('Model', modelLabel(meta), modelCommand),
       effort && fact('Effort', effort, `${modelCommand}${meta.model || ''} `),
       fact('Permissions', meta.activeMode === 'bypass' ? 'Bypass / YOLO' : 'Ask for approval', '/perms '),
-      fact('Working directory', meta.cwd || '', '/dir '),
-    ].filter(Boolean);
+      fact('Working directory', meta.cwd || '', '/dir ', true),
+    ].filter(Boolean))];
   }
 
-  function accountFacts() {
+  function accountSettings() {
     const known = state.settings;
-    const facts = known ? [] : [make('p', 'none', 'Reading the accounts…')];
-    for (const account of (known && known.accounts) || []) {
-      facts.push(fact(account.name, `${capitalized(account.provider)} · ${account.enabled ? 'enabled' : 'disabled'}`, '/account '));
-      if (account.home) facts.push(fact('Profile', account.home, `/profile ${account.provider} `));
-      const reset = (account.availableAfter || 0) * MS_PER_SECOND;
-      if (reset > clock()) facts.push(fact('Available after', new Date(reset).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }), '/usage'));
-    }
-    facts.push(fact('Add account', 'Claude or Codex', '/login '), fact('Import profile', 'Existing account folder', '/profile '));
-    return facts;
+    if (!known) return waiting('Reading the accounts…');
+    const parts = (known.accounts || []).map(account => {
+      const after = availableAfter(account);
+      return part(account.name, [
+        fact('Provider', capitalized(account.provider), '/account '),
+        account.home && fact('Profile', account.home, `/profile ${account.provider} `, true),
+        after && fact('Available after', after, '/usage'),
+      ].filter(Boolean), after ? 'Resting' : account.enabled ? 'Enabled' : 'Disabled');
+    });
+    parts.push(part('Add', [fact('Add account', 'Claude or Codex', '/login '), fact('Import profile', 'Existing account folder', '/profile ')]));
+    return parts;
   }
 
-  function qwenFacts() {
-    const qwen = state.settings && state.settings.qwen;
-    if (!qwen) return [make('p', 'none', 'Reading the Qwen settings…')];
+  // The fallback order (WT-040): a drop saves it through `/fallback`, then reads it back.
+  function fallbackSettings() {
+    const known = state.settings;
+    if (!known || !known.fallbackOrder) return waiting('Reading the accounts…');
+    const list = make('div', 'rank');
+    known.fallbackOrder.forEach((account, index) => {
+      const place = make('div', 'place');
+      const item = make('div', 'item');
+      item.dataset.id = account.id;
+      item.classList.toggle('off', !account.enabled);
+      const after = availableAfter(account);
+      item.innerHTML = icon('grip', 'grip');
+      item.append(make('b', '', account.name), make('span', 'kind', capitalized(account.provider)));
+      if (!account.enabled || after) item.append(make('span', 'state', account.enabled ? `Until ${after}` : 'Disabled'));
+      item.insertAdjacentHTML('beforeend', icon('grip', 'grip'));
+      place.append(make('span', 'num', String(index + 1)), item);
+      list.append(place);
+    });
+    rankList(list, { change: items => saveFallbackOrder(items.map(item => item.dataset.id)) });
     return [
-      fact('Runs on', QWEN_HOSTS[qwen.host] || 'Custom endpoint', '/qwen host '),
-      fact('Endpoint', qwen.url || '', '/qwen url '),
-      fact('Proxy', qwen.proxy || 'None', '/qwen proxy '),
-      fact('Model', qwen.model || '', '/qwen model '),
+      part('Order', [list], 'Drag to reorder'),
+      part('', [make('p', 'about', `When an account reaches its usage limit mid-turn, the next enabled account down this list takes the last prompt, with up to ${RECENT_KB} KB of the recent conversation. A window set to one provider tries that provider's accounts first.`)]),
     ];
   }
 
-  // A described block (WT-055's Descriptions tick).
+  function saveFallbackOrder(ids) {
+    sheet.pendingOrder = ids;
+    state.settings = ordered(state.settings);
+    command(`/fallback ${ids.join(' ')}`);
+    setTimeout(() => post({ type: 'settings' }), FALLBACK_READ_BACK_MS);
+  }
+
+  // Until the core sends the order he dropped, that order stands over what it sends.
+  function ordered(settings) {
+    const ids = sheet.pendingOrder;
+    if (!ids || !settings || !settings.fallbackOrder) return settings;
+    if (settings.fallbackOrder.map(account => account.id).join() === ids.join()) {
+      sheet.pendingOrder = null;
+      return settings;
+    }
+    const place = account => (ids.includes(account.id) ? ids.indexOf(account.id) : ids.length);
+    return { ...settings, fallbackOrder: [...settings.fallbackOrder].sort((a, b) => place(a) - place(b)) };
+  }
+
+  function qwenSettings() {
+    const qwen = state.settings && state.settings.qwen;
+    if (!qwen) return waiting('Reading the Qwen settings…');
+    return [part('Qwen', [
+      fact('Runs on', QWEN_HOSTS[qwen.host] || 'Custom endpoint', '/qwen host '),
+      fact('Endpoint', qwen.url || '', '/qwen url ', true),
+      fact('Proxy', qwen.proxy || 'None', '/qwen proxy ', true),
+      fact('Model', qwen.model || '', '/qwen model ', true),
+    ])];
+  }
+
   function job(title, status, detail) {
-    const block = make('div', 'fact described');
-    const words = make('span', 'val');
-    words.append(make('span', '', status));
-    const dd = make('dd');
-    dd.append(words);
-    block.append(make('dt', '', title), dd, make('dd', 'about', detail));
-    return block;
+    return part(title, [make('p', 'about', detail)], status);
   }
 
   function backgroundJobs() {
@@ -1301,36 +1447,38 @@
     const running = meta.backgroundTasks || 0, retries = known.rateLimitRetries || [], fallbacks = known.fallbacks || [];
     const routing = ['/', known.home].includes(meta.cwd) && ![...state.rows.values()].some(row => row.kind === 'user');
     return [
-      make('p', 'intro', 'Work VCX starts without a prompt from you. Each one spends tokens on the account named.'),
+      part('', [make('p', 'about', 'Work VCX starts without a prompt from you. Each one spends tokens on the account named.')]),
       job('Agent background tasks', running ? `${running} running` : 'None running', `Commands and subagents the agent left running keep spending ${account}'s tokens after its reply; when one finishes, Claude starts a turn by itself.`),
       job('Project routing', routing ? 'Armed in this window' : 'Done for this window', `The first prompt of a window opened in / or ~ goes to Claude Haiku on ${known.routeAccount || 'no Claude account'}, with the ~/self folder map and the skill list, to pick its project. It runs while you type and again on Enter if the prompt grew by more than a quarter.`),
       job('Rate limit retries', `${retries.length} at most`, `A turn stopped by a rate limit (not the plan's usage limit) is resent as "Keep going" on the same account after ${retries.map(seconds => `${Math.trunc(seconds)} s`).join(', ')}.`),
       job('Network resume', `${NETWORK_RESUMES} at most`, 'A turn a dropped connection killed is resent as "Keep going" once the internet answers again.'),
-      job('Usage limit fallback', fallbacks.length ? fallbacks.join(', ') : 'No fallback', `When an account reaches its usage limit mid-turn, the next enabled account takes the last prompt, with up to ${RECENT_KB} KB of the recent conversation.`),
+      job('Usage limit fallback', fallbacks.length ? fallbacks.join(', ') : 'No fallback', 'An account at its usage limit hands the turn to the next enabled one in the Fallback order.'),
       job('Resume recovery', 'When needed', `When Claude cannot resume a saved conversation, a new one starts and gets the pending prompt with up to ${RECENT_KB} KB of recent messages.`),
     ];
   }
 
   // The keyboard shortcuts (WT-121).
   function shortcutRows() {
-    return SHORTCUTS.map(([keys, action]) => {
-      const row = make('div', 'key');
+    return [part('Keyboard shortcuts', SHORTCUTS.map(([keys, action]) => {
+      const row = make('div', 'shortcut');
       const caps = make('span', 'caps');
       caps.append(...keys.map(key => make('kbd', '', key)));
       row.append(caps, make('span', 'action', action));
       return row;
-    });
+    }))];
   }
 
   function drawSettings() {
     const node = $('settings');
     if (!sheet.open) return;
-    const signature = JSON.stringify([state.meta, state.settings, state.rows.size]);
     node.hidden = false;
+    // A list being dragged is not redrawn under the pointer; its drop draws it.
+    if (node.querySelector('.rank .held')) return;
+    const signature = JSON.stringify([state.meta, state.settings, state.rows.size]);
     if (signature === sheet.signature) return;
     sheet.signature = signature;
-    const content = { Session: sessionFacts, Accounts: accountFacts, Qwen: qwenFacts, Background: backgroundJobs, Keys: shortcutRows };
-    for (const panel of node.querySelectorAll('.tb-panel')) panel.replaceChildren(...content[panel.dataset.tab]());
+    const content = { Session: sessionSettings, Accounts: accountSettings, Fallback: fallbackSettings, Qwen: qwenSettings, Background: backgroundJobs, Keys: shortcutRows };
+    for (const panel of node.querySelectorAll('.panel')) panel.replaceChildren(...content[panel.dataset.tab]());
   }
 
   // Swift `loginStatus`, above the composer as the permission prompt is: the bar dialog (WT-072) with one button.
@@ -1405,7 +1553,7 @@
     else if (message.type === 'update') state.update = message.words ? message : null;
     else if (message.type === 'tasks') state.tasks = message.entries || [];
     else if (message.type === 'quota') state.quota = message.lines || [];
-    else if (message.type === 'settings') state.settings = message;
+    else if (message.type === 'settings') state.settings = ordered(message);
     // A typed /settings: the core asks the page to open the sheet (Swift `showingSettings`).
     else if (message.type === 'openSettings' && !sheet.open) openSettings();
     else if (message.type === 'login') state.login = message.text ? message : null;
@@ -1449,8 +1597,9 @@
         none: $('capability').querySelector('.none').hidden ? null : $('capability').querySelector('.none').textContent,
       },
       settings: sheet.open ? {
-        tab: $('settings').querySelector('.tb-trigger.on').textContent,
-        rows: [...$('settings').querySelectorAll('.tb-panel.on > *')].map(node => node.innerText.trim().split('\n').filter(Boolean)),
+        tab: sheet.tab,
+        parts: [...$('settings').querySelectorAll('.panel.on .band')].map(node => node.innerText.trim().split('\n').filter(Boolean)),
+        rows: [...$('settings').querySelectorAll('.panel.on .part-body > *')].map(node => node.innerText.trim().split('\n').filter(Boolean)),
       } : null,
       login: text('login') && { title: $('login').querySelector('.bar p').textContent, text: $('login').querySelector('.body').textContent, button: $('login').querySelector('.foot button').textContent },
       sessionID: { label: [...$('session-id').querySelectorAll('b:not([hidden])')].map(node => node.textContent).join(''), disabled: $('session-id').disabled },

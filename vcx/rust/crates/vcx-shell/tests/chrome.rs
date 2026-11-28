@@ -510,7 +510,7 @@ fn puts_the_draft_back_on_escape_after_a_settings_row_wrote_its_command(page: &P
     page.type_into("#input", DRAFT)?;
     settings_row(page, "Session")?;
 
-    page.click("#settings .tb-panel.on dl:nth-child(4) .fact")?;
+    page.click("#settings .panel.on .fact:nth-child(4)")?;
     let command = composer_value(page)?;
     escape_in_the_composer(page)?;
 
@@ -781,6 +781,10 @@ fn escape(page: &Page) -> Result<(), String> {
 fn settings() -> Value {
     json!({"type": "settings", "home": "/Users/demo", "account": "Work Claude", "routeAccount": "Work Claude", "rateLimitRetries": [30, 90], "fallbacks": ["Default Codex"],
         "provider": "claude", "mode": "bypass",
+        "fallbackOrder": [{"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "availableAfter": null},
+            {"id": "codex-default", "name": "Default Codex", "provider": "codex", "enabled": false, "availableAfter": 4_102_444_800_u64},
+            {"id": "qwen", "name": "Qwen", "provider": "qwen", "enabled": true, "availableAfter": null},
+            {"id": "agy", "name": "Antigravity", "provider": "agy", "enabled": true, "availableAfter": null}],
         "accounts": [{"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "home": "~/.claude-work", "availableAfter": null},
             {"id": "codex-default", "name": "Default Codex", "provider": "codex", "enabled": false, "home": null, "availableAfter": 4_102_444_800_u64}],
         "qwen": {"host": "pc", "url": "http://pc.local:11434/api/chat", "proxy": "", "model": "qwen3.5-9b-abl", "wake": false}})
@@ -792,8 +796,7 @@ fn settings_row(page: &Page, name: &str) -> Result<(), String> {
 }
 
 fn tab(page: &Page, name: &str) -> Result<Value, String> {
-    let index = ["Session", "Accounts", "Qwen", "Background", "Keys"].iter().position(|tab| *tab == name).ok_or("no such tab")? + 1;
-    page.click(&format!("#settings .tb-trigger:nth-child({index})"))?;
+    page.click(&format!("#settings .card[data-card={name}]"))?;
     page.settle()?;
     Ok(page.dump()?["settings"].clone())
 }
@@ -816,11 +819,13 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
 
     page.deliver(settings())?;
 
-    let accounts = tab(page, "Accounts")?["rows"].clone();
+    let shown = tab(page, "Accounts")?;
+    let (accounts, parts) = (shown["rows"].clone(), shown["parts"].clone());
     let qwen = tab(page, "Qwen")?["rows"].clone();
     same(&waiting[0], json!(["Reading the accounts…"]), "the accounts before the core answers")?;
-    same(&names(&accounts), json!(["Work Claude", "Profile", "Default Codex", "Available after", "Add account", "Import profile"]), "the accounts")?;
-    same(&json!([&accounts[0][1], &accounts[1][1], &accounts[2][1]]), json!(["Claude · enabled", "~/.claude-work", "Codex · disabled"]), "each account's line")?;
+    same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Add"]]), "each account's block and its state")?;
+    same(&names(&accounts), json!(["Provider", "Profile", "Provider", "Available after", "Add account", "Import profile"]), "the accounts")?;
+    same(&json!([&accounts[0][1], &accounts[1][1], &accounts[2][1]]), json!(["Claude", "~/.claude-work", "Codex"]), "each account's line")?;
     same(&qwen, json!([["Runs on", "Windows PC"], ["Endpoint", "http://pc.local:11434/api/chat"], ["Proxy", "None"], ["Model", "qwen3.5-9b-abl"]]), "the Qwen settings")
 }
 
@@ -833,13 +838,13 @@ fn says_what_runs_in_the_background_and_on_which_account(page: &Page) -> Result<
     settings_row(page, "Session")?;
     page.deliver(settings())?;
 
-    let rows = tab(page, "Background")?["rows"].clone();
+    let shown = tab(page, "Background")?;
+    let rows = shown["rows"].clone();
 
-    let states: Vec<Value> = rows.as_array().into_iter().flatten().skip(1).map(|row| json!([row[0], row[1]])).collect();
-    same(&json!(states), json!([["Agent background tasks", "2 running"], ["Project routing", "Armed in this window"], ["Rate limit retries", "2 at most"],
+    same(&shown["parts"], json!([["Agent background tasks", "2 running"], ["Project routing", "Armed in this window"], ["Rate limit retries", "2 at most"],
         ["Network resume", "3 at most"], ["Usage limit fallback", "Default Codex"], ["Resume recovery", "When needed"]]), "each job's state")?;
-    check(rows[1][2].as_str().is_some_and(|detail| detail.contains("Work Claude's tokens")), "the account the tasks spend")?;
-    check(rows[3][2].as_str().is_some_and(|detail| detail.ends_with("after 30 s, 90 s.")), "the retry delays")
+    check(rows[1][0].as_str().is_some_and(|detail| detail.contains("Work Claude's tokens")), "the account the tasks spend")?;
+    check(rows[3][0].as_str().is_some_and(|detail| detail.ends_with("after 30 s, 90 s.")), "the retry delays")
 }
 
 fn lists_the_keyboard_shortcuts(page: &Page) -> Result<(), String> {
@@ -856,7 +861,7 @@ fn puts_a_settings_command_in_the_composer_and_closes(page: &Page) -> Result<(),
     page.show(&demo()?)?;
     settings_row(page, "Session")?;
 
-    page.click("#settings .tb-panel.on dl:nth-child(4) .fact")?;
+    page.click("#settings .panel.on .fact:nth-child(4)")?;
 
     same(&page.dump()?["settings"], Value::Null, "the sheet after the choice")?;
     same(&page.eval("document.getElementById('input').value")?, json!("/perms "), "the composer's command")?;
@@ -875,15 +880,50 @@ fn opens_the_settings_on_the_tab_whose_row_is_clicked_and_leaves_the_head_inert(
     same(&json!(page.dump()?["capabilities"].as_array().map(Vec::len)), json!(6), "the capability rows beside the settings rows")
 }
 
-fn keeps_the_tabs_in_place_whatever_the_tab_holds(page: &Page) -> Result<(), String> {
+fn keeps_the_side_bar_in_place_whatever_the_panel_holds(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
     settings_row(page, "Session")?;
     page.deliver(settings())?;
-    let top = "document.querySelector('#settings .tb-list').getBoundingClientRect().top";
+    let place = "(r => [r.top, r.left, r.height])(document.querySelector('#settings .side').getBoundingClientRect())";
 
-    let tops: Vec<Value> = ["Session", "Qwen", "Background", "Keys"].iter().map(|name| tab(page, name).and_then(|_| page.eval(top))).collect::<Result<_, _>>()?;
+    let places: Vec<Value> = ["Session", "Fallback", "Background", "Keys"].iter().map(|name| tab(page, name).and_then(|_| page.eval(place))).collect::<Result<_, _>>()?;
 
-    same(&json!(tops.iter().all(|y| *y == tops[0])), json!(true), &format!("the tab strip's top on each tab {tops:?}"))
+    same(&json!(places.iter().all(|at| *at == places[0])), json!(true), &format!("the side bar's place on each panel {places:?}"))
+}
+
+/// Drags the `from`-th item of the fallback list `by` places with pointer events, as a mouse does.
+fn drag_fallback(page: &Page, from: usize, by: i64) -> Result<(), String> {
+    page.eval(&format!("(() => {{
+        const items = [...document.querySelectorAll('#settings .panel.on .rank .item')], item = items[{from}];
+        const pitch = items[1].getBoundingClientRect().top - items[0].getBoundingClientRect().top, r = item.getBoundingClientRect();
+        const at = (type, y, target) => target.dispatchEvent(new PointerEvent(type, {{ bubbles: true, clientX: r.left + 40, clientY: y, button: 0, pointerId: 1 }}));
+        const y = r.top + r.height / 2;
+        at('pointerdown', y, item);
+        at('pointermove', y + {by} * pitch / 2, window);
+        at('pointermove', y + {by} * pitch, window);
+        at('pointerup', y + {by} * pitch, window);
+        return true;
+    }})()"))
+    .map(drop)
+}
+
+fn reorders_the_fallback_accounts_by_drag_and_saves_the_order(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    settings_row(page, "Session")?;
+    page.deliver(settings())?;
+    tab(page, "Fallback")?;
+    let order = "[...document.querySelectorAll('#settings .panel.on .rank .item b')].map(name => name.textContent)";
+    let before = page.eval(order)?;
+
+    drag_fallback(page, 3, -2)?;
+
+    same(&page.wait_post("command")?, json!({"type": "command", "text": "/fallback claude-work agy codex-default qwen"}), "the order sent to the worker")?;
+    page.settle()?;
+    let after = page.eval(order)?;
+    page.deliver(settings())?;
+    same(&before, json!(["Work Claude", "Default Codex", "Qwen", "Antigravity"]), "the order the core sent")?;
+    same(&after, json!(["Work Claude", "Antigravity", "Default Codex", "Qwen"]), "the order once dropped")?;
+    same(&page.eval(order)?, json!(["Work Claude", "Antigravity", "Default Codex", "Qwen"]), "the dropped order over a read the worker has not written yet")
 }
 
 fn opens_the_settings_with_command_comma_and_closes_them_on_escape(page: &Page) -> Result<(), String> {
@@ -897,7 +937,7 @@ fn opens_the_settings_with_command_comma_and_closes_them_on_escape(page: &Page) 
     same(&page.dump()?["settings"], Value::Null, "the sheet after Escape")
 }
 
-fn keeps_the_sheet_480_by_520_and_each_value_inside_its_block(page: &Page) -> Result<(), String> {
+fn keeps_the_sheet_680_by_540_and_each_value_inside_its_block(page: &Page) -> Result<(), String> {
     let mut snapshot = demo()?;
     snapshot["cwd"] = json!("/Users/demo/projects/a-folder-name-long-enough-to-run-past-the-block-it-sits-in/and-deeper-still");
     page.show(&snapshot)?;
@@ -905,8 +945,8 @@ fn keeps_the_sheet_480_by_520_and_each_value_inside_its_block(page: &Page) -> Re
     settings_row(page, "Session")?;
 
     let size = page.eval("(r => [r.width, r.height])(document.getElementById('settings').getBoundingClientRect())")?;
-    let inside = page.eval("[...document.querySelectorAll('#settings .tb-panel.on .fact')].every(block => { const b = block.getBoundingClientRect(), v = block.querySelector('.val').getBoundingClientRect(); return v.right <= b.right && v.left >= b.left; })")?;
-    same(&size, json!([480, 520]), "the sheet's size")?;
+    let inside = page.eval("[...document.querySelectorAll('#settings .panel.on .fact')].every(block => { const b = block.getBoundingClientRect(), v = block.querySelector('.val').getBoundingClientRect(); return v.right <= b.right && v.left >= b.left; })")?;
+    same(&size, json!([680, 540]), "the sheet's size")?;
     same(&inside, json!(true), "every value inside its block")
 }
 
@@ -942,7 +982,7 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 53] = [
+const TESTS: [(&str, Test); 54] = [
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
@@ -986,13 +1026,14 @@ const TESTS: [(&str, Test); 53] = [
     ("copies the session ID through the core", copies_the_session_id_through_the_core),
     ("opens the settings on the session tab and asks the core for the rest", opens_the_settings_on_the_session_tab_and_asks_the_core_for_the_rest),
     ("opens the settings on the tab whose row is clicked and leaves the head inert", opens_the_settings_on_the_tab_whose_row_is_clicked_and_leaves_the_head_inert),
-    ("keeps the tabs in place whatever the tab holds", keeps_the_tabs_in_place_whatever_the_tab_holds),
+    ("keeps the side bar in place whatever the panel holds", keeps_the_side_bar_in_place_whatever_the_panel_holds),
+    ("reorders the fallback accounts by drag and saves the order", reorders_the_fallback_accounts_by_drag_and_saves_the_order),
     ("shows the accounts and Qwen the core sends", shows_the_accounts_and_qwen_the_core_sends),
     ("says what runs in the background and on which account", says_what_runs_in_the_background_and_on_which_account),
     ("lists the keyboard shortcuts", lists_the_keyboard_shortcuts),
     ("puts a settings command in the composer and closes", puts_a_settings_command_in_the_composer_and_closes),
     ("opens the settings with command comma and closes them on Escape", opens_the_settings_with_command_comma_and_closes_them_on_escape),
-    ("keeps the sheet 480 by 520 and each value inside its block", keeps_the_sheet_480_by_520_and_each_value_inside_its_block),
+    ("keeps the sheet 680 by 540 and each value inside its block", keeps_the_sheet_680_by_540_and_each_value_inside_its_block),
     ("opens the settings when the core asks", opens_the_settings_when_the_core_asks),
     ("shows the sign-in and cancels it", shows_the_sign_in_and_cancels_it),
     ("dismisses the account status", dismisses_the_account_status),
