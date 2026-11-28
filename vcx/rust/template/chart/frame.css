@@ -1,7 +1,7 @@
 html, body { margin: 0; background: transparent; }
 html { overflow: hidden auto; scrollbar-width: none; }
-/* Swift: the crosshair cursor over the whole page, inline only. */
-html[data-view="inline"] { cursor: crosshair; }
+/* The crosshair cursor over a plot only (inline), never over a table or cards. */
+html[data-view="inline"] .vcx-plot { cursor: crosshair; }
 body { font: 13px/1.4 -apple-system, system-ui, Inter, sans-serif; color: #09090b; }
 
 .vcx-card { font: 13px/1.4 -apple-system, system-ui, Inter, sans-serif; color: #09090b; }
