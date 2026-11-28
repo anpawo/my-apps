@@ -13,7 +13,7 @@ body { font: 13px/1.4 -apple-system, system-ui, Inter, sans-serif; color: #09090
 .vcx-down { color: #dc2626; }
 .vcx-note { color: #71717a; font-size: 12px; margin-left: auto; }
 .vcx-plot { position: relative; }
-/* The hovered values: the legend of the chart tooltip (WT-012), scoped to .vcx-plot; the library draws the crosshair. */
+/* The hovered values: the legend of the chart tooltip (template 42), scoped to .vcx-plot; the library draws the crosshair. */
 /* ---- Effect: chart tooltip. Copy from here ---- */
 .vcx-plot .legend { position: absolute; left: 2px; top: 0; z-index: 3; pointer-events: none; font-size: 11px; white-space: nowrap; opacity: 0; transition: opacity 120ms ease-out; }
 .vcx-plot.hover .legend { opacity: 1; }
@@ -29,14 +29,51 @@ body { font: 13px/1.4 -apple-system, system-ui, Inter, sans-serif; color: #09090
 .vcx-days .day::after { right: 0; }
 .vcx-card + .vcx-card { margin-top: 16px; }
 .vcx-card > .vcx-title { margin: 0 2px 8px; }
-/* Table from data rows (WT-085), the same effect as the Swift kit it was taken from. */
-.vcx-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-.vcx-table th { font-weight: 500; font-size: 12px; color: #71717a; text-align: left; padding: 6px 10px; border-bottom: 1px solid #e4e4e7; white-space: nowrap; }
-.vcx-table td { padding: 6px 10px; border-bottom: 1px solid #f4f4f5; }
+/* Tables wear the data table template (51 : Data table, the recon's), compact so many rows fit VCX's height (28/11:
+   12px text, 3px row padding). A tone tints a row as a state does there; the hovered and every second row are
+   layers over a cell's own colour, so a tinted row keeps its tint. */
+.vcx-data { --card: #252a31; --wash: 30%; --bright: 75%; --vivid: 1.7; --over: 255 255 255;
+  --x-green: #c6efce; --x-yellow: #ffeb9c; --x-orange: #f4b084; --x-red: color-mix(in srgb, #ffc7ce, #f87171 40%); --x-blue: #bdd7ee;
+  --f-green: #287d50; --f-yellow: #c87619; --f-orange: #ec9a3c; --f-red: #e76a6e; --f-blue: #2d72d2; --red: rgb(245 84 93); --orange: rgb(238 157 93);
+  display: flex; flex-direction: column; align-items: flex-start; color: #f6f7f9; font-family: Inter, -apple-system, system-ui, sans-serif; }
+.vcx-data .tab { position: relative; z-index: 1; display: flex; align-items: baseline; gap: 8px; margin: 0 0 -1px; padding: 4px 10px;
+  border: 1px solid #383e47; border-bottom: 0; border-radius: 10px 10px 0 0; background: #88cb9e; color: #1f2328;
+  font-size: 13px; font-weight: 600; transition: background-color 300ms ease-out; }
+.vcx-data .tab small { font-size: inherit; font-weight: 500; }
+.vcx-data .tab.t-orange { background: var(--orange) !important; }
+.vcx-data .tab.t-red { background: var(--red) !important; }
+.vcx-data .grid-frame { position: relative; width: fit-content; max-width: 100%; overflow: auto hidden; border: 1px solid #383e47; border-radius: 10px;
+  background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .05); scrollbar-width: none; }
+.vcx-data.tabbed .grid-frame, .vcx-data.tabbed thead th:first-child { border-top-left-radius: 0; }
+.vcx-table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.vcx-table th, .vcx-table td { padding: 3px 10px; white-space: pre; text-align: left; vertical-align: middle;
+  transition: background-color 300ms ease-out, color 300ms ease-out; }
 .vcx-table .num { text-align: right; }
-.vcx-table tbody tr { transition: background-color 150ms ease-out; }
-.vcx-table tbody tr:hover { background: #fafafa; }
-/* Headline figures from data (WT-084), the same effect as the Swift kit it was taken from. */
+.vcx-table thead th { padding: 0; font-weight: 600; color: #dce0e5; background: #2f343c; }
+.vcx-table thead th:first-child { border-top-left-radius: 9px; }
+.vcx-table thead th:last-child { border-top-right-radius: 9px; }
+.vcx-table tbody td { border-top: 1px solid rgb(var(--over) / .06); }
+.vcx-table tbody tr:nth-child(even) > td { background-image: linear-gradient(rgb(var(--over) / .04), rgb(var(--over) / .04)); }
+.vcx-table tbody tr:hover > td { background-image: linear-gradient(rgb(var(--over) / .08), rgb(var(--over) / .08)); }
+.vcx-table tbody tr.pin > td { font-weight: 600; background-color: #2f343c; }
+.vcx-table tr.t-green > td { --fill-x: var(--x-green); --fill-s: var(--f-green); }
+.vcx-table tr.t-yellow > td { --fill-x: var(--x-yellow); --fill-s: var(--f-yellow); }
+.vcx-table tr.t-orange > td { --fill-x: var(--x-orange); --fill-s: var(--f-orange); --vivid: 1.5; }
+.vcx-table tr.t-red > td { --fill-x: var(--x-red); --fill-s: var(--f-red); --vivid: 1.3; }
+.vcx-table tr.t-blue > td { --fill-x: var(--x-blue); --fill-s: var(--f-blue); }
+.vcx-table tr:is(.t-green, .t-yellow, .t-orange, .t-red, .t-blue) > td { --over: 17 24 39; color: #1f2328;
+  background-color: oklch(from color-mix(in srgb, var(--fill-x) var(--bright), color-mix(in srgb, var(--fill-s) var(--wash), var(--card))) l calc(c * var(--vivid)) h); }
+/* A column name is a button; its mark (an arrow, or both chevrons while the column is not sorted) sits in the padding
+   after it, out of the flow, so it widens no column. Faint under the pointer, full on the sorted column. */
+.vcx-table .sort { display: block; width: 100%; padding: 4px 10px; border: 0; background: none; text-align: inherit; font: inherit; color: inherit; outline: none; cursor: pointer; }
+.vcx-table .sort:focus-visible { text-decoration: underline; }
+.vcx-table .sort > span { position: relative; }
+.vcx-table .sort svg { position: absolute; top: 50%; left: 100%; margin-left: 1px; width: 10px; height: 10px; translate: 0 -50%; opacity: 0;
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: opacity 150ms ease-out; }
+.vcx-table .sort:hover svg, .vcx-table .sort:focus-visible svg { opacity: .6; }
+.vcx-table th[aria-sort] .sort svg { opacity: .9; }
+@media (prefers-reduced-motion: reduce) { .vcx-table th, .vcx-table td, .vcx-data .tab { transition-duration: 100ms; } }
+/* Headline figures from data (template 20), the same effect as the Swift kit it was taken from. */
 .vcx-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 .vcx-tile { min-width: 96px; padding: 8px 12px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fff; transition: background-color 300ms ease-out, border-color 300ms ease-out; }
 .vcx-tile dt { font-size: 12px; line-height: 16px; color: #71717a; }
