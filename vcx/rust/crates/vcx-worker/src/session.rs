@@ -172,6 +172,8 @@ pub struct Session {
     pub capabilities: Capabilities,
     /// The last rate limits reported, drawn again as their reset countdown moves.
     pub last_rate: Object,
+    /// When `last_rate` was read, by this session or another on the same account.
+    pub last_rate_at: f64,
     /// When the usage endpoint was last read, in seconds since 1970.
     pub last_usage_refresh: f64,
     pub repository: String,
@@ -960,6 +962,8 @@ impl Session {
     pub fn rate_limits(&mut self, limits: &Object) -> Option<Effect> {
         let now = crate::fallback::now();
         self.last_rate = limits.clone();
+        self.last_rate_at = now;
+        vcx_config::usage::record(Path::new(&self.state_directory), self.account["id"].as_str().unwrap_or_default(), &Value::Object(limits.clone()), now);
         self.redraw_usage(now);
         usage::exhausted_reset(limits, now).filter(|_| self.provider == "codex").map(Effect::Rest)
     }
@@ -967,6 +971,9 @@ impl Session {
     /// The Swift `refreshUsage` gate: whether the usage endpoint is read now. Claude's answers HTTP 429 when polled, so
     /// an unasked refresh only redraws its countdown; the others' is read at most once a minute unless asked.
     pub fn begin_usage_refresh(&mut self, force: bool, now: f64) -> bool {
+        if !force {
+            self.adopt_shared_usage(now);
+        }
         if self.provider == "claude" && !force {
             if !self.last_rate.is_empty() {
                 self.redraw_usage(now);
@@ -979,6 +986,15 @@ impl Session {
         self.last_usage_refresh = now;
         self.usage_loading = true;
         true
+    }
+
+    /// Another session's (or the quota popover's) read of the same account, when newer than this session's own.
+    fn adopt_shared_usage(&mut self, now: f64) {
+        let shared = vcx_config::usage::read(Path::new(&self.state_directory), self.account["id"].as_str().unwrap_or_default());
+        if let Some((Value::Object(rate), at)) = shared.filter(|(_, at)| *at > self.last_rate_at) {
+            (self.last_rate, self.last_rate_at) = (rate, at);
+            self.redraw_usage(now);
+        }
     }
 
     /// The usage line again from the last report, its countdown moved to `now`.
@@ -1777,6 +1793,26 @@ mod tests {
         assert!(kept.is_empty());
         assert!(session.usage.starts_with("100% usage - reset "), "{}", session.usage);
         assert!(!session.usage_loading);
+    }
+
+    #[test]
+    fn a_session_shows_the_newer_usage_another_session_read_on_the_same_account() {
+        let state = scratch();
+        let session = |account: &str| {
+            let mut session = Session::new("/tmp", &state.to_string_lossy());
+            (session.provider, session.ready, session.account) = ("claude".into(), true, json!({"id": account, "provider": "claude"}));
+            session
+        };
+        let (mut reader, mut other, mut elsewhere) = (session("claude-a"), session("claude-a"), session("claude-b"));
+        let rate = json!({"primary": {"usedPercent": 42.0, "windowDurationMins": 300}});
+
+        reader.rate_limits(rate.as_object().unwrap());
+        other.begin_usage_refresh(false, crate::fallback::now());
+        elsewhere.begin_usage_refresh(false, crate::fallback::now());
+
+        let _ = std::fs::remove_dir_all(&state);
+        assert_eq!((other.usage.as_str(), elsewhere.usage.as_str()), (reader.usage.as_str(), ""));
+        assert!(other.usage.starts_with("42%"), "{}", other.usage);
     }
 
     #[test]

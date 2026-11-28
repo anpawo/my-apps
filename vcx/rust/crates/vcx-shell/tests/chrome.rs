@@ -518,6 +518,19 @@ fn asks_the_core_for_the_quota_and_draws_it(page: &Page) -> Result<(), String> {
     same(&cells, json!(["Agent", "5 hours", "Week", "Claude", "12%", "40%", "Codex", "3%", "9%"]), "the quota grid")
 }
 
+fn shows_every_quota_line_whole_in_a_rounded_popover(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    page.open_popover("tokens", "quota")?;
+    let long = json!({"agent": "Antigravity · Gemini", "fiveHour": "100% - reset 4h59m", "week": "100% - reset Wed 18h00"});
+
+    page.deliver(json!({"type": "quota", "lines": [long, {"agent": "Meta AI web", "fiveHour": "–", "week": "3/25 today - reset 00h00"}]}))?;
+
+    let layout = page.eval("(() => { const layer = document.getElementById('popover'), box = layer.getBoundingClientRect(); \
+        const cells = [...layer.querySelectorAll('td')].map(cell => cell.getBoundingClientRect()); \
+        return { cut: layer.scrollWidth > layer.clientWidth || cells.some(cell => cell.right > box.right), inside: box.left >= 0 && box.right <= innerWidth, radius: getComputedStyle(layer).borderRadius }; })()")?;
+    same(&layout, json!({"cut": false, "inside": true, "radius": "12px"}), "the quota popover")
+}
+
 fn asks_the_core_to_choose_a_directory_from_its_chip(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
 
@@ -915,9 +928,10 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 51] = [
+const TESTS: [(&str, Test); 52] = [
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
+    ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
     ("runs repo from the repository chip", runs_repo_from_the_repository_chip),
     ("opens the pull request from its chip", opens_the_pull_request_from_its_chip),
     ("shows the whole update while the pointer is on its chip", shows_the_whole_update_while_the_pointer_is_on_its_chip),
