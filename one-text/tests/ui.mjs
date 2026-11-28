@@ -356,6 +356,14 @@ await page.screenshot({ path: join(out, '2-header.png') });
 await page.click('.who .ring[data-net="instagram"]');
 check(await on() === 'instagram', 'clicking the other logo picks it back');
 
+// A message typed past one line grows the field: the thread at its end stays at its end, its last bubble above the field.
+await page.evaluate(() => { $('#msgs').scrollTop = $('#msgs').scrollHeight; });
+await page.click('#input');
+await page.keyboard.type('if you know how to restart it by hand I can go there tomorrow to fix it, it blocks me right now because I have to deal with it quickly and well', { delay: 15 });
+await page.waitForTimeout(600);
+const twoLines = await page.evaluate(() => { const b = $('#msgs'); return { field: input.offsetHeight, gap: b.scrollHeight - b.clientHeight - b.scrollTop }; });
+check(twoLines.field > 40 && twoLines.gap < 2, `a two-line field keeps the thread at its end (field ${twoLines.field} px, ${twoLines.gap.toFixed(1)} px hidden)`);
+await page.evaluate(() => { input.value = ''; autosize(); });
 // /ws switches the reply to WhatsApp; Enter sends there.
 await page.click('#input');
 await page.keyboard.type('/ws ');

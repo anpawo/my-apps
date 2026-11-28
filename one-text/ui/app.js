@@ -1480,13 +1480,29 @@ function keepDraft() {
   if (input.value.trim()) drafts[state.cur.chats[0].id] = input.value;
   localStorage.drafts = JSON.stringify(drafts);
 }
+// A keystroke in WebKit puts the thread back where it was, undoing the end keeper's scroll as the field grows: at the end,
+// the thread is held there every frame until the field's height transition is over.
+const FIELD_RESIZE_MS = 250;
+let holdEndUntil = 0;
+function holdEnd() {
+  const box = $('#msgs');
+  box.scrollTop = box.scrollHeight;
+  if (performance.now() < holdEndUntil) requestAnimationFrame(holdEnd);
+}
 function autosize() {
+  const box = $('#msgs'), now = performance.now();
+  const end = now < holdEndUntil || box.scrollHeight - box.clientHeight - box.scrollTop < 2;
   const h0 = input.offsetHeight;
   input.style.height = 'auto';
   const h1 = Math.min(input.scrollHeight, 160);
   input.style.height = h0 + 'px';
   void input.offsetHeight;
   input.style.height = h1 + 'px';
+  if (end && h1 !== h0) {
+    const idle = now >= holdEndUntil;
+    holdEndUntil = now + FIELD_RESIZE_MS;
+    if (idle) holdEnd();
+  }
   $('#send').disabled = !input.value.trim();
   keepDraft();
 }
