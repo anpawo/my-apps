@@ -24,6 +24,8 @@ const WAIT: Duration = Duration::from_secs(40);
 /// Past the watchdog's 3 s, with room for its one-second checks.
 const FREEZE_SECONDS: f64 = 6.0;
 const POLL: Duration = Duration::from_millis(100);
+/// Three ticks of the app's task bar, where a window due a page edit loads it once it may.
+const HELD_FOR: Duration = Duration::from_secs(6);
 const THIRTEEN: usize = 13;
 
 /// One app's homes, the app process, and every worker it started, all stopped and removed with it.
@@ -1035,6 +1037,33 @@ fn gives_a_page_reloaded_by_a_page_install_its_sessions_list_again() {
         thread::sleep(POLL);
     }
     run.wait_for(|report| cards(report) == 1);
+}
+
+#[test]
+fn holds_a_page_edit_while_the_agent_works_and_keeps_the_page_on_screen() {
+    let script = PathBuf::from(format!("/tmp/vcx-rust-{}-holdpage.py", std::process::id()));
+    fs::write(&script, REFUSING_WORKER).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(EXECUTABLE)).unwrap();
+    let mut run = Run::on("holdpage", &script);
+    let mut settings: Value = serde_json::from_str(&fs::read_to_string(run.root.join("config/settings.json")).unwrap()).unwrap();
+    settings["workerArguments"] = json!([json!({"busy": true}).to_string()]);
+    fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
+    let page = vcx_config::Homes::under(&run.root).page();
+    copy_folder(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../template"), &page);
+    let folder = run.folder("holdpage");
+    run.start(&["--cwd", folder.to_str().unwrap()]);
+    let id = run.wait_for(|report| windows(report).len() == 1 && windows(report)[0]["state"] == "working")["windows"][0]["sessionId"].as_str().unwrap().to_owned();
+    let page_script = page.join("chrome.js");
+
+    fs::write(&page_script, fs::read_to_string(&page_script).unwrap() + "\nwindow.reloadedByTest = true;\n").unwrap();
+
+    run.wait_for(|report| windows(report)[0]["pageDue"] == true);
+    thread::sleep(HELD_FOR);
+    let reloaded = run.ask(&json!({"evaluate": {"to": id, "script": "String(window.reloadedByTest === true)"}})).unwrap();
+    let still_due = windows(&run.report().unwrap())[0]["pageDue"].clone();
+    let _ = fs::remove_file(&script);
+    assert!(reloaded["result"].as_str().unwrap().contains("false"), "{reloaded}");
+    assert_eq!(still_due, json!(true));
 }
 
 #[test]

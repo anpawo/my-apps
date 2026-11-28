@@ -122,6 +122,8 @@ pub struct Store {
     folder: Option<PathBuf>,
     current: RwLock<Arc<Template>>,
     good: Mutex<Arc<Template>>,
+    /// A page edit read but not loaded yet: the page on screen keeps being served its own files until `promote`.
+    next: Mutex<Option<Arc<Template>>>,
 }
 
 impl Store {
@@ -133,23 +135,37 @@ impl Store {
             Some(Err(problem)) => (built_in.clone(), Some(problem)),
             None => (built_in.clone(), None),
         };
-        (Self { folder: folder.map(Path::to_owned), current: RwLock::new(current), good: Mutex::new(built_in) }, problem)
+        (Self { folder: folder.map(Path::to_owned), current: RwLock::new(current), good: Mutex::new(built_in), next: Mutex::new(None) }, problem)
     }
 
     pub fn current(&self) -> Arc<Template> {
         self.current.read().unwrap().clone()
     }
 
-    /// Reads the folder again. A folder that cannot be loaded changes nothing.
+    /// Reads the folder again. A folder that cannot be loaded changes nothing. A style change applies at once; a page
+    /// change waits for `promote`, and an edit back to the page on screen drops the one waiting.
     pub fn reload(&self) -> Result<Change, String> {
         let Some(folder) = &self.folder else { return Ok(Change::None) };
         let template = Template::load(folder)?;
+        let mut next = self.next.lock().unwrap();
         let mut current = self.current.write().unwrap();
         let change = template.change_from(&current);
-        if change != Change::None {
-            *current = Arc::new(template);
+        match change {
+            Change::Page => *next = Some(Arc::new(template)),
+            Change::Styles => {
+                *next = None;
+                *current = Arc::new(template);
+            }
+            Change::None => *next = None,
         }
         Ok(change)
+    }
+
+    /// Serves the page edit waiting, if any, from now on: true when there was one, and the page must load again.
+    pub fn promote(&self) -> bool {
+        let Some(template) = self.next.lock().unwrap().take() else { return false };
+        *self.current.write().unwrap() = template;
+        true
     }
 
     /// The page on screen reported ready: this template is the one to come back to.
@@ -335,6 +351,41 @@ mod tests {
     }
 
     #[test]
+    fn serves_the_page_on_screen_its_own_files_until_the_page_edit_is_promoted() {
+        let folder = Folder::copy_of_built_in("promote");
+        let (store, _) = Store::open(Some(&folder.0));
+        let app_js = |store: &Store| store.respond(Some("template"), "/app.js").body().to_vec();
+        folder.write("app.js", "window.edited = true;");
+
+        let change = store.reload();
+        let before = app_js(&store);
+        let promoted = store.promote();
+        let after = app_js(&store);
+        let again = store.promote();
+
+        assert_eq!(change, Ok(Change::Page));
+        assert_eq!(before, Template::built_in().files["app.js"]);
+        assert!(promoted);
+        assert_eq!(after, b"window.edited = true;");
+        assert!(!again);
+    }
+
+    #[test]
+    fn drops_the_page_edit_waiting_when_the_folder_goes_back_to_the_page_on_screen() {
+        let folder = Folder::copy_of_built_in("undo");
+        let (store, _) = Store::open(Some(&folder.0));
+        folder.write("app.js", "window.edited = true;");
+        store.reload().unwrap();
+        folder.write("app.js", std::str::from_utf8(&Template::built_in().files["app.js"]).unwrap());
+
+        let change = store.reload();
+        let promoted = store.promote();
+
+        assert_eq!(change, Ok(Change::None));
+        assert!(!promoted);
+    }
+
+    #[test]
     fn keeps_the_template_on_screen_when_an_edit_cannot_be_loaded() {
         let folder = Folder::copy_of_built_in("broken");
         let (store, _) = Store::open(Some(&folder.0));
@@ -353,6 +404,7 @@ mod tests {
         store.confirm();
         folder.write("app.js", "throw new Error('broken edit');");
         store.reload().unwrap();
+        store.promote();
 
         let reverted = store.revert();
         let again = store.revert();

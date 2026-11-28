@@ -106,6 +106,8 @@ pub enum AppEvent {
     Anchor(u64, String),
     /// The update waits no longer on pages that have not answered.
     AnchorsDue,
+    /// Where a window's page was scrolled, read just before it loads the page edit waiting for it.
+    PageAnchor(u64, String),
     /// A window's page is back where it was scrolled before the update.
     Scrolled(u64),
 }
@@ -565,6 +567,7 @@ impl App {
         if let Some(notice) = &self.notice {
             pane.note(notice.clone());
         }
+        pane.hold_pages();
         self.keys.insert(window.id(), key);
         self.windows.insert(key, Win { window, pane, session_id, socket: spec.socket, cwd, record_id: spec.record_id, summary: None, arrived: BTreeMap::new(), titlebar, tasks_shown: Value::Null, progress_shown: Value::Null, progress_samples: Vec::new(), desktop: None, anchor: None, scroll: spec.scroll, state_directory: spec.state_directory, carry: spec.carry });
         self.schedule_publish();
@@ -619,6 +622,7 @@ impl App {
                 self.show_update();
                 self.refresh_on_screen();
                 self.follow_desktops();
+                self.load_due_pages();
                 self.update_ready |= relaunch::requested();
                 if self.update_ready && (self.windowless || relaunch::out_of_sight(self.windows.values().map(|win| &win.window))) {
                     self.update_ready = false;
@@ -658,6 +662,14 @@ impl App {
                     waiting.clear();
                 }
                 self.anchored();
+                None
+            }
+            AppEvent::PageAnchor(key, answer) => {
+                let Some(win) = self.windows.get_mut(&key).filter(|win| win.pane.page_due()) else { return None };
+                win.scroll = scroll::anchor(&answer).or(win.scroll.take());
+                for note in win.pane.load_due_page() {
+                    self.noted(key, note);
+                }
                 None
             }
             AppEvent::Scrolled(key) => {
@@ -1082,6 +1094,18 @@ impl App {
         });
     }
 
+    /// A page edit reaches each window on its own once its agent's turn is over and he is not typing in it, so no
+    /// window goes blank while it works or under his hands; its scroll is read first and put back once drawn.
+    fn load_due_pages(&self) {
+        for (&key, win) in &self.windows {
+            let settled = win.summary.as_ref().is_some_and(|summary| summary.idle && !summary.deciding);
+            if win.pane.page_due() && settled && !win.window.is_focused() {
+                let proxy = self.proxy.clone();
+                win.pane.read(scroll::READ, move |answer| drop(proxy.send_event(AppEvent::PageAnchor(key, answer))));
+            }
+        }
+    }
+
     /// A new build was installed: each page says where it is scrolled, then the windows are saved and the app becomes
     /// that build, which reopens them.
     fn relaunch(&mut self) {
@@ -1178,7 +1202,7 @@ fn describe(win: &Win, page: Option<Value>) -> Value {
         // A snapshot came from the worker: the switch counts a window taken over only then, and once its draft is carried.
         "attached": win.summary.is_some(), "carried": win.carry.is_none(), "draftGeneration": summary.draft_generation,
         "state": summary.state, "idle": summary.idle, "taskFile": summary.task_file, "progressFile": summary.progress_file, "prompt": summary.prompt, "threadId": summary.thread_id,
-        "name": crate::tasks::name(&summary),
+        "name": crate::tasks::name(&summary), "pageDue": win.pane.page_due(),
         "page": page.unwrap_or(Value::Null),
     })
 }
