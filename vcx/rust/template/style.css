@@ -79,9 +79,6 @@ body { display: flex; flex-direction: column; }
 .unread { display: flex; align-items: center; gap: 4px; margin: 0 6px 0 0; color: rgb(0 0 0 / 0.45); font-size: 11px; }
 .unread kbd { display: inline-grid; place-items: center; min-width: 15px; min-height: 15px; padding: 0 3px; border: 0.5px solid rgb(0 0 0 / 0.2); border-radius: 4px; background: rgb(0 0 0 / 0.04); font: 500 9px/15px inherit; }
 .unread kbd.apart { margin-left: 6px; }
-/* The ERRORS note sent with the prompt, hidden until the bubble is clicked, then shown as the prompt's text went on. */
-.recalled > summary { display: none; }
-.recall-note { margin: 1lh 0 0; white-space: pre-wrap; color: rgb(0 0 0 / 0.6); }
 
 .pictures { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; white-space: normal; }
 .picture { display: flex; align-items: center; gap: 12px; padding: 8px; border: 0; border-radius: 11px; background: rgb(0 0 0 / 0.1); color: inherit; font: inherit; text-align: left; cursor: zoom-in; }
