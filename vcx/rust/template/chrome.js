@@ -91,6 +91,8 @@
   const sheet = { open: false, signature: '' };
   const shown = { chips: new Map(), separators: new Map(), kinds: null, tasks: '', title: '', status: '', request: '' };
   let popover = null;
+  // The provider whose models the model picker lists; the session switches only once one of them is picked.
+  let previewed = null;
   const capability = { open: null, hovered: null, opening: 0, inPanel: false, signature: '', closing: null };
   const folded = { inside: false };
   let busySince = null;
@@ -789,6 +791,7 @@
 
   function toggle(kind) {
     popover = popover === kind ? null : kind;
+    previewed = null;
     drawPopover();
   }
 
@@ -845,37 +848,49 @@
     return panel;
   }
 
-  // Every provider, model and effort as a click away, so no command is typed: a provider switches the session and the
-  // list fills with its models once they arrive; a model keeps the effort in use when it has it, else its default.
+  // Every provider, model and effort as a click away, so no command is typed: a provider lists its models (the last ones
+  // any session saw) and picking one switches the session; a model keeps the effort in use when it has it, else its default.
   function modelPanel() {
-    const meta = state.meta, current = provider(meta);
-    const aliases = meta.modelAliases || {}, defaults = meta.modelDefaultEfforts || {}, effortsOf = id => (meta.modelEfforts || {})[id] || (meta.modelEfforts || {})[aliases[id]] || [];
+    const meta = state.meta, current = provider(meta), listed = previewed || current;
+    const catalog = listed === current ? meta : (meta.providerModels || {})[listed] || {};
+    const aliases = catalog.modelAliases || {}, defaults = catalog.modelDefaultEfforts || {}, effortsOf = id => (catalog.modelEfforts || {})[id] || (catalog.modelEfforts || {})[aliases[id]] || [];
     const choice = (label, chosen, action) => {
       const node = button('choice', label, action);
       node.setAttribute('aria-pressed', String(chosen));
       return node;
     };
     const providers = make('div', 'choices');
-    providers.append(...MODEL_PROVIDERS.map(([name, label]) => choice(label, name === current, () => name !== current && post({ type: 'command', text: `/model ${name}` }))));
+    providers.append(...MODEL_PROVIDERS.map(([name, label]) => choice(label, name === listed, () => {
+      previewed = name;
+      drawPopover();
+    })));
     const panel = [heading('PROVIDER'), providers, heading('MODEL')];
     // Each kind's newest model only; an older one stays listed while it is the one in use.
-    const all = meta.models || [], latest = meta.latestModels || all;
-    const inUse = all.find(id => id === meta.model || aliases[id] === meta.model);
+    const all = catalog.models || [], latest = catalog.latestModels || all;
+    const inUse = listed === current ? all.find(id => id === meta.model || aliases[id] === meta.model) : undefined;
     const models = inUse && !latest.includes(inUse) ? [...latest, inUse] : latest;
-    if (!models.length) panel.push(make('p', 'loading', 'Loading…'));
+    if (!models.length && listed === current) panel.push(make('p', 'loading', 'Loading…'));
+    else if (!models.length) {
+      // No session has listed this provider's models yet: they come once it runs.
+      const label = MODEL_PROVIDERS.find(([name]) => name === listed)[1];
+      const row = choice('', false, () => post({ type: 'command', text: `/model ${listed}` }));
+      row.classList.add('model-row');
+      row.append(make('span', 'name', `Switch to ${label}`));
+      panel.push(row);
+    }
     for (const id of models) {
       const resolved = aliases[id] && aliases[id] !== id ? aliases[id] : '';
       const row = choice('', id === inUse, () => {
         const efforts = effortsOf(id), effort = effectiveEffort(meta);
         const kept = efforts.includes(effort) ? effort : defaults[id] || defaults[resolved] || efforts[0];
-        command(`/model ${current} ${id}${efforts.length ? ` ${kept}` : ''}`);
+        command(`/model ${listed} ${id}${efforts.length ? ` ${kept}` : ''}`);
       });
       row.classList.add('model-row');
       row.append(make('span', 'name', resolved ? modelName(resolved) : id));
       if (resolved) row.append(make('span', 'own', id));
       panel.push(row);
     }
-    const efforts = (meta.modelEfforts || {})[meta.model] || (inUse ? effortsOf(inUse) : []);
+    const efforts = listed === current ? (meta.modelEfforts || {})[meta.model] || (inUse ? effortsOf(inUse) : []) : [];
     if (efforts.length) {
       const row = make('div', 'choices');
       row.append(...efforts.map(effort => choice(effort, effort === effectiveEffort(meta), () => command(`/effort ${effort}`))));
