@@ -98,8 +98,8 @@ window.vcx = (() => {
   // Tables and headline figures need no library. A row or a card may carry a tone (green, red, orange, blue); set(data)
   // redraws with new data, and a card's figure that changes rises into place.
   // A table wears the data table template (51 : Data table, the recon's): its title and row count in a folder tab,
-  // green, orange while an orange row shows, red while a red one does; banded rows on a dark card, a tone tinting a
-  // row; each column name sorts on click, again the other way, the rows sliding to their place (28/11: "when I ask
+  // a yes or no: red while a red-toned row shows, else green; rows alternate white and grey, a red tone only marks
+  // its row's left edge; each column name sorts on click, again the other way, the rows sliding to their place (28/11: "when I ask
   // for a table, I want an html where I can change the sort order"). A row with pin: true (a total) stays last.
   // o.sort: {by: column, desc} sorts it at first.
   const SORT_ICONS = { none: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>', asc: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>', desc: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>' };
@@ -166,7 +166,7 @@ window.vcx = (() => {
       }));
       if (head.rows.length) mark();
       const free = rows.filter(r => !r.pin);
-      tab.className = 'tab' + (free.some(r => r.tone === 'red') ? ' t-red' : free.some(r => r.tone === 'orange') ? ' t-orange' : '');
+      tab.className = 'tab' + (free.some(r => r.tone === 'red') ? ' t-red' : '');
       tab.replaceChildren(make('span', { textContent: o.title ?? '' }), make('small', { textContent: free.length }));
     };
   };
