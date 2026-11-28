@@ -21,6 +21,9 @@ const AGY_TIMEOUT: Duration = Duration::from_secs(30);
 const FIVE_HOURS_MINUTES: i64 = 300;
 const WEEK_MINUTES: i64 = 10_080;
 const NO_WINDOW: &str = "–";
+const READING: &str = "Reading…";
+/// `agy -p /quota`'s last output, in the worker's state folder: it takes seconds to run.
+const AGY_FILE: &str = "antigravity-quota.txt";
 const WEEKLY_ZONE: &str = "Europe/Paris";
 const FIXED_PATH: [&str; 6] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
@@ -43,29 +46,59 @@ pub fn message(lines: &[Line]) -> Value {
 }
 
 /// Reads every line; it blocks for as long as the slowest source, up to Antigravity's timeout. `state` is the worker's
-/// folder, where each account's newest read is shared with the sessions.
+/// folder, where each account's newest read is shared with the sessions and the last Antigravity read is kept.
 pub fn read(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Line> {
     let agy = thread::spawn({
-        let home = home.to_owned();
-        move || antigravity(&run_agy(&home), now)
+        let (home, state) = (home.to_owned(), state.to_owned());
+        move || {
+            let output = run_agy(&home);
+            let lines = antigravity(&output, now);
+            // A run that reported nothing leaves the last good one for the next quick read.
+            if lines.iter().any(|line| line.agent != "Antigravity") {
+                let _ = vcx_config::write_private(&state.join(AGY_FILE), output.as_bytes());
+            }
+            lines
+        }
     });
     let accounts = settings.candidates("auto");
-    let mut lines = claude_lines(&accounts, home, state, now);
+    let mut lines = claude_lines(&accounts, home, state, now, true);
+    lines.extend(codex_lines(&accounts, home, state, now));
+    lines.extend(agy.join().unwrap_or_default());
+    lines.extend(web_lines(home));
+    lines
+}
+
+/// What reads at once, with no network and no agy run: the sessions' shared reads, Codex's rollouts, the last
+/// Antigravity read and the web counts, shown while `read` runs.
+pub fn quick(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Line> {
+    let accounts = settings.candidates("auto");
+    let mut lines = claude_lines(&accounts, home, state, now, false);
+    lines.extend(codex_lines(&accounts, home, state, now));
+    let agy = fs::read_to_string(state.join(AGY_FILE)).map(|output| antigravity(&output, now)).unwrap_or_default();
+    lines.extend(if agy.is_empty() { vec![Line::new("Antigravity", READING, "")] } else { agy });
+    lines.extend(web_lines(home));
+    lines
+}
+
+fn codex_lines(accounts: &[Account], home: &Path, state: &Path, now: f64) -> Vec<Line> {
+    let mut lines = Vec::new();
     for account in accounts.iter().filter(|account| account.provider == "codex") {
         let codex_home = account.home.as_ref().map_or_else(|| home.join(".codex"), PathBuf::from);
         let name = account_name("Codex", account);
         let newest = [codex_rate_limits(&codex_home), vcx_config::usage::read(state, &account.id)].into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1));
         lines.push(newest.map_or_else(|| Line::new(&name, "No Codex turn yet", ""), |(rate, _)| line(&name, &rate, now)));
     }
-    lines.extend(agy.join().unwrap_or_default());
-    let today = jiff::Zoned::now().date().to_string();
-    lines.extend(WEB_SITES.map(|site| web(site, web_count(home, site, &today))));
     lines
+}
+
+fn web_lines(home: &Path) -> [Line; 4] {
+    let today = jiff::Zoned::now().date().to_string();
+    WEB_SITES.map(|site| web(site, web_count(home, site, &today)))
 }
 
 /// A session's read younger than `CACHE_LIFE` and holding both windows stands for the endpoint, which answers HTTP 429
 /// when polled; a fresh read is shared back, and a failed one falls back on the last shared read.
-fn claude_lines(accounts: &[Account], home: &Path, state: &Path, now: f64) -> Vec<Line> {
+fn claude_lines(accounts: &[Account], home: &Path, state: &Path, now: f64, ask: bool) -> Vec<Line> {
     let claude: Vec<&Account> = accounts.iter().filter(|account| account.provider == "claude").collect();
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return Vec::new() };
     runtime.block_on(async {
@@ -74,8 +107,12 @@ fn claude_lines(accounts: &[Account], home: &Path, state: &Path, now: f64) -> Ve
             let name = account_name("Claude", account);
             let shared = vcx_config::usage::read(state, &account.id);
             let whole = |rate: &Value| ["primary", "secondary"].iter().all(|key| rate.get(*key).is_some());
-            if let Some((rate, _)) = shared.as_ref().filter(|(rate, at)| now - at < CACHE_LIFE.as_secs_f64() && whole(rate)) {
+            if let Some((rate, _)) = shared.as_ref().filter(|(rate, at)| !ask || now - at < CACHE_LIFE.as_secs_f64() && whole(rate)) {
                 lines.push(line(&name, rate, now));
+                continue;
+            }
+            if !ask {
+                lines.push(Line::new(&name, READING, ""));
                 continue;
             }
             let usage = vcx_agents::claude_usage::read_usage(account.home.as_deref().map(Path::new), &home.join(".claude")).await;
@@ -269,6 +306,21 @@ mod tests {
 
         fs::remove_dir_all(&home).unwrap();
         assert_eq!(lines, [Line::new("Grok web", NO_WINDOW, "7/25 today - reset 00h00"), Line::new("Meta AI web", NO_WINDOW, "0/25 today - reset 00h00")]);
+    }
+
+    #[test]
+    fn reads_at_once_the_shared_claude_read_and_the_last_antigravity_run() {
+        let home = std::env::temp_dir().join(format!("vcx-app-quota-quick-{}", std::process::id()));
+        let state = home.join("state");
+        fs::create_dir_all(&state).unwrap();
+        let settings = Settings::parse(br#"{"accounts": [{"id": "work", "name": "Default Claude", "provider": "claude", "enabled": true}]}"#).unwrap();
+        vcx_config::usage::record(&state, "work", &json!({"primary": {"usedPercent": 4.0, "windowDurationMins": 300}}), NOW - 3_600.0);
+        fs::write(state.join(AGY_FILE), "Gemini Models\tWeekly Limit Remaining\t12%\t2100-01-03T08:05:00Z\n").unwrap();
+
+        let lines = quick(&settings, &home, &state, NOW);
+
+        fs::remove_dir_all(&home).unwrap();
+        assert_eq!(lines[..2], [Line::new("Claude", "4%", NO_WINDOW), Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05")]);
     }
 
     #[test]

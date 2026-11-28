@@ -749,11 +749,20 @@ impl App {
             // A check reads none of his accounts: the popover stays empty.
             Note::Quota if self.windowless => win.pane.to_page(&quota::message(&[])),
             Note::Quota => {
-                // A stale read shows until the new one arrives, as the Swift popover shows its cache.
-                if let Some((at, message)) = &self.quota {
-                    win.pane.to_page(message);
-                    if at.elapsed() < quota::CACHE_LIFE {
-                        return;
+                // A stale read shows until the new one arrives, as the Swift popover shows its cache; with none yet, what
+                // reads at once (the sessions' shared reads, the last Antigravity read) does.
+                match &self.quota {
+                    Some((at, message)) => {
+                        win.pane.to_page(message);
+                        if at.elapsed() < quota::CACHE_LIFE {
+                            return;
+                        }
+                    }
+                    None => {
+                        let (settings, state) = (self.homes.shared_settings().load().unwrap_or_default(), self.homes.worker_state());
+                        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()));
+                        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
+                        win.pane.to_page(&quota::message(&quota::quick(&settings, &home, &state, now)));
                     }
                 }
                 if let Some(waiting) = &mut self.quota_waiting {
