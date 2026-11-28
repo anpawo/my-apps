@@ -95,3 +95,12 @@ Ranks 1 to 3 implemented, as Marius asked:
   once, at once (the old image has no deferral).
 - Not done: ranks 4 (second web view for page reloads) and 5 (side-by-side handoff); a JS page change still reloads
   each page with a short blank and loses the scroll position.
+
+## Outcome, 28/11/2026 (a21a930)
+
+Marius asked that each window take an update on its own once its agent has answered and waits for him. Done for page
+edits: a page edit waits staged in the template store (the page on screen keeps its own files) and each window loads it
+at the first 2 s tick where its turn is over, no permission waits and it is not the key window, its scroll anchor read
+first and restored once drawn. Observed: the new windowless case `holds_a_page_edit_while_the_agent_works_and_keeps_the_page_on_screen`
+fails without the hold and passes with it; `vcx-app` integration 43 passed (1 ignored), `vcx-shell` unit 79. App binary updates still apply to
+every window at once (rank 3's deferral); per-window app updates need rank 5's two-process handoff.
