@@ -75,3 +75,23 @@ Two independent providers answered. Proposals only: nothing here is implemented 
   from the page reload; commit counts are path-based, not byte-compared; the fade is 120 ms under Reduce Motion and was
   read, not filmed; the worker also runs `background.py`; D6 unproven. DISAGREE, standing: rank 3 should wait for the
   next launch or zero windows, since minimized windows still hold live state.
+
+## Outcome, 28/11/2026 (2914289)
+
+Ranks 1 to 3 implemented, as Marius asked:
+
+- Rank 1: the page ships in `Contents/Resources/template` and is read at run time (`template.rs`, `chart.rs`); only a
+  changed `vcx-rust` signals the app (`build-rust.sh`). Observed: after a `chrome.css` edit cargo does not rebuild
+  `vcx-rust` and the release binary is byte-identical; `test_install_parts.py` 6 of 6, including a new case where an
+  app install changing only `background.py` and a page file replaces them and restarts nothing.
+- Rank 2: a `full` keeps the row nodes already drawn (`app.js`). Observed: the new windowless case
+  `keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again` fails without the change (row node replaced,
+  fade replayed) and passes with it; transcript 31 of 31.
+- Rank 3: SIGUSR1 marks the update ready; the exec runs at the next 2 s tick where every window is minimized, the screen
+  locked or the display asleep (`relaunch::out_of_sight`), with an "installed, applies once VCX is out of sight" chip
+  meanwhile; windowless runs exec at once. Not exercised on screen: the trigger conditions are read from code, not
+  observed. `vcx-app` tests: 39 passed, 2 failed, the same 2 that fail at HEAD without the change.
+- Transition: the running app predates this change, so the next install of the app part still restarts every window
+  once, at once (the old image has no deferral).
+- Not done: ranks 4 (second web view for page reloads) and 5 (side-by-side handoff); a JS page change still reloads
+  each page with a short blank and loses the scroll position.
