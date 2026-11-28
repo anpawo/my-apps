@@ -760,11 +760,11 @@ impl App {
                     return waiting.push(key);
                 }
                 self.quota_waiting = Some(vec![key]);
-                let (settings, proxy) = (self.homes.shared_settings().load().unwrap_or_default(), self.proxy.clone());
+                let (settings, proxy, state) = (self.homes.shared_settings().load().unwrap_or_default(), self.proxy.clone(), self.homes.worker_state());
                 thread::spawn(move || {
                     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()));
                     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
-                    drop(proxy.send_event(AppEvent::Quota(quota::message(&quota::read(&settings, &home, now)))));
+                    drop(proxy.send_event(AppEvent::Quota(quota::message(&quota::read(&settings, &home, &state, now)))));
                 });
             }
             Note::Settled(_) | Note::Sent | Note::Edited | Note::Reloading | Note::Local(_) | Note::Ended(_) => {}

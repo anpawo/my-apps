@@ -42,18 +42,20 @@ pub fn message(lines: &[Line]) -> Value {
     json!({"type": "quota", "lines": lines})
 }
 
-/// Reads every line; it blocks for as long as the slowest source, up to Antigravity's timeout.
-pub fn read(settings: &Settings, home: &Path, now: f64) -> Vec<Line> {
+/// Reads every line; it blocks for as long as the slowest source, up to Antigravity's timeout. `state` is the worker's
+/// folder, where each account's newest read is shared with the sessions.
+pub fn read(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Line> {
     let agy = thread::spawn({
         let home = home.to_owned();
         move || antigravity(&run_agy(&home), now)
     });
     let accounts = settings.candidates("auto");
-    let mut lines = claude_lines(&accounts, home, now);
+    let mut lines = claude_lines(&accounts, home, state, now);
     for account in accounts.iter().filter(|account| account.provider == "codex") {
         let codex_home = account.home.as_ref().map_or_else(|| home.join(".codex"), PathBuf::from);
         let name = account_name("Codex", account);
-        lines.push(codex_rate_limits(&codex_home).map_or_else(|| Line::new(&name, "No Codex turn yet", ""), |rate| line(&name, &rate, now)));
+        let newest = [codex_rate_limits(&codex_home), vcx_config::usage::read(state, &account.id)].into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1));
+        lines.push(newest.map_or_else(|| Line::new(&name, "No Codex turn yet", ""), |(rate, _)| line(&name, &rate, now)));
     }
     lines.extend(agy.join().unwrap_or_default());
     let today = jiff::Zoned::now().date().to_string();
@@ -61,17 +63,28 @@ pub fn read(settings: &Settings, home: &Path, now: f64) -> Vec<Line> {
     lines
 }
 
-fn claude_lines(accounts: &[Account], home: &Path, now: f64) -> Vec<Line> {
+/// A session's read younger than `CACHE_LIFE` stands for the endpoint, which answers HTTP 429 when polled; a fresh read
+/// is shared back, and a failed one falls back on the last shared read.
+fn claude_lines(accounts: &[Account], home: &Path, state: &Path, now: f64) -> Vec<Line> {
     let claude: Vec<&Account> = accounts.iter().filter(|account| account.provider == "claude").collect();
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return Vec::new() };
     runtime.block_on(async {
         let mut lines = Vec::new();
         for account in claude {
             let name = account_name("Claude", account);
+            let shared = vcx_config::usage::read(state, &account.id);
+            if let Some((rate, _)) = shared.as_ref().filter(|(_, at)| now - at < CACHE_LIFE.as_secs_f64()) {
+                lines.push(line(&name, rate, now));
+                continue;
+            }
             let usage = vcx_agents::claude_usage::read_usage(account.home.as_deref().map(Path::new), &home.join(".claude")).await;
-            lines.push(match usage.and_then(|usage| vcx_agents::claude_usage::rate_limits(&usage)) {
-                Ok(rate) => line(&name, &rate, now),
-                Err(problem) => Line::new(&name, problem.replace("Usage unavailable: ", ""), ""),
+            lines.push(match (usage.and_then(|usage| vcx_agents::claude_usage::rate_limits(&usage)), shared) {
+                (Ok(rate), _) => {
+                    vcx_config::usage::record(state, &account.id, &rate, now);
+                    line(&name, &rate, now)
+                }
+                (Err(_), Some((rate, _))) => line(&name, &rate, now),
+                (Err(problem), None) => Line::new(&name, problem.replace("Usage unavailable: ", ""), ""),
             });
         }
         lines
@@ -110,8 +123,9 @@ fn quota(used: f64, reset: Option<f64>, weekly: bool, now: f64) -> String {
     format!("{percent}% - reset {}", if countdown.is_empty() { "0m" } else { &countdown })
 }
 
-/// Codex writes its plan windows into each turn's token_count event; the newest rollout holds the latest.
-fn codex_rate_limits(home: &Path) -> Option<Value> {
+/// Codex writes its plan windows into each turn's token_count event; the newest rollout holds the latest, read with
+/// the time that rollout was last written.
+fn codex_rate_limits(home: &Path) -> Option<(Value, f64)> {
     let mut folder = home.join("sessions");
     for _ in 0..3 {
         let newest = fs::read_dir(&folder).ok()?.filter_map(|entry| entry.ok()?.file_name().into_string().ok()).filter(|name| !name.starts_with('.')).max()?;
@@ -122,7 +136,7 @@ fn codex_rate_limits(home: &Path) -> Option<Value> {
         (path.extension()? == "jsonl").then(|| (fs::metadata(&path).and_then(|meta| meta.modified()).unwrap_or(std::time::UNIX_EPOCH), path))
     }).collect();
     files.sort_by(|a, b| b.0.cmp(&a.0));
-    files.iter().find_map(|(_, path)| {
+    files.iter().find_map(|(modified, path)| {
         let text = fs::read_to_string(path).ok()?;
         text.lines().rev().filter(|line| line.contains("\"rate_limits\"")).find_map(|line| {
             let event: Value = serde_json::from_str(line).ok()?;
@@ -132,7 +146,8 @@ fn codex_rate_limits(home: &Path) -> Option<Value> {
                 let Some(used) = limits[key]["used_percent"].as_f64() else { continue };
                 rate.insert(key.into(), json!({"usedPercent": used, "windowDurationMins": limits[key]["window_minutes"].as_i64().unwrap_or(0), "resetsAt": limits[key]["resets_at"].as_f64()}));
             }
-            (!rate.is_empty()).then_some(Value::Object(rate))
+            let at = modified.duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
+            (!rate.is_empty()).then_some((Value::Object(rate), at))
         })
     })
 }
@@ -163,10 +178,14 @@ fn run_agy(home: &Path) -> String {
     output
 }
 
-/// One tab-separated row per model group: name, window, percent remaining, reset (ISO 8601).
+/// One tab-separated row per model group: name, window, percent remaining, reset (ISO 8601). Only Gemini's: the
+/// Claude and GPT models it also serves have their own lines.
 fn antigravity(output: &str, now: f64) -> Vec<Line> {
     let lines: Vec<Line> = output.lines().filter_map(|row| {
         let fields: Vec<&str> = row.split('\t').map(str::trim).collect();
+        if !fields[0].to_lowercase().starts_with("gemini") {
+            return None;
+        }
         let remaining: f64 = fields.get(2)?.replace('%', "").parse().ok()?;
         let reset = fields.get(3)?.parse::<jiff::Timestamp>().ok().map(|at| at.as_second() as f64);
         let text = quota(100.0 - remaining, reset, true, now);
@@ -225,17 +244,17 @@ mod tests {
         let rate = codex_rate_limits(&home);
 
         fs::remove_dir_all(&home).unwrap();
-        assert_eq!(rate, Some(json!({"primary": {"usedPercent": 22.0, "windowDurationMins": 300, "resetsAt": 5_000_000_000.0}})));
+        assert_eq!(rate.map(|(rate, _)| rate), Some(json!({"primary": {"usedPercent": 22.0, "windowDurationMins": 300, "resetsAt": 5_000_000_000.0}})));
         assert_eq!(codex_rate_limits(Path::new("/nonexistent")), None);
     }
 
     #[test]
-    fn reads_antigravity_groups_and_says_when_it_reported_nothing() {
+    fn reads_only_antigravitys_gemini_groups_and_says_when_it_reported_nothing() {
         let output = "Gemini Models\tWeekly Limit Remaining\t12%\t2100-01-03T08:05:00Z\nClaude and GPT models\t5 Hour Limit\t40%\t2100-01-01T02:00:00Z\nnoise\n";
 
         let lines = antigravity(output, NOW);
 
-        assert_eq!(lines, [Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05"), Line::new("Antigravity · Claude and GPT", "60% - reset Fri 03h00", NO_WINDOW)]);
+        assert_eq!(lines, [Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05")]);
         assert_eq!(antigravity("", NOW), [Line::new("Antigravity", "Not reported", "")]);
     }
 

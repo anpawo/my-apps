@@ -6,6 +6,7 @@ pub mod json;
 pub mod process;
 pub mod settings;
 pub mod ticket;
+pub mod usage;
 
 pub use homes::{Homes, WorkerHomes, private_folder, write_private};
 pub use json::{Document, Json, Style};
