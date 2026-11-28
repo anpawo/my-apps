@@ -33,6 +33,7 @@ use wry::{BackgroundThrottlingPolicy, WebView, WebViewBuilder};
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize { width: 980.0, height: 720.0 };
 const WAIT: Duration = Duration::from_secs(10);
 const SPIN: f64 = 0.005;
+const LONG_THOUGHT_REPEATS: usize = 40;
 /// A fixed moment for the page's clock, so the elapsed time of a turn is read, not raced.
 const TURN_START_MS: u64 = 1_800_000_000_000;
 const SEVENTY_FIVE_SECONDS_MS: u64 = 75_000;
@@ -275,6 +276,22 @@ fn shows_the_first_line_of_the_newest_thought_beside_thinking(page: &Page) -> Re
     page.show(&snapshot)?;
 
     same(&page.dump()?["doing"], json!("· Checking the logins."), "what the agent says it does")
+}
+
+fn keeps_thinking_and_the_elapsed_time_whole_before_a_long_thought(page: &Page) -> Result<(), String> {
+    let note = json!({"id": "R2a", "type": "agentMessage", "text": "Checking the logins. ".repeat(LONG_THOUGHT_REPEATS), "endedTurn": false});
+    let step = json!({"id": "t9", "type": "commandExecution", "command": "ls", "status": "inProgress"});
+    let snapshot = json!({"ready": true, "busy": true, "status": "Working", "rows": [
+        {"id": "R1", "kind": "user", "items": [{"id": "R1u", "type": "userMessage", "content": [{"type": "text", "text": "go"}]}]},
+        {"id": "R2", "kind": "assistant", "items": [note]}, {"id": "R3", "kind": "activity", "items": [step]}]});
+
+    page.show(&snapshot)?;
+
+    let layout = page.eval("(() => { const box = id => document.getElementById(id).getBoundingClientRect(), whole = id => { const n = document.getElementById(id); return n.scrollWidth <= n.clientWidth; }; \
+        return { order: [...document.getElementById('status').children].map(n => n.id).filter(Boolean), \
+        whole: whole('status-pill') && whole('status-elapsed'), inside: box('status-doing').right <= box('status').right + 0.5 }; })()")?;
+    same(&layout["order"], json!(["dot", "status-pill", "status-elapsed", "status-doing"]), "the order of the status line")?;
+    same(&json!([&layout["whole"], &layout["inside"]]), json!([true, true]), "thinking and the time whole, the thought inside the line")
 }
 
 fn says_not_connected_and_why(page: &Page) -> Result<(), String> {
@@ -982,7 +999,7 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 54] = [
+const TESTS: [(&str, Test); 55] = [
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
@@ -994,6 +1011,7 @@ const TESTS: [(&str, Test); 54] = [
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
     ("shows thinking, what runs and the elapsed time during a turn", shows_thinking_what_runs_and_the_elapsed_time_during_a_turn),
     ("shows the first line of the newest thought beside thinking", shows_the_first_line_of_the_newest_thought_beside_thinking),
+    ("keeps thinking and the elapsed time whole before a long thought", keeps_thinking_and_the_elapsed_time_whole_before_a_long_thought),
     ("says not connected and why", says_not_connected_and_why),
     ("shows a pending action while background tasks run", shows_a_pending_action_while_background_tasks_run),
     ("asks for permission and answers allow through a real click", asks_for_permission_and_answers_allow_through_a_real_click),

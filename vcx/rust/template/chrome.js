@@ -358,7 +358,7 @@
     doing.id = 'status-doing';
     const elapsedNode = make('span');
     elapsedNode.id = 'status-elapsed';
-    status.append(doing, elapsedNode);
+    status.append(elapsedNode, doing);
     const note = make('p');
     note.id = 'status-note';
     note.hidden = true;
