@@ -1059,7 +1059,7 @@
     if (event.key !== 'Escape') return;
     const changed = escapeWatch.takeRecords().length > 0;
     escapeWatch.disconnect();
-    if (!changed && !event.defaultPrevented && !event.isComposing && meta.busy) post({ type: 'stop' });
+    if (!changed && !event.defaultPrevented && !event.isComposing && meta.busy) post({ type: 'stop', source: 'Escape' });
   });
   input.addEventListener('keydown', keydown);
   input.addEventListener('paste', paste);

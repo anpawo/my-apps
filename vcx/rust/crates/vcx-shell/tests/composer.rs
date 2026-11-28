@@ -440,7 +440,8 @@ fn escape_with_nothing_open_stops_the_running_turn(page: &Page) -> Result<(), St
 
     page.press(Key::Escape, NONE)?;
 
-    page.next("stop")?;
+    let stop = page.next("stop")?;
+    check(stop["source"] == "Escape", format!("the stop names Escape, so the worker can take the prompt back: {stop}"))?;
     page.deliver(json!({"type": "patch", "meta": {"busy": false}}))?;
     page.press(Key::Escape, NONE)?;
     check(page.quiet("stop"), "Escape asked to stop with no turn running")

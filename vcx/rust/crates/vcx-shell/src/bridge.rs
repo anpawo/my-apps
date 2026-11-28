@@ -32,7 +32,8 @@ pub enum FromPage {
     Ready { contract: u64 },
     /// The draft and its generation let the worker drop the saved draft this message came from.
     Send { text: String, images: Vec<String>, draft: Option<Value>, generation: Option<i64> },
-    Stop,
+    /// The worker takes an Escape stop before any output as taking the prompt back into the composer.
+    Stop { source: Option<String> },
     Rendered { serial: u64 },
     Restyled { version: u64 },
     Open { href: String },
@@ -81,7 +82,7 @@ pub fn parse(body: &str) -> Option<FromPage> {
             let draft = message.get("draft").filter(|draft| draft.is_array()).cloned();
             Some(FromPage::Send { text: text("text")?, images, draft, generation: message.get("generation").and_then(Value::as_i64) })
         }
-        "stop" => Some(FromPage::Stop),
+        "stop" => Some(FromPage::Stop { source: text("source") }),
         "rendered" => Some(FromPage::Rendered { serial: number("serial")? }),
         "restyled" => Some(FromPage::Restyled { version: number("version")? }),
         "open" => Some(FromPage::Open { href: text("href")? }),
@@ -229,7 +230,7 @@ mod tests {
     #[test]
     fn reads_each_message_the_page_posts() {
         let bodies = [
-            r#"{"type":"ready","contract":1}"#, r#"{"type":"send","text":"hi"}"#, r#"{"type":"stop"}"#, r#"{"type":"rendered","serial":7}"#, r#"{"type":"restyled","version":2}"#,
+            r#"{"type":"ready","contract":1}"#, r#"{"type":"send","text":"hi"}"#, r#"{"type":"stop"}"#, r#"{"type":"stop","source":"Escape"}"#, r#"{"type":"rendered","serial":7}"#, r#"{"type":"restyled","version":2}"#,
             r#"{"type":"open","href":"https://example.com"}"#, r#"{"type":"answer","rpcID":7,"method":"item/tool/requestUserInput","result":{"answers":{}}}"#, r#"{"type":"copy","text":"ls"}"#,
         ];
 
@@ -238,7 +239,8 @@ mod tests {
         let expected = [
             FromPage::Ready { contract: 1 },
             FromPage::Send { text: "hi".into(), images: Vec::new(), draft: None, generation: None },
-            FromPage::Stop,
+            FromPage::Stop { source: None },
+            FromPage::Stop { source: Some("Escape".into()) },
             FromPage::Rendered { serial: 7 },
             FromPage::Restyled { version: 2 },
             FromPage::Open { href: "https://example.com".into() },
