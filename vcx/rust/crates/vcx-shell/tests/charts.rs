@@ -425,6 +425,26 @@ fn draws_cards(page: &Page) -> Result<(), String> {
     check(first[2] >= 96.0 && second[0] >= first[0] + first[2], format!("the cards sit side by side: {first:?} {second:?}"))
 }
 
+/// A page that fits, with the body's bottom padding (16 px) below its table: the frame takes that padding too, or the
+/// page keeps room to scroll and takes the wheel from the chat (28/11).
+fn fits_a_padded_page_without_room_to_scroll(page: &Page) -> Result<(), String> {
+    page.answer("```chart\n<style>body{padding:16px}</style><table style=\"height:240px\"><tr><td>Total</td></tr></table>\n```\n", 1)?;
+
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let table = first_box(&page.read(FRAME, "table")?).ok_or("no table")?;
+        let frame = page.box_of(FRAME)?;
+        let below = frame[1] + frame[3] - (table[1] + table[3]);
+        if below >= 15.5 {
+            return Ok(());
+        }
+        if Instant::now() > deadline {
+            return Err(format!("the frame ends {below} px under the table, not the body's 16 px of padding: frame {frame:?}, table {table:?}"));
+        }
+        page.spin();
+    }
+}
+
 /// A chart that tries every way out it has and marks on its body what each one did.
 fn escaping_chart(base: &str, port: u16) -> String {
     format!(
@@ -580,9 +600,10 @@ type Test = fn(&Page) -> Result<(), String>;
 
 const LIVE_TESTS: [(&str, Test); 1] = [("draws a Nasdaq symbol from the live API", draws_a_nasdaq_symbol_from_the_live_api)];
 
-const TESTS: [(&str, Test); 10] = [
+const TESTS: [(&str, Test); 11] = [
     ("draws a time series", draws_a_time_series),
     ("draws a table", draws_a_table),
+    ("fits a padded page without room to scroll", fits_a_padded_page_without_room_to_scroll),
     ("draws cards", draws_cards),
     ("refuses a frame the network", refuses_a_frame_the_network),
     ("lets a frame without the policy reach the network", lets_a_frame_without_the_policy_reach_the_network),
