@@ -207,9 +207,9 @@ footer { grid-column: 2; grid-row: 2; }
 @media (prefers-reduced-motion: reduce) { :is(#tasks, #session) .card { transition: none; } :is(#tasks, #session) .card:enabled:active { transform: none; } }
 /* ---- End of effect ---- */
 /* On the window's white: the cards at the bar's size. */
-:is(#tasks, #session) .bar { width: 100%; }
+:is(#tasks, #session) .bar { width: 100%; gap: 10px; }
 :is(#tasks, #session) .bar[hidden] { display: none; }
-:is(#tasks, #session) .bar-head { margin-bottom: -4px; color: rgb(0 0 0 / .5); }
+:is(#tasks, #session) .bar-head { margin-bottom: -4px; padding-top: 4px; color: rgb(0 0 0 / .5); }
 :is(#tasks, #session) .card { min-width: 0; padding: 8px 12px; font-size: 12.5px; cursor: pointer; }
 :is(#tasks, #session) .name { overflow: hidden; text-overflow: ellipsis; }
 
