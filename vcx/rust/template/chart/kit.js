@@ -97,25 +97,77 @@ window.vcx = (() => {
   const make = (tag, props) => Object.assign(document.createElement(tag), props);
   // Tables and headline figures need no library. A row or a card may carry a tone (green, red, orange, blue); set(data)
   // redraws with new data, and a card's figure that changes rises into place.
+  // A table wears the data table template (51 : Data table, the recon's): its title and row count in a folder tab,
+  // green, orange while an orange row shows, red while a red one does; banded rows on a dark card, a tone tinting a
+  // row; each column name sorts on click, again the other way, the rows sliding to their place (28/11: "when I ask
+  // for a table, I want an html where I can change the sort order"). A row with pin: true (a total) stays last.
+  // o.sort: {by: column, desc} sorts it at first.
+  const SORT_ICONS = { none: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>', asc: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>', desc: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>' };
+  const SLIDE_MS = 250;
   const table = (o, card) => {
-    const el = make('table', { className: 'vcx-table' }), head = el.createTHead(), body = el.createTBody();
-    card.append(el);
+    const box = make('div', { className: 'vcx-data' + (o.title ? ' tabbed' : '') }), frame = make('div', { className: 'grid-frame' });
+    const tab = make('div', { className: 'tab' }), el = make('table', { className: 'vcx-table' }), head = el.createTHead(), body = el.createTBody();
+    frame.append(el);
+    if (o.title) box.append(tab);
+    box.append(frame); card.append(box);
+    let cols = [], on = -1, desc = false, data = [];
+    const value = (r, i) => Array.isArray(r) ? r[i] : r[cols[i]];
+    const key = (r, i) => { const v = value(r, i); return v == null || v === '' ? null : typeof v === 'number' ? v : String(v).toLowerCase() };
+    const order = () => {
+      if (on < 0) return data;
+      const free = data.filter(r => !r.pin), pinned = data.filter(r => r.pin);
+      free.sort((a, b) => { const x = key(a, on), y = key(b, on);
+        if (x === null || y === null) return (x === null) - (y === null);
+        return (x < y ? -1 : x > y ? 1 : 0) * (desc ? -1 : 1) });
+      return [...free, ...pinned];
+    };
+    const mark = () => [...head.querySelectorAll('th')].forEach((th, i) => {
+      const way = i === on ? (desc ? 'desc' : 'asc') : null;
+      if (way) th.setAttribute('aria-sort', way === 'asc' ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
+      th.querySelector('svg').innerHTML = SORT_ICONS[way ?? 'none'];
+    });
+    // The rows that move slide from where they stood; with less motion asked for, they fade in place.
+    const slide = () => {
+      const before = new Map([...body.rows].map(tr => [tr.row, tr.offsetTop])), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      [...body.rows].forEach(tr => tr.getAnimations().forEach(a => a.cancel()));
+      const byRow = new Map([...body.rows].map(tr => [tr.row, tr]));
+      body.append(...order().map(r => byRow.get(r)));
+      for (const tr of body.rows) {
+        const was = before.get(tr.row);
+        if (was === undefined || was === tr.offsetTop) continue;
+        tr.animate(calm ? { opacity: [0, 1] } : { transform: [`translateY(${was - tr.offsetTop}px)`, 'none'] }, { duration: calm ? 150 : SLIDE_MS, easing: 'cubic-bezier(.2, 0, 0, 1)' });
+      }
+      mark();
+    };
+    const sortBy = i => { desc = i === on ? !desc : false; on = i; slide() };
     return rows => {
+      data = rows;
       const keyed = rows.find(r => r && !Array.isArray(r));
-      const cols = o.columns || (keyed ? Object.keys(keyed).filter(k => k !== 'tone') : []);
+      cols = o.columns || (keyed ? Object.keys(keyed).filter(k => k !== 'tone' && k !== 'pin') : []);
       const width = cols.length || Math.max(0, ...rows.map(r => r.length));
-      const cell = (r, i) => Array.isArray(r) ? r[i] : r[cols[i]];
-      const num = Array.from({ length: width }, (_, i) => rows.some(r => typeof cell(r, i) === 'number') && rows.every(r => cell(r, i) == null || cell(r, i) === '' || typeof cell(r, i) === 'number'));
+      const num = Array.from({ length: width }, (_, i) => rows.some(r => typeof value(r, i) === 'number') && rows.every(r => value(r, i) == null || value(r, i) === '' || typeof value(r, i) === 'number'));
       // A number column shows every figure with as many decimals as its most precise one, two at most.
-      const places = num.map((isNum, i) => isNum ? Math.max(0, ...rows.map(r => Math.min(2, (String(cell(r, i) ?? '').split('.')[1] || '').length))) : 0);
+      const places = num.map((isNum, i) => isNum ? Math.max(0, ...rows.map(r => Math.min(2, (String(value(r, i) ?? '').split('.')[1] || '').length))) : 0);
       const fmt = i => (typeof o.format === 'function' ? o.format : o.format?.[cols[i]]) || (num[i] ? v => typeof v === 'number' ? v.toLocaleString('en-US', { minimumFractionDigits: places[i], maximumFractionDigits: places[i] }) : v ?? '' : null);
-      const tr = (tag, values, tone) => {
-        const row = make('tr', { className: tone ? 't-' + tone : '' });
-        row.append(...values.map((v, i) => make(tag, { className: num[i] ? 'num' : '', textContent: tag === 'th' ? v : text(v, fmt(i)) })));
-        return row;
-      };
-      head.replaceChildren(...(o.columns || keyed ? [tr('th', cols)] : []));
-      body.replaceChildren(...rows.map(r => tr('td', Array.from({ length: width }, (_, i) => cell(r, i)), r.tone)));
+      if (o.sort && on < 0 && cols.includes(o.sort.by)) { on = cols.indexOf(o.sort.by); desc = !!o.sort.desc }
+      head.replaceChildren(...(o.columns || keyed ? [make('tr')] : []));
+      cols.forEach((c, i) => {
+        const th = make('th', { className: num[i] ? 'num' : '', scope: 'col' }), b = make('button', { type: 'button', className: 'sort' }), s = make('span', { textContent: c });
+        s.append(document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
+        s.lastChild.setAttribute('viewBox', '0 0 24 24');
+        b.append(s); th.append(b); head.rows[0].append(th);
+        b.onclick = () => sortBy(i);
+      });
+      body.replaceChildren(...order().map(r => {
+        const tr = make('tr', { className: [r.tone && 't-' + r.tone, r.pin && 'pin'].filter(Boolean).join(' ') });
+        tr.row = r;
+        tr.append(...Array.from({ length: width }, (_, i) => make('td', { className: num[i] ? 'num' : '', textContent: text(value(r, i), fmt(i)) })));
+        return tr;
+      }));
+      if (head.rows.length) mark();
+      const free = rows.filter(r => !r.pin);
+      tab.className = 'tab' + (free.some(r => r.tone === 'red') ? ' t-red' : free.some(r => r.tone === 'orange') ? ' t-orange' : '');
+      tab.replaceChildren(make('span', { textContent: o.title ?? '' }), make('small', { textContent: free.length }));
     };
   };
   const cards = (o, card) => {
@@ -142,7 +194,7 @@ window.vcx = (() => {
     };
   };
   const plain = (o, card) => {
-    if (o.title) card.append(make('div', { className: 'vcx-title', textContent: o.title }));
+    if (o.title && o.kind !== 'table') card.append(make('div', { className: 'vcx-title', textContent: o.title }));
     const draw = o.kind === 'table' ? table(o, card) : cards(o, card);
     const set = rows => { draw(rows); vcx.measure() };
     set(o.data || []);
