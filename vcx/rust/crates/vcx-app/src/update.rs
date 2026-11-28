@@ -47,6 +47,11 @@ pub fn read(folder: &Path, now: f64) -> Option<Build> {
     parse(&text, last.unwrap_or(DEFAULT_SECONDS), now)
 }
 
+/// The chip while an installed build waits for the windows to be out of sight (`relaunch::out_of_sight`).
+pub fn ready() -> Value {
+    json!({"type": "update", "words": "installed, applies once VCX is out of sight", "fraction": 1.0})
+}
+
 /// The page's message; empty words hide the chip.
 pub fn message(build: Option<&Build>, now: f64) -> Value {
     match build {

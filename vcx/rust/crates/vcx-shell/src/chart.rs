@@ -15,16 +15,6 @@ use wry::http::{Response, StatusCode, header};
 pub const HOST: &str = "chart";
 const ORIGIN: &str = "vcx://chart/";
 
-/// The chart's files in the built-in template, beside the transcript's.
-pub const BUILT_IN: [(&str, &[u8]); 6] = [
-    ("chart.js", include_bytes!("../../../template/chart.js")),
-    ("chart.css", include_bytes!("../../../template/chart.css")),
-    ("chart/kit.js", include_bytes!("../../../template/chart/kit.js")),
-    ("chart/frame.css", include_bytes!("../../../template/chart/frame.css")),
-    ("chart/lightweight-charts.js", include_bytes!("../../../template/chart/lightweight-charts.js")),
-    ("chart/LICENSE-lightweight-charts", include_bytes!("../../../template/chart/LICENSE-lightweight-charts")),
-];
-
 /// Scripts and styles from the template and the block itself, pictures and fonts inline; no fetch, no socket, no
 /// frame, no form, no base. Navigation is the navigation handler's: it lets a frame load only `vcx://chart/`.
 pub const POLICY: &str = "default-src 'none'; script-src 'unsafe-inline' vcx://template; style-src 'unsafe-inline' vcx://template; img-src data: blob: vcx://template; font-src data: vcx://template; form-action 'none'; base-uri 'none'";

@@ -8,8 +8,9 @@
 #   page    the template folder, copied outside the signed bundle (`Homes::page` in vcx-config), which the running
 #           app's windows reload live; no cargo at all.
 #   worker  vcx-worker, built and replaced; only the running Rust workers get SIGUSR1 and exec it, keeping their sessions.
-#   app     vcx-rust, Info.plist and background.py, built and replaced; only the running app gets SIGUSR1, saves its
-#           windows and execs the new build.
+#   app     vcx-rust, its page (Resources/template, read at run time, never compiled in), Info.plist and background.py,
+#           built and replaced; only a changed vcx-rust signals the running app, which execs the new build once no window
+#           is in sight. The other files are read at each use or at the next launch, so they restart nothing.
 # A part whose installed copy is already the same is neither replaced nor signalled. VCX_RUST_INSTALL_DIR and
 # VCX_RUST_CONFIG_HOME move the install and the page folder (scratch installs).
 set -euo pipefail
@@ -73,6 +74,8 @@ if (( ${#binaries[@]} )); then
     if named app; then
         cp rust/target/release/vcx-rust "$app/Contents/MacOS/vcx-rust"
         cp background.py "$app/Contents/Resources/background.py"
+        rm -rf "$app/Contents/Resources/template"
+        ditto rust/template "$app/Contents/Resources/template"
         # The Swift app's icon, as its build drew it (`VCX --icon`): the Swift sources go, the picture stays.
         cp rust/VCX.icns "$app/Contents/Resources/VCX.icns"
         version="$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -1)"
@@ -159,9 +162,7 @@ if named worker || named app; then
         contents="$app/Contents"
         mine="$installed/Contents"
         if named worker && ! same_signature "$contents/MacOS/vcx-worker" "$mine/MacOS/vcx-worker"; then worker_changed=true; fi
-        if named app && { ! same_code "$contents/MacOS/vcx-rust" "$mine/MacOS/vcx-rust" \
-            || ! cmp -s "$contents/Info.plist" "$mine/Info.plist" \
-            || ! cmp -s "$contents/Resources/background.py" "$mine/Resources/background.py"; }; then app_changed=true; fi
+        if named app && ! same_code "$contents/MacOS/vcx-rust" "$mine/MacOS/vcx-rust"; then app_changed=true; fi
         replaced=0
         differing=""
         while IFS= read -r file; do

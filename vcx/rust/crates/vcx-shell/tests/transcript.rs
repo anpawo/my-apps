@@ -774,9 +774,23 @@ fn streams_into_a_thread_of_five_thousand_rows_touching_only_its_row(page: &Page
     check(touched == json!([]), format!("a streamed patch also rewrote {touched}: each of the {} rows is laid out again", LONG_THREAD_SECTIONS * 3))
 }
 
+fn keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again(page: &Page) -> Result<(), String> {
+    page.show(json!({"rows": [user("K1", "first"), assistant("K2", "an answer", true), user("K3", "dropped")]}))?;
+    page.eval(FINISH_MOTION)?;
+    page.eval("document.querySelector('[data-row=K1]').kept = true")?;
+
+    page.webview.evaluate_script(&bridge::deliver(&full(json!({"rows": [user("K1", "first"), assistant("K2", "an answer, edited", true)]})))).map_err(|error| error.to_string())?;
+    let drawn = page.until("the second full to draw", "document.querySelector('[data-row=K2] .prose')?.textContent.trim() ?? ''", |text| text == "an answer, edited")?;
+    let kept = page.eval("({kept: document.querySelector('[data-row=K1]').kept === true, fading: document.querySelector('[data-row=K1]').getAnimations().length, rows: [...document.querySelectorAll('#rows .row')].map(row => row.dataset.row)})")?;
+
+    check(drawn == "an answer, edited", format!("the edited row reads {drawn}"))?;
+    check(kept == json!({"kept": true, "fading": 0, "rows": ["K1", "K2"]}), format!("after the second full the transcript reads {kept}: a reconnect fades it in again"))
+}
+
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 30] = [
+const TESTS: [(&str, Test); 31] = [
+    ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
     ("steps_with_the_find_arrows_and_closes_with_its_button", steps_with_the_find_arrows_and_closes_with_its_button),
     ("opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves", opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves),
     ("names_what_a_click_on_the_work_blocks_header_does", names_what_a_click_on_the_work_blocks_header_does),
