@@ -783,10 +783,12 @@ impl SessionBackend {
         if self.session.borrow().context_limit.is_none() {
             self.refresh_context_limit().await;
         }
-        self.refresh_connection_usage().await;
         Rc::clone(self).refresh_repository().await;
         self.schedule();
-        // Not awaited: Claude's catalog can take its whole timeout, and a prompt resent after a switch does not wait on it.
+        // Not awaited: Claude's catalog can take its whole timeout, the plan's usage is a network read, and a model
+        // switch or a prompt resent after it waits on neither.
+        let backend = Rc::clone(self);
+        tokio::task::spawn_local(async move { backend.refresh_connection_usage().await });
         let backend = Rc::clone(self);
         tokio::task::spawn_local(async move { backend.refresh_capabilities().await });
     }

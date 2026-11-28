@@ -422,18 +422,32 @@ fn changes_the_effort_with_a_click(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?["text"], json!("/effort max"), "the effort command")
 }
 
-fn switches_provider_and_keeps_the_picker_open_for_its_models(page: &Page) -> Result<(), String> {
+fn lists_another_providers_models_and_switches_only_once_one_is_picked(page: &Page) -> Result<(), String> {
+    let mut snapshot = picker_snapshot();
+    snapshot["providerModels"] = json!({"codex": {"models": ["gpt-6.2", "gpt-6.1"], "latestModels": ["gpt-6.2"], "modelEfforts": {"gpt-6.2": ["low", "high"]}}});
+    page.show(&snapshot)?;
+    page.open_popover("model", "model")?;
+    let before = page.posted("command").len();
+
+    page.click("#popover .choices .choice:nth-of-type(2)")?;
+    let listed = (pressed(page)?, page.eval("[...document.querySelectorAll('#popover .model-row .name')].map(node => node.textContent)")?);
+    let sent = page.posted("command").len() - before;
+    page.click("#popover .model-row")?;
+
+    same(&json!([listed.0, listed.1]), json!([["Codex"], ["gpt-6.2"]]), "Codex's newest model listed")?;
+    same(&json!(sent), json!(0), "commands sent before a model is picked")?;
+    same(&page.wait_post("command")?["text"], json!("/model codex gpt-6.2 high"), "the switch with the effort kept")
+}
+
+fn offers_the_switch_to_a_provider_whose_models_no_session_has_listed(page: &Page) -> Result<(), String> {
     page.show(&picker_snapshot())?;
     page.open_popover("model", "model")?;
 
-    page.click("#popover .choices .choice:nth-of-type(2)")?;
-    same(&page.wait_post("command")?["text"], json!("/model codex"), "the provider command")?;
-    page.deliver(json!({"type": "commandQuery", "text": "/model codex "}))?;
-    page.show(&json!({"model": "gpt-6.2", "providerLabel": "Codex", "ready": true, "rows": [], "models": ["gpt-6.2", "gpt-6.1"], "modelEfforts": {}}))?;
+    page.click("#popover .choices .choice:nth-of-type(3)")?;
+    same(&page.eval("document.querySelector('#popover .model-row .name').textContent")?, json!("Switch to Qwen"), "the offered switch")?;
+    page.click("#popover .model-row")?;
 
-    same(&page.dump()?["popover"]["kind"], json!("model"), "the picker still open")?;
-    same(&pressed(page)?, json!(["Codex", "gpt-6.2"]), "the new provider and its model")?;
-    same(&page.eval("document.getElementById('input').value")?, json!(""), "the provider's menu kept out of the composer")
+    same(&page.wait_post("command")?["text"], json!("/model qwen"), "the provider command")
 }
 
 fn puts_the_perms_command_in_the_composer_from_the_mode_chip(page: &Page) -> Result<(), String> {
@@ -901,7 +915,7 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 50] = [
+const TESTS: [(&str, Test); 51] = [
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("runs repo from the repository chip", runs_repo_from_the_repository_chip),
@@ -923,7 +937,8 @@ const TESTS: [(&str, Test); 50] = [
     ("changes the model with a click keeping an effort it has", changes_the_model_with_a_click_keeping_an_effort_it_has),
     ("takes a model's default effort when it lacks the one in use", takes_a_models_default_effort_when_it_lacks_the_one_in_use),
     ("changes the effort with a click", changes_the_effort_with_a_click),
-    ("switches provider and keeps the picker open for its models", switches_provider_and_keeps_the_picker_open_for_its_models),
+    ("lists another provider's models and switches only once one is picked", lists_another_providers_models_and_switches_only_once_one_is_picked),
+    ("offers the switch to a provider whose models no session has listed", offers_the_switch_to_a_provider_whose_models_no_session_has_listed),
     ("puts the perms command in the composer from the mode chip", puts_the_perms_command_in_the_composer_from_the_mode_chip),
     ("puts the draft back on Escape after the mode chip wrote its command", puts_the_draft_back_on_escape_after_the_mode_chip_wrote_its_command),
     ("puts the draft back once the command the mode chip opened ran", puts_the_draft_back_once_the_command_the_mode_chip_opened_ran),

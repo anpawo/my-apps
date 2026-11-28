@@ -32,6 +32,9 @@ const WEBSOCKET_FALLBACK: &str = "Falling back from WebSockets to HTTPS transpor
 const AGENT_ERROR: &str = "Codex reported an error.";
 /// Claude reports a model's window only when a turn ends; remembering it shows the percentage from a new session's first message.
 const CONTEXT_WINDOWS_FILE: &str = "claude-context-windows.json";
+/// Each provider's last model list, shared by every session, so the model picker shows another provider's models before
+/// switching to it.
+const PROVIDER_MODELS_FILE: &str = "provider-models.json";
 const PRIVATE_FOLDER: u32 = 0o700;
 const STATUS_EVENTS: [&str; 6] = ["vcx/model", "vcx/context", "vcx/tokens", "vcx/catalog", "vcx/backgroundTasks", "vcx/userQueue"];
 pub const RECOVERED_NOTICE: &str = "Recovered saved conversation and unsent draft. The runtime was interrupted; previous tools were not replayed.";
@@ -295,7 +298,7 @@ impl Session {
             "skills": self.capabilities.skills, "builtinCommands": self.capabilities.builtin_commands, "mcp": self.capabilities.mcp,
             "instructions": self.capabilities.instructions, "activeMode": self.active_mode, "providerLabel": self.provider_label, "models": self.models,
             "modelEfforts": self.model_efforts, "modelDefaultEfforts": self.model_default_efforts, "modelAliases": self.model_aliases,
-            "latestModels": crate::backend::commands::latest_models(&self.models, &self.model_aliases), "planning": self.planning,
+            "latestModels": crate::backend::commands::latest_models(&self.models, &self.model_aliases), "providerModels": self.provider_models(), "planning": self.planning,
             "skillPaths": self.capabilities.skill_paths, "legacyCommandPaths": self.capabilities.legacy_command_paths, "recordID": self.record_id, "fleetContext": fleet::context(&self.fleet_context_file),
             "progressFile": fleet::progress_path(&self.fleet_context_file), "taskFile": fleet::task_path(&self.fleet_context_file), "recalledRules": self.recalled_rules, "recalledRuleSections": self.recalled_sections, "recent": self.recent, "permissions": permissions,
             "providerCommands": self.capabilities.provider_commands, "account": self.account, "nativeSources": self.native_sources, "archiveClientVersions": self.archive_client_versions,
@@ -513,6 +516,30 @@ impl Session {
         }
     }
 
+    fn provider_models(&self) -> Object {
+        let file = Path::new(&self.state_directory).join(PROVIDER_MODELS_FILE);
+        std::fs::read(file).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
+    }
+
+    fn remember_models(&self) {
+        if self.provider.is_empty() || self.models.is_empty() {
+            return;
+        }
+        let entry = json!({
+            "models": self.models, "latestModels": crate::backend::commands::latest_models(&self.models, &self.model_aliases),
+            "modelAliases": self.model_aliases, "modelEfforts": self.model_efforts, "modelDefaultEfforts": self.model_default_efforts,
+        });
+        let mut all = self.provider_models();
+        if all.get(&self.provider) == Some(&entry) {
+            return;
+        }
+        all.insert(self.provider.clone(), entry);
+        let _ = std::fs::DirBuilder::new().recursive(true).mode(PRIVATE_FOLDER).create(&self.state_directory);
+        if let Ok(data) = serde_json::to_vec(&all) {
+            let _ = vcx_config::homes::write_private(&Path::new(&self.state_directory).join(PROVIDER_MODELS_FILE), &data);
+        }
+    }
+
     fn context_windows(&self) -> Object {
         let file = Path::new(&self.state_directory).join(CONTEXT_WINDOWS_FILE);
         std::fs::read(file).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
@@ -549,6 +576,7 @@ impl Session {
             let efforts = if entry.get("supportsEffort") == Some(&Value::Bool(false)) { None } else { entry.get("supportedEffortLevels").filter(|levels| levels.is_array()) };
             self.model_efforts.entry(id).or_insert_with(|| efforts.cloned().unwrap_or_else(|| json!([])));
         }
+        self.remember_models();
     }
 
     /// A prompt sent while the agent works waits in its queue; once read, what the agent does next goes under it.
@@ -1155,6 +1183,7 @@ impl Session {
         if self.default_effort.is_none() {
             self.default_effort = self.model_default_efforts.get(&self.model).and_then(Value::as_str).map(str::to_owned);
         }
+        self.remember_models();
     }
 
     /// Shows a prompt and builds its request, or tells why it cannot go (`None`, with a notice when the user must know).
@@ -1663,6 +1692,20 @@ mod tests {
 
         assert_eq!(queued, Some(json!(true)));
         assert!(!session.item(&outgoing.id).unwrap().contains_key("queued"));
+    }
+
+    #[test]
+    fn a_providers_model_list_is_offered_to_every_session_before_it_switches() {
+        let state = scratch();
+        let mut codex = Session::new("/tmp", &state.to_string_lossy());
+        let other = Session::new("/tmp", &state.to_string_lossy());
+        let catalog = json!({"data": [{"id": "gpt-6.2", "supportedReasoningEfforts": [{"reasoningEffort": "low"}], "defaultReasoningEffort": "low"}]});
+
+        codex.apply_catalog(catalog.as_object().unwrap());
+
+        let offered = &other.metadata()["providerModels"]["codex"];
+        assert_eq!((&offered["models"], &offered["modelEfforts"], &offered["modelDefaultEfforts"]), (&json!(["gpt-6.2"]), &json!({"gpt-6.2": ["low"]}), &json!({"gpt-6.2": "low"})));
+        let _ = std::fs::remove_dir_all(state);
     }
 
     #[test]
