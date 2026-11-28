@@ -65,6 +65,26 @@ pub fn show(window: &Window, mtm: MainThreadMarker, place: bool, focus: bool) {
     }
 }
 
+/// Puts a window handed over from the app it replaces right under that app's window `number`, transparent and
+/// letting clicks through until `reveal_below`: it may be on another desktop, where it moves only once shown.
+pub fn show_below(window: &Window, number: isize) {
+    let Some(ns_window) = ns_window(window) else { return };
+    ns_window.setAlphaValue(0.0);
+    ns_window.setIgnoresMouseEvents(true);
+    ns_window.orderWindow_relativeTo(NSWindowOrderingMode::Below, number);
+}
+
+/// The window drawn and on its desktop: under window `number` again, which a desktop move may have lost, and opaque.
+/// A minimized one stays in the Dock.
+pub fn reveal_below(window: &Window, number: isize, minimized: bool) {
+    let Some(ns_window) = ns_window(window) else { return };
+    if !minimized {
+        ns_window.orderWindow_relativeTo(NSWindowOrderingMode::Below, number);
+    }
+    ns_window.setIgnoresMouseEvents(false);
+    ns_window.setAlphaValue(1.0);
+}
+
 /// The app's window numbers from front to back, as AppKit stacks them.
 pub fn front_to_back(mtm: MainThreadMarker) -> Vec<isize> {
     NSApplication::sharedApplication(mtm).orderedWindows().iter().map(|window| window.windowNumber()).collect()

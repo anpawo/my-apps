@@ -2,7 +2,7 @@
 //! session to another folder, place a window, report, quit, take over the Swift app's windows at the switch, and in a windowless check run a
 //! page script.
 
-use crate::app::{App, AppEvent, Open, Queued};
+use crate::app::{App, AppEvent, Open, Queued, handoff};
 use crate::control::Request;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -22,7 +22,32 @@ const CHOICES: [&str; 5] = ["auto", "claude", "codex", "qwen", "agy"];
 
 pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, request: Request) -> Option<i32> {
     let body = &request.body;
-    let answer = if let Some(open) = body.get("open") {
+    // While its windows move to a new build, new windows open there, a report lists both, a quit ends both, and what
+    // names a window this app no longer shows goes there.
+    let successor = app.successor_socket();
+    if let Some(socket) = &successor {
+        if body.get("open").is_some() {
+            handoff::forward(socket.clone(), body.clone(), request.answer);
+            return None;
+        }
+        if body.get("report").is_some() {
+            app.report_both(request.answer, socket.clone());
+            return None;
+        }
+        if body.get("quit").is_some() {
+            let code = app.quit_both(socket);
+            let _ = request.answer.send(json!({"quit": true}));
+            return Some(code);
+        }
+    }
+    let answer = if let Some(hand) = body.get("handOver") {
+        app.arrive(target, hand, request.answer);
+        return None;
+    } else if body.get("primary").is_some() {
+        let _ = request.answer.send(json!({"primary": true}));
+        app.become_primary(target);
+        return None;
+    } else if let Some(open) = body.get("open") {
         self::open(app, target, open)
     } else if let Some(send) = body.get("send") {
         self::send(app, send)
@@ -63,7 +88,10 @@ pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, re
     } else {
         Err(format!("Unknown request {body}."))
     };
-    let _ = request.answer.send(answer.unwrap_or_else(|problem| json!({"error": problem})));
+    match (answer, successor) {
+        (Err(_), Some(socket)) => handoff::forward(socket, body.clone(), request.answer),
+        (answer, _) => drop(request.answer.send(answer.unwrap_or_else(|problem| json!({"error": problem})))),
+    }
     None
 }
 

@@ -38,7 +38,7 @@ pub fn read(file: &Path) -> Vec<Saved> {
     entries.iter().filter_map(entry).collect()
 }
 
-fn entry(value: &Value) -> Option<Saved> {
+pub fn entry(value: &Value) -> Option<Saved> {
     let text = |key: &str| value[key].as_str().map(str::to_owned);
     let frame = value["frame"].as_array().filter(|numbers| numbers.len() == 4).and_then(|numbers| {
         let number = |index: usize| numbers[index].as_f64();
@@ -52,32 +52,32 @@ pub fn write(file: &Path, windows: &[Saved]) -> Result<(), String> {
     if let Some(folder) = file.parent() {
         vcx_config::private_folder(folder)?;
     }
-    let entries: Vec<Value> = windows
-        .iter()
-        .map(|saved| {
-            let mut value = json!({"sessionId": saved.session_id, "socket": saved.socket, "cwd": saved.cwd});
-            if let Some(frame) = saved.frame {
-                value["frame"] = json!([frame.x, frame.y, frame.width, frame.height]);
-            }
-            if let Some(record) = &saved.record_id {
-                value["recordID"] = json!(record);
-            }
-            if let Some(state) = &saved.state_directory {
-                value["stateDirectory"] = json!(state);
-            }
-            if let Some(desktop) = saved.desktop {
-                value["desktop"] = json!(desktop);
-            }
-            if saved.closing {
-                value["closing"] = json!(true);
-            }
-            if let Some(scroll) = &saved.scroll {
-                value["scroll"] = scroll.clone();
-            }
-            value
-        })
-        .collect();
+    let entries: Vec<Value> = windows.iter().map(value).collect();
     vcx_config::write_private(file, (serde_json::to_string_pretty(&entries).expect("JSON values") + "\n").as_bytes())
+}
+
+/// One window as the list writes it: what a successor is handed to open it again.
+pub fn value(saved: &Saved) -> Value {
+    let mut value = json!({"sessionId": saved.session_id, "socket": saved.socket, "cwd": saved.cwd});
+    if let Some(frame) = saved.frame {
+        value["frame"] = json!([frame.x, frame.y, frame.width, frame.height]);
+    }
+    if let Some(record) = &saved.record_id {
+        value["recordID"] = json!(record);
+    }
+    if let Some(state) = &saved.state_directory {
+        value["stateDirectory"] = json!(state);
+    }
+    if let Some(desktop) = saved.desktop {
+        value["desktop"] = json!(desktop);
+    }
+    if saved.closing {
+        value["closing"] = json!(true);
+    }
+    if let Some(scroll) = &saved.scroll {
+        value["scroll"] = scroll.clone();
+    }
+    value
 }
 
 #[cfg(test)]
