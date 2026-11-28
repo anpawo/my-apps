@@ -96,6 +96,9 @@ pub struct Pane {
     progress_shown: Value,
     /// The session's working folder: where an `@` word looks and what a dropped file is named from.
     cwd: PathBuf,
+    /// A page edit waits for the owner's `load_due_page` instead of reloading the page at once.
+    hold_pages: bool,
+    page_due: bool,
     /// The progress ticker runs while this lives.
     _alive: Arc<()>,
     _watcher: Option<notify::RecommendedWatcher>,
@@ -123,7 +126,7 @@ impl Pane {
         tick_progress(Arc::downgrade(&alive), emit.clone());
         let pane = Self {
             webview, store, session: Some(session), emit, load: 0, ready: false, styles: 0, notice, quiet: options.quiet, feeds,
-            progress: Progress::default(), progress_file: None, progress_shown: Value::Null, cwd: PathBuf::new(), _alive: alive, _watcher: watcher,
+            progress: Progress::default(), progress_file: None, progress_shown: Value::Null, cwd: PathBuf::new(), hold_pages: false, page_due: false, _alive: alive, _watcher: watcher,
         };
         pane.after_ready_wait();
         Ok(pane)
@@ -139,6 +142,25 @@ impl Pane {
 
     pub fn loads(&self) -> u64 {
         self.load
+    }
+
+    /// From now on a page edit waits until `load_due_page`, so the owner picks when the page goes blank to load again.
+    pub fn hold_pages(&mut self) {
+        self.hold_pages = true;
+    }
+
+    pub fn page_due(&self) -> bool {
+        self.page_due
+    }
+
+    pub fn load_due_page(&mut self) -> Vec<Note> {
+        self.page_due = false;
+        if !self.store.promote() {
+            return Vec::new();
+        }
+        let mut notes = self.reload();
+        notes.push(Note::Edited);
+        notes
     }
 
     pub fn on(&mut self, event: PaneEvent) -> Vec<Note> {
@@ -327,17 +349,18 @@ impl Pane {
     }
 
     fn template_edited(&mut self) -> Vec<Note> {
-        match self.store.reload() {
+        let change = self.store.reload();
+        if let Ok(change) = &change {
+            self.page_due = *change == Change::Page;
+        }
+        match change {
             Ok(Change::None) => Vec::new(),
+            Ok(Change::Page) if self.hold_pages => Vec::new(),
+            Ok(Change::Page) => self.load_due_page(),
             Ok(Change::Styles) => {
                 self.styles += 1;
                 self.evaluate(&format!("window.vcx&&vcx.restyle({})", self.styles));
                 Vec::new()
-            }
-            Ok(Change::Page) => {
-                let mut notes = self.reload();
-                notes.push(Note::Edited);
-                notes
             }
             Err(problem) => {
                 self.note(format!("{problem} {LAST_GOOD}"));
