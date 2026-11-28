@@ -1199,6 +1199,22 @@ $('#thread').addEventListener('click', e => {
   const m = b && state.msgs.find(x => x.id === (b.closest('.reacts')?.dataset.of || b.closest('.msg').dataset.id));
   if (m) react(m, b.dataset.e);
 });
+// A reaction's tooltip names who sent it: the senders of the loaded messages first, then the chat's members, asked
+// once per chat for those who wrote nothing loaded.
+const chatMembers = {};
+$('#thread').addEventListener('mouseover', async e => {
+  const b = e.target.closest('.reacts button');
+  const m = b && state.msgs.find(x => x.id === b.closest('.reacts').dataset.of);
+  if (!m || b.dataset.named === m.id) return;
+  b.dataset.named = m.id;
+  const self = selfIn(m.chatID), mine = b.classList.contains('me');
+  const ids = (m.reactions || []).filter(r => r.reactionKey === b.dataset.e && !self.has(r.participantID) && r.participantID !== 'me').map(r => r.participantID);
+  const sender = id => state.msgs.find(x => x.chatID === m.chatID && x.senderID === id && x.senderName)?.senderName;
+  if (ids.some(id => !sender(id))) chatMembers[m.chatID] ||= api('GET', `/v1/chats/${enc(m.chatID)}`).catch(() => void delete chatMembers[m.chatID]);
+  const people = (await chatMembers[m.chatID])?.participants?.items || [];
+  const name = id => sender(id) || (p => p?.fullName || p?.username)(people.find(p => p.id === id)) || 'Someone';
+  b.title = [...(mine ? ['You'] : []), ...ids.map(name)].join(', ') + `\n${mine ? 'Remove your reaction' : 'React the same'}`;
+});
 
 // A picture or a video in the conversation grows from its bubble to fill the window (a video plays there, never in
 // picture in picture); a click beside it or esc shrinks it back.

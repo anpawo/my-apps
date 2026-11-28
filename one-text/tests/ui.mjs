@@ -793,6 +793,14 @@ const splitPost = await page.evaluate(() => __log.filter(([c, a]) => c === 'api'
 check(JSON.stringify(split) === '[0,"❤️"]' && splitPost === 'p1', `a split picture's like shows under its caption and reacts on the picture (${split} / ${splitPost})`);
 await page.evaluate(() => { __msgs['ig-hugo'].splice(-2); state.msgs = state.msgs.filter(m => !['p1', 'p2'].includes(m.id)); document.querySelectorAll('#thread .msg[data-id^="p"]').forEach(r => r.remove()); });
 
+// Hovering a reaction names who sent it, someone who wrote nothing loaded by the chat's member list.
+await page.evaluate(() => { const h = __msgs['ig-hugo']; h.push({ ...h[0], id: 'w1', text: 'who liked this', timestamp: new Date().toISOString(), sortKey: '1999999992', reactions: [{ participantID: 'p-ig-hugo', reactionKey: '🔥' }, { participantID: 'me', reactionKey: '🔥' }] }); return pollThread(); });
+await page.waitForSelector('#thread .msg[data-id="w1"] .reacts button');
+await page.hover('#thread .msg[data-id="w1"] .reacts button');
+const named = await page.waitForFunction(() => document.querySelector('#thread .msg[data-id="w1"] .reacts button').title.includes('Hugo'), null, { timeout: 3000 }).then(() => page.$eval('#thread .msg[data-id="w1"] .reacts button', b => b.title), () => '');
+check(named === 'You, Hugo R\nRemove your reaction', `hovering a reaction names who sent it (${JSON.stringify(named)})`);
+await page.evaluate(() => { __msgs['ig-hugo'].splice(-1); state.msgs = state.msgs.filter(m => m.id !== 'w1'); document.querySelector('#thread .msg[data-id="w1"]')?.remove(); });
+
 // A reply under a long quote: its hover bar sits beside its bubble, not past the quote; Beeper's &gt; shows as >.
 await page.evaluate(() => { const h = __msgs['ig-hugo']; h.push({ ...h[0], id: 'h2', text: 'a =&gt; b', linkedMessageID: 'h1', timestamp: new Date().toISOString(), sortKey: '1999999999' }); h[0].text = 'a long message that makes the quote much wider than the short reply under it'; return pollThread(); });
 await page.waitForSelector('#thread .msg[data-id="h2"] .quote');
