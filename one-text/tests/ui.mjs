@@ -357,13 +357,19 @@ await page.click('.who .ring[data-net="instagram"]');
 check(await on() === 'instagram', 'clicking the other logo picks it back');
 
 // A message typed past one line grows the field: the thread at its end stays at its end, its last bubble above the field.
-await page.evaluate(() => { $('#msgs').scrollTop = $('#msgs').scrollHeight; });
+// The thread is made taller than its box: only a thread that scrolls can be left short of its end.
+const THREAD_FILL_PX = 2000;
+await page.evaluate(px => { $('#thread').style.paddingTop = px + 'px'; $('#msgs').scrollTop = $('#msgs').scrollHeight; }, THREAD_FILL_PX);
 await page.click('#input');
 await page.keyboard.type('if you know how to restart it by hand I can go there tomorrow to fix it, it blocks me right now because I have to deal with it quickly and well', { delay: 15 });
+// Keystrokes after the field has grown, as when he pauses mid-message.
+const PAUSE_MS = 400;
+await page.waitForTimeout(PAUSE_MS);
+await page.keyboard.type(' ok', { delay: 40 });
 await page.waitForTimeout(600);
-const twoLines = await page.evaluate(() => { const b = $('#msgs'); return { field: input.offsetHeight, gap: b.scrollHeight - b.clientHeight - b.scrollTop }; });
-check(twoLines.field > 40 && twoLines.gap < 2, `a two-line field keeps the thread at its end (field ${twoLines.field} px, ${twoLines.gap.toFixed(1)} px hidden)`);
-await page.evaluate(() => { input.value = ''; autosize(); });
+const twoLines = await page.evaluate(() => { const b = $('#msgs'); return { field: input.offsetHeight, gap: b.scrollHeight - b.clientHeight - b.scrollTop, scrolls: b.scrollTop > 0 }; });
+check(twoLines.scrolls && twoLines.field > 40 && twoLines.gap < 2, `a two-line field keeps a scrolled thread at its end (field ${twoLines.field} px, ${twoLines.gap.toFixed(1)} px hidden)`);
+await page.evaluate(() => { input.value = ''; autosize(); $('#thread').style.paddingTop = ''; });
 // /ws switches the reply to WhatsApp; Enter sends there.
 await page.click('#input');
 await page.keyboard.type('/ws ');
