@@ -20,8 +20,9 @@ const SEVEN_DAYS_MINUTES: i64 = 10_080;
 pub fn rate_limits(usage: &Value) -> Result<Value, String> {
     let mut limits = serde_json::Map::new();
     for (source, target, minutes) in [("five_hour", "primary", FIVE_HOURS_MINUTES), ("seven_day", "secondary", SEVEN_DAYS_MINUTES)] {
-        let Some(window) = usage.get(source) else { continue };
-        if !window.is_null() && !window["utilization"].is_number() {
+        // A window with no reset time is not running: his plan has no 5-hour limit, and Claude still sends it at 0%.
+        let Some(window) = usage.get(source).filter(|window| !window.is_null() && !window["resets_at"].is_null()) else { continue };
+        if !window["utilization"].is_number() {
             return Err("Usage unavailable: invalid Claude window.".into());
         }
         let mut rate = json!({"usedPercent": window["utilization"].as_f64().unwrap_or(0.0), "windowDurationMins": minutes});
@@ -83,11 +84,12 @@ mod tests {
     #[test]
     fn turns_claude_usage_windows_into_codex_rate_limits() {
         let usage = json!({"five_hour": {"utilization": 42.0, "resets_at": "2026-11-26T03:00:00.500000+00:00"}, "seven_day": null, "seven_day_opus": {"utilization": 1.0}});
+        let weekly_only = json!({"five_hour": {"utilization": 0.0, "resets_at": null}, "seven_day": {"utilization": 72.0, "resets_at": "2026-11-26T03:00:00+00:00"}});
 
         let limits = rate_limits(&usage).unwrap();
 
-        assert_eq!(limits["primary"], json!({"usedPercent": 42.0, "windowDurationMins": 300, "resetsAt": 1_795_662_000.5}));
-        assert_eq!(limits["secondary"], json!({"usedPercent": 0.0, "windowDurationMins": 10_080}));
+        assert_eq!(Value::Object(limits.as_object().unwrap().clone()), json!({"primary": {"usedPercent": 42.0, "windowDurationMins": 300, "resetsAt": 1_795_662_000.5}}));
+        assert!(rate_limits(&weekly_only).unwrap().get("primary").is_none());
         assert!(rate_limits(&json!({"five_hour": {"utilization": "high"}})).is_err());
         assert!(rate_limits(&json!({})).is_err());
     }

@@ -842,6 +842,9 @@
       const grid = make('table', 'vcx-table');
       grid.append(make('thead'), make('tbody'));
       table(grid)(lines.map(line => ({ Agent: line.agent, '5 hours': line.fiveHour, Week: line.week })));
+      // The deep skill's web prompts apart from the agents on this Mac.
+      const firstWeb = lines.findIndex(line => line.agent.endsWith(' web'));
+      if (firstWeb > 0) grid.tBodies[0]?.rows[firstWeb]?.classList.add('web-first');
       panel.push(grid);
     }
     panel.push(button('link', "Change this window's model…", () => toggle('model')));

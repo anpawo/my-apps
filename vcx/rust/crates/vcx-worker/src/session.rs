@@ -962,7 +962,7 @@ impl Session {
     pub fn rate_limits(&mut self, limits: &Object) -> Option<Effect> {
         let now = crate::fallback::now();
         // A turn reports only the windows the server sends (Claude's weekly one alone, often): the others keep their read.
-        self.last_rate.extend(limits.iter().map(|(key, value)| (key.clone(), value.clone())));
+        self.last_rate = vcx_config::usage::merge(&self.last_rate, limits, now);
         self.last_rate_at = now;
         vcx_config::usage::record(Path::new(&self.state_directory), self.account["id"].as_str().unwrap_or_default(), &Value::Object(limits.clone()), now);
         self.redraw_usage(now);
@@ -1801,14 +1801,14 @@ mod tests {
         let state = scratch();
         let mut session = Session::new("/tmp", &state.to_string_lossy());
         (session.provider, session.account) = ("claude".into(), json!({"id": "claude-a", "provider": "claude"}));
-        let full = json!({"primary": {"usedPercent": 3.0, "windowDurationMins": 300}, "secondary": {"usedPercent": 70.0, "windowDurationMins": 10080}});
+        let full = json!({"primary": {"usedPercent": 3.0, "windowDurationMins": 300, "resetsAt": 4e9}, "secondary": {"usedPercent": 70.0, "windowDurationMins": 10080}});
 
         session.rate_limits(full.as_object().unwrap());
         session.rate_limits(json!({"secondary": {"usedPercent": 71.0, "windowDurationMins": 10080}}).as_object().unwrap());
 
         let shared = vcx_config::usage::read(&state, "claude-a").map(|(rate, _)| rate);
         let _ = std::fs::remove_dir_all(&state);
-        let expected = json!({"primary": {"usedPercent": 3.0, "windowDurationMins": 300}, "secondary": {"usedPercent": 71.0, "windowDurationMins": 10080}});
+        let expected = json!({"primary": {"usedPercent": 3.0, "windowDurationMins": 300, "resetsAt": 4e9}, "secondary": {"usedPercent": 71.0, "windowDurationMins": 10080}});
         assert_eq!((Value::Object(session.last_rate.clone()), shared), (expected.clone(), Some(expected)));
     }
 

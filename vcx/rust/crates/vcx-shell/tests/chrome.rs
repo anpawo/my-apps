@@ -527,8 +527,10 @@ fn shows_every_quota_line_whole_in_a_rounded_popover(page: &Page) -> Result<(), 
 
     let layout = page.eval("(() => { const layer = document.getElementById('popover'), box = layer.getBoundingClientRect(); \
         const cells = [...layer.querySelectorAll('td')].map(cell => cell.getBoundingClientRect()); \
-        return { cut: layer.scrollWidth > layer.clientWidth || cells.some(cell => cell.right > box.right), inside: box.left >= 0 && box.right <= innerWidth, radius: getComputedStyle(layer).borderRadius }; })()")?;
-    same(&layout, json!({"cut": false, "inside": true, "radius": "12px"}), "the quota popover")
+        const web = layer.querySelector('tr.web-first td'); \
+        return { cut: layer.scrollWidth > layer.clientWidth || cells.some(cell => cell.right > box.right), inside: box.left >= 0 && box.right <= innerWidth, radius: getComputedStyle(layer).borderRadius, \
+            webGap: web && [web.textContent, getComputedStyle(web).paddingTop] }; })()")?;
+    same(&layout, json!({"cut": false, "inside": true, "radius": "12px", "webGap": ["Meta AI web", "10px"]}), "the quota popover")
 }
 
 fn asks_the_core_to_choose_a_directory_from_its_chip(page: &Page) -> Result<(), String> {
