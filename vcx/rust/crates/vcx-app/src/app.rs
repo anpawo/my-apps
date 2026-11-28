@@ -904,7 +904,12 @@ impl App {
                 win.pane.tell(Message::Act { action: "checkpoint", params: json!({"draft": draft, "generation": generation}) });
             }
         }
+        let ended = summary.ended;
         win.summary = Some(summary);
+        if ended {
+            let _ = self.close_window(key);
+            return;
+        }
         // Rare and needed to reopen the conversation after a crash: written at once, not after the save delay.
         if moved || recorded || filed {
             self.save_now();

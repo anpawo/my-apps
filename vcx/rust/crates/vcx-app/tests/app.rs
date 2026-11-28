@@ -255,6 +255,22 @@ fn runs_its_sessions_on_the_rust_worker_and_finds_them_again_after_a_crash() {
 }
 
 #[test]
+fn closes_the_window_of_a_session_whose_agent_ended_on_purpose_and_keeps_the_others() {
+    let Some(worker) = rust_worker() else {
+        return eprintln!("skipped: no Rust worker; build it with cargo build -p vcx-worker");
+    };
+    let mut run = Run::on("ended", &worker);
+    let (staying, ending) = (run.folder("staying"), run.folder("ending"));
+    run.start(&["--cwd", staying.to_str().unwrap(), "still here"]);
+    run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
+
+    open(&run, &ending, "close urself fixture:end");
+
+    let report = run.wait_for(|report| windows(report).len() == 1 && run.worker_pids().len() == 1);
+    assert_eq!(windows(&report)[0]["cwd"], json!(staying));
+}
+
+#[test]
 fn becomes_the_newly_installed_build_when_asked_and_reopens_its_window_on_the_same_session() {
     let Some(mut run) = Run::new("relaunch") else { return };
     let folder = run.folder("relaunch");

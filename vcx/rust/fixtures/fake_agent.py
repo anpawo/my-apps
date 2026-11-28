@@ -27,6 +27,8 @@ Codex's workspace routing does when it times out, and is removed.
 `fixture:quiet` holds the turn as `fixture:hold` does but shows nothing. A steer holding `fixture:queued` is reported
 waiting in the agent's queue (`vcx/userQueue`), as Claude reports one, and `vcx/unsend` takes it back.
 `fixture:lastopen` answers with the JSON of every parameter the last thread/start or thread/resume was given.
+`fixture:end` runs the turn, then reports the agent ended on purpose (`vcx/disconnected` with `ended`), as Claude does
+once a session closes itself.
 """
 import json
 import os
@@ -53,6 +55,7 @@ API_RETRY = 'fixture:apiretry'
 QUIET = 'fixture:quiet'
 QUEUED = 'fixture:queued'
 LAST_OPEN = 'fixture:lastopen'
+END = 'fixture:end'
 HANDOFF = 'Context from this conversation'
 CRASH_STATUS = 3
 LIMIT_ERROR = {'message': "You've hit your usage limit.", 'codexErrorInfo': 'usageLimitExceeded'}
@@ -170,6 +173,11 @@ def failure(params):
     if DROPPED in text:
         return DROPPED_ERROR
     return LIMIT_ERROR if LIMIT in text and not handed_off else RATE_LIMIT_ERROR if RATE_LIMIT in text else None
+
+
+def run_turn_and_end(thread, turn, prompt, text):
+    run_turn(thread, turn, prompt, text)
+    event('vcx/disconnected', {'ended': True, 'message': 'Claude session ended.'}, thread)
 
 
 def fail_turn(thread, turn, error):
@@ -332,6 +340,8 @@ def respond(message):
         fail_turn(THREAD, TURN, failure(params))
     elif method == 'turn/start' and held(params):
         threading.Thread(target=open_turn, args=(THREAD, TURN, message.get('params') or {}), daemon=True).start()
+    elif method == 'turn/start' and END in prompt_text(params):
+        threading.Thread(target=run_turn_and_end, args=(THREAD, TURN, None, answer_text(params)), daemon=True).start()
     elif method == 'turn/start':
         edit, cd = EDIT.search(prompt_text(params)), CD.search(prompt_text(params))
         threading.Thread(target=run_turn, kwargs={'text': answer_text(params), 'edit': edit and edit.group(1), 'cd': cd and cd.group(1)}, daemon=True).start()
