@@ -1041,8 +1041,13 @@ function fly(bubble, from) {
 
 // At the end, the thread stays at its end as it grows or its box shrinks: pictures loading after it is drawn, the window
 // laid out after launch, the field growing.
-let atEnd = true;
-$('#msgs').addEventListener('scroll', () => { const b = $('#msgs'); atEnd = b.scrollHeight - b.clientHeight - b.scrollTop < 2; }, { passive: true });
+// The keeper's own scroll is read a frame later, when a growing field has already taken more: only a move up leaves the end.
+let atEnd = true, lastTop = 0;
+$('#msgs').addEventListener('scroll', () => {
+  const b = $('#msgs'), down = b.scrollTop >= lastTop;
+  lastTop = b.scrollTop;
+  atEnd = b.scrollHeight - b.clientHeight - b.scrollTop < 2 || (atEnd && down);
+}, { passive: true });
 const endKeeper = new ResizeObserver(() => { if (atEnd) $('#msgs').scrollTop = $('#msgs').scrollHeight; });
 endKeeper.observe($('#msgs'));
 endKeeper.observe($('#thread'));
@@ -1496,29 +1501,17 @@ function keepDraft() {
   if (input.value.trim()) drafts[state.cur.chats[0].id] = input.value;
   localStorage.drafts = JSON.stringify(drafts);
 }
-// A keystroke in WebKit puts the thread back where it was, undoing the end keeper's scroll as the field grows: at the end,
-// the thread is held there every frame until the field's height transition is over.
-const FIELD_RESIZE_MS = 250;
-let holdEndUntil = 0;
-function holdEnd() {
-  const box = $('#msgs');
-  box.scrollTop = box.scrollHeight;
-  if (performance.now() < holdEndUntil) requestAnimationFrame(holdEnd);
-}
 function autosize() {
-  const box = $('#msgs'), now = performance.now();
-  const end = now < holdEndUntil || box.scrollHeight - box.clientHeight - box.scrollTop < 2;
+  // Measuring at height auto gives the thread its one-line height back for a layout, and WebKit clamps its scroll to it:
+  // at every keystroke of a taller field, the thread would drop back by the field's growth.
+  const box = $('#msgs'), top = box.scrollTop;
   const h0 = input.offsetHeight;
   input.style.height = 'auto';
   const h1 = Math.min(input.scrollHeight, 160);
   input.style.height = h0 + 'px';
   void input.offsetHeight;
+  box.scrollTop = top;
   input.style.height = h1 + 'px';
-  if (end && h1 !== h0) {
-    const idle = now >= holdEndUntil;
-    holdEndUntil = now + FIELD_RESIZE_MS;
-    if (idle) holdEnd();
-  }
   $('#send').disabled = !input.value.trim();
   keepDraft();
 }
