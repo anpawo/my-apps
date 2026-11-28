@@ -619,6 +619,9 @@ enum SelfCheck {
         expect(ai.months.first?.spent == [.ai: 25, .subscriptions: 3], true, "money: Claude and ChatGPT are AI, by their merchant")
         let broker = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-9.00,Train,C\n2026-11-18,-3000.00,Transfers to people,Me\n", invested: ["Me"])
         expect(broker.months.first?.total == 9, true, "money: a transfer to his own broker is invested, not spent")
+        let moved = Money.months(csv: "date,amount,category,merchant,wording\n2026-11-01,-9.00,Train,C,x\n2026-11-23,2500.00,Other income,Mme X,x\n2026-11-23,-600.00,Transfers to people,VIR,VIR SEPA EMIS MYSELF\n2026-11-24,-2500.00,Transfers to people,VIR,VIR SEPA EMIS MUM DAD\n", income: ["Mme X"], own: ["myself"], returned: ["mum dad"])
+        expect(moved.months.first?.total == 9 && moved.months.first?.earned == 0, true,
+               "money: a transfer to his own account is not spent, and money sent back to an income sender comes off earned")
         let earned = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-1.00,Train,C\n2026-11-02,100.00,Salary,S14\n2026-11-03,30.00,Other income,Mme X\n2026-11-04,5.00,Other income,Y\n", income: ["Mme X"])
         expect(earned.months.first?.earned == 130 && earned.months.first?.salaried == true, true,
                "money: earned is the salary and what an income sender sent")
