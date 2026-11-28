@@ -55,8 +55,8 @@ pub enum Note {
     Reloading,
     /// The page names the window: the window's title.
     Title(String),
-    /// A click on another session's task card: bring that window up.
-    Focus(String),
+    /// A click on another session's task card: bring that window up, its task bar scrolled as far as the clicked one.
+    Focus(String, f64),
     /// The folder chip: ask for the session's new folder.
     ChooseDirectory,
     /// The Settings sheet opened: it asks for his accounts and what the session runs on.
@@ -271,7 +271,7 @@ impl Pane {
             }
             // The window's own business, wired by Rust app: its title, another window, the quota sheet, the folder panel.
             FromPage::Title { text } => vec![Note::Title(text)],
-            FromPage::Focus { id } => vec![Note::Focus(id)],
+            FromPage::Focus { id, scroll } => vec![Note::Focus(id, scroll)],
             // A check never brings up another window.
             FromPage::FocusPeer { pid, started_at } => {
                 if !self.quiet {

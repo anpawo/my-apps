@@ -647,7 +647,26 @@ fn lists_every_windows_task_by_project_and_brings_one_up(page: &Page) -> Result<
 
     page.click("#tasks .card[data-state=waiting]")?;
 
-    same(&page.wait_post("focus")?, json!({"type": "focus", "id": "W2"}), "the focus post")
+    same(&page.wait_post("focus")?, json!({"type": "focus", "id": "W2", "scroll": 0}), "the focus post")
+}
+
+// Each window draws its own task bar: the one a click brings up takes the clicked bar's scroll, never its own top.
+fn keeps_the_task_bar_scrolled_where_it_was_when_a_card_brings_up_its_window(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    let entries: Vec<_> = (1..=40).map(|n| json!({"id": format!("W{n}"), "group": "/Users/demo/self/my-apps", "task": format!("Task {n}"), "state": "ready", "current": n == 1})).collect();
+    page.deliver(json!({"type": "tasks", "entries": entries}))?;
+    page.settle()?;
+    page.eval("document.getElementById('tasks').scrollTop = 120")?;
+    let scrolled = page.eval("document.getElementById('tasks').scrollTop")?;
+
+    page.click("#tasks .card[data-id=W6]")?;
+    let posted = page.wait_post("focus")?;
+    page.eval("document.getElementById('tasks').scrollTop = 0")?;
+    page.deliver(json!({"type": "tasksScroll", "top": 120}))?;
+
+    same(&scrolled, json!(120), "the scroll set by the test")?;
+    same(&posted, json!({"type": "focus", "id": "W6", "scroll": 120}), "the focus post")?;
+    same(&page.eval("document.getElementById('tasks').scrollTop")?, json!(120), "the task bar scroll once told")
 }
 
 fn never_says_there_is_no_session(page: &Page) -> Result<(), String> {
@@ -1014,7 +1033,7 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 56] = [
+const TESTS: [(&str, Test); 57] = [
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
@@ -1049,6 +1068,7 @@ const TESTS: [(&str, Test); 56] = [
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("never says there is no session", never_says_there_is_no_session),
+    ("keeps the task bar scrolled where it was when a card brings up its window", keeps_the_task_bar_scrolled_where_it_was_when_a_card_brings_up_its_window),
     ("changes the task list of a hidden window without motion", changes_the_task_list_of_a_hidden_window_without_motion),
     ("tells the link and the last problem apart", tells_the_link_and_the_last_problem_apart),
     ("counts what the session loaded on its cards", counts_what_the_session_loaded_on_its_cards),

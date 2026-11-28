@@ -623,7 +623,7 @@ impl App {
             }
             AppEvent::Menu(action) => self.menu(target, action),
             AppEvent::Focus(id) => {
-                self.bring(&id);
+                self.bring(&id, None);
                 None
             }
             AppEvent::OpenProject(path) => {
@@ -732,7 +732,7 @@ impl App {
                 }
             }
             Note::Title(text) => win.window.set_title(&text),
-            Note::Focus(id) => self.bring(&id),
+            Note::Focus(id, scroll) => self.bring(&id, Some(scroll)),
             // A check never opens a panel.
             Note::ChooseDirectory if self.windowless => {}
             Note::ChooseDirectory => {
@@ -992,8 +992,12 @@ impl App {
     }
 
     /// Brings up the window of `session_id`, as a click on its task card asks; a windowless app only marks it focused.
-    fn bring(&mut self, session_id: &str) {
+    /// `scroll`: how far the clicked task bar is scrolled, so the bar does not jump when the other window comes up.
+    fn bring(&mut self, session_id: &str, scroll: Option<f64>) {
         let Some((&key, win)) = self.windows.iter().find(|(_, win)| win.session_id.eq_ignore_ascii_case(session_id)) else { return };
+        if let Some(top) = scroll {
+            win.pane.to_page(&json!({"type": "tasksScroll", "top": top}));
+        }
         if !self.windowless {
             win.window.set_minimized(false);
             win.window.set_visible(true);

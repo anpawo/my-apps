@@ -47,8 +47,8 @@ pub enum FromPage {
     /// A slash command from the chrome's popovers, as typed: `/model claude opus high`.
     Command { text: String },
     Title { text: String },
-    /// Another window's card in the task bar.
-    Focus { id: String },
+    /// Another window's card in the task bar, and how far the clicked bar is scrolled.
+    Focus { id: String, scroll: f64 },
     /// The line of a message to or from another session: its Claude process and when that started.
     FocusPeer { pid: i64, started_at: f64 },
     Quota,
@@ -92,7 +92,7 @@ pub fn parse(body: &str) -> Option<FromPage> {
         "draft" | "files" | "image" | "sendNow" | "dropped" | "attachPath" | "run" | "runInput" | "runStop" => Some(FromPage::Composer(message)),
         "command" => Some(FromPage::Command { text: text("text")? }),
         "title" => Some(FromPage::Title { text: text("text")? }),
-        "focus" => Some(FromPage::Focus { id: text("id")? }),
+        "focus" => Some(FromPage::Focus { id: text("id")?, scroll: message.get("scroll").and_then(Value::as_f64).unwrap_or_default() }),
         "focusPeer" => Some(FromPage::FocusPeer { pid: message.get("pid")?.as_i64().filter(|pid| *pid > 0)?, started_at: message.get("startedAt")?.as_f64()? }),
         "quota" => Some(FromPage::Quota),
         "settings" => Some(FromPage::Settings),
@@ -263,7 +263,7 @@ mod tests {
     fn reads_the_composer_and_chrome_messages() {
         let bodies = [
             r#"{"type":"send","text":"hi","images":["/tmp/a.png"],"draft":[],"generation":4}"#, r#"{"type":"sendNow"}"#, r#"{"type":"command","text":"/model claude opus high"}"#,
-            r#"{"type":"title","text":"Fix the bar"}"#, r#"{"type":"focus","id":"A1"}"#, r#"{"type":"focusPeer","pid":42,"startedAt":1700000000000}"#, r#"{"type":"quota"}"#, r#"{"type":"refresh","what":"usage"}"#, r#"{"type":"chooseDirectory"}"#, r#"{"type":"settings"}"#,
+            r#"{"type":"title","text":"Fix the bar"}"#, r#"{"type":"focus","id":"A1","scroll":120}"#, r#"{"type":"focusPeer","pid":42,"startedAt":1700000000000}"#, r#"{"type":"quota"}"#, r#"{"type":"refresh","what":"usage"}"#, r#"{"type":"chooseDirectory"}"#, r#"{"type":"settings"}"#,
         ];
 
         let parsed: Vec<FromPage> = bodies.iter().filter_map(|body| parse(body)).collect();
@@ -273,7 +273,7 @@ mod tests {
             FromPage::Composer(json!({"type": "sendNow"})),
             FromPage::Command { text: "/model claude opus high".into() },
             FromPage::Title { text: "Fix the bar".into() },
-            FromPage::Focus { id: "A1".into() },
+            FromPage::Focus { id: "A1".into(), scroll: 120.0 },
             FromPage::FocusPeer { pid: 42, started_at: 1_700_000_000_000.0 },
             FromPage::Quota,
             FromPage::Refresh { action: "refreshUsage" },
