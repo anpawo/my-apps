@@ -121,7 +121,8 @@ enum VCX {
         }
         let started = Date(timeIntervalSince1970: TimeInterval(startedAt))
         let activity = (record["updatedAt"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? started
-        let context = (record["context"] as? String).map { String($0.split(whereSeparator: \.isWhitespace).prefix(3).joined(separator: " ").prefix(48)) }
+        // VCX Rust names the window itself, as its sidebar and `--sessions` show it: Fleet keeps that name.
+        let context = (record["name"] as? String) ?? (record["context"] as? String).map { String($0.split(whereSeparator: \.isWhitespace).prefix(3).joined(separator: " ").prefix(48)) }
         var info = TranscriptInfo(path: path, title: shortTitle(prompt ?? record["title"] as? String ?? "New session"),
                                   lastPrompt: prompt,
                                   lastPromptAt: (record["lastPromptAt"] as? Double).map(Date.init(timeIntervalSince1970:)),

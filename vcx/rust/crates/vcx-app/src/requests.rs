@@ -188,8 +188,7 @@ fn caller(app: &App, request: &Value) -> Option<u64> {
 }
 
 fn name(win: &crate::app::Win) -> String {
-    let summary = win.summary.as_ref();
-    vcx_cli::fleet::name(summary.and_then(|summary| summary.context.as_deref()), summary.and_then(|summary| summary.prompt.as_deref()))
+    win.summary.as_ref().map_or_else(|| vcx_cli::fleet::name(None, None, None), crate::tasks::name)
 }
 
 fn provider(win: &crate::app::Win) -> &'static str {

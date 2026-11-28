@@ -237,7 +237,7 @@ fn lists_the_windows_of_running_apps_as_the_swift_sessions_does() {
 
     let listed = ran(Command::Sessions, &context, "");
 
-    assert_eq!(listed.out, "AAAAAAAA\tclaude\tready\t~/project\tRust config\nBBBBBBBB\tcodex\tready\t~/project\trebuild the whole\n");
+    assert_eq!(listed.out, "AAAAAAAA\tclaude\tready\t~/project\tRust config\nBBBBBBBB\tcodex\tready\t~/project\trebuild whole thing\n");
 }
 
 #[test]
