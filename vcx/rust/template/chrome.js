@@ -951,7 +951,7 @@
     const grouped = groups(entries);
     bar.replaceChildren(...grouped.map(group => {
       const section = make('section', 'bar-group');
-      if (grouped.length > 1) section.append(make('h2', 'bar-head', group.group.split('/').filter(Boolean).pop() || group.group));
+      if (grouped.length > 1) section.append(make('h2', 'bar-head', group.group.split('/').filter(Boolean).pop() || 'Uncategorized'));
       section.append(...group.entries.map(taskCard));
       return section;
     }));

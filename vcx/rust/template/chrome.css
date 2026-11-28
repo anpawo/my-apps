@@ -209,7 +209,7 @@ footer { grid-column: 2; grid-row: 2; }
 /* On the window's white: the cards at the bar's size. */
 :is(#tasks, #session) .bar { width: 100%; }
 :is(#tasks, #session) .bar[hidden] { display: none; }
-:is(#tasks, #session) .bar-head { color: rgb(0 0 0 / .5); }
+:is(#tasks, #session) .bar-head { margin-bottom: -4px; color: rgb(0 0 0 / .5); }
 :is(#tasks, #session) .card { min-width: 0; padding: 8px 12px; font-size: 12.5px; cursor: pointer; }
 :is(#tasks, #session) .name { overflow: hidden; text-overflow: ellipsis; }
 
