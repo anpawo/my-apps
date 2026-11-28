@@ -63,8 +63,8 @@ pub fn read(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Lin
     lines
 }
 
-/// A session's read younger than `CACHE_LIFE` stands for the endpoint, which answers HTTP 429 when polled; a fresh read
-/// is shared back, and a failed one falls back on the last shared read.
+/// A session's read younger than `CACHE_LIFE` and holding both windows stands for the endpoint, which answers HTTP 429
+/// when polled; a fresh read is shared back, and a failed one falls back on the last shared read.
 fn claude_lines(accounts: &[Account], home: &Path, state: &Path, now: f64) -> Vec<Line> {
     let claude: Vec<&Account> = accounts.iter().filter(|account| account.provider == "claude").collect();
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return Vec::new() };
@@ -73,7 +73,8 @@ fn claude_lines(accounts: &[Account], home: &Path, state: &Path, now: f64) -> Ve
         for account in claude {
             let name = account_name("Claude", account);
             let shared = vcx_config::usage::read(state, &account.id);
-            if let Some((rate, _)) = shared.as_ref().filter(|(_, at)| now - at < CACHE_LIFE.as_secs_f64()) {
+            let whole = |rate: &Value| ["primary", "secondary"].iter().all(|key| rate.get(*key).is_some());
+            if let Some((rate, _)) = shared.as_ref().filter(|(rate, at)| now - at < CACHE_LIFE.as_secs_f64() && whole(rate)) {
                 lines.push(line(&name, rate, now));
                 continue;
             }
