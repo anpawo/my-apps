@@ -12,7 +12,7 @@ This is the best-supported initial engineering choice from the code and sources 
 
 ## The method behind the recent optimization work
 
-The existing [local optimization setup](../../../optimization/evolve/README.md) uses OpenEvolve with authenticated Codex CLI calls. Its documented loop mutates a function, checks output equality against the original and scores valid programs on runtime; the inspected recall evaluator also contains that equality check.
+The existing [local optimization setup](../../../ai-research/optimization/evolve/README.md) uses OpenEvolve with authenticated Codex CLI calls. Its documented loop mutates a function, checks output equality against the original and scores valid programs on runtime; the inspected recall evaluator also contains that equality check.
 
 That contract is appropriate for accelerating behavior that must remain unchanged. Improving session classification needs a different objective: independently verified target projects and acceptable unresolved cases. Copying an equality-only contract into grouping could make existing misclassifications faster.
 
