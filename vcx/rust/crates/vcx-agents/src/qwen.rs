@@ -28,6 +28,9 @@ const SYSTEM: &str = "You are Qwen in Vibe Code X, a coding assistant. Use run_c
 const TOOL_DESCRIPTION: &str = "Run a shell command in the project folder using the configured permission mode. Use for inspecting or changing code. A command runs until it exits and gets no input: never start one that waits for input or runs forever (servers, watchers). Long outputs are cut to their head and tail.";
 const SUMMARY_PROMPT: &str = "Your context is nearly full and older messages will be removed. Write a summary you will continue the task from: the task, the findings so far (facts, paths, names, values), the files touched and how, what was tried and failed, and the next step. Keep every detail needed to continue. Plain text, at most 600 words.";
 const BUSY: &str = "Stop Qwen before sending another message. Your draft has been kept.";
+const UNAVAILABLE: &str = "Qwen is unavailable. Check the remote machine and the Windows wake setting.";
+/// `background.py --ensure-qwen`'s exit status when the PC runs research (its `ENSURE_BUSY`).
+const PC_BUSY: i32 = 3;
 
 pub struct QwenOptions {
     pub url: String,
@@ -37,7 +40,8 @@ pub struct QwenOptions {
     pub cwd: String,
     /// The environment commands run in (none inherited when set); `VCX_THREAD_ID` is added to it.
     pub environment: Option<Vec<(String, String)>>,
-    /// A command that wakes the PC Ollama runs on (`background.py --ensure-qwen`), run before the first request.
+    /// A command that wakes the PC Qwen runs on and checks it is free (`background.py --ensure-qwen`), run when
+    /// connecting and before each turn.
     pub wake: Option<Vec<String>>,
     pub home: PathBuf,
     pub step_limit: Duration,
@@ -81,12 +85,28 @@ fn message(role: &str, content: &str) -> Object {
     object(json!({"role": role, "content": content}))
 }
 
+enum Check {
+    Ready,
+    /// Why the PC is kept for research, as the command printed it.
+    Busy(String),
+    Unavailable,
+}
+
+async fn check(command: &[String]) -> Check {
+    let output = tokio::process::Command::new(&command[0]).args(&command[1..]).stdin(Stdio::null()).stderr(Stdio::null()).output().await;
+    match output {
+        Ok(output) if output.status.success() => Check::Ready,
+        Ok(output) if output.status.code() == Some(PC_BUSY) => Check::Busy(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
+        _ => Check::Unavailable,
+    }
+}
+
 impl QwenConnection {
     pub async fn start(options: QwenOptions) -> Result<(Rc<Self>, mpsc::UnboundedReceiver<Incoming>), AgentError> {
         if let Some(wake) = options.wake.as_ref().filter(|command| !command.is_empty()) {
-            let status = tokio::process::Command::new(&wake[0]).args(&wake[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().await;
-            if !status.is_ok_and(|status| status.success()) {
-                return Err(failure("Qwen is unavailable. Check the remote machine and the Windows wake setting."));
+            // A busy PC still connects: each turn checks again and hands its prompt on while the PC is busy.
+            if matches!(check(wake).await, Check::Unavailable) {
+                return Err(failure(UNAVAILABLE));
             }
         }
         let (events, incoming) = mpsc::unbounded_channel();
@@ -201,6 +221,17 @@ impl QwenConnection {
     }
 
     async fn run(self: Rc<Self>, current: String, endpoint: Endpoint, proxy: Option<(String, u16)>) {
+        if let Some(wake) = self.options.wake.clone().filter(|command| !command.is_empty()) {
+            let outcome = check(&wake).await;
+            if !matches!(outcome, Check::Ready) {
+                self.task.borrow_mut().take();
+            }
+            match outcome {
+                Check::Ready => {}
+                Check::Busy(reason) => return self.hand_on(&current, &reason),
+                Check::Unavailable => return self.emit("turn/completed", json!({"turn": {"id": current, "status": "failed", "error": {"message": UNAVAILABLE}}})),
+            }
+        }
         let mut last = String::new();
         let outcome = self.steps(&current, &endpoint, proxy.as_ref(), &mut last).await;
         self.task.borrow_mut().take();
@@ -292,6 +323,13 @@ impl QwenConnection {
         }
         item.insert("status".into(), status.into());
         self.emit("item/completed", json!({"item": item}));
+    }
+
+    /// The PC is kept for research: the turn ends the way a plan's usage limit ends one, so the worker rests Qwen and
+    /// hands the prompt to the next provider instead of waiting.
+    fn hand_on(&self, current: &str, reason: &str) {
+        self.emit("warning", json!({"message": format!("{reason} The prompt goes to the next provider.")}));
+        self.emit("turn/completed", json!({"turn": {"id": current, "status": "failed", "error": {"message": reason, "codexErrorInfo": "usageLimitExceeded"}}}));
     }
 
     fn ask(&self, question: &str, current: &str) {

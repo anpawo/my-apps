@@ -269,6 +269,46 @@ class BackgroundTests(unittest.TestCase):
 
         self.assertEqual(result['result'], 'Qwen request failed (22): Jinja Exception: Unexpected item type in content.')
 
+    def pc_answer(self, benches=0, qwen=('', ''), gemma=('', ''), heretic=('', ''), ollama='{"models":[]}'):
+        lines = [str(benches), *qwen, *gemma, *heretic, ollama, '']
+        return lambda args, **kwargs: (0, '\n'.join(lines).encode(), b'')
+
+    def test_pc_is_free_when_its_other_models_sleep_or_are_off(self):
+        prefs = dict(qwenURL='http://100.100.151.8:8080/v1/chat/completions')
+        asleep = ('{"is_sleeping":true}', '')
+        idle = ('{"is_sleeping":false}', '[{"id":0,"is_processing":false}]')
+
+        free = [bg.pc_busy(prefs, run=self.pc_answer(qwen=qwen, gemma=asleep)) for qwen in (asleep, idle, ('', ''))]
+
+        self.assertEqual(free, [None, None, None])
+
+    def test_pc_is_busy_for_benchmarks_research_models_and_another_qwen_request(self):
+        prefs = dict(qwenURL='http://100.100.151.8:8080/v1/chat/completions')
+        idle = ('{"is_sleeping":false}', '[{"id":0,"is_processing":false}]')
+        working = ('{"is_sleeping":false}', '[{"id":0,"is_processing":true}]')
+        loading = ('{"error":{"code":503,"message":"Loading model"}}', '')
+
+        reasons = [bg.pc_busy(prefs, run=run) for run in (self.pc_answer(benches=1), self.pc_answer(gemma=idle), self.pc_answer(heretic=loading),
+                   self.pc_answer(qwen=working), self.pc_answer(ollama='{"models":[{"name":"qwen3.5-9b-abl"}]}'), lambda args, **kwargs: (255, b'', b''))]
+
+        self.assertEqual(reasons, ['a benchmark runs on the PC', 'Gemma (the evolve loop) holds the GPU', 'Qwen3.6 heretic holds the GPU',
+                                   'Qwen3.6 is answering another request', 'ollama holds a model on the GPU', 'VCX could not check that the PC is free'])
+
+    def test_the_9b_on_ollama_needs_every_llama_server_asleep(self):
+        prefs = dict(qwenURL='http://100.100.151.8:11434/api/chat')
+
+        reason = bg.pc_busy(prefs, run=self.pc_answer(qwen=('{"is_sleeping":false}', '[{"id":0,"is_processing":false}]')))
+
+        self.assertEqual(reason, 'Qwen3.6 holds the GPU')
+
+    def test_a_busy_pc_is_reported_and_nothing_else_is_checked_on_other_hosts(self):
+        prefs = dict(qwenURL='http://100.100.151.8:8080/v1/chat/completions', qwenProxy='')
+        answers = iter([lambda args, **kwargs: (0, b'', b''), self.pc_answer(benches=1)])
+
+        with self.assertRaisesRegex(bg.PCBusy, 'benchmark'):
+            bg.ensure_qwen(prefs, run=lambda args, **kwargs: next(answers)(args))
+        self.assertIsNone(bg.pc_busy(dict(qwenURL='http://192.0.2.1:8080/v1/chat/completions')))
+
     def test_llama_server_is_probed_on_its_health_route(self):
         calls = []
 

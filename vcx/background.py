@@ -31,6 +31,10 @@ class ProviderUnavailable(RuntimeError):
     pass
 
 
+class PCBusy(ProviderUnavailable):
+    """The PC runs his research (a benchmark, the evolve loop's Gemma, another model at work): VCX never waits for it."""
+
+
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, name = tempfile.mkstemp(dir=path.parent)
@@ -239,7 +243,70 @@ def server_error(body):
     return ': ' + ' '.join(text.split())[:SERVER_ERROR_SHOWN].rstrip('.') if text.strip() else ''
 
 
+# The PC: its tailnet address in qwenURL, its ssh host, and the llama-server ports that hold its GPU (Qwen3.6, the
+# evolve loop's Gemma, Qwen3.6 heretic); only one model fits its 6 GB, so a server awake there blocks the others.
+PC_ADDRESS = '100.100.151.8'
+PC_SSH = 'mr-pc'
+PC_LLAMA_PORTS = {8080: 'Qwen3.6', 8090: 'Gemma (the evolve loop)', 8091: 'Qwen3.6 heretic'}
+PC_CHECK_SECONDS = 15
+# --ensure-qwen's exit status when the PC is busy, which VCX's worker hands to the next provider.
+ENSURE_BUSY = 3
+PC_CHECK = ("ps -eo args | grep -cE '[/]srv/bench/|[b]ench[.]sh'; for p in " + ' '.join(map(str, PC_LLAMA_PORTS)) +
+            "; do curl -s -m 2 http://127.0.0.1:$p/props | tr -d '\\n'; echo; curl -s -m 2 http://127.0.0.1:$p/slots | tr -d '\\n'; echo; done;"
+            " curl -s -m 2 http://127.0.0.1:11434/api/ps | tr -d '\\n'; echo")
+
+
+def llama_state(props, slots):
+    """off, asleep, idle or busy (answering, or loading a model onto the GPU), from a llama-server's /props and /slots."""
+    try:
+        props = json.loads(props) if props.strip() else None
+    except ValueError:
+        return 'busy'
+    if props is None:
+        return 'off'
+    if 'error' in props:
+        return 'busy'
+    if props.get('is_sleeping'):
+        return 'asleep'
+    try:
+        working = any(slot.get('is_processing') for slot in json.loads(slots))
+    except (ValueError, AttributeError, TypeError):
+        working = True
+    return 'busy' if working else 'idle'
+
+
+def pc_busy(prefs, run=command):
+    """Why the PC is not fully free for a VCX Qwen request, or None; one it cannot read counts as busy."""
+    endpoint = urllib.parse.urlsplit(prefs['qwenURL'])
+    if endpoint.hostname != PC_ADDRESS:
+        return None
+    code, out, _ = run(['/usr/bin/ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', PC_SSH, PC_CHECK], timeout=PC_CHECK_SECONDS)
+    lines = out.decode(errors='replace').split('\n')
+    if code or len(lines) < 2 + 2 * len(PC_LLAMA_PORTS) or not lines[0].strip().isdigit():
+        return 'VCX could not check that the PC is free'
+    if int(lines[0]):
+        return 'a benchmark runs on the PC'
+    target = endpoint.port if openai_url(prefs['qwenURL']) else None
+    for index, (port, name) in enumerate(PC_LLAMA_PORTS.items()):
+        state = llama_state(lines[1 + 2 * index], lines[2 + 2 * index])
+        if port == target and state == 'busy':
+            return name + ' is answering another request'
+        if port != target and state in ('idle', 'busy'):
+            return name + ' holds the GPU'
+    loaded = lines[1 + 2 * len(PC_LLAMA_PORTS)]
+    if target and '"name"' in loaded:
+        return 'ollama holds a model on the GPU'
+    return None
+
+
 def ensure_qwen(prefs, run=command, sleep=time.sleep, now=time.monotonic):
+    reach_qwen(prefs, run, sleep, now)
+    reason = pc_busy(prefs, run)
+    if reason:
+        raise PCBusy('Qwen is not used: ' + reason + ', so the PC stays free for research.')
+
+
+def reach_qwen(prefs, run=command, sleep=time.sleep, now=time.monotonic):
     endpoint = urllib.parse.urlsplit(prefs['qwenURL'])
     # llama-server serves no /api/tags; its /health answers while the model sleeps.
     probe_path = '/health' if openai_url(prefs['qwenURL']) else '/api/tags'
@@ -901,7 +968,11 @@ def main(argv=None):
             return 2
         return 0
     if (argv or sys.argv[1:]) == ['--ensure-qwen']:
-        ensure_qwen(preferences())
+        try:
+            ensure_qwen(preferences())
+        except ProviderUnavailable as error:
+            print(error)
+            return ENSURE_BUSY if isinstance(error, PCBusy) else 1
         return 0
     args = options(sys.argv[1:] if argv is None else argv)
     os.chdir(args.cwd)
