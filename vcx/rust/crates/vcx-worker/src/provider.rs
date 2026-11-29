@@ -155,8 +155,8 @@ pub async fn connect(start: Start<'_>) -> Result<(Connection, UnboundedReceiver<
         }
         "qwen" => {
             let qwen = start.settings.qwen();
-            let wake = if qwen.wake { wake_command() } else { None };
-            let options = QwenOptions { url: qwen.url, proxy: qwen.proxy, model: qwen.model, mode: start.mode.to_owned(), cwd, environment: Some(environment), wake, home, step_limit: qwen::STEP_LIMIT };
+            // Run whatever qwenWake says: the helper also checks the PC is free, and wakes it only when qwenWake is on.
+            let options = QwenOptions { url: qwen.url, proxy: qwen.proxy, model: qwen.model, mode: start.mode.to_owned(), cwd, environment: Some(environment), wake: wake_command(), home, step_limit: qwen::STEP_LIMIT };
             let (qwen, incoming) = QwenConnection::start(options).await.map_err(failed)?;
             Ok((Connection::Qwen(qwen), incoming))
         }

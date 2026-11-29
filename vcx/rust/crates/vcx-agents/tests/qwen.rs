@@ -248,3 +248,23 @@ fn fails_an_openai_turn_whose_stream_closes_before_its_finish_reason() {
         assert!(error.as_deref().unwrap().contains("cut off"), "{error:?}");
     });
 }
+
+#[test]
+fn hands_the_turn_on_like_a_usage_limit_while_the_pc_runs_research() {
+    run(async {
+        let server = ollama(openai_answers(), false).await;
+        let mut options = options(&server, "bypass");
+        let reason = "Qwen is not used: a benchmark runs on the PC, so the PC stays free for research.";
+        options.wake = Some(vec!["/bin/sh".into(), "-c".into(), format!("echo '{reason}'; exit 3")]);
+        let (qwen, mut incoming) = QwenConnection::start(options).await.unwrap();
+        let connection = Connection::Qwen(qwen);
+
+        connection.request("turn/start", input(), TIMEOUT).await.unwrap();
+        let (seen, _) = until_turn_ends(&connection, &mut incoming, true).await;
+
+        assert!(seen.iter().any(|message| matches!(message, Inbound::Event(event) if matches!(&event.kind, Kind::Warning { message } if message.starts_with(reason)))));
+        let Some(Inbound::Event(event)) = seen.last() else { panic!() };
+        assert_eq!(event.raw["params"]["turn"]["error"], json!({"message": reason, "codexErrorInfo": "usageLimitExceeded"}));
+        assert!(server.bodies.borrow().is_empty(), "no request reaches the PC");
+    });
+}
