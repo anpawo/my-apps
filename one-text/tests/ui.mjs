@@ -800,6 +800,17 @@ await page.evaluate(() => { __msgs['li-hugo'].at(-1).seen = { 'li-hugo': new Dat
 await page.waitForTimeout(100);
 const seenNow = await page.$$eval('#thread .receipt', rs => rs.map(r => r.textContent));
 check(JSON.stringify(sentOnly) === '["Sent","l2"]' && seenNow.length === 1 && /^Seen \d\d:\d\d$/.test(seenNow[0]), `my last message says Sent, then Seen at its time (${sentOnly} / ${seenNow})`);
+// In a group it names who saw it: a known person by their name, a member who never wrote from the chat's member list.
+await page.evaluate(() => {
+  const t = new Date().toISOString();
+  __msgs['grp-1'].push({ id: 'g9', chatID: 'grp-1', text: 'send your review', timestamp: t, sortKey: String(1e9 + 1), type: 'TEXT', isSender: true, senderID: 'me', senderName: 'x', seen: { 'p-wa-lea': t, 'p-nina': t } });
+  return refreshList().then(() => select('grp-1'));
+});
+await page.waitForFunction(() => /Nina/.test(document.querySelector('#thread .receipt')?.textContent || ''), null, { timeout: 2000 }).catch(() => {});
+const groupSeen = await page.evaluate(() => [document.querySelector('#thread .receipt')?.textContent, personOf('p-wa-lea')?.name]);
+check(groupSeen[0] === `Seen by ${groupSeen[1]}, Nina`, `a group message says who saw it (${groupSeen[0]})`);
+await page.evaluate(() => { __msgs['grp-1'].pop(); return refreshList().then(() => select([...state.byId.values()].find(i => i.chats.some(c => c.id === 'li-hugo')).id)); });
+await page.waitForSelector('#thread .msg[data-id="h1"]');
 
 // The pointer in the right 5% of a bubble (not 10% in) shows my five most used reactions beside it, level with the bubble; a click reacts, a second click takes it back.
 const rightEdge = async (sel, f = .02) => { const [x, y] = await page.$eval(`${sel} .bubble`, (r, f) => { const b = r.getBoundingClientRect(); return [b.right - b.width * f, b.top + b.height / 2]; }, f); await page.mouse.move(x, y); };
