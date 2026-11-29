@@ -247,6 +247,7 @@ fn shows_a_pasted_picture_served_by_the_core_and_previews_it(page: &Page) -> Res
     page.click(".picture")?;
     page.eval(FINISH_MOTION)?;
     let opened = page.eval("({shown: !document.getElementById('preview').hidden, glass: document.querySelector('#preview .glass').classList.contains('open'), src: document.querySelector('#preview img').src})")?;
+    let over_sidebar = page.eval("(() => { const s = document.getElementById('session').getBoundingClientRect(); return document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2).closest('#preview') !== null; })()")?;
     page.press(Key::Escape, NONE)?;
     page.eval(FINISH_MOTION)?;
     let closed = page.eval("document.getElementById('preview').hidden")?;
@@ -259,6 +260,7 @@ fn shows_a_pasted_picture_served_by_the_core_and_previews_it(page: &Page) -> Res
     check(drawn[0]["text"] == "Image #1\nClick to preview" && drawn[1]["text"].as_str().is_some_and(|text| text.contains("Image #2")), format!("the pictures read {drawn}"))?;
     check(drawn[1]["loaded"] == -1, "a picture with no file shows its placeholder")?;
     check(opened["shown"] == true && opened["glass"] == true && opened["src"].as_str().is_some_and(|src| src.starts_with("vcx://image/")), format!("the preview is {opened}"))?;
+    check(over_sidebar == true, "the preview covers the session sidebar")?;
     check(closed == true, "Escape closes the preview")?;
     check(last == true && reopened == true, format!("/preview opened the last picture: {last}, shown: {reopened}"))?;
     check(none == false, "/preview finds no picture in a conversation without one")

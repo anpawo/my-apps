@@ -97,7 +97,7 @@ body { display: flex; flex-direction: column; }
 .picture .name { font-size: 12px; font-weight: 600; }
 .picture .hint { font-size: 10px; opacity: 0.6; }
 /* A picture's preview is the zoom and blur popup (template 22), its image on the glass. */
-#preview { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; cursor: zoom-out; }
+#preview { position: fixed; inset: 0; z-index: 48; display: grid; place-items: center; cursor: zoom-out; }
 #preview[hidden] { display: none; }
 #preview.closing, #preview.closing * { pointer-events: none; }
 /* ---- Effect: zoom and blur popup. Copy from here ---- */
