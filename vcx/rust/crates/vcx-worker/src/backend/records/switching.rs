@@ -259,7 +259,14 @@ impl SessionBackend {
             self.lease_source(source)?;
         }
         self.session.borrow_mut().record_id = id.to_owned();
-        self.archive(&state).restore(id, false).await?;
+        // A record whose window ran after its last restore and was never archived again (a kill, a failed archive) has
+        // files newer than its snapshot, which the archive refuses to put back before publishing anything: its live
+        // files are the conversation (29/11: the trading session opened blank). Its native history is checked below.
+        if let Err(error) = self.archive(&state).restore(id, false).await
+            && records::newest_record_file(&state, id).is_none()
+        {
+            return Err(error);
+        }
         self.check_open()?;
         let path = records::newest_record_file(&state, id).ok_or(GONE)?;
         let record = records::read_object(&path).filter(|record| text(record, "accountId").is_some() && text(record, "threadId").is_some()).ok_or("The saved conversation is invalid.")?;
