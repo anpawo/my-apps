@@ -32,9 +32,19 @@ pub fn name(summary: &vcx_shell::summary::Summary) -> String {
     vcx_cli::fleet::name(summary.context.as_deref(), goal.as_deref(), summary.first_prompt.as_deref())
 }
 
-/// The project a task is filed under: its folder with links resolved.
+/// His projects' root: a task anywhere inside one of its folders is filed under that top folder.
+const SELF_FOLDER: &str = "self";
+
+/// The project a task is filed under: its folder with links resolved, cut to its top folder under ~/self.
 pub fn group(cwd: &str) -> String {
-    fs::canonicalize(cwd).map_or_else(|_| cwd.to_owned(), |path| path.to_string_lossy().into_owned())
+    group_under(cwd, &vcx_config::homes::home_directory().join(SELF_FOLDER))
+}
+
+fn group_under(cwd: &str, root: &Path) -> String {
+    let folder = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.into());
+    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
+    let top = folder.strip_prefix(&root).ok().and_then(|inner| inner.components().next());
+    top.map_or(folder.clone(), |top| root.join(top)).to_string_lossy().into_owned()
 }
 
 /// The message one page gets: every entry, its own window's marked current.
@@ -60,6 +70,15 @@ mod tests {
 
         fs::remove_dir_all(&folder).unwrap();
         assert_eq!(read, [Some("Add a task bar to VCX".into()), Some(LONGEST_TASK.to_string()), None, None]);
+    }
+
+    #[test]
+    fn files_a_task_under_its_top_folder_in_self() {
+        let root = Path::new("/nonexistent-self");
+
+        let groups = [group_under("/nonexistent-self/money/passive-income", root), group_under("/nonexistent-self/money", root), group_under("/nonexistent-self", root), group_under("/elsewhere/x", root)];
+
+        assert_eq!(groups, ["/nonexistent-self/money", "/nonexistent-self/money", "/nonexistent-self", "/elsewhere/x"]);
     }
 
     #[test]
