@@ -77,8 +77,8 @@ enum ProcessScanner {
            !(args.dropFirst().first.map(codexTools.contains) ?? false) {
             kind = .codex
         }
-        // A test session a harness drives through a pty says so: `FLEET_TEST_TTY=??` is how
-        // the Stop hook knows nobody sits at it. The walk below misses one started by launchd
+        // A test session a harness drives through a pty says so with `FLEET_TEST_TTY=??`.
+        // The walk below misses one started by launchd
         // (14-10: the display-patch check of a new version, a READY tile named after `~`).
         if kind != nil, environment(pid).contains("FLEET_TEST_TTY=??") { kind = nil }
         // Nor is a claude started from inside another one — a test session a tool call drives

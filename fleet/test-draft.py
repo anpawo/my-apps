@@ -24,7 +24,7 @@ if not os.path.exists(FLEET + '/mod/hooks/register.ts'):
     sys.exit(f'no mod in {FLEET}/mod — run: fleet --install-hooks')
 os.makedirs(CWD, exist_ok=True)
 # No marker of a session this is run from: its child would save no transcript, and Fleet's hook
-# would take the caller's claude for this one. FLEET_TEST_TTY keeps Jarvis from asking it aloud.
+# would take the caller's claude for this one. FLEET_TEST_TTY='??' keeps it off the grid.
 env = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE', 'FLEET_SHELL'))}
 env.update(TERM='xterm-256color', FLEET_SHELL=shell, FLEET_TEST_TTY='??', DISABLE_AUTOUPDATER='1')
 fail = 0

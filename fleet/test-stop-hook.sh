@@ -74,79 +74,9 @@ check "a press older than its window"                     quiet "$(run PreToolUs
 machine true ''
 check "no press at all"                                   quiet "$(run UserPromptSubmit running)"
 
-# Jarvis: a Stop held until Jarvis, an app of its own, answers. Each Stop fires the way test-restart.sh fires one —
-# the hook under a stand-in claude under a stand-in fish that FLEET_SHELL names — in a session
-# of its own, so no terminal is attached whoever runs this. The settings changed since the
-# session started, so a Stop that falls through to the normal flow relaunches the session.
-# Nothing here refreshes jarvis.on, so a hold that goes wrong ends by itself within 10 s.
 S="$FAKE/.claude/fleet/state"
 rm -f "$FAKE/.claude/fleet/machine.json"
-printf '{"model":"opus"}' > "$FAKE/.claude/settings.json"
-run SessionStart start >/dev/null
-printf '{"model":"fable"}' > "$FAKE/.claude/settings.json"
-# The stand-in claude is a copy of bash, so that `ps` names it claude as it does the real one.
-cp /bin/bash "$FAKE/claude"
-cat > "$FAKE/claude.sh" <<'EOF'
-printf '%s' "$PAYLOAD" | sh "$HOOK" ready > "$HOME/out"
-echo $? > "$HOME/code"
-sleep 2; touch "$HOME/survived"
-EOF
-# $1 the stand-in tty ('' for none), $2 stop_hook_active. Runs in the background: $stopper.
-stop() {
-    rm -rf "$FAKE/survived" "$FAKE/out" "$FAKE/code" "$FAKE/.claude/fleet/restart"
-    payload=$(printf '{"session_id":"%s","hook_event_name":"Stop","transcript_path":"/tmp/t.jsonl","cwd":"/tmp/proj","stop_hook_active":%s,"last_assistant_message":"%s"}' \
-        "$SID" "${2:-false}" 'Done — «prêt» \"quoted\" \\ back\nline 2')
-    HOME="$FAKE" HOOK="$HOOK" PAYLOAD="$payload" TTYV="$1" CLAUDE_CODE_SESSION_ID="$SID" /usr/bin/perl -MPOSIX \
-        -e 'POSIX::setsid(); exec @ARGV' -- sh -c '
-        export FLEET_SHELL=$$; echo $$ > "$HOME/shell.pid"
-        [ -z "$TTYV" ] || export FLEET_TEST_TTY="$TTYV"
-        "$HOME/claude" "$HOME/claude.sh"; true' 2>/dev/null &
-    stopper=$!
-}
-asked() { for _ in $(seq 50); do [ -f "$S/$SID.ask" ] && return 0; sleep 0.1; done; return 1; }
-prompt() { for _ in $(seq 30); do [ -f "$FAKE/code" ] && return 0; sleep 0.1; done; return 1; }
 ok() { if eval "$2"; then printf '  ok    %s\n' "$1"; else printf '  FAIL  %s\n' "$1"; fail=1; fi; }
-relaunched() { [ ! -f "$FAKE/survived" ] && [ -f "$FAKE/.claude/fleet/restart/$(cat "$FAKE/shell.pid")" ]; }
-fresh() { touch "$S/jarvis.on"; }
-# $1 a JSON file, $2 a perl expression over $j, the decoded object. Strings stay UTF-8 bytes,
-# the way the literals in $2 are.
-json() { /usr/bin/perl -MJSON::PP -e 'local $/; my $j = JSON::PP->new->decode(<STDIN>); exit !(eval $ARGV[0])' "$2" < "$1"; }
-
-rm -f "$S/jarvis.on"
-stop ttys999; prompt && held=n || held=y; wait $stopper
-ok "jarvis off: no hold, relaunched as before"        '[ $held = n ] && [ ! -s "$FAKE/out" ] && relaunched'
-
-fresh; stop ''; prompt && held=n || held=y; wait $stopper
-ok "jarvis on, no tty: no hold, relaunched as before" '[ $held = n ] && [ ! -s "$FAKE/out" ] && relaunched'
-
-fresh; stop ttys999 true; prompt && held=n || held=y; wait $stopper
-ok "stop_hook_active: never held twice in one turn"   '[ $held = n ] && [ ! -s "$FAKE/out" ] && relaunched'
-
-fresh; stop ttys999
-ok "jarvis on + tty: the question is asked"           asked
-ok "  naming the session, the hook, the message"      "json '$S/$SID.ask' '
-    \$j->{sid} eq \"$SID\" && \$j->{hook_pid} > 0 && kill(0, \$j->{hook_pid}) && \$j->{claude_pid} > 0
-    && \$j->{cwd} eq \"/tmp/proj\" && \$j->{transcript} eq \"/tmp/t.jsonl\" && \$j->{at} > 0
-    && \$j->{last_message} eq \"Done — «prêt» \\\"quoted\\\" \\\\ back\\nline 2\"'"
-printf 'Go with: ré-essaie "x" \\ C:\\tmp\nline 2\n' > "$S/$SID.answer.tmp"
-mv "$S/$SID.answer.tmp" "$S/$SID.answer"
-wait $stopper
-ok "  an answer blocks the stop, with it as reason"   "json '$FAKE/out' '
-    \$j->{decision} eq \"block\" && \$j->{reason} eq \"Go with: ré-essaie \\\"x\\\" \\\\ C:\\\\tmp\\nline 2\"'"
-ok "  and the session is not relaunched"              '[ -f "$FAKE/survived" ] && [ ! -f "$S/$SID.ask" ] && [ ! -f "$S/$SID.answer" ]'
-
-fresh; stop ttys999; asked; : > "$S/$SID.answer"; wait $stopper
-ok "an empty answer: released, relaunched as before"  '[ ! -s "$FAKE/out" ] && [ ! -f "$S/$SID.ask" ] && relaunched'
-
-fresh; stop ttys999; asked
-touch -t "$(date -r $(($(date +%s) - 30)) +%Y%m%d%H%M.%S)" "$S/jarvis.on"
-wait $stopper
-ok "jarvis.on going stale releases the hold"          '[ ! -s "$FAKE/out" ] && [ ! -f "$S/$SID.ask" ] && relaunched'
-
-fresh; stop ttys999; asked
-kill -TERM "$(/usr/bin/perl -MJSON::PP -e 'local $/; print decode_json(<STDIN>)->{hook_pid}' < "$S/$SID.ask")"
-wait $stopper
-ok "SIGTERM (Esc) takes the question back, exit 0"    '[ ! -f "$S/$SID.ask" ] && [ "$(cat "$FAKE/code")" = 0 ]'
 
 # A relaunch starts a session again in the folder it was launched from. The folder its shell
 # stood in is kept at each Stop and said at the start that follows; the end in between drops
@@ -157,7 +87,7 @@ at() {
 }
 said() { case "$(at SessionStart start "$1")" in *"$FAKE/proj"*) return 0 ;; esac; return 1; }
 mkdir -p "$FAKE/proj" "$FAKE/.claude/fleet/restart"
-rm -f "$S/jarvis.on" "$S/$SID.shell"
+rm -f "$S/$SID.shell"
 at Stop ready "$FAKE/proj" >/dev/null
 ok "a Stop keeps the folder the shell stood in"       '[ "$(cat "$S/$SID.cwd")" = "$FAKE/proj" ]'
 ok "started again elsewhere: the session is told"     'said "$FAKE"'
