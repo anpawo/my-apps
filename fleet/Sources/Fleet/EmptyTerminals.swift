@@ -85,7 +85,7 @@ enum EmptyTerminals {
             closed.append("\(name) \(pid) on \(tty), nothing ever typed in it, "
                           + "idle \(Int(now.timeIntervalSince(touched)) / 60)m")
             // The shell, not the window: Ghostty closes a surface whose shell has gone, and
-            // there is no window to ask — see `~/.claude/memory/tools/ghostty.md`.
+            // there is no window to ask — see `my-memory get tools/ghostty.md`.
             if !dryRun { kill(pid, SIGHUP) }
         }
 
