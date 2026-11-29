@@ -190,3 +190,61 @@ fn ends_the_turn_interrupted_when_stopped_at_a_permission() {
         assert_eq!(ollama.bodies.borrow().len(), 1, "no step runs after the stop");
     });
 }
+
+/// llama-server's SSE chunks for one tool call, then for the final answer.
+fn openai_answers() -> Vec<Vec<String>> {
+    let chunk = |delta: Value, finish: Value| format!("data: {}", json!({"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}));
+    let usage = format!("data: {}", json!({"choices": [], "usage": {"prompt_tokens": 300, "completion_tokens": 12}}));
+    let call = json!({"tool_calls": [{"index": 0, "id": "call-1", "type": "function", "function": {"name": "run_command", "arguments": "{\"command\":"}}]});
+    let rest = json!({"tool_calls": [{"index": 0, "function": {"arguments": "\"echo vcx\"}"}}]});
+    vec![
+        vec![chunk(json!({"content": "I will run it once."}), Value::Null), chunk(call, Value::Null), chunk(rest, Value::Null), chunk(json!({}), json!("tool_calls")), usage.clone(), "data: [DONE]".into()],
+        vec![chunk(json!({"content": "done"}), Value::Null), chunk(json!({}), json!("stop")), usage, "data: [DONE]".into()],
+    ]
+}
+
+#[test]
+fn runs_a_qwen_turn_against_an_openai_compatible_server() {
+    run(async {
+        let server = ollama(openai_answers(), false).await;
+        let mut options = options(&server, "bypass");
+        (options.url, options.model) = ("http://pc.fixture:8080/v1/chat/completions".into(), "qwen3.6-35b-a3b".into());
+        let (qwen, mut incoming) = QwenConnection::start(options).await.unwrap();
+        let connection = Connection::Qwen(qwen);
+
+        connection.request("turn/start", input(), TIMEOUT).await.unwrap();
+        let (seen, _) = until_turn_ends(&connection, &mut incoming, true).await;
+
+        let steps = steps(&seen);
+        assert_eq!(steps.iter().filter(|step| step.starts_with("message")).collect::<Vec<_>>(), ["message: I will run it once.", "message: done"]);
+        ends_like_every_provider(&steps);
+        let bodies = server.bodies.borrow();
+        assert_eq!((&bodies[0]["model"], &bodies[0]["chat_template_kwargs"]), (&json!("qwen3.6-35b-a3b"), &json!({"enable_thinking": false})));
+        assert!(bodies[0].get("options").is_none() && bodies[0].get("think").is_none(), "no Ollama-only fields");
+        let sent = bodies[1]["messages"].as_array().unwrap();
+        assert_eq!(sent[sent.len() - 2]["tool_calls"][0]["function"]["arguments"], r#"{"command":"echo vcx"}"#);
+        assert_eq!(sent[sent.len() - 1], json!({"role": "tool", "tool_call_id": "call-1", "content": "Exit: 0\nvcx\n"}));
+    });
+}
+
+#[test]
+fn fails_an_openai_turn_whose_stream_closes_before_its_finish_reason() {
+    run(async {
+        let mut answers = openai_answers()[1..].to_vec();
+        answers[0].truncate(1);
+        answers[0].push(String::new());
+        let server = ollama(answers, true).await;
+        let mut options = options(&server, "bypass");
+        options.url = "http://pc.fixture:8080/v1/chat/completions".into();
+        let (qwen, mut incoming) = QwenConnection::start(options).await.unwrap();
+        let connection = Connection::Qwen(qwen);
+
+        connection.request("turn/start", input(), TIMEOUT).await.unwrap();
+        let (seen, _) = until_turn_ends(&connection, &mut incoming, true).await;
+
+        let Some(Inbound::Event(event)) = seen.last() else { panic!() };
+        let Kind::TurnCompleted { status, error, .. } = &event.kind else { panic!() };
+        assert_eq!(*status, TurnStatus::Failed);
+        assert!(error.as_deref().unwrap().contains("cut off"), "{error:?}");
+    });
+}

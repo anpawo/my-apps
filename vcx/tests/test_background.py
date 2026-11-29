@@ -241,6 +241,32 @@ class BackgroundTests(unittest.TestCase):
         bg.ensure_qwen(prefs, run=lambda args, **kwargs: calls.append(args) or (0, b'', b''))
         self.assertEqual(len(calls), 1)
 
+    def test_qwen_on_llama_server_speaks_the_openai_api(self):
+        runner = self.runner('--provider', 'qwen', '--tools', 'Bash', '--no-session-persistence')
+        runner.prefs.update(qwenURL='http://192.0.2.1:8080/v1/chat/completions', qwenModel='qwen3.6-35b-a3b')
+        call = {'id': 'call-1', 'type': 'function', 'function': {'name': 'run_command', 'arguments': '{"command": "echo vcx"}'}}
+        first = {'choices': [{'message': {'role': 'assistant', 'content': None, 'tool_calls': [call]}}]}
+        last = {'choices': [{'message': {'role': 'assistant', 'content': 'done'}}]}
+        responses = [(0, json.dumps(first).encode(), b''), (0, b'vcx\n', b''), (0, json.dumps(last).encode(), b'')]
+
+        with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', side_effect=responses) as command:
+            result = runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Task'}])
+
+        self.assertEqual(result['result'], 'done')
+        self.assertEqual(command.call_args_list[1].args[0], ['/bin/zsh', '-lc', 'echo vcx'])
+        body = json.loads(command.call_args_list[2].args[1])
+        self.assertEqual(body['chat_template_kwargs'], {'enable_thinking': False})
+        self.assertNotIn('think', body)
+        self.assertEqual(body['messages'][-2]['tool_calls'][0]['function']['arguments'], '{"command": "echo vcx"}')
+        self.assertEqual(body['messages'][-1], {'role': 'tool', 'tool_call_id': 'call-1', 'content': 'Exit: 0\nvcx\n'})
+
+    def test_llama_server_is_probed_on_its_health_route(self):
+        calls = []
+
+        bg.ensure_qwen(dict(qwenURL='http://192.0.2.1:8080/v1/chat/completions', qwenProxy=''), run=lambda args, **kwargs: calls.append(args) or (0, b'', b''))
+
+        self.assertEqual(calls[0][-1], 'http://192.0.2.1:8080/health')
+
     def test_local_qwen_failure_does_not_wake_windows(self):
         calls = []
         with self.assertRaisesRegex(RuntimeError, 'local Qwen'):

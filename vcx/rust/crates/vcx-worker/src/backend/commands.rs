@@ -589,9 +589,12 @@ impl SessionBackend {
                     settings.set_qwen_host(value);
                     return;
                 }
+                "model" => {
+                    settings.set_qwen_model(value);
+                    return;
+                }
                 "url" => qwen.url = value.to_owned(),
-                "proxy" => qwen.proxy = value.to_owned(),
-                _ => qwen.model = value.to_owned(),
+                _ => qwen.proxy = value.to_owned(),
             }
             settings.set_qwen(&qwen);
         })?;
