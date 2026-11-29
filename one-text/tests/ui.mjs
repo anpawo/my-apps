@@ -391,6 +391,22 @@ await page.keyboard.type(' ok', { delay: 40 });
 await page.waitForTimeout(600);
 const twoLines = await page.evaluate(() => { const b = $('#msgs'); return { field: input.offsetHeight, gap: b.scrollHeight - b.clientHeight - b.scrollTop, scrolls: b.scrollTop > 0 }; });
 check(twoLines.scrolls && twoLines.field > 40 && twoLines.gap < 2, `a two-line field keeps a scrolled thread at its end (field ${twoLines.field} px, ${twoLines.gap.toFixed(1)} px hidden)`);
+// A move off the end he did not make (WebKit's own) is undone; his wheel leaves the end and the thread then stays put.
+const NUDGE_PX = 20, WHEEL_PX = 300;
+const gapNow = () => page.evaluate(() => { const b = $('#msgs'); return Math.round(b.scrollHeight - b.clientHeight - b.scrollTop); });
+await page.evaluate(px => { $('#msgs').scrollTop -= px; }, NUDGE_PX);
+await page.waitForTimeout(150);
+const nudged = await gapNow();
+const msgsMid = await page.$eval('#msgs', b => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+await page.mouse.move(...msgsMid);
+await page.mouse.wheel(0, -WHEEL_PX);
+await page.waitForTimeout(400);
+const wheeled = await gapNow();
+await page.evaluate(() => { input.value += ' and a third line for the field to grow once more, long enough to wrap onto it'; autosize(); });
+await page.waitForTimeout(400);
+const regrown = await gapNow();
+check(nudged < 2 && wheeled > WHEEL_PX / 2 && regrown >= wheeled, `only his own scroll leaves the end (nudged ${nudged}, wheeled ${wheeled}, then grown ${regrown} px from the end)`);
+await page.evaluate(() => { const b = $('#msgs'); b.scrollTop = b.scrollHeight; });
 await page.evaluate(() => { input.value = ''; autosize(); $('#thread').style.paddingTop = ''; });
 // /ws switches the reply to WhatsApp; Enter sends there.
 await page.click('#input');
