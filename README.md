@@ -23,6 +23,7 @@ Every app, built: [latest release](https://github.com/anpawo/my-apps/releases/la
 | <img src="fleet/docs/icon.png" width="40" alt=""> | [fleet](fleet) | Every Claude Code session on the Mac, and which ones need you. |
 | <img src="mac-guard/docs/icon.png" width="40" alt=""> | [mac-guard](mac-guard) | Stops the processes that take the Mac down. |
 | <img src="one-text/docs/icon.png" width="40" alt=""> | [one-text](one-text) | One conversation per person, across WhatsApp, Instagram, Discord and more. |
+| <img src="pc-monitor/docs/icon.png" width="40" alt=""> | [pc-monitor](pc-monitor) | What the Linux PC runs and queues, since when, and whether two jobs fit at once. |
 | <img src="vcx/docs/icon.png" width="40" alt=""> | [vcx](vcx) | Vibe Code X: a native window for Claude Code, Codex, Qwen and more... |
 | <img src="viewer/docs/icon.png" width="40" alt=""> | [viewer](viewer) | Images, videos, GIFs, music, PDFs and code in one window: arrows to switch, speed, an editor for text. |
 | <img src="watcher/docs/icon.png" width="40" alt=""> | [watcher](watcher) | Watches what you are waiting for: mail answers, PR reviews and more... |
@@ -52,6 +53,10 @@ Every app, built: [latest release](https://github.com/anpawo/my-apps/releases/la
 ### [opener](opener)
 
 [![⌘Space over a desktop: the panel opens empty, typing "saf" narrows the list to Safari and ↵ opens it; ⌘Space again over Safari, "te" lists Terminal then TextEdit, ↓ moves to TextEdit and ↵ opens it](opener/docs/demo.gif)](opener)
+
+### [pc-monitor](pc-monitor)
+
+[![PC Monitor: memory and disks, a benchmark job running beside a download started outside the queue, whether they fit together, the servers, downloads and the jobs that ended in the last day](pc-monitor/docs/screenshot.png)](pc-monitor)
 
 ### [screenshot](screenshot)
 
