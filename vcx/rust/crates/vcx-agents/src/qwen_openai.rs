@@ -6,6 +6,9 @@ use crate::shape::new_id;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
+/// What a failed request shows of the server's own error: enough for llama-server's template or load error.
+const ERROR_SHOWN: usize = 300;
+
 /// The Ollama path is `/api/chat`; anything ending in `/chat/completions` speaks the OpenAI API.
 pub fn is_openai(url: &str) -> bool {
     url.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/').ends_with("/chat/completions")
@@ -61,6 +64,16 @@ pub fn body(model: &str, history: &[Object], stream: bool, tools: Option<Value>)
         body["tools"] = tools;
     }
     body
+}
+
+/// The server's error text in a failed answer, from either API (`{"error": "..."}` or `{"error": {"message": "..."}}`),
+/// on one line.
+pub fn error_message(body: &[u8]) -> Option<String> {
+    let body: Value = serde_json::from_slice(body).ok()?;
+    let error = body.get("error")?;
+    let text = error.as_str().or_else(|| error["message"].as_str())?;
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!line.is_empty()).then(|| line.chars().take(ERROR_SHOWN).collect())
 }
 
 /// The text of a non-streamed answer.
@@ -178,6 +191,17 @@ mod tests {
         assert_eq!(stream.calls(), [json!({"id": "c1", "function": {"name": "run_command", "arguments": {"command": "ls"}}})]);
         assert!(stream.finished);
         assert_eq!(stream.usage, Some((120, 9)));
+    }
+
+    #[test]
+    fn reads_the_error_either_server_sends_on_one_line() {
+        let openai = br#"{"error":{"code":500,"message":"\n---\nError: Jinja Exception: Unexpected item type in content.","type":"server_error"}}"#;
+
+        let (llama, ollama) = (error_message(openai), error_message(br#"{"error":"model requires more system memory"}"#));
+
+        assert_eq!(llama.as_deref(), Some("--- Error: Jinja Exception: Unexpected item type in content."));
+        assert_eq!(ollama.as_deref(), Some("model requires more system memory"));
+        assert_eq!(error_message(b"<html>Bad gateway</html>"), None);
     }
 
     #[test]
