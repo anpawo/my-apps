@@ -1384,6 +1384,37 @@ async function fillUp() {
 }
 $('#msgs').addEventListener('scroll', () => { if (nearTop()) fillUp(); }, { passive: true });
 
+// A reaction, a read marker, an edit or a delete changes a message already shown: that one is redrawn in place.
+const look = m => JSON.stringify([m.reactions || [], m.seen || null, !!m.isDeleted, m.text || '']);
+function redrawChanged(msgs) {
+  for (const m of msgs) {
+    const i = state.msgs.findIndex(x => x.id === m.id);
+    if (i >= 0 && look(state.msgs[i]) !== look(m)) { state.msgs[i] = m; redrawMsg(m); }
+  }
+}
+// The poll reads the newest messages only: a reaction taken back on one higher up (Beeper's copy changed later) stayed
+// drawn. Every RESYNC_MS, the pages down to the oldest message on screen are read again.
+const RESYNC_MS = 30000, RESYNC_PAGES = 5;
+let resyncAt = 0;
+async function resyncShown(item, seq) {
+  if (Date.now() < resyncAt) return;
+  resyncAt = Date.now() + RESYNC_MS;
+  const top = $('#msgs').getBoundingClientRect().top;
+  const row = [...document.querySelectorAll('#thread .msg')].find(r => r.getBoundingClientRect().bottom > top);
+  const oldest = row && state.msgs.find(m => m.id === row.dataset.id)?.timestamp;
+  if (!oldest) return;
+  for (const c of item.chats) {
+    let cursor = null;
+    for (let n = 0; n < RESYNC_PAGES; n++) {
+      const r = await api('GET', `/v1/chats/${enc(c.id)}/messages` + (cursor ? `?cursor=${enc(cursor)}&direction=before` : '')).catch(() => null);
+      if (!r || seq !== state.seq) return;
+      const items = (r.items || []).map(m => ({ ...m, net: netOf(c) }));
+      redrawChanged(keepMine(items));
+      cursor = r.oldestCursor || items.at(-1)?.sortKey;
+      if (!r.hasMore || !cursor || items.some(m => m.timestamp <= oldest)) break;
+    }
+  }
+}
 async function pollThread() {
   const item = state.cur;
   if (!item || document.hidden) return;
@@ -1393,12 +1424,8 @@ async function pollThread() {
   // A message still flying or opening is left alone: the next poll swaps it once it stands still.
   if (document.querySelector('.bubble.flying') || [...document.querySelectorAll('#thread .msg.pending')].some(p => p._anim)) return;
   const known = new Set(state.msgs.map(m => m.id));
-  // A reaction, a read marker, an edit or a delete changes a message already shown: that one is redrawn in place.
-  const look = m => JSON.stringify([m.reactions || [], m.seen || null, !!m.isDeleted, m.text || '']);
-  for (const m of msgs) {
-    const i = state.msgs.findIndex(x => x.id === m.id);
-    if (i >= 0 && look(state.msgs[i]) !== look(m)) { state.msgs[i] = m; redrawMsg(m); }
-  }
+  redrawChanged(msgs);
+  resyncShown(item, seq);
   drawSeen();
   const fresh = msgs.filter(m => !known.has(m.id));
   if (!fresh.length) return;
