@@ -351,6 +351,21 @@ fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_ba
     check(checking == json!([]), format!("a last message that work follows stays out of the chat: {checking}"))
 }
 
+fn merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line(page: &Page) -> Result<(), String> {
+    let first = assistant("R2", "⟶ Table ready.\n\n⟶ Next: raise the limit?", true);
+    let chained = json!({"busy": false, "rows": [user("R1", "go"), first, assistant("R3", "⟶ Nothing new.\n\n⟶ Next: raise the limit?", true), assistant("R4", "⟶ CI passed.\n\n⟶ Next: raise the limit?", true)]});
+    let unended = json!({"busy": false, "rows": [user("R1", "go"), assistant("R2", "⟶ Table ready.\n\n⟶ Next: raise the limit?", true), assistant("R3", "⟶ Nothing new.", true)]});
+    let shown = "(() => { document.getAnimations().forEach(motion => motion.finish()); return [...document.querySelectorAll('.prose > p.answer')].filter(p => p.getBoundingClientRect().height > 0).map(p => p.textContent); })()";
+
+    page.show(chained)?;
+    let merged = page.eval(shown)?;
+    page.show(unended)?;
+    let kept = page.eval(shown)?;
+
+    check(merged == json!(["Table ready.", "Nothing new.", "CI passed.", "+ Next: raise the limit?"]), format!("three unanswered answers read as one, with one Next line: {merged}"))?;
+    check(kept == json!(["Table ready.", "+ Next: raise the limit?", "Nothing new."]), format!("a newer answer with no Next line keeps the earlier one's: {kept}"))
+}
+
 fn draws_a_debate_round_with_each_model_in_its_colour(page: &Page) -> Result<(), String> {
     let output = "<<debate claude>>\nmy point\n<<debate codex gpt-6.2>>\nits answer";
     let item = json!({"id": "d1", "type": "commandExecution", "command": "~/bin/ask-codex.sh brief.md", "aggregatedOutput": output, "exitCode": 0, "status": "completed"});
@@ -787,7 +802,7 @@ fn keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again(page: &Pa
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 31] = [
+const TESTS: [(&str, Test); 32] = [
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
     ("steps_with_the_find_arrows_and_closes_with_its_button", steps_with_the_find_arrows_and_closes_with_its_button),
     ("opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves", opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves),
@@ -798,6 +813,7 @@ const TESTS: [(&str, Test); 31] = [
     ("answers_a_question_card_by_click_and_by_number", answers_a_question_card_by_click_and_by_number),
     ("cancels_a_question_with_no_answer", cancels_a_question_with_no_answer),
     ("keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands", keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands),
+    ("merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line", merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line),
     ("draws_a_debate_round_with_each_model_in_its_colour", draws_a_debate_round_with_each_model_in_its_colour),
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
     ("draws_a_notice_with_its_log_and_messages_between_sessions", draws_a_notice_with_its_log_and_messages_between_sessions),
