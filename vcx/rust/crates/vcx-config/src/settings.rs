@@ -21,6 +21,8 @@ pub const QWEN_PC_MODELS: [(&str, &str); 2] = [(QWEN_MODEL, QWEN_URL), ("qwen3.5
 pub const QWEN_HOSTS: [(&str, &str, &str); 2] = [("mac", "http://localhost:11434/api/chat", ""), ("pc", QWEN_URL, QWEN_PROXY)];
 /// The Swift app's fallback order; `background.py` leaves agy out.
 pub const PROVIDERS: [&str; 4] = ["claude", "codex", "qwen", "agy"];
+/// What `auto` and a fallback may pick: his precise tasks need Claude or Codex; Qwen and agy run only when chosen.
+pub const FALLBACK_PROVIDERS: [&str; 2] = ["claude", "codex"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
@@ -279,11 +281,16 @@ impl Settings {
     }
 
     /// The enabled accounts to try for `provider` (`auto` for his order alone): the provider's own first, then the
-    /// others, each in his fallback order.
+    /// Claude and Codex ones, each in his fallback order.
     pub fn candidates(&self, provider: &str) -> Vec<Account> {
-        let (mut first, others): (Vec<Account>, Vec<Account>) = self.ordered().into_iter().filter(|account| account.enabled).partition(|account| account.provider == provider);
-        first.extend(others);
+        let (mut first, others): (Vec<Account>, Vec<Account>) = self.enabled().into_iter().partition(|account| account.provider == provider);
+        first.extend(others.into_iter().filter(|account| FALLBACK_PROVIDERS.contains(&account.provider.as_str())));
         first
+    }
+
+    /// Every enabled account, the built-in Qwen and agy included, in his fallback order.
+    pub fn enabled(&self) -> Vec<Account> {
+        self.ordered().into_iter().filter(|account| account.enabled).collect()
     }
 
     /// What the Settings sheet draws, as one page message: an account still limited at `now` carries the time it
@@ -461,14 +468,14 @@ mod tests {
     }
 
     #[test]
-    fn orders_candidates_with_the_chosen_provider_first_and_skips_disabled_accounts() {
+    fn orders_candidates_with_the_chosen_provider_first_and_falls_back_to_claude_or_codex_only() {
         let mut settings = Settings::default();
         settings.add_account(&Account { id: "c2".into(), name: "Second".into(), provider: "claude".into(), home: Some("/p".into()), enabled: false });
 
         let ids = |accounts: Vec<Account>| accounts.into_iter().map(|account| account.id).collect::<Vec<_>>();
 
-        assert_eq!(ids(settings.candidates("auto")), ["claude-default", "codex-default", "qwen", "agy"]);
-        assert_eq!(ids(settings.candidates("qwen")), ["qwen", "claude-default", "codex-default", "agy"]);
+        assert_eq!(ids(settings.candidates("auto")), ["claude-default", "codex-default"]);
+        assert_eq!(ids(settings.candidates("qwen")), ["qwen", "claude-default", "codex-default"]);
     }
 
     #[test]
@@ -480,8 +487,9 @@ mod tests {
         let ids = |accounts: Vec<Account>| accounts.into_iter().map(|account| account.id).collect::<Vec<_>>();
 
         assert_eq!(ids(settings.ordered()), ["agy", "c2", "codex-default", "claude-default", "qwen"]);
-        assert_eq!(ids(settings.candidates("auto")), ["agy", "codex-default", "claude-default", "qwen"]);
-        assert_eq!(ids(settings.candidates("claude")), ["claude-default", "agy", "codex-default", "qwen"]);
+        assert_eq!(ids(settings.candidates("auto")), ["codex-default", "claude-default"]);
+        assert_eq!(ids(settings.candidates("claude")), ["claude-default", "codex-default"]);
+        assert_eq!(ids(settings.enabled()), ["agy", "codex-default", "claude-default", "qwen"]);
         assert_eq!(settings.page(0.0)["fallbackOrder"][1], serde_json::json!({"id": "c2", "name": "Second", "provider": "claude", "enabled": false, "availableAfter": null}));
     }
 
@@ -492,8 +500,8 @@ mod tests {
 
         let at = |now| settings.available("claude", now).into_iter().map(|account| account.id).collect::<Vec<_>>();
 
-        assert_eq!(at(99.0), ["codex-default", "qwen", "agy"]);
-        assert_eq!(at(100.0), ["claude-default", "codex-default", "qwen", "agy"]);
+        assert_eq!(at(99.0), ["codex-default"]);
+        assert_eq!(at(100.0), ["claude-default", "codex-default"]);
     }
 
     #[test]
