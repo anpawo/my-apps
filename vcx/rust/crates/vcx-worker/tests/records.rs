@@ -198,6 +198,32 @@ fn a_window_opened_with_a_native_resume_comes_back_on_the_closed_windows_record(
 }
 
 #[test]
+fn a_restored_record_killed_after_a_new_turn_comes_back_on_its_live_files() {
+    let mut worker = worker("records-live-after-restore");
+    let mut held = Held::open(&target(&worker));
+    let record = answered_record(&worker, &mut held, "first turn");
+    held.lease.perform(&held.peer.client, "close", json!({})).expect("the record is archived and the session closed");
+    let mut request = request_for(&target(&worker), &session_id());
+    request.resume = Some(format!("native:{record}"));
+    let mut reopened = Held::attach(vcx_conformance::peer::Peer::greeted(&target(&worker)), &request);
+    reopened.follow(|state| meta(state, "ready") == &json!(true) && meta(state, "changing") == &json!(false) && state.rows.iter().any(|row| row.kind == "assistant"));
+    reopened.turn("second turn");
+    saved(&worker, &record, |value| value["rows"].as_array().is_some_and(|rows| rows.len() >= 4));
+    drop(reopened);
+    worker.restart_after_kill();
+
+    let mut request = request_for(&target(&worker), &session_id());
+    request.resume = Some(format!("native:{record}"));
+    let mut again = Held::attach(vcx_conformance::peer::Peer::greeted(&target(&worker)), &request);
+    again.follow(|state| meta(state, "ready") == &json!(true) && meta(state, "changing") == &json!(false) && state.rows.iter().any(|row| row.kind == "assistant"));
+
+    let state = again.replica.state().unwrap();
+    let texts: Vec<String> = state.items.values().filter(|item| item["type"] == "userMessage").flat_map(|item| item["content"].as_array().cloned().unwrap_or_default()).filter_map(|piece| piece["text"].as_str().map(str::to_owned)).collect();
+    assert_eq!(meta(state, "recordID"), &json!(record));
+    assert!(texts.iter().any(|text| text == "second turn"), "{texts:?}");
+}
+
+#[test]
 fn fork_says_so_when_codex_returns_no_forked_conversation() {
     let worker = worker("records-fork");
     let mut held = Held::open(&target(&worker));
