@@ -203,7 +203,7 @@ impl ClaudeConnection {
             .map(str::to_owned).into();
         arguments.push(if stream.mode == "bypass" { "bypassPermissions" } else { "default" }.into());
         arguments.push("--allow-dangerously-skip-permissions".into());
-        arguments.push(if resume && saved(&id, &self.options.paths.config, self.options.profile.is_none() && self.options.command.is_none()) { "--resume" } else { "--session-id" }.into());
+        arguments.push(if resume && saved(&id, &self.options.paths.config, &stream.initial_directory, self.options.profile.is_none() && self.options.command.is_none()) { "--resume" } else { "--session-id" }.into());
         arguments.push(id);
         if !["", "Claude"].contains(&stream.model.as_str()) {
             arguments.extend(["--model".to_owned(), stream.model.clone()]);
@@ -605,14 +605,36 @@ pub fn model_list(catalog: &Object) -> Vec<Value> {
 
 /// Whether Claude keeps a transcript of this conversation, so the process can `--resume` it. A closed session's
 /// transcript of the default profile is deleted once his chats archive (my-setup's `macos/dream/chats.py`) holds it
-/// exact, so it is written back first.
-pub fn saved(id: &str, config: &Path, restore: bool) -> bool {
+/// exact, so it is written back first, into the folder Claude reads for `cwd`: the archive's own path is where the
+/// session first ran, which a moved project no longer is (29/11: ~/self/trading became ~/self/money/trading).
+pub fn saved(id: &str, config: &Path, cwd: &str, restore: bool) -> bool {
     if restore {
         let archive = Path::new(&std::env::var("HOME").unwrap_or_default()).join("self/my-setup/macos/dream/chats.py");
-        let _ = std::process::Command::new("/usr/bin/python3").arg("-I").arg(archive).args(["restore", id])
+        let _ = std::process::Command::new("/usr/bin/python3").arg("-I").arg(archive).args(["restore", id]).arg(transcript(config, cwd, id))
             .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
     }
     std::fs::read_dir(config.join("projects")).into_iter().flatten().flatten().any(|project| project.path().join(format!("{id}.jsonl")).exists())
+}
+
+/// Claude keeps a folder's sessions under `projects/` in the folder's path with each character but a letter or digit
+/// as a dash.
+pub fn transcript(config: &Path, cwd: &str, id: &str) -> PathBuf {
+    let folder: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    config.join("projects").join(folder).join(format!("{id}.jsonl"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_transcript_goes_into_the_project_folder_claude_reads_for_the_working_directory() {
+        let config = Path::new("/Users/mr/.claude");
+
+        let path = transcript(config, "/Users/mr/.paperclip/money/trading", "68cb1430");
+
+        assert_eq!(path, Path::new("/Users/mr/.claude/projects/-Users-mr--paperclip-money-trading/68cb1430.jsonl"));
+    }
 }
 
 /// PNG, JPEG, GIF or WebP as Claude takes them; other formats would need a conversion the worker cannot make.
