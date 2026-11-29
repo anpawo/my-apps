@@ -501,6 +501,8 @@
     }
   }
 
+  const ENDING = '.prose > p.answer.next, .prose > p.answer.done';
+
   function sectionChildren(section, working, kept) {
     const part = parts(section.rows);
     const children = [];
@@ -519,11 +521,15 @@
     // A thought (a note, or a last message work follows) stays out of the chat: the status bar shows its first line.
     const spoken = (part.last ? [...part.notes, part.last] : part.notes)
       .filter(row => ended(row) || (row === part.last && !workedAfter));
+    // Answers to the same question, with nothing from him in between, read as one: the newest one's Next or Done
+    // line stands for all of them, so an earlier one's is dropped (29/11: "they should merge").
+    const lastEnds = Boolean(part.last && spoken.includes(part.last) && rows.get(part.last.id).querySelector(ENDING));
     spoken.forEach((row, at) => {
       const node = rows.get(row.id);
       const final = row === part.last;
       node.classList.toggle('lead', at === 0);
       node.classList.toggle('final', final);
+      node.classList.toggle('superseded', !final && lastEnds);
       node.classList.toggle('settled', final && !working);
       children.push(node);
     });

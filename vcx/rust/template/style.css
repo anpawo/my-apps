@@ -151,6 +151,10 @@ body { display: flex; flex-direction: column; }
 .prose p.answer.short { background: var(--short-band); }
 .prose p.answer.done { background: var(--done-band); }
 .prose p.answer.next { background: var(--next-band); }
+/* An earlier answer's Next or Done line folds away once a newer answer to the same question ends on its own. */
+.prose > p.answer:is(.next, .done) { max-height: 20em; overflow: hidden; transition: max-height 280ms ease-out, padding 280ms ease-out, margin 280ms ease-out, opacity 200ms ease-out; }
+.row.superseded .prose > p.answer:is(.next, .done) { max-height: 0; padding-block: 0; margin-block: 0; opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .prose > p.answer:is(.next, .done) { transition: opacity 200ms ease-out; } }
 
 /* Swift's CodeBlock: a faint card with a hairline, its header band the copy button, the code wrapped. */
 figure.code { border: 1px solid rgb(0 0 0 / 0.06); border-radius: 12px; background: rgb(0 0 0 / 0.045); overflow: hidden; }
