@@ -355,7 +355,8 @@ impl QwenConnection {
         let unreachable = |error: std::io::Error| format!("Qwen is unreachable ({error}). Check Settings and the remote machine.");
         let mut response = http::post_json(endpoint, proxy, &body).await.map_err(unreachable)?;
         if response.status != 200 {
-            return Err(format!("Qwen server returned HTTP {}. Check Settings and the remote machine.", response.status));
+            let detail = response.all().await.ok().and_then(|body| qwen_openai::error_message(&body)).map_or_else(String::new, |error| format!(" ({error})"));
+            return Err(format!("Qwen server returned HTTP {}{detail}. Check Settings and the remote machine.", response.status));
         }
         let (mut answer, mut calls, mut finished) = (String::new(), Vec::new(), false);
         let id = format!("{item}-{}", new_id());

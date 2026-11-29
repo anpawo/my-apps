@@ -225,6 +225,20 @@ def ollama_answer(response):
     return answer
 
 
+# What a failed request shows of the server's own error: enough for llama-server's template or load error.
+SERVER_ERROR_SHOWN = 300
+
+
+def server_error(body):
+    """The server's own error from a failed answer (curl --fail-with-body keeps it), as ': <text>' on one line."""
+    try:
+        error = json.loads(body).get('error')
+    except (ValueError, AttributeError):
+        return ''
+    text = error.get('message', '') if isinstance(error, dict) else error if isinstance(error, str) else ''
+    return ': ' + ' '.join(text.split())[:SERVER_ERROR_SHOWN].rstrip('.') if text.strip() else ''
+
+
 def ensure_qwen(prefs, run=command, sleep=time.sleep, now=time.monotonic):
     endpoint = urllib.parse.urlsplit(prefs['qwenURL'])
     # llama-server serves no /api/tags; its /health answers while the model sleeps.
@@ -802,7 +816,7 @@ class Runner:
             cmd = curl_args(self.prefs, self.prefs['qwenURL'], 120) + ['-H', 'Content-Type: application/json', '--data-binary', '@-']
             code, out, _ = command(cmd, json.dumps(body).encode(), timeout=125)
             if code:
-                return {'is_error': True, 'result': 'Qwen request failed (' + str(code) + ').', '_rows': rows}
+                return {'is_error': True, 'result': 'Qwen request failed (' + str(code) + ')' + server_error(out) + '.', '_rows': rows}
             response = json.loads(out)
             if response.get('error'):
                 error = response['error']

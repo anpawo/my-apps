@@ -260,6 +260,15 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual(body['messages'][-2]['tool_calls'][0]['function']['arguments'], '{"command": "echo vcx"}')
         self.assertEqual(body['messages'][-1], {'role': 'tool', 'tool_call_id': 'call-1', 'content': 'Exit: 0\nvcx\n'})
 
+    def test_a_failed_qwen_request_shows_the_servers_error(self):
+        runner = self.runner('--tools', '', '--no-session-persistence')
+        body = json.dumps({'error': {'code': 500, 'message': 'Jinja Exception:\nUnexpected item type in content.'}}).encode()
+
+        with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', return_value=(22, body, b'')):
+            result = runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Task'}])
+
+        self.assertEqual(result['result'], 'Qwen request failed (22): Jinja Exception: Unexpected item type in content.')
+
     def test_llama_server_is_probed_on_its_health_route(self):
         calls = []
 
