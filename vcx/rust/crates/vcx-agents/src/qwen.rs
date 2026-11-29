@@ -1,7 +1,8 @@
-//! Qwen on an Ollama server (`/api/chat`, streamed NDJSON), driven step by step with one `run_command` tool and
+//! Qwen on an Ollama server (`/api/chat`, streamed NDJSON) or an OpenAI-compatible one (`qwen_openai`), driven step by step with one `run_command` tool and
 //! turned into the Codex app-server events a session handles, as `QwenConnection` in `Agents.swift` does.
 
 use crate::http::{self, Endpoint};
+use crate::qwen_openai;
 use crate::qwen_text::{self, SHOWN_OUTPUT_LIMIT, TOOL_OUTPUT_LIMIT, WINDOW};
 use crate::rpc::{AgentError, Incoming};
 use crate::shape::{new_id, now, obj, object, text};
@@ -303,11 +304,19 @@ impl QwenConnection {
         self.emit("turn/completed", json!({"turn": {"id": current, "status": "completed"}}));
     }
 
+    fn openai(&self) -> bool {
+        qwen_openai::is_openai(&self.options.url)
+    }
+
     fn chat_body(&self, mut body: Object, messages: Option<Vec<Object>>) -> Vec<u8> {
         let state = self.state.borrow();
         let mut outgoing = qwen_text::history(messages.as_deref().unwrap_or(&state.messages), WINDOW * 5 / 2);
         let system = format!("{}\n{}", text(&state.messages[0], "content").unwrap_or_default(), state.developer_instructions);
         outgoing[0].insert("content".into(), system.into());
+        if self.openai() {
+            let stream = body.get("stream") == Some(&Value::Bool(true));
+            return serde_json::to_vec(&qwen_openai::body(&state.model, &outgoing, stream, body.remove("tools"))).unwrap_or_default();
+        }
         body.insert("model".into(), state.model.clone().into());
         body.insert("messages".into(), serde_json::to_value(outgoing).unwrap_or_default());
         body.insert("keep_alive".into(), "5m".into());
@@ -324,7 +333,8 @@ impl QwenConnection {
             let mut response = http::post_json(endpoint, proxy, &body).await.map_err(|error| error.to_string())?;
             let answer = response.all().await.map_err(|error| error.to_string())?;
             let answer: Value = serde_json::from_slice(&answer).map_err(|_| "Qwen returned no summary.".to_owned())?;
-            let text = answer.pointer("/message/content").and_then(Value::as_str).filter(|_| response.status == 200).ok_or("Qwen returned no summary.")?;
+            let text = if self.openai() { qwen_openai::answer(&answer) } else { answer.pointer("/message/content").and_then(Value::as_str) };
+            let text = text.filter(|_| response.status == 200).ok_or("Qwen returned no summary.")?;
             let summary = text.rsplit("</think>").next().unwrap_or(text).trim().to_owned();
             if summary.is_empty() { Err("Qwen returned an empty summary.".to_owned()) } else { Ok(summary) }
         };
@@ -349,7 +359,14 @@ impl QwenConnection {
         }
         let (mut answer, mut calls, mut finished) = (String::new(), Vec::new(), false);
         let id = format!("{item}-{}", new_id());
+        let mut openai = self.openai().then(qwen_openai::Stream::default);
         while let Some(line) = response.line().await.map_err(unreachable)? {
+            if let Some(stream) = openai.as_mut() {
+                let Some(delta) = stream.feed(&line)? else { continue };
+                answer.push_str(&delta);
+                self.emit("item/agentMessage/delta", json!({"itemId": id, "delta": delta}));
+                continue;
+            }
             let Ok(Value::Object(event)) = serde_json::from_str::<Value>(&line) else { continue };
             if let Some(error) = text(&event, "error") {
                 return Err(error.to_owned());
@@ -366,10 +383,17 @@ impl QwenConnection {
             }
             self.emit("item/agentMessage/delta", json!({"itemId": id, "delta": delta}));
         }
+        if let Some(stream) = openai {
+            (calls, finished) = (stream.calls(), stream.finished);
+            if let Some((input, output)) = stream.usage {
+                self.state.borrow_mut().context_tokens = (input + output) as usize;
+                self.emit("vcx/tokens", json!({"input": input, "output": output}));
+            }
+        }
         if !answer.is_empty() {
             self.emit("item/completed", json!({"item": {"id": id, "type": "agentMessage", "text": answer, "provider": "Qwen"}}));
         }
-        // Ollama ends every answer with a done event; a stream closed before it was cut (runner reload, dropped proxy).
+        // Ollama ends every answer with a done event (OpenAI with a finish reason); a stream closed before it was cut (runner reload, dropped proxy).
         if !finished {
             return Err("Qwen's answer was cut off: the server closed the stream before its final event. Send your message again.".into());
         }

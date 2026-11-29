@@ -61,7 +61,7 @@ def toml(value):
 def preferences():
     return dict(defaultProvider='auto', mode='bypass', limits={}, accounts=[
         dict(id='claude-default', provider='claude'), dict(id='codex-default', provider='codex')],
-        qwenURL='http://100.100.151.8:11434/api/chat', qwenProxy='socks5h://127.0.0.1:1056', qwenModel='qwen3.5-9b-abl') | read_json(CONFIG / 'settings.json')
+        qwenURL='http://100.100.151.8:8080/v1/chat/completions', qwenProxy='socks5h://127.0.0.1:1056', qwenModel='qwen3.6-35b-a3b') | read_json(CONFIG / 'settings.json')
 
 
 def mark_limit(account):
@@ -177,9 +177,59 @@ def curl_args(prefs, url, seconds):
     return args + [url]
 
 
+def openai_url(url):
+    return urllib.parse.urlsplit(url).path.rstrip('/').endswith('/chat/completions')
+
+
+def openai_body(body):
+    """An Ollama chat request in the OpenAI shape llama-server reads; each tool result takes the id of the call it
+    answers, in order, as Ollama pairs them by position."""
+    ids, messages = [], []
+    for message in body['messages']:
+        if message.get('tool_calls'):
+            calls = [dict(id=call.get('id') or str(uuid.uuid4()), type='function', function=dict(name=call['function'].get('name'), arguments=json.dumps(call['function'].get('arguments', {}))))
+                     for call in message['tool_calls']]
+            ids += [call['id'] for call in calls]
+            messages.append(dict(role='assistant', content=message.get('content') or '', tool_calls=calls))
+        elif message['role'] == 'tool':
+            messages.append(dict(role='tool', tool_call_id=ids.pop(0) if ids else str(uuid.uuid4()), content=message['content']))
+        elif message.get('images'):
+            parts = [dict(type='image_url', image_url=dict(url='data:image/png;base64,' + image)) for image in message['images']]
+            messages.append(dict(role=message['role'], content=[dict(type='text', text=message['content'])] + parts))
+        else:
+            messages.append(dict(role=message['role'], content=message['content']))
+    request = dict(model=body['model'], messages=messages, stream=False, chat_template_kwargs=dict(enable_thinking=False))
+    if 'tools' in body:
+        request['tools'] = body['tools']
+    if 'format' in body:
+        request['response_format'] = dict(type='json_schema', json_schema=dict(name='answer', schema=body['format']))
+    return request
+
+
+def ollama_answer(response):
+    """The answer in Ollama's shape, from either API."""
+    if 'choices' not in response:
+        return response['message']
+    message = response['choices'][0]['message']
+    answer = dict(role='assistant', content=message.get('content') or '')
+    calls = []
+    for call in message.get('tool_calls') or []:
+        function = call.get('function', {})
+        try:
+            arguments = json.loads(function.get('arguments') or '{}')
+        except ValueError:
+            arguments = {}
+        calls.append(dict(id=call.get('id'), function=dict(name=function.get('name'), arguments=arguments if isinstance(arguments, dict) else {})))
+    if calls:
+        answer['tool_calls'] = calls
+    return answer
+
+
 def ensure_qwen(prefs, run=command, sleep=time.sleep, now=time.monotonic):
     endpoint = urllib.parse.urlsplit(prefs['qwenURL'])
-    tags = urllib.parse.urlunsplit(endpoint._replace(path='/api/tags', query='', fragment=''))
+    # llama-server serves no /api/tags; its /health answers while the model sleeps.
+    probe_path = '/health' if openai_url(prefs['qwenURL']) else '/api/tags'
+    tags = urllib.parse.urlunsplit(endpoint._replace(path=probe_path, query='', fragment=''))
     probe = curl_args(prefs, tags, 3)
     if run(probe, timeout=5)[0] == 0:
         return
@@ -747,14 +797,17 @@ class Runner:
                 body['tools'] = [tool]
             if args.json_schema:
                 body['format'] = json.loads(args.json_schema)
+            if openai_url(self.prefs['qwenURL']):
+                body = openai_body(body)
             cmd = curl_args(self.prefs, self.prefs['qwenURL'], 120) + ['-H', 'Content-Type: application/json', '--data-binary', '@-']
             code, out, _ = command(cmd, json.dumps(body).encode(), timeout=125)
             if code:
                 return {'is_error': True, 'result': 'Qwen request failed (' + str(code) + ').', '_rows': rows}
             response = json.loads(out)
             if response.get('error'):
-                return {'is_error': True, 'result': response['error'], '_rows': rows}
-            answer = response['message']
+                error = response['error']
+                return {'is_error': True, 'result': error.get('message', str(error)) if isinstance(error, dict) else error, '_rows': rows}
+            answer = ollama_answer(response)
             messages.append(answer)
             calls = answer.get('tool_calls', [])
             if not calls:

@@ -11,10 +11,13 @@ use std::path::{Path, PathBuf};
 
 pub const DEFAULT_PROVIDER: &str = "auto";
 pub const DEFAULT_MODE: &str = "bypass";
-pub const QWEN_URL: &str = "http://100.100.151.8:11434/api/chat";
+pub const QWEN_URL: &str = "http://100.100.151.8:8080/v1/chat/completions";
 pub const QWEN_PROXY: &str = "socks5h://127.0.0.1:1056";
-pub const QWEN_MODEL: &str = "qwen3.5-9b-abl";
-/// The `/qwen` hosts: the same model served by this Mac's ollama, or by the Windows PC through the tailnet's SOCKS.
+pub const QWEN_MODEL: &str = "qwen3.6-35b-a3b";
+/// The PC's models and the server each is on: Qwen3.6 with MTP on llama-server (the default, 3x the 9B's decode
+/// speed), and the weaker 9B abliterated one on Ollama, still there to pick.
+pub const QWEN_PC_MODELS: [(&str, &str); 2] = [(QWEN_MODEL, QWEN_URL), ("qwen3.5-9b-abl", "http://100.100.151.8:11434/api/chat")];
+/// The `/qwen` hosts: this Mac's ollama, or the PC through the tailnet's SOCKS (on the server of its model).
 pub const QWEN_HOSTS: [(&str, &str, &str); 2] = [("mac", "http://localhost:11434/api/chat", ""), ("pc", QWEN_URL, QWEN_PROXY)];
 /// The Swift app's fallback order; `background.py` leaves agy out.
 pub const PROVIDERS: [&str; 4] = ["claude", "codex", "qwen", "agy"];
@@ -40,8 +43,14 @@ pub struct Qwen {
 impl Qwen {
     /// `mac`, `pc`, or `custom` for an endpoint neither names.
     pub fn host(&self) -> &'static str {
-        QWEN_HOSTS.iter().find(|(_, url, proxy)| *url == self.url && *proxy == self.proxy).map_or("custom", |host| host.0)
+        let on_pc = |name: &str| name == "pc" && QWEN_PC_MODELS.iter().any(|(_, url)| *url == self.url);
+        QWEN_HOSTS.iter().find(|(name, url, proxy)| (*url == self.url || on_pc(name)) && *proxy == self.proxy).map_or("custom", |host| host.0)
     }
+}
+
+/// The PC server `model` is on, or the default one for a model it does not serve.
+fn pc_url(model: &str) -> &'static str {
+    QWEN_PC_MODELS.iter().find(|(name, _)| *name == model).map_or(QWEN_URL, |(_, url)| url)
 }
 
 impl Account {
@@ -232,9 +241,17 @@ impl Settings {
     /// Points Qwen at `mac` or `pc`; returns whether the host is known.
     pub fn set_qwen_host(&mut self, host: &str) -> bool {
         let Some((_, url, proxy)) = QWEN_HOSTS.iter().find(|(name, _, _)| *name == host) else { return false };
-        let qwen = Qwen { url: (*url).into(), proxy: (*proxy).into(), ..self.qwen() };
-        self.set_qwen(&qwen);
+        let current = self.qwen();
+        let url = if host == "pc" { pc_url(&current.model) } else { url };
+        self.set_qwen(&Qwen { url: url.into(), proxy: (*proxy).into(), ..current });
         true
+    }
+
+    /// Picks `model`; on the PC, Qwen moves to the server that model is on.
+    pub fn set_qwen_model(&mut self, model: &str) {
+        let current = self.qwen();
+        let url = if current.host() == "pc" && QWEN_PC_MODELS.iter().any(|(name, _)| *name == model) { pc_url(model).to_owned() } else { current.url.clone() };
+        self.set_qwen(&Qwen { url, model: model.to_owned(), ..current });
     }
 
     /// His fallback order, as account ids (`fallbackOrder`); none until he reorders them in Settings.
@@ -400,6 +417,36 @@ mod tests {
         assert!(page["accounts"][1]["availableAfter"].is_null());
         assert_eq!((page["accounts"][1]["provider"].as_str(), page["accounts"][1]["enabled"].as_bool()), (Some("codex"), Some(true)));
         assert_eq!(page["qwen"], serde_json::json!({"host": "mac", "url": "http://localhost:11434/api/chat", "proxy": "", "model": QWEN_MODEL, "wake": false}));
+    }
+
+    #[test]
+    fn moves_qwen_to_the_pc_server_of_the_model_picked() {
+        let mut settings = Settings::parse(b"").unwrap();
+
+        settings.set_qwen_model("qwen3.5-9b-abl");
+        let small = settings.qwen();
+        settings.set_qwen_model(QWEN_MODEL);
+
+        assert_eq!((small.url.as_str(), small.host()), ("http://100.100.151.8:11434/api/chat", "pc"));
+        assert_eq!((settings.qwen().url.as_str(), settings.qwen().model.as_str()), (QWEN_URL, QWEN_MODEL));
+    }
+
+    #[test]
+    fn keeps_a_custom_endpoint_when_a_model_is_picked() {
+        let mut settings = Settings::parse(br#"{"qwenURL":"http:\/\/box:9000\/api\/chat"}"#).unwrap();
+
+        settings.set_qwen_model("qwen3.5-9b-abl");
+
+        assert_eq!((settings.qwen().url.as_str(), settings.qwen().host()), ("http://box:9000/api/chat", "custom"));
+    }
+
+    #[test]
+    fn points_the_pc_host_at_the_server_of_the_current_model() {
+        let mut settings = Settings::parse(br#"{"qwenURL":"http:\/\/localhost:11434\/api\/chat","qwenProxy":"","qwenModel":"qwen3.5-9b-abl"}"#).unwrap();
+
+        settings.set_qwen_host("pc");
+
+        assert_eq!((settings.qwen().url.as_str(), settings.qwen().proxy.as_str()), ("http://100.100.151.8:11434/api/chat", QWEN_PROXY));
     }
 
     #[test]
