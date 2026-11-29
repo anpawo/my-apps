@@ -38,7 +38,6 @@ enum SelfCheck {
         projects(expect)
         ProjectGroupingCheck.run(expect)
         reads(expect)
-        fused(expect)
         codexRollout(expect)
         codexBinding(expect)
         vcx(expect)
@@ -277,18 +276,6 @@ enum SelfCheck {
                                                startedAt: start, now: later) == .awaitingAnswer,
                    true, "codex: a pending \(name) needs you")
         }
-    }
-
-    // MARK: - Fused with Qwen
-
-    /// Qwen's title for a fused session's chat is cut to plain words.
-    private static func fused(_ expect: (Bool, Bool, String) -> Void) {
-        let reply = { (s: String) in Qwen.title(in: try! JSONSerialization.data(withJSONObject: ["message": ["content": s]])) }
-        expect(reply("<think>\n</think>\n\n\"Carbonara Recipe!\"\nmore") == "carbonara recipe", true,
-               "fused: the title is the answer's first line, lowercase, no quotes")
-        expect(reply("can't decide which fine-tuning method for six gigabytes") == "cant decide which fine tuning", true,
-               "fused: cut to whole words under 32 characters")
-        expect(reply("") == nil, true, "fused: no title from an empty answer")
     }
 
     // MARK: - Reads

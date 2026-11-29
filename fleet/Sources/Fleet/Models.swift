@@ -478,24 +478,9 @@ struct Session: Identifiable {
         return isSelf ? Session.project(for: projectAssignment?.path ?? cwd, outermost: true) : dirName
     }
 
-    /// Qwen's title for the chat of each session fused with it, by session id, "" until it has
-    /// given one: see `AppController.nameFused`.
-    @MainActor static var qwen: [String: String] = [:]
-
     /// The session's id, its transcript's name.
     var sid: String? {
         runtimeSessionID ?? transcript.map { (($0.path as NSString).lastPathComponent as NSString).deletingPathExtension }
-    }
-
-    /// Qwen's title for the chat this session is fused with, "Qwen" until it has one; nil unfused.
-    @MainActor var qwen: String? {
-        sid.flatMap { Session.qwen[$0] }.map { $0.isEmpty ? "Qwen" : $0 }
-    }
-
-    /// Qwen is writing an answer for this fused session. The mod's request gives up after 600 s,
-    /// so a mark older than that is one a closed session left behind.
-    @MainActor var qwenAsking: Bool {
-        sid.flatMap { Qwen.asked[$0] }.map { Date().timeIntervalSince($0) < 610 } ?? false
     }
 
     /// The name Claude was asked to give this session, if it has one.

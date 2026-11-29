@@ -483,14 +483,8 @@ struct OverlayView: View {
         // One grid a desktop, the front one's first, a line between two (asked 2026-10-31).
         let place = { (session: Session) in controller.desktops[session.id] ?? 0 }
         let desks = Set(controller.sessions.map(place)).sorted()
-        var sections = desks.map { desk in
+        let sections = desks.map { desk in
             cells(controller.sessions.filter { place($0) == desk })
-        }
-        // Jarvis's panel opens on whichever desktop he is on: the first grid, the front one's.
-        // Not beside a session fused with its Qwen chat, whose card is that chat (asked 2026-11-01).
-        if let state = controller.jarvisState, !controller.sessions.contains(where: { $0.qwen != nil }) {
-            if sections.isEmpty { sections = [[]] }
-            sections[0].append(.jarvis(state))
         }
         // Every directory stands unfolded in the grid itself, its sessions in view with nothing
         // to click (asked 2026-10-12; never folded since 2026-10-18), in one column (asked
@@ -523,8 +517,6 @@ struct OverlayView: View {
                                       across: layout.wide[i].map { layout.taken($0.width) } ?? 1,
                                       spacing: tileSpacing, width: centerWidth,
                                       onActivate: { controller.activate($0) })
-                        case let .jarvis(state):
-                            JarvisTile(state: state) { controller.openJarvis() }
                         }
                     }
                 }
@@ -918,25 +910,18 @@ struct FleetLayout: Layout {
 /// What the grid holds: a directory, or one of its sessions.
 enum FleetCell: Identifiable {
     case group(String, [Session])
-    /// The Jarvis app, on its Qwen chat, by its chat's state.
-    case jarvis(SessionState)
 
     /// How many sessions the card stands for.
     var count: Int {
-        if case let .group(_, sessions) = self { return sessions.count }
-        return 1
+        switch self { case let .group(_, sessions): return sessions.count }
     }
 
     var parts: [Int] {
-        if case let .group(_, sessions) = self { return GroupTile.parts(sessions).map(\.count) }
-        return [1]
+        switch self { case let .group(_, sessions): return GroupTile.parts(sessions).map(\.count) }
     }
 
     var id: String {
-        switch self {
-        case let .group(name, _): return "dir:" + name
-        case .jarvis: return "jarvis"
-        }
+        switch self { case let .group(name, _): return "dir:" + name }
     }
 }
 
@@ -1155,14 +1140,9 @@ struct SessionTile: View {
             }
     }
 
-    /// A session fused with Qwen works while Qwen answers it, which Claude Code knows nothing of.
-    private var state: SessionState {
-        session.qwen != nil && session.qwenAsking ? .running : session.state
-    }
+    private var state: SessionState { session.state }
 
-    /// Fused with Qwen, the card is that chat's, as Jarvis's was, under Qwen's title for it
-    /// (asked 2026-11-01).
-    private var title: String? { session.qwen ?? heading }
+    private var title: String? { heading }
 
     var body: some View {
         Button(action: onSelect) {
@@ -1174,20 +1154,9 @@ struct SessionTile: View {
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                // Jarvis's mark in its icon's colours (asked 2026-11-01).
-                if session.qwen != nil {
-                    Image(nsImage: Jarvis.mark)
-                        .resizable()
-                        .renderingMode(.template)
-                        .foregroundStyle(Jarvis.colors)
-                        .frame(width: 20, height: 20)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .padding(9)
-                }
-
                 // Bottom left, the top line left to the pills (asked 2026-10-26). Never in a group:
                 // a repo inside it already has its divider (asked 2026-11-10).
-                if session.qwen != nil || !grouped {
+                if !grouped {
                     folder
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                         .padding(11)
@@ -1234,7 +1203,7 @@ struct SessionTile: View {
     }
 
     private var folder: some View {
-        Text(session.qwen != nil ? "qwen" : session.folder)
+        Text(session.folder)
             .font(.system(size: 10.5, design: .monospaced))
             .foregroundStyle(grouped ? .black.opacity(0.5) : .white.opacity(0.4))
             .lineLimit(1)

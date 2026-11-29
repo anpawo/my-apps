@@ -323,8 +323,7 @@ enum Hooks {
                     "command": "sh \"$HOME/.claude/fleet/session-state.sh\" \(argument)",
                     // PreToolUse is where a paused session waits for the machine, so it gets
                     // longer than the hold the script allows itself; a timeout would only let
-                    // the tool through early. Stop is where Jarvis waits for an answer, 590 s
-                    // at most; 600 is the most Claude Code's schema is known to accept.
+                    // the tool through early. 600 is the most Claude Code's schema is known to accept.
                     "timeout": event == "PreToolUse" ? 900 : event == "Stop" ? 600 : 5,
                 ]],
             ])
@@ -937,57 +936,6 @@ enum Hooks {
     tmp="$dir/$sid.json.$$"
     printf '{"state":"%s","at":%s,"pids":"%s","transcript":"%s"}\\n' \\
         "$state" "$(date +%s)" "$pids" "$path" > "$tmp" && mv "$tmp" "$dir/$sid.json"
-
-    # Jarvis, an app of its own since 01-10: at the end of a turn it asks out loud what this
-    # session should do next, and the answer comes back as the reason of a Stop block, which
-    # Claude Code hands the session as its next instruction. This hold is all of it that is left
-    # in Fleet, since only a Stop hook can do it. Only while `jarvis.on` is kept fresh, so one that died
-    # never leaves a turn hanging; never twice in one turn; and only for a session someone sits
-    # at: a tty rules out `claude -p`, Fleet's own calls and launchd routines. FLEET_TEST_TTY
-    # stands in for that tty and is set by test-stop-hook.sh only, which has no terminal.
-    # Esc in the terminal kills this hook: the trap takes the question back.
-    jarvis_on() {
-        [ -f "$dir/jarvis.on" ] &&
-            /usr/bin/perl -e 'exit(time - (stat $ARGV[0])[9] < 10 ? 0 : 1)' "$dir/jarvis.on"
-    }
-    if [ "${1:-}" = "ready" ] && jarvis_on; then
-        tty=${FLEET_TEST_TTY:-$(ps -o tty= -p "$PPID" 2>/dev/null | tr -d ' ')}
-        case "$tty" in '' | '??' ) ;; * )
-            ask="$dir/$sid.ask"; ans="$dir/$sid.answer"
-            rm -f "$ans"
-            trap 'rm -f "$ask" "$ask.$$"; exit 0' HUP INT TERM
-            if printf '%s' "$input" | /usr/bin/perl -MJSON::PP -e '
-                my ($ask, $hook, $claude, $sid) = @ARGV;
-                my $in = eval { decode_json(join "", <STDIN>) } or exit 1;
-                exit 1 if $in->{stop_hook_active};
-                my $json = encode_json({ sid => $sid, hook_pid => $hook + 0,
-                    claude_pid => $claude + 0, cwd => $in->{cwd} // "",
-                    transcript => $in->{transcript_path} // "",
-                    last_message => $in->{last_assistant_message} // "", at => time });
-                open(my $f, ">", "$ask.$hook") or exit 1;
-                print $f $json;
-                close($f) && rename("$ask.$hook", $ask) or exit 1;
-            ' "$ask" "$$" "$PPID" "$sid"; then
-                since=$(date +%s); n=0
-                while [ ! -f "$ans" ]; do
-                    sleep 0.25; n=$((n + 1))
-                    [ $((n % 4)) -eq 0 ] || continue
-                    jarvis_on && [ $(($(date +%s) - since)) -lt 590 ] || break
-                done
-                rm -f "$ask"
-                block=
-                [ -f "$ans" ] && block=$(/usr/bin/perl -MJSON::PP -e '
-                    local $/; my $s = <STDIN> // ""; utf8::decode($s); $s =~ s/\\s+$//;
-                    print JSON::PP->new->utf8->canonical->encode(
-                        { decision => "block", reason => $s }) if length $s;
-                ' < "$ans")
-                rm -f "$ans"
-                # The turn goes on, so there is nothing to relaunch.
-                [ -n "$block" ] && { printf '%s\\n' "$block"; exit 0; }
-            fi
-            trap - HUP INT TERM ;;
-        esac
-    fi
 
     # A mod edited on disk raises no event in the sessions that did not edit it: the first turn to
     # end once the settings or the mods have moved gives every session its check.
