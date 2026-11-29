@@ -753,6 +753,7 @@ function findShow() {
   CSS.highlights.set('find-cur', new Highlight(...(find.hits[find.at] ? [find.hits[find.at]] : [])));
   const n = find.hits.length;
   find.box.querySelector('.count').textContent = !find.input.value.trim() ? '' : n ? `${n - find.at} of ${n}` : 'No match';
+  if (find.hits[find.at]) atEnd = false;
   find.hits[find.at]?.startContainer.parentElement.closest('.msg').scrollIntoView({ block: 'center', behavior: RM.matches ? 'auto' : 'smooth' });
 }
 // Enter goes back in time; past the oldest loaded match, older messages are loaded to look further.
@@ -1041,12 +1042,21 @@ function fly(bubble, from) {
 
 // At the end, the thread stays at its end as it grows or its box shrinks: pictures loading after it is drawn, the window
 // laid out after launch, the field growing.
-// The keeper's own scroll is read a frame later, when a growing field has already taken more: only a move up leaves the end.
-let atEnd = true, lastTop = 0;
+// Only his own scrolling (wheel and trackpad, the scroll bar, keys) or a jump to a quote or a match leaves the end: any
+// other move off it (WebKit's, or the keeper's read a frame late while the field grows) is put back at the end.
+const USER_SCROLL_MS = 300;
+let atEnd = true, userScrollUntil = 0, pointerHeld = false;
+const scrolledByUser = () => { userScrollUntil = performance.now() + USER_SCROLL_MS; };
+$('#msgs').addEventListener('wheel', scrolledByUser, { passive: true });
+$('#msgs').addEventListener('pointerdown', () => { pointerHeld = true; });
+addEventListener('pointerup', () => { pointerHeld = false; scrolledByUser(); });
+addEventListener('pointercancel', () => { pointerHeld = false; });
+addEventListener('keydown', e => { if (!e.target.closest('input, textarea')) scrolledByUser(); });
 $('#msgs').addEventListener('scroll', () => {
-  const b = $('#msgs'), down = b.scrollTop >= lastTop;
-  lastTop = b.scrollTop;
-  atEnd = b.scrollHeight - b.clientHeight - b.scrollTop < 2 || (atEnd && down);
+  const b = $('#msgs');
+  if (b.scrollHeight - b.clientHeight - b.scrollTop < 2) atEnd = true;
+  else if (pointerHeld || performance.now() < userScrollUntil) atEnd = false;
+  else if (atEnd) b.scrollTop = b.scrollHeight;
 }, { passive: true });
 const endKeeper = new ResizeObserver(() => { if (atEnd) $('#msgs').scrollTop = $('#msgs').scrollHeight; });
 endKeeper.observe($('#msgs'));
@@ -1195,6 +1205,7 @@ $('#thread').addEventListener('click', async e => {
   const seq = state.seq, row = () => $(`#thread .msg[data-id="${CSS.escape(id)}"]`);
   for (let n = 0; !row() && n < 30 && (await loadOlder()); n++);
   if (seq !== state.seq || !row()) return;
+  atEnd = false;
   row().scrollIntoView({ block: 'center', behavior: RM.matches ? 'auto' : 'smooth' });
   anim(row().querySelector('.bubble') || row(), { filter: ['brightness(1.8)', 'none'] }, 900);
 });
