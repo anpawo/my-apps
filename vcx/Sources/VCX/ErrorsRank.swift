@@ -1,6 +1,6 @@
 import Foundation
 
-// BM25 ranking of ERRORS rules against a prompt, found by OpenEvolve (~/self/optimization/llm-evolve,
+// BM25 ranking of ERRORS rules against a prompt, found by OpenEvolve (~/self/optimization/evolve,
 // vcx-recall): 9.6 ms down to 0.41 ms per prompt, output identical to the plain version on 614 unseen
 // prompts and Unicode traps. Words are packed into a UInt64 and read off UTF-8 bytes; text with rare
 // Unicode falls back to words(_:). recall(_:texts:) and canScanBytes run past 50 lines: they are the

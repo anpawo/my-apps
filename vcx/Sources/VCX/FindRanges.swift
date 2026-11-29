@@ -1,6 +1,6 @@
 import Foundation
 
-// ⌘F's search, found by OpenEvolve (~/self/optimization/llm-evolve, vcx-find): every non-overlapping match of the
+// ⌘F's search, found by OpenEvolve (~/self/optimization/evolve, vcx-find): every non-overlapping match of the
 // query, case- and accent-insensitive, exactly as Foundation's range(of:options:) loop finds them (same ranges on
 // 22 unseen sessions' fragments and 62 Unicode traps), 1.12x per keystroke. An all-ASCII fragment is scanned
 // eight UTF-8 bytes at a time; anything else takes Foundation's path.

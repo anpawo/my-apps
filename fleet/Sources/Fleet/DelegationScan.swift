@@ -1,7 +1,7 @@
 import Foundation
 
 // The head of a transcript (often megabytes) holds the few lines that start or end a background
-// shell or an agent; a cold read keeps only those. Found by OpenEvolve (~/self/optimization/llm-evolve,
+// shell or an agent; a cold read keeps only those. Found by OpenEvolve (~/self/optimization/evolve,
 // fleet-delegation): 94 ms down to 0.47 ms per 20 MB head, output byte-identical to a split-and-search
 // over 60 real transcripts and 40 generated files.
 // lines(in:) runs past 50 lines and 4 levels of nesting: it is the evolved, byte-checked version kept whole.

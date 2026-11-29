@@ -1,6 +1,6 @@
 import Foundation
 
-// Tokenizing found by OpenEvolve (~/self/optimization/llm-evolve, viewer-highlight): 5.6x on open, 5.4x per
+// Tokenizing found by OpenEvolve (~/self/optimization/evolve, viewer-highlight): 5.6x on open, 5.4x per
 // edit, the same tokens in the same order on 53 unseen files of 13 types; functions past 50 lines are its
 // byte-checked version, kept whole.
 /// What a span is, named after the TextMate scope VS Code gives it; the app maps each to the
