@@ -1212,6 +1212,17 @@ fn refuses_to_close_a_window_whose_agent_waits_on_a_permission() {
 }
 
 #[test]
+fn closes_a_window_whose_connection_failed() {
+    let (run, script) = on_refusing_worker("failed", json!({"ready": false, "status": "Connection failed"}));
+    let report = run.wait_for(|report| windows(report).len() == 1);
+
+    let asked = run.ask(&json!({"close": {"to": windows(&report)[0]["sessionId"]}})).unwrap();
+
+    let _ = fs::remove_file(&script);
+    assert_eq!(asked["closed"], json!(true), "{asked}");
+}
+
+#[test]
 fn keeps_a_window_whose_worker_cannot_save_its_session_and_says_why() {
     let (run, script) = on_refusing_worker("refusing", json!({}));
     let report = run.wait_for(|report| windows(report).len() == 1);

@@ -7,6 +7,8 @@ use vcx_model::{Object, SessionState, item};
 const PREVIEW_ROWS: usize = 16;
 const PREVIEW_ITEMS: usize = 4;
 const MAX_TEXT_CHARS: usize = 2000;
+/// The worker's statuses for a window whose agent never started.
+const STOPPED: [&str; 2] = ["Connection failed", "No available account"];
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Summary {
@@ -19,6 +21,8 @@ pub struct Summary {
     pub busy: bool,
     /// The agent exited on purpose (the session closed itself): Swift `status == "Ended"` closes its window.
     pub ended: bool,
+    /// No agent ever started (connection failed, no account): nothing runs, so a close loses nothing.
+    pub stopped: bool,
     pub background_tasks: u64,
     /// The composer holds text or a picture not sent yet, as last checkpointed to the worker.
     pub draft: bool,
@@ -74,6 +78,7 @@ pub fn of(state: &SessionState) -> Summary {
         idle: flag("ready") && !flag("busy") && !flag("changing"),
         busy: flag("busy"),
         ended: text(meta, "status").as_deref() == Some("Ended"),
+        stopped: !flag("busy") && !flag("changing") && STOPPED.contains(&text(meta, "status").as_deref().unwrap_or_default()),
         background_tasks: background,
         draft: state.draft.iter().any(|part| part.get("type").and_then(Value::as_str) != Some("text") || part.get("text").and_then(Value::as_str).is_some_and(|text| !text.is_empty())),
         draft_generation: state.draft_generation,
