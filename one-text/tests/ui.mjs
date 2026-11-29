@@ -270,6 +270,28 @@ const steady = await page.evaluate(async () => {
   return { out, shown: state.msgs.length, whole };
 });
 check(steady.out.every(([n, , same, dy]) => n > 0 && same && Math.abs(dy) <= 1), `an older page goes in above, the rows on screen kept and unmoved (${JSON.stringify(steady)})`);
+// Snapchat 29/11: a reaction Beeper dropped on a message above the newest page stayed drawn until the chat was reopened.
+const resynced = await page.evaluate(async () => {
+  const keep = __msgs['ig-hugo'], t = m => new Date(Date.now() - m * 60000).toISOString();
+  __msgs['ig-hugo'] = Array.from({ length: 40 }, (_, i) => ({ id: 'rs' + i, chatID: 'ig-hugo', text: 'row ' + i, timestamp: t(400 - i * 10), sortKey: String(2e8 + i), type: 'TEXT', isSender: i % 2 === 0, senderID: i % 2 ? 'p-hugo' : 'me', senderName: 'Hugo', reactions: i === 5 ? [{ id: 'x', participantID: 'me', reactionKey: '😂' }] : [] }));
+  window.__page = 10;
+  state.cur = null;
+  recentChats.clear();
+  await select(state.all.find(i => i.chats.some(c => c.id === 'ig-hugo')).id);
+  for (let n = 0; n < 20 && !state.msgs.some(m => m.id === 'rs5'); n++) {
+    while (state.olderBusy) await new Promise(r => setTimeout(r, 20));
+    await loadOlder();
+  }
+  document.querySelector('#thread .msg[data-id="rs5"]').scrollIntoView({ block: 'center' });
+  const before = !!document.querySelector('#thread .reacts[data-of="rs5"]');
+  __msgs['ig-hugo'][5] = { ...__msgs['ig-hugo'][5], reactions: [] };
+  resyncAt = 0;
+  await resyncShown(state.cur, state.seq);
+  const after = !!document.querySelector('#thread .reacts[data-of="rs5"]');
+  window.__page = 0; __msgs['ig-hugo'] = keep;
+  return [before, after];
+});
+check(resynced[0] && !resynced[1], `a reaction removed on a message above the newest page disappears at the next resync (${resynced})`);
 const newLine = await page.evaluate(async () => {
   const c = state.cur.chats.find(c => c.id === 'ig-hugo');
   c.unread = 1; state.cur.unread = 1; drawNewLine();
