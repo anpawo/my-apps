@@ -323,7 +323,7 @@ pub(crate) fn close_when_idle(app: &mut App) {
 
 fn keeps_open(win: &crate::app::Win) -> Option<&'static str> {
     let summary = win.summary.as_ref();
-    if !summary.is_some_and(|summary| summary.idle) {
+    if !summary.is_some_and(|summary| summary.idle || summary.stopped) {
         Some("its turn is not over, or it is reconnecting")
     } else if summary.is_some_and(|summary| summary.background_tasks > 0) {
         Some("background work is running")
