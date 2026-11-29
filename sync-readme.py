@@ -19,6 +19,7 @@ TABLES = {
         "fleet": "Every Claude Code session on the Mac, and which ones need you.",
         "mac-guard": "Stops the processes that take the Mac down.",
         "one-text": "One conversation per person, across WhatsApp, Instagram, Discord and more.",
+        "pc-monitor": "What the Linux PC runs and queues, since when, and whether two jobs fit at once.",
         "vcx": "Vibe Code X: a native window for Claude Code, Codex, Qwen and more...",
         "viewer": "Images, videos, GIFs, music, PDFs and code in one window: arrows to switch, speed, an editor for text.",
         "watcher": "Watches what you are waiting for: mail answers, PR reviews and more...",
