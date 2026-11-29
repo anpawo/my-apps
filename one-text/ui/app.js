@@ -1113,8 +1113,24 @@ function drawSeen() {
   }
   const at = [...by.values()].sort().at(-1);
   const day = at && new Date(at).toDateString() === new Date().toDateString();
-  const text = !by.size ? 'Sent' : state.cur.kind === 'group' ? `Seen by ${by.size}` : `Seen ${day ? new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : when(at)}`;
+  const text = !by.size ? 'Sent' : state.cur.kind === 'group' ? `Seen by ${esc(seenNames(last.chatID, [...by.keys()]))}` : `Seen ${day ? new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : when(at)}`;
   document.querySelector(`#thread .msg[data-id="${CSS.escape(last.id)}"] .col`)?.insertAdjacentHTML('beforeend', `<div class="receipt">${text}</div>`);
+}
+const SEEN_NAMES_SHOWN = 3;
+// A reader never seen writing in this chat is named from its member list, fetched once, then the receipt is redrawn.
+function seenNames(chatID, ids) {
+  const people = chatMembers[chatID]?.done?.participants?.items || [];
+  const name = id => personOf(id)?.name || state.msgs.find(m => m.chatID === chatID && m.senderID === id && m.senderName)?.senderName
+    || (p => p?.fullName || p?.username)(people.find(p => p.id === id));
+  const names = ids.filter(Boolean).map(name);
+  if (names.some(n => !n) && !chatMembers[chatID]?.asked) {
+    const ask = chatMembers[chatID] ||= api('GET', `/v1/chats/${enc(chatID)}`).catch(() => void delete chatMembers[chatID]);
+    ask.asked = true;
+    ask.then(full => { if (!full) return; ask.done = full; if (state.msgs.at(-1)?.chatID === chatID) drawSeen(); });
+  }
+  const known = names.filter(Boolean), rest = ids.length - Math.min(known.length, SEEN_NAMES_SHOWN);
+  if (!known.length) return String(ids.length);
+  return known.slice(0, SEEN_NAMES_SHOWN).join(', ') + (rest ? ` +${rest}` : '');
 }
 // Instagram splits a picture sent with a caption into two messages of one timestamp and keeps the reactions on the
 // picture, though its app shows them under the caption: an item's reactions sit under its last part.
