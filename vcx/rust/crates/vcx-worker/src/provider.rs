@@ -42,7 +42,7 @@ pub fn choose(settings: &Settings, forced: Option<&str>, saved: Option<&str>, no
     if let Some(provider) = forced {
         return settings.candidates(provider).into_iter().find(|account| account.provider == provider).unwrap_or_else(|| built_in(provider));
     }
-    let mut restorable = settings.accounts().into_iter().chain(settings.candidates("auto").into_iter().filter(|account| BUILT_IN.contains(&account.provider.as_str())));
+    let mut restorable = settings.accounts().into_iter().chain(settings.enabled().into_iter().filter(|account| BUILT_IN.contains(&account.provider.as_str())));
     if let Some(account) = saved.and_then(|id| restorable.find(|account| account.id == id)) {
         return account;
     }

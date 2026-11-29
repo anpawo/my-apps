@@ -450,7 +450,16 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual(bg.candidates(prefs, bg.options(['-p']))[0]['provider'], 'claude')
         prefs['defaultProvider'] = 'codex'
         prefs['accounts'][0]['enabled'] = False
-        self.assertEqual([a['provider'] for a in bg.candidates(prefs, bg.options(['-p']))], ['codex', 'qwen'])
+        self.assertEqual([a['provider'] for a in bg.candidates(prefs, bg.options(['-p']))], ['codex'])
+
+    def test_auto_never_falls_back_to_qwen_but_an_explicit_qwen_runs_first(self):
+        prefs = bg.preferences()
+
+        auto = [a['provider'] for a in bg.candidates(prefs, bg.options(['-p']))]
+        chosen = [a['provider'] for a in bg.candidates(prefs, bg.options(['-p', '--provider', 'qwen']))]
+
+        self.assertEqual(auto, ['claude', 'codex'])
+        self.assertEqual(chosen, ['qwen', 'claude', 'codex'])
 
     def test_schema_and_unknown_flags_fail_before_running(self):
         with self.assertRaises(SystemExit), patch.object(bg, 'command') as command:

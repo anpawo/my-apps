@@ -310,10 +310,9 @@ def options(argv):
 
 def candidates(prefs, args, current=None):
     preferred = args.provider or ('codex' if args.codex else prefs['defaultProvider'])
-    order = ['claude', 'codex', 'qwen']
+    order = ['claude', 'codex']
     if preferred != 'auto':
-        order.remove(preferred)
-        order.insert(0, preferred)
+        order = [preferred] + [p for p in order if p != preferred]
     accounts = prefs['accounts'] + [dict(id='qwen', provider='qwen')]
     result = [a for provider in order for a in accounts if a['provider'] == provider and a.get('enabled', True)]
     if current and preferred == 'auto':

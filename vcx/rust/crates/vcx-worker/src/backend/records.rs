@@ -247,7 +247,7 @@ impl SessionBackend {
     fn restorable_accounts(&self) -> Vec<Account> {
         let settings = self.settings();
         let mut accounts = settings.accounts();
-        accounts.extend(settings.candidates("auto").into_iter().filter(|account| account.provider == "agy" || account.provider == "qwen"));
+        accounts.extend(settings.enabled().into_iter().filter(|account| account.provider == "agy" || account.provider == "qwen"));
         accounts
     }
 
