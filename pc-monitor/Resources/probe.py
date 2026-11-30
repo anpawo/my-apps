@@ -5,6 +5,7 @@ the jobs that ended in the last day. Read-only."""
 import glob
 import json
 import os
+import pwd
 import re
 import struct
 import subprocess
@@ -14,6 +15,12 @@ import time
 SERVICES = ["llama-cpp", "llama-gemma4", "ollama", "idle-rotation", "claude-session"]
 MODEL_DIRS = ["/srv/models"]
 ROTATION = "/srv/idle"
+IDLE_USER = "idle"
+# Rotation log lines read for its last day of hours (about 10 a hour), the journal lines searched for a server's
+# last speed, and the characters of a task brief's first paragraph sent.
+ROTATION_LOG_LINES = 600
+SPEED_LINES = 400
+ABOUT_CHARS = 420
 HISTORY_SINCE = "-24h"
 LOG_TAIL_LINES = 3
 SSH_COMMAND_MIN_AGE_S = 30
@@ -244,6 +251,7 @@ def services(procs, g):
             "restarts": int(props.get("NRestarts") or 0), "rss": sum(p["rss"] for p in members),
             "gpu": gpu_of(members, g), "models": model_files(cmd), "ports": ports(cmd),
             "alias": (re.search(r"--alias (\S+)", cmd) or [None, None])[1], "pid": main["pid"] if main else None,
+            "speed": speed(f"{name}.service") if main and main["comm"] == "llama-server" else None,
         })
     return out
 
@@ -323,7 +331,8 @@ def loose(procs, g, own_scope):
             continue
         members = tree(procs, [p["pid"]])
         work = phase(members)
-        if work is None:
+        # This probe's own background disk measure (space()) is not a job.
+        if work is None or any(SPACE_CACHE in m["args"] for m in members):
             continue
         top = max(members, key=lambda m: len(m["args"]))
         out.append({"pid": p["pid"], "since": p["start"], "args": top["args"][:300], "tree": [m["pid"] for m in members],
@@ -338,7 +347,8 @@ def over_ssh(procs, own_scope, now, skip):
     """Commands another live ssh session is running right now (an agent's long command)."""
     out = []
     for p in procs.values():
-        if "/session-" not in p["cgroup"] or p["cgroup"] == own_scope or p["comm"] in SHELLS or p["pid"] in skip:
+        if "/session-" not in p["cgroup"] or p["cgroup"] == own_scope or p["comm"] in SHELLS or p["pid"] in skip \
+                or SPACE_CACHE in p["args"]:
             continue
         parent = procs.get(p["ppid"])
         if not parent or parent["comm"] not in SHELLS | {"sshd", "sshd-session"} or now - p["start"] < SSH_COMMAND_MIN_AGE_S:
@@ -393,16 +403,90 @@ def ollama():
         return None
 
 
-def rotation():
+def speed(unit):
+    """The last request's decode and prompt speed (tokens/s) from a llama-server's journal, None when none is logged."""
+    out, found = run(["sudo", "-n", "journalctl", "-u", unit, "-n", str(SPEED_LINES), "-o", "short-unix", "--no-pager"]), {}
+    for line in reversed(out.splitlines()):
+        m = re.search(r"(prompt eval|\beval) time = .*?([\d.]+) tokens per second", line)
+        key = m and ("prefill" if m.group(1) == "prompt eval" else "decode")
+        if key and key not in found:
+            found[key] = float(m.group(2))
+            found.setdefault("at", float(line.split()[0]))
+        if len(found) == 3:
+            return found
+    return found or None
+
+
+def aliases_in(text):
+    return sorted(set(re.findall(r"\b((?:qwen|gemma)[\w.:-]*\d[\w.:-]*)", text or "")))
+
+
+def task_info(path):
+    brief = read(f"{path}/brief.md") or ""
+    title = re.search(r"^# (.+)$", brief, re.M)
+    after = brief[title.end():] if title else brief
+    about = next((p.strip() for p in re.split(r"\n\s*\n", after) if p.strip()), "")
+    script = read(f"{path}/run.sh") if os.access(f"{path}/run.sh", os.X_OK) else None
+    minutes = re.search(r"^review_minutes: *(\d+)", brief, re.M)
+    return {"name": os.path.basename(path), "title": title.group(1).strip() if title else os.path.basename(path),
+            "about": " ".join(about.split())[:ABOUT_CHARS], "runner": "script" if script else "agent",
+            "models": aliases_in(script), "review_minutes": int(minutes.group(1)) if minutes else None}
+
+
+def rotation_log(now):
+    """The rotation's last 24 h of hours (task, start, end, how it ended) and what it waits for now, from its log."""
+    text = read(f"{ROTATION}/rotation.log") or ""
+    hours, open_, waits, deadline = [], {}, None, None
+    for line in text.splitlines()[-ROTATION_LOG_LINES:]:
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.*)", line)
+        if not m:
+            continue
+        at, msg = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")), m.group(2)
+        if r := re.match(r"task (\S+) runs until (\d\d:\d\d:\d\d)", msg):
+            open_[r.group(1)] = at
+            deadline = time.mktime(time.strptime(f"{m.group(1)[:10]} {r.group(2)}", "%Y-%m-%d %H:%M:%S"))
+            deadline += 86400 if deadline < at else 0
+            waits = None
+        elif r := re.match(r"(?:busy|yielded to): (.+?)(?: \((\S+), .*)?$", msg):
+            waits = r.group(1)
+            if r.group(2) in open_:
+                hours.append({"task": r.group(2), "start": open_.pop(r.group(2)), "end": at, "result": "yielded", "why": waits})
+        elif msg.startswith("free since"):
+            waits = None
+        elif r := re.match(r"worker of (\S+) ended early", msg):
+            if r.group(1) in open_:
+                hours.append({"task": r.group(1), "start": open_.pop(r.group(1)), "end": at, "result": "early"})
+        elif r := re.match(r"task (\S+) done for this hour", msg):
+            if r.group(1) in open_:
+                hours.append({"task": r.group(1), "start": open_.pop(r.group(1)), "end": at, "result": "done"})
+    return [h for h in hours if now - h["end"] <= 86400], waits, deadline
+
+
+def rotation(procs, now):
     state = read(f"{ROTATION}/state")
     if state is None:
         return None
     values = dict(re.findall(r"(\w+)=(\S*)", state))
-    tasks = sorted(os.path.basename(t) for t in glob.glob(f"{ROTATION}/tasks/*") if os.path.isdir(t))
+    paths = sorted(t for t in glob.glob(f"{ROTATION}/tasks/*") if os.path.isdir(t))
+    tasks = [task_info(t) for t in paths]
     i = int(values.get("task_i") or 0)
     log = tail(f"{ROTATION}/rotation.log", 1)
-    return {"task": tasks[i] if i < len(tasks) else None, "tasks": len(tasks), "used": int(values.get("used") or 0),
-            "hold": os.path.exists(f"{ROTATION}/HOLD"), "last": log["lines"][-1] if log and log["lines"] else None}
+    try:
+        uid = pwd.getpwnam(IDLE_USER).pw_uid
+    except KeyError:
+        uid = None
+    worker = [p for p in procs.values() if p["uid"] == uid]
+    hours, waits, deadline = rotation_log(now)
+    model = re.search(r"^MODEL=(\S+)", read(f"{ROTATION}/worker.sh") or "", re.M)
+    stamp = values.get("stamp") or ""
+    current = tasks[i]["name"] if i < len(tasks) else None
+    sessions = len(glob.glob(f"{ROTATION}/tasks/{current}/results/{stamp}.prompt-*.txt")) if current and stamp else 0
+    return {"task": current, "tasks": len(tasks), "list": tasks, "used": int(values.get("used") or 0),
+            "hold": os.path.exists(f"{ROTATION}/HOLD"), "last": log["lines"][-1] if log and log["lines"] else None,
+            "working": bool(worker), "since": min((p["start"] for p in worker), default=None),
+            "rss": sum(p["rss"] for p in worker), "deadline": deadline if worker else None, "waits": waits,
+            "worker_model": model.group(1) if model else None, "sessions": sessions, "hours": hours,
+            "next_review": int(values.get("next_review") or 0) or None}
 
 
 def history():
@@ -448,7 +532,7 @@ def main():
         "cpus": os.cpu_count(), "memory": memory(), "disks": disks(), "services": services(procs, g),
         "jobs": jobs(procs, g), "loose": loose_jobs, "ssh": over_ssh(procs, own_scope, now, skip),
         "downloads": downloads(procs), "models": models(), "clients": clients(), "ollama": ollama(),
-        "rotation": rotation(), "history": history(), "space": space(now),
+        "rotation": rotation(procs, now), "history": history(), "space": space(now),
     }
     if g:
         g["procs"] = [{"pid": p, "bytes": b} for p, b in g["procs"].items()]
