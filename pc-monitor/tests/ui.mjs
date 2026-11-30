@@ -58,7 +58,7 @@ const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => m.type() === 'error' && errors.push(m.text()));
 await page.addInitScript(({ pc, ps }) => {
-  window.__reply = { host: 'mr-pc', pc, ps, marker: 'pcmonitor' };
+  window.__reply = { host: 'mr-pc', pc, ps, marker: 'pcmonitor', ideas: '# Ideas\n\nformat line\n- 30/11 Qwen heretic on the test: compare with 64/74\n- try ngram drafts\n' };
   window.__TAURI__ = { core: { invoke: async cmd => {
     if (cmd !== 'read_pc') throw new Error(`unknown command ${cmd}`);
     return structuredClone(window.__reply);
@@ -122,11 +122,12 @@ const seen = await page.evaluate(() => ({
   folders: [...document.querySelectorAll('#s-disk .stack:first-child li .who')].map(b => b.textContent),
   files: [...document.querySelectorAll('#s-disk .files li .what')].map(b => b.textContent),
   more: document.querySelector('#s-history .empty.small')?.textContent,
+  ideas: [...document.querySelectorAll('#s-ideas .item')].map(e => [e.querySelector('b').textContent, e.querySelector('.detail').textContent, e.querySelector('p')?.textContent ?? ''].join('|')),
   gauges: document.querySelectorAll('#gauges .gauge').length,
   ended: [...document.querySelectorAll('#s-history .item .pill')].map(p => p.textContent),
   overflow: document.documentElement.scrollWidth > innerWidth,
 }));
-check(seen.cards.join() === 'Running now:3,Up next:1,Memory:19%,Disks:84%,Model servers:3,Finished today:2,This Mac:2', `side panel rows and their counts (${seen.cards})`);
+check(seen.cards.join() === 'Running now:3,Up next:1,Ideas:2,Memory:19%,Disks:84%,Model servers:3,Finished today:2,This Mac:2', `side panel rows and their counts (${seen.cards})`);
 check(seen.warns.join() === 'Jobs run outside the one queue', `an alert over the rows when more than one job works (${seen.warns})`);
 check(/^mr-pc up 2 h 30 min · load 0.42 on 16 CPUs/.test(seen.pill), `the status line says the PC is up, how long and its load (${seen.pill})`);
 check(seen.now.join() === 'Job,Outside the queue,Outside the queue', `what runs now: the job and both loose processes, no server awake (${seen.now})`);
@@ -134,6 +135,7 @@ check(seen.next.join() === 'Queued' && /^Room for one more model of up to/.test(
 check(seen.stacks.join() === 'RAM,VRAM (RTX),System SSD (/),Model files', `memory and disk split bars (${seen.stacks})`);
 check(seen.folders.join() === '/srv/models,/nix/store,Everything else', `the SSD's biggest folders, small ones folded (${seen.folders})`);
 check(seen.files.join() === 'SSD · loaded by gemma :8090,SSD · no server or job loads it', `each model file says where it is and who uses it (${seen.files})`);
+check(seen.ideas.join() === 'Qwen heretic on the test|added 30/11|compare with 64/74,try ngram drafts||', `ideas: title, date and why from each list line, prose skipped (${seen.ideas})`);
 check(/2 system steps/.test(seen.more ?? ''), `system steps are counted, not listed (${seen.more})`);
 check(seen.gauges === 5 && !seen.overflow, `five gauges, nothing wider than the window (${seen.gauges})`);
 check(seen.ended.join() === 'Done,Failed', `finished jobs newest first, a failure in red (${seen.ended})`);

@@ -28,7 +28,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const state = { snap: null, unreachable: null, mac: [], host: 'mr-pc', updated: null, loading: false, readings: {}, rates: {} };
+const state = { ideas: [], snap: null, unreachable: null, mac: [], host: 'mr-pc', updated: null, loading: false, readings: {}, rates: {} };
 
 // m:ss, then h:mm:ss past an hour (the status line's own clock).
 function elapsed(ms) {
@@ -244,6 +244,12 @@ function historySection(s) {
     sub: failed ? `${failed} failed` : mine.length ? 'all ended well' : 'none' };
 }
 
+function ideasSection(ideas) {
+  const rows = ideas.map((x, i) => [`idea ${i} ${x.title}`, row({ pill: ['Idea', 'slate'], name: x.title, detail: x.date && `added ${x.date}`, lines: [x.why] })]);
+  if (!rows.length) rows.push(['none', '<p class="empty">No idea waiting</p>']);
+  return { note: 'ai-research/pc-big-models/ideas.md', rows, count: ideas.length, color: ideas.length ? 'blue' : 'grey', sub: ideas[0]?.title ?? 'none' };
+}
+
 function macSection(mac) {
   const rows = mac.map(m => ['mac ' + m.pid, row({ name: m.what, detail: `pid ${m.pid} · for ${m.elapsed}` })]);
   if (!rows.length) rows.push(['none', '<p class="empty">No tunnel or job on this Mac talks to the PC</p>']);
@@ -260,6 +266,7 @@ function withDownloads(r, s) {
 const SECTIONS = [
   { id: 'now', title: 'Running now', make: (s, l) => withDownloads(nowSection(s, l), s) },
   { id: 'next', title: 'Up next', make: (s, l) => nextSection(s, l) },
+  { id: 'ideas', title: 'Ideas to try', card: 'Ideas', make: () => ideasSection(state.ideas), always: true },
   { id: 'memory', title: 'What uses the memory', card: 'Memory', make: (s, l) => memorySection(s, l) },
   { id: 'disk', title: 'What fills the disks', card: 'Disks', make: s => diskSection(s) },
   { id: 'servers', title: 'Model servers', make: (s, l) => serversSection(s, l) },
@@ -426,6 +433,7 @@ async function refresh() {
     if (r.pc) { state.snap = r.pc; state.unreachable = null; measureDownloads(r.pc); }
     else state.unreachable = r.unreachable ?? { reason: 'no answer', pc: [] };
     state.mac = macProcesses(r.ps ?? '', r.marker ?? 'pcmonitor');
+    state.ideas = parseIdeas(r.ideas);
   } catch (e) {
     state.unreachable = { reason: String(e), pc: [] };
   }
