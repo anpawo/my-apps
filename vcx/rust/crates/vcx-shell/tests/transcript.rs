@@ -45,8 +45,14 @@ const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z
 const QUESTION_METHOD: &str = "item/tool/requestUserInput";
 /// Enough paragraphs for an answer several screens tall.
 const LONG_ANSWER_PARAGRAPHS: usize = 120;
-/// The M10 thread: 5,000 rows, four to a section, with no virtual list.
+/// The M10 thread: 5,000 rows, four to a section.
 const LONG_THREAD_SECTIONS: usize = 1250;
+/// The page draws only the sections near the view: a few screens of a long thread, never all of it.
+const DRAWN_ROWS_CAP: u64 = 100;
+/// A thread many screens tall, each section a question and a short answer.
+const FAR_THREAD_SECTIONS: usize = 200;
+/// How far up the reader scrolls from the end, in screens, to bring sections never drawn into view.
+const SCROLL_UP_SCREENS: f64 = 1.5;
 /// The key code of `f` on the ANSI layout.
 const F_KEY: u16 = 3;
 /// A hidden window draws no frames, so its motion never runs on its own: the test ends it.
@@ -745,7 +751,8 @@ const GAP_TO_END: &str = "(() => { const t = document.getElementById('transcript
 fn deliver_new_row(page: &Page) -> Result<Value, String> {
     let patch = json!({"type": "patch", "serial": 2, "rows": [full(json!({"rows": [user("R5", "third")]}))["rows"][0].clone()], "order": ["R1", "R2", "R3", "R4", "R5"]});
     page.webview.evaluate_script(&bridge::deliver(&patch)).map_err(|error| error.to_string())?;
-    page.until("the new row", "Boolean(document.querySelector('[data-row=R5]'))", |drawn| drawn == &json!(true))?;
+    // Its section is there even where the reader, scrolled far up, does not see it drawn.
+    page.until("the new row", "Boolean(document.querySelector('[data-section=R5]'))", |drawn| drawn == &json!(true))?;
     page.eval(GAP_TO_END)
 }
 
@@ -797,7 +804,7 @@ fn streams_into_a_thread_of_five_thousand_rows_touching_only_its_row(page: &Page
     let touched = page.eval(&format!("(() => {{ const watch = new MutationObserver(() => {{}}); watch.observe(document.getElementById('rows'), {{subtree: true, childList: true, attributes: true, characterData: true}}); vcx.receive({{type: 'patch', serial: 2, rows: [{{id: '{last}', kind: 'assistant', items: [{{id: '{last}a', type: 'agentMessage', html: '<p>streamed</p>', endedTurn: true}}]}}]}}); const own = document.querySelector('[data-row={last}]'); const outside = watch.takeRecords().filter(record => !own.contains(record.target)).map(record => record.target.className || record.target.nodeName); watch.disconnect(); return outside.slice(0, 5); }})()"))?;
     let drawn = page.eval(&format!("({{rows: document.querySelectorAll('#rows .row').length, text: document.querySelector('[data-row={last}] .prose').textContent}})"))?;
 
-    check(drawn == json!({"rows": LONG_THREAD_SECTIONS * 3, "text": "streamed"}), format!("the thread reads {drawn}, its notes out of the chat"))?;
+    check(drawn["rows"].as_u64().is_some_and(|rows| rows > 0 && rows < DRAWN_ROWS_CAP) && drawn["text"] == "streamed", format!("the thread reads {drawn}: only the sections near the view are drawn"))?;
     check(touched == json!([]), format!("a streamed patch also rewrote {touched}: each of the {} rows is laid out again", LONG_THREAD_SECTIONS * 3))
 }
 
@@ -814,9 +821,87 @@ fn keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again(page: &Pa
     check(kept == json!({"kept": true, "fading": 0, "rows": ["K1", "K2"]}), format!("after the second full the transcript reads {kept}: a reconnect fades it in again"))
 }
 
+/// A thread many screens tall: section 0 has a work block, `needle` is in the answer A3 and in the question U150.
+fn far_thread() -> Value {
+    let mut rows = Vec::new();
+    for section in 0..FAR_THREAD_SECTIONS {
+        let question = if section == 150 { "a question with a needle".to_owned() } else { format!("question {section}") };
+        rows.push(user(&format!("U{section}"), &question));
+        if section == 0 {
+            rows.push(json!({"id": "T0", "kind": "activity", "items": [{"id": "T0c", "type": "commandExecution", "command": "ls", "aggregatedOutput": "a", "exitCode": 0, "status": "completed"}]}));
+        }
+        let answer = if section == 3 { "The needle is here.\n\nA second paragraph.".to_owned() } else { format!("Answer {section}, first paragraph.\n\nAnswer {section}, second paragraph.") };
+        rows.push(assistant(&format!("A{section}"), &answer, true));
+    }
+    json!({"rows": rows})
+}
+
+const SCROLL_TO_TOP: &str = "(() => { const t = document.getElementById('transcript'); t.dispatchEvent(new WheelEvent('wheel', {deltaY: -1})); t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); return 0; })()";
+
+fn draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to(page: &Page) -> Result<(), String> {
+    page.show(far_thread())?;
+    let drawn = "(() => { const t = document.getElementById('transcript'); const top = id => { const row = document.querySelector(`[data-row=${id}]`); return row ? Math.round(row.getBoundingClientRect().top - t.getBoundingClientRect().top) : null; }; return {rows: document.querySelectorAll('#rows .row').length, first: top('U0'), last: top('A199'), latest: !document.getElementById('latest').hidden, gap: Math.round(t.scrollHeight - t.scrollTop - t.clientHeight)}; })()";
+    let at_end = page.eval(drawn)?;
+
+    // Scrolled up past what was drawn, the row in the middle of the view stays where it was as the sections above
+    // it are drawn at their real height.
+    let held = page.eval(&format!("(() => {{ const t = document.getElementById('transcript'); t.dispatchEvent(new WheelEvent('wheel', {{deltaY: -1}})); t.scrollTop -= t.clientHeight * {SCROLL_UP_SCREENS}; const view = t.getBoundingClientRect(); const row = document.elementFromPoint(view.left + view.width / 2, view.top + view.height / 2).closest('[data-row]'); const before = row.getBoundingClientRect().top; t.dispatchEvent(new Event('scroll')); return {{row: row.dataset.row, moved: Math.round(row.getBoundingClientRect().top - before), connected: row.isConnected}}; }})()"))?;
+
+    page.eval(SCROLL_TO_TOP)?;
+    let at_top = page.until("the first section", drawn, |state| state["first"].is_number())?;
+    page.click("[data-section=U0] .work > summary")?;
+    page.eval(FINISH_MOTION)?;
+    page.click("#latest")?;
+    let back = page.until("the end", drawn, |state| state["last"].is_number() && state["gap"].as_i64().is_some_and(|gap| gap < 2))?;
+    page.eval(SCROLL_TO_TOP)?;
+    let reopened = page.until("the first section again", "(() => { const block = document.querySelector('[data-section=U0] .work'); return block ? {open: block.open, actions: block.querySelectorAll('.action').length} : null; })()", |state| state.is_object())?;
+
+    check(at_end["first"].is_null() && at_end["last"].is_number() && at_end["rows"].as_u64().is_some_and(|rows| rows < DRAWN_ROWS_CAP), format!("at the end the page drew {at_end}"))?;
+    check(held["connected"] == true && held["moved"] == 0, format!("scrolling up moved the row in view: {held}"))?;
+    check(at_top["first"].as_i64().is_some_and(|top| (0..=60).contains(&top)) && at_top["last"].is_null() && at_top["latest"] == true, format!("at the top the page drew {at_top}"))?;
+    check(back["first"].is_null(), format!("Back to latest left the top drawn: {back}"))?;
+    check(reopened == json!({"open": true, "actions": 1}), format!("the work block opened before its section was let go reads {reopened}"))
+}
+
+fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> Result<(), String> {
+    page.show(far_thread())?;
+    let undrawn = page.eval("[...['A3', 'U150']].filter(id => document.querySelector(`[data-row=${id}]`))")?;
+    let landed = "(() => { const t = document.getElementById('transcript').getBoundingClientRect(), current = CSS.highlights.get('vcx-find-current'); const range = current && [...current][0]; if (!range) return null; const box = range.getBoundingClientRect(); return {row: range.startContainer.parentElement.closest('[data-row]').dataset.row, inside: box.top >= t.top && box.bottom <= t.bottom, count: document.getElementById('find-count').textContent}; })()";
+
+    page.find()?;
+    input::type_text(&page.webview, "NEEDLE")?;
+    let first = page.until("the first match in view", landed, |state| state["count"] == "1 of 2" && state["inside"] == true)?;
+    page.press(Key::Return, NONE)?;
+    let second = page.until("the second match in view", landed, |state| state["row"] == "U150" && state["inside"] == true)?;
+    page.press(Key::Escape, NONE)?;
+
+    check(undrawn == json!([]), format!("{undrawn} were drawn at the end of the thread"))?;
+    check(first == json!({"row": "A3", "inside": true, "count": "1 of 2"}), format!("the first match is {first}"))?;
+    check(second == json!({"row": "U150", "inside": true, "count": "2 of 2"}), format!("the second match is {second}"))
+}
+
+fn pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to(page: &Page) -> Result<(), String> {
+    let mut thread = far_thread();
+    thread["rows"][4] = assistant("A1", "Here:\n\n```chart pin\n<p>cards</p>\n```\n", true);
+    page.show(thread)?;
+    let loaded = page.until("the chart to pin", "({pinned: window.vcxCharts.pinned, drawn: Boolean(document.querySelector('[data-row=A1]'))})", |state| state["pinned"].is_string())?;
+    page.eval("(window.vcxCharts.toggle(window.vcxCharts.pinned), 0)")?;
+
+    page.eval(SCROLL_TO_TOP)?;
+    page.until("the chart's answer", "Boolean(document.querySelector('[data-row=A1] .chart'))", |drawn| drawn == &json!(true))?;
+    spin();
+    let scrolled = page.eval("window.vcxCharts.pinned")?;
+
+    check(loaded["drawn"] == false, format!("the chart's answer was drawn at the end of the thread: {loaded}"))?;
+    check(scrolled.is_null(), format!("scrolling to the chart he unpinned pinned {scrolled} again"))
+}
+
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 33] = [
+const TESTS: [(&str, Test); 36] = [
+    ("pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to", pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to),
+    ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
+    ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
     ("steps_with_the_find_arrows_and_closes_with_its_button", steps_with_the_find_arrows_and_closes_with_its_button),
     ("opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves", opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves),
