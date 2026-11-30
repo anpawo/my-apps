@@ -468,8 +468,13 @@ def rotation(procs, now):
         return None
     values = dict(re.findall(r"(\w+)=(\S*)", state))
     paths = sorted(t for t in glob.glob(f"{ROTATION}/tasks/*") if os.path.isdir(t))
-    tasks = [task_info(t) for t in paths]
+    by_name = {os.path.basename(t): task_info(t) for t in paths}
+    # rotation.sh writes its hour-by-hour schedule (speed-up tasks every other hour); task_i indexes it
+    schedule = [n for n in (read(f"{ROTATION}/schedule") or "").split() if n in by_name] or list(by_name)
     i = int(values.get("task_i") or 0)
+    i = i if i < len(schedule) else 0
+    ahead = schedule[i:] + schedule[:i]
+    tasks = [by_name[n] for n in dict.fromkeys(ahead)]
     log = tail(f"{ROTATION}/rotation.log", 1)
     try:
         uid = pwd.getpwnam(IDLE_USER).pw_uid
@@ -479,7 +484,7 @@ def rotation(procs, now):
     hours, waits, deadline = rotation_log(now)
     model = re.search(r"^MODEL=(\S+)", read(f"{ROTATION}/worker.sh") or "", re.M)
     stamp = values.get("stamp") or ""
-    current = tasks[i]["name"] if i < len(tasks) else None
+    current = schedule[i] if schedule else None
     sessions = len(glob.glob(f"{ROTATION}/tasks/{current}/results/{stamp}.prompt-*.txt")) if current and stamp else 0
     return {"task": current, "tasks": len(tasks), "list": tasks, "used": int(values.get("used") or 0),
             "hold": os.path.exists(f"{ROTATION}/HOLD"), "last": log["lines"][-1] if log and log["lines"] else None,

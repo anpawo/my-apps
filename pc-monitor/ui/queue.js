@@ -36,11 +36,11 @@ function passiveItems(s) {
   const r = s.rotation;
   if (!r?.list?.length) return [];
   return passiveOrder(r).map((t, i) => {
-    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.title, t.about) };
+    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about) };
     const st = passiveState(r, s.now);
     const mins = r.working && r.deadline;
     // the minutes left on the right say it all: no line under the name
-    return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working, theme: theme(t.title, t.about) };
+    return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working, theme: theme(t.name, t.title, t.about) };
   });
 }
 
