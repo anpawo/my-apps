@@ -42,7 +42,8 @@ for r in roots:
         subs[:] = [x for x in subs if not x.startswith(".") and d.count("/") - top < depth
                    and os.path.join(d, x) not in ("/nix", "/proc", "/sys", "/dev", "/run")
                    and os.lstat(os.path.join(d, x)).st_dev == dev]
-        models += [{"path": os.path.join(d, f), "size": os.path.getsize(os.path.join(d, f))} for f in files if f.endswith(".gguf")]
+        models += [{"path": os.path.join(d, f), "size": os.path.getsize(os.path.join(d, f))} for f in files
+                   if f.endswith(".gguf") and not os.path.islink(os.path.join(d, f))]
 with open(out + ".new", "w") as f:
     json.dump({"mounts": mounts, "models": models}, f)
 os.chmod(out + ".new", 0o644)
