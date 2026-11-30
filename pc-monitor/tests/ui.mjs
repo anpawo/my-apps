@@ -133,7 +133,7 @@ check(seen.now.join() === 'Job,Outside the queue,Outside the queue', `what runs 
 check(seen.next.join() === 'Queued' && /^Room for one more model of up to/.test(seen.lead ?? ''), `up next: the queued job fits, then the room left (${seen.next} / ${seen.lead})`);
 check(seen.stacks.join() === 'RAM,VRAM (RTX),System SSD (/),Model files', `memory and disk split bars (${seen.stacks})`);
 check(seen.folders.join() === '/srv/models,/nix/store,Everything else', `the SSD's biggest folders, small ones folded (${seen.folders})`);
-check(seen.files.join() === 'SSD · used by gemma :8090,SSD · no server or job uses it', `each model file says where it is and who uses it (${seen.files})`);
+check(seen.files.join() === 'SSD · loaded by gemma :8090,SSD · no server or job loads it', `each model file says where it is and who uses it (${seen.files})`);
 check(/2 system steps/.test(seen.more ?? ''), `system steps are counted, not listed (${seen.more})`);
 check(seen.gauges === 5 && !seen.overflow, `five gauges, nothing wider than the window (${seen.gauges})`);
 check(seen.ended.join() === 'Done,Failed', `finished jobs newest first, a failure in red (${seen.ended})`);

@@ -174,7 +174,7 @@ function diskSection(s) {
   if (files.length) {
     const fileRow = f => {
       const name = base(f.path), by = users.get(name), d = diskOf(f);
-      return `<li><span class="who">${esc(name)}</span><span class="what">${esc(d === '/' ? 'SSD' : d ?? '')} · ${esc(by ? `used by ${by.join(', ')}` : 'no server or job uses it')}</span><b>${gb(f.size)}</b></li>`;
+      return `<li><span class="who">${esc(name)}</span><span class="what">${esc(d === '/' ? 'SSD' : d ?? '')} · ${esc(by ? `loaded by ${by.join(', ')}` : 'no server or job loads it')}</span><b>${gb(f.size)}</b></li>`;
     };
     let list = '';
     for (const d of s.disks) {
