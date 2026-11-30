@@ -344,14 +344,16 @@ def marks(kind):
 def queued_in_order(out):
     """Jobs that wait their turn in QUEUE_DIR/order (/srv/queue/turn): each waits for the units above it, and its
     place, counted among the waiting ones, orders the side panel. A unit marked started has taken its turn; one
-    marked passive waits for the idle rotation instead (PC Monitor moved it to Passive)."""
+    marked passive waits for the idle rotation instead (PC Monitor moved it to Passive); one marked shareable
+    (turn --shareable) may run beside other shareable ones, any other is a monolith and runs alone."""
     order = [u for u in (read(os.path.join(QUEUE_DIR, "order")) or "").split() if u]
-    started, passive = marks("started"), marks("passive")
+    started, passive, shareable = marks("started"), marks("passive"), marks("shareable")
     live = {j["unit"] for j in out}
     order = [u for u in order if u in live and u not in passive]
     waiting = [u for u in order if u not in started]
     for j in out:
         j["passive"] = j["unit"] in passive and j["unit"] not in started
+        j["shareable"] = j["unit"] in shareable
         if j["unit"] in waiting:
             i = order.index(j["unit"])
             j["waits"] = sorted(set(j["waits"]) | set(order[:i]))

@@ -122,7 +122,7 @@ function jobDetail(s, list, job) {
   const c = list.find(x => x.id === job.unit), queued = c?.state === 'queued', free = queued ? roomFor(s, list, c) : null;
   const models = job.models.map(m => m.name), fit = queued && c.usesModel ? `needs ${gb(c.need)} at its peak, ${gb(free)} will be free` : '';
   const body = part('This job', facts([['Unit', esc(job.unit)], ['Script', esc(job.script ?? 'none, an inline command')], ['Now', num(job.passive ? 'moved to Passive: starts when the idle rotation reaches its place' : queued ? `queued, starts after ${job.waits.join(', ')}` : phaseText(job.phase, s) ?? 'starting')],
-    ['Holds', num(holds(c))], ['Peak', num(fit || (c?.usesModel ? `${gb(c.need)} (its largest model and drafter)` : 'no model, it fits anytime'))],
+    ['Tag', job.shareable ? 'shareable: runs beside other shareable jobs and the idle rotation' : 'monolith: runs alone'], ['Holds', num(holds(c))], ['Peak', num(fit || (c?.usesModel ? `${gb(c.need)} (its largest model and drafter)` : 'no model, it fits anytime'))],
     ['Stops', esc(job.stops.join(', '))], ['Processes', num(String(job.processes ?? ''))]]));
   const files = part('Models its script names', models.length ? `<ul class="files">${job.models.map(m => `<li><span class="who">${esc(m.name)}</span><b>${m.size ? gb(m.size) : '?'}</b></li>`).join('')}</ul>` : '<p class="empty">None.</p>');
   return card(queued ? (fitsNow(s, list, c) ? ['Queued', 'grey'] : ['Will not fit', 'red']) : ['Runs', 'green'], job.title ?? job.unit, since(job.since, s.now), job.about ?? (job.script ? '' : 'No description: started with an inline command and no --description.'),

@@ -27,7 +27,7 @@ const pc = {
   jobs: [
     { unit: 'heretic', description: '[systemd-run] /srv/bench/heretic.sh', script: '/srv/bench/heretic.sh', since: now - 6600, pid: 10, rss: 27e6, gpu: 0,
       waits: [], stops: ['llama-cpp', 'llama-gemma4'], models: [{ name: 'gemma-assistant.Q8_0.gguf', size: G / 2 }, { name: 'heretic.gguf', size: 16 * G, partial: true }],
-      ports: [8091], phase: { kind: 'download', what: 'heretic.gguf.part' }, log: { path: '/srv/bench/heretic.log', lines: ['00:12 downloading heretic.gguf'], mtime: now - 60 }, processes: 2 },
+      ports: [8091], phase: { kind: 'download', what: 'heretic.gguf.part' }, log: { path: '/srv/bench/heretic.log', lines: ['00:12 downloading heretic.gguf'], mtime: now - 60 }, processes: 2, shareable: true },
     { unit: 'np2', description: '[systemd-run] /srv/bench/np2.sh', script: '/srv/bench/np2.sh', since: now - 3000, pid: 11, rss: 8e6, gpu: 0,
       waits: ['heretic'], stops: ['llama-cpp', 'llama-gemma4'], models: [{ name: 'Qwen.gguf', size: 22 * G }, { name: 'gemma.gguf', size: 16 * G }, { name: 'gemma-assistant.Q8_0.gguf', size: G / 2 }],
       ports: [8091], phase: null, log: null, processes: 2 }],
@@ -211,6 +211,15 @@ check(task.head === 'Net money' && task.pill === 'Runs' && task.model === 'qwen3
 check(task.facts.join() === 'Runs as,This hour,Sessions,Review,Holds' && /^28\.9 tok\/s decode/.test(task.speed ?? '') && task.plainName,
   `its figures: the hour, sessions, review, what it holds, and the server's last speed (${task.facts} / ${task.speed})`);
 await page.screenshot({ path: join(out, 'task.png') });
+
+// A job's page says its queue tag: shareable when turn --shareable marked it, monolith otherwise.
+const tagOf = async key => {
+  await page.click(`#queue [data-key="${key}"]`);
+  await page.waitForTimeout(300);
+  return page.evaluate(() => [...document.querySelectorAll('#page .facts dt')].find(d => d.textContent === 'Tag')?.nextElementSibling?.textContent);
+};
+const tags = [await tagOf('job heretic'), await tagOf('job np2')];
+check(/^shareable/.test(tags[0] ?? '') && /^monolith/.test(tags[1] ?? ''), `shows a shareable job and a monolith with their tags (${tags})`);
 
 // The tabs: each its own page, by click or ⌘ and its number.
 await page.click('#tabs .tab[data-key="memory"]');
