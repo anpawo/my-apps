@@ -10,9 +10,9 @@
       {
         "label": "main",
         "title": "PC Monitor",
-        "width": 1080,
+        "width": 1240,
         "height": 780,
-        "minWidth": 760,
+        "minWidth": 1000,
         "minHeight": 520,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,

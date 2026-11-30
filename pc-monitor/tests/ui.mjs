@@ -141,7 +141,7 @@ await page.click('#passive .row[data-key="task 02-net"]');
 await page.waitForTimeout(400);
 const task = await page.evaluate(() => ({
   head: document.querySelector('#page .detail h3')?.textContent, pill: document.querySelector('#page .detail .pill')?.textContent,
-  facts: [...document.querySelectorAll('#page .detail > .facts dt')].map(d => d.textContent),
+  facts: [...document.querySelectorAll('#page .detail > .part:nth-child(2) .facts dt')].map(d => d.textContent),
   model: document.querySelector('#page .model .top b')?.textContent,
   why: document.querySelectorAll('#page .why-list li').length,
   speed: [...document.querySelectorAll('#page .model dd')].map(d => d.textContent).find(t => /tok\/s/.test(t)),

@@ -9,7 +9,7 @@
   --gray-0: #1c1c1e; --gray-50: #323234; --gray-100: #3a3a3c; --gray-450: #48484a; --float-bg: #28282a; --float-line: rgb(255 255 255 / .14);
   --float-shadow: 0 1px 2px rgb(0 0 0 / .4), 0 6px 18px -4px rgb(0 0 0 / .55);
   --green: #34d399; --orange: #fbbf24; --red: #f87171; --blue: #60a5fa;
-  --radius: 10px; --side-open: 288px; --float: 8px;
+  --radius: 10px; --side-open: 416px; --float: 8px;
   --ease: cubic-bezier(.2, .8, .2, 1); --dur: 260ms;
   font: 13px/1.4 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--text);
@@ -26,11 +26,19 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: v
 h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 
 /* The side panel: the name beside the window's buttons, the sections as rows, the keys. */
+/* --side-open fits the longest passive task title whole as the running row, with its dot and minutes (measured on the 30/11 list). */
 .side { position: relative; z-index: 40; flex: none; width: calc(var(--side-open) + var(--float)); }
 .side-panel { position: absolute; inset: var(--float) 0 var(--float) var(--float); display: flex; flex-direction: column; gap: 10px; padding: 0 10px 14px; overflow: hidden;
   background: var(--float-bg); border: 1px solid var(--float-line); border-radius: 12px; box-shadow: var(--float-shadow); }
 /* The window buttons (trafficLightPosition) end about 72px from the panel's edge: the name follows them a button's width later. */
-.side-head { display: flex; align-items: center; height: 32px; flex: none; margin: 0 -10px; padding: 0 12px 0 88px; }
+/* The traffic lights (tauri.conf.json trafficLightPosition x 22, three 14 px buttons 20 px apart) end 67 px into the
+   head; the name and the gear share the rest with even gaps before, between and after them. */
+.side-head { --lights-end: 67px; position: relative; display: flex; align-items: center; justify-content: space-evenly; height: 32px; flex: none; margin: 0 -10px; padding: 0 0 0 var(--lights-end); }
+.gear { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: 7px; color: var(--muted); }
+.gear:hover, .gear[aria-expanded=true] { color: var(--text); background: var(--gray-100); }
+.gear-at { position: relative; }
+.settings { position: absolute; top: 32px; right: -6px; z-index: 20; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--float-line);
+  border-radius: 10px; background: var(--float-bg); box-shadow: 0 12px 30px rgb(0 0 0 / .45); }
 .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 14px; letter-spacing: -.01em; }
 .brand .ico { width: 17px; height: 17px; color: var(--accent); }
 /* One block per queue, each my-daily-trading's side panel row: a hairline, 12px corners, lifted off the panel by a
@@ -44,12 +52,12 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 .alerts { display: flex; flex-direction: column; gap: 6px; }
 .alert { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-radius: 9px; background: #3a1414; color: var(--red); font-size: 12.5px; font-weight: 500; }
 .alert.orange { background: #3a2a10; color: #ffc46b; }
-.keys { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; margin: auto 0 0; padding: 12px 10px 0; border-top: 1px solid var(--float-line); color: var(--muted); font-size: 12px; }
+.keys { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .keys dt { display: flex; align-items: center; gap: 3px; }
 
 /* One Text's rows: the chosen one a light gray, a thin line between the others. */
 .nav { position: relative; display: flex; flex-direction: column; }
-.nav .row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; column-gap: 12px; padding: 8px 10px; border-radius: var(--radius);
+.nav .row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; column-gap: 12px; padding: 10px 10px; border-radius: var(--radius);
   text-align: left; transition: background var(--dur) var(--ease); }
 .nav .row:hover:not(.on) { background: rgb(255 255 255 / .05); }
 .nav .row.on { background: var(--gray-450); }
@@ -147,7 +155,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .stack .who.muted { color: var(--muted); }
 
 /* Queue rows: running ones carry a live dot, the passive tasks after the current one are one line each. */
-.nav .row.compact { padding: 5px 10px; }
+.nav .row.compact { padding: 7px 10px; }
 .nav .row.compact .name { font-weight: 500; color: var(--muted); }
 .nav .row.compact .fig { grid-row: 1; font-size: 12px; font-weight: 500; }
 .nav .row.compact.on .name { color: var(--text); }
@@ -166,6 +174,11 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 #page > .panel:only-child, #page > .panel + .panel { margin-top: 0; }
 
 /* A queue item's page: its figures as label and value, then its model and why. */
+/* An item's page: its head block across, then its parts as blocks side by side, each a black block with a light edge
+   and a deep shadow like the gauges. */
+.detail { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; gap: 12px; }
+.detail > .part { padding: 12px 14px 4px; border-color: var(--float-line); background: #0b0b0c; box-shadow: 0 18px 40px -12px rgb(0 0 0 / .9), 0 2px 6px rgb(0 0 0 / .6); }
+.detail > .wide { grid-column: 1 / -1; }
 .detail .head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .detail .head h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .detail .about { padding: 2px 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.5; -webkit-user-select: text; user-select: text; }
@@ -178,10 +191,9 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .detail h4 span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub-head { padding-top: 10px; }
 .rows > .sub-head + * { border-top: 0; }
-.model { padding: 12px 0 8px; border-top: 1px solid rgb(255 255 255 / .08); }
 .model .top { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
 .model .top b { font-weight: 600; }
-.model .detail { margin-left: auto; color: var(--muted); font-size: 12px; }
+.model .where { margin-left: auto; color: var(--muted); font-size: 12px; }
 .why-list { list-style: none; display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; font-size: 12.5px; color: var(--muted); }
 .why-list li { position: relative; padding-left: 14px; }
 .why-list li::before { content: ''; position: absolute; left: 2px; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }

@@ -11,7 +11,7 @@ const ui = join(dirname(fileURLToPath(import.meta.url)), '../ui');
 const SETTLE_MS = 1500;
 
 const browser = await webkit.launch();
-const page = await browser.newPage({ viewport: { width: 1080, height: 780 }, deviceScaleFactor: 2 });
+const page = await browser.newPage({ viewport: { width: Number(process.env.W ?? 1080), height: Number(process.env.H ?? 780) }, deviceScaleFactor: 2 });
 await page.addInitScript(r => { window.__TAURI__ = { core: { invoke: async () => structuredClone(r) } }; }, reading);
 await page.route('http://pcmon.test/**', r => {
   const file = new URL(r.request().url()).pathname.slice(1) || 'index.html';
