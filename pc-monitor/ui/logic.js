@@ -206,14 +206,14 @@ function passiveOrder(r) {
 }
 
 // The rotation waits this long with nothing else on the PC before it starts (IDLE_AFTER_S in rotation.sh).
-const PASSIVE_IDLE_MIN = 10;
+const PASSIVE_IDLE_S = 30;
 
 // What the rotation's current task is doing: the pill's word and tone, and a line.
 function passiveState(r, now) {
   if (r.hold) return { word: 'Held', tone: 'orange', text: 'held by hand (HOLD file)' };
   if (r.working) return { word: 'Runs', tone: 'green', text: r.deadline ? `${duration(r.deadline - now)} left of its hour` : 'runs' };
   if (r.waits) return { word: 'Paused', tone: 'grey', text: `paused for ${r.waits}` };
-  return { word: 'Waiting', tone: 'grey', text: `starts once the PC has been free ${PASSIVE_IDLE_MIN} min` };
+  return { word: 'Waiting', tone: 'grey', text: `starts once the PC has been free ${PASSIVE_IDLE_S} s` };
 }
 
 // The models a passive task works with: its own script's, or the one worker.sh drives Claude Code with.
