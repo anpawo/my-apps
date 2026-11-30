@@ -22,6 +22,8 @@ already there. No file, contact or web result, no settings.
 "Show Finder search window", gone with the Spotlight agent. ⌥⌘F always opens a new Firefox window, starting Firefox if needed, and
 ⌥⌘T always opens a new Ghostty window: Raycast's app hotkeys, until it was uninstalled.
 ⌥⌘J always opens a new VCX window through the `vcx` command, so it starts the app that command starts.
+⌥⌘P brings up PC Monitor and ⌥⌘I brings up Trading, starting them if needed (since 2026-11-30; ⌥⌘I no longer reaches
+Firefox's developer tools).
 
 ⌘Space works only while Spotlight's own shortcut is off (System Settings → Keyboard → Keyboard Shortcuts →
 Spotlight). The chords are in `Sources/opener/main.swift`.
