@@ -7,23 +7,25 @@ function queueItems(s, list) {
   for (const job of s.jobs) {
     const c = byId.get(job.unit);
     if (c?.state === 'queued') continue;
-    out.push({ key: 'job ' + job.unit, name: job.unit, sub: phaseText(job.phase, s) ?? 'starting', fig: duration(s.now - (job.since ?? s.now)), tone: 'green', live: true });
+    out.push({ key: 'job ' + job.unit, name: job.unit, sub: phaseText(job.phase, s) ?? 'starting', fig: duration(s.now - (job.since ?? s.now)), tone: 'green', live: true, theme: jobTheme(job) });
   }
-  for (const l of s.loose) out.push({ key: 'loose ' + l.pid, name: looseName(l), sub: 'outside the queue', fig: duration(s.now - l.since), tone: 'orange', live: true });
-  for (const c of s.ssh) out.push({ key: 'ssh ' + c.pid, name: commandName(c.args), sub: 'over ssh', fig: duration(s.now - c.since), tone: 'blue', live: true });
+  for (const l of s.loose) out.push({ key: 'loose ' + l.pid, name: looseName(l), sub: 'outside the queue', fig: duration(s.now - l.since), tone: 'orange', live: true, theme: theme(l.args) });
+  for (const c of s.ssh) out.push({ key: 'ssh ' + c.pid, name: commandName(c.args), sub: 'over ssh', fig: duration(s.now - c.since), tone: 'blue', live: true, theme: theme(c.args) });
   for (const svc of s.services) {
     const users = s.clients.filter(x => svc.ports.includes(x.port)).map(x => x.peer);
-    if (users.length && byId.get(svc.unit)?.state === 'loaded') out.push({ key: 'svc ' + svc.unit, name: svc.alias ?? svc.unit, sub: `answering ${users.join(', ')}`, fig: '', tone: 'blue', live: true });
+    if (users.length && byId.get(svc.unit)?.state === 'loaded') out.push({ key: 'svc ' + svc.unit, name: svc.alias ?? svc.unit, sub: `answering ${users.join(', ')}`, fig: '', tone: 'blue', live: true, theme: theme('model') });
   }
   for (const d of s.downloads.filter(x => !hiddenDownload(s, x))) {
-    out.push({ key: 'dl ' + d.name, name: d.name, sub: d.active === false ? 'download stopped' : 'downloading', fig: d.total ? `${Math.round(d.done / d.total * 100)}%` : '', tone: d.active === false ? 'orange' : 'blue', live: d.active !== false });
+    out.push({ key: 'dl ' + d.name, name: d.name, sub: d.active === false ? 'download stopped' : 'downloading', fig: d.total ? `${Math.round(d.done / d.total * 100)}%` : '', tone: d.active === false ? 'orange' : 'blue', live: d.active !== false, theme: theme(d.name) });
   }
   list.filter(c => c.state === 'queued').forEach((c, i) => {
-    const free = roomFor(s, list, c);
-    out.push({ key: 'job ' + c.id, name: c.id, sub: free >= c.need ? `after ${c.waits.join(', ')}` : `after ${c.waits.join(', ')}, will not fit`, fig: `#${i + 1}`, tone: free >= c.need ? 'grey' : 'red' });
+    const free = roomFor(s, list, c), job = s.jobs.find(j => j.unit === c.id);
+    out.push({ key: 'job ' + c.id, name: c.id, sub: free >= c.need ? `after ${c.waits.join(', ')}` : `after ${c.waits.join(', ')}, will not fit`, fig: `#${i + 1}`, tone: free >= c.need ? 'grey' : 'red', theme: job ? jobTheme(job) : theme(c.id) });
   });
   return out;
 }
+
+const jobTheme = job => theme(job.unit, job.script, job.description, ...job.models.map(m => m.name));
 
 // A download a job or loose process already shows as its step.
 function hiddenDownload(s, d) {
@@ -34,20 +36,20 @@ function passiveItems(s) {
   const r = s.rotation;
   if (!r?.list?.length) return [];
   return passiveOrder(r).map((t, i) => {
-    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true };
+    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.title, t.about) };
     const st = passiveState(r, s.now);
     const mins = r.working && r.deadline;
     // the minutes left on the right say it all: no line under the name
-    return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working };
+    return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working, theme: theme(t.title, t.about) };
   });
 }
 
 function ideaItems(ideas) {
-  return ideas.map((x, i) => ({ key: `idea ${i}`, name: x.title, sub: x.why || 'no reason written', fig: x.date, tone: 'grey' }));
+  return ideas.map((x, i) => ({ key: `idea ${i}`, name: x.title, sub: x.why || 'no reason written', fig: x.date, tone: 'grey', theme: theme(x.title, x.why) }));
 }
 
 function navRow(x, on) {
-  return `<button class="row${x.compact ? ' compact' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}"><span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
+  return `<button class="row${x.compact ? ' compact' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}">${x.theme ? `<span class="theme">${pill(x.theme.word, x.theme.fill)}</span>` : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
     ${x.compact || !x.sub ? '' : `<span class="sub">${esc(x.sub)}</span>`}${x.ord ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`}</button>`;
 }
 

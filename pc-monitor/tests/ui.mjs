@@ -131,6 +131,11 @@ const gear = await page.evaluate(() => {
   const p = document.querySelector('.side-panel').getBoundingClientRect(), g = document.querySelector('#gear .ico').getBoundingClientRect();
   return { top: g.top - p.top, right: p.right - g.right };
 });
+const themes = await page.evaluate(() => [
+  ['Robustness critic', 'Challenge every rule result in work/fischer-copy/findings.md'], ['Crypto strategies: local evolve, forward tests', 'Backtest BTC rules'],
+  ["Evolve his apps' hot functions", ''], ['Better local models for this PC', ''], ['gemma4-sweep', '/srv/bench/gemma4-sweep.sh'], ['nixos-rebuild', ''],
+].map(t => theme(...t).word).join() + '|' + [...document.querySelectorAll('#passive .row .theme')].length);
+check(themes === 'Trading,Crypto,Apps,Models,Models,Other|3', `each item's pill names its kind of work, crypto before trading, and every passive row has one (${themes})`);
 const ring = await page.evaluate(() => {
   const n = document.querySelector('#passive .row .name').getBoundingClientRect(), d = document.querySelector('#passive .row .dot').getBoundingClientRect();
   return Math.min(d.left - n.left, d.top - n.top, n.bottom - d.bottom);

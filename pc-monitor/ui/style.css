@@ -9,7 +9,7 @@
   --gray-0: #1c1c1e; --gray-50: #323234; --gray-100: #3a3a3c; --gray-450: #48484a; --float-bg: #28282a; --float-line: rgb(255 255 255 / .14);
   --float-shadow: 0 1px 2px rgb(0 0 0 / .4), 0 6px 18px -4px rgb(0 0 0 / .55);
   --green: #34d399; --orange: #fbbf24; --red: #f87171; --blue: #60a5fa;
-  --radius: 10px; --side-open: 424px; --float: 8px;
+  --radius: 10px; --side-open: 512px; --float: 8px; --theme-w: 64px;
   --ease: cubic-bezier(.2, .8, .2, 1); --dur: 260ms;
   font: 13px/1.4 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--text);
@@ -26,7 +26,8 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: v
 h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 
 /* The side panel: the name beside the window's buttons, the sections as rows, the keys. */
-/* --side-open fits the longest passive task title whole as the running row, with its dot and minutes (measured on the 30/11 list). */
+/* --side-open fits the longest passive task title whole as the running row, with its theme pill, dot and minutes
+   (measured on the 30/11 list of 12 tasks, each drawn as the running one). */
 .side { position: relative; z-index: 40; flex: none; width: calc(var(--side-open) + var(--float)); }
 .side-panel { position: absolute; inset: var(--float) 0 var(--float) var(--float); display: flex; flex-direction: column; gap: 10px; padding: 0 10px 14px; overflow: hidden;
   background: var(--float-bg); border: 1px solid var(--float-line); border-radius: 12px; box-shadow: var(--float-shadow); }
@@ -59,13 +60,15 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 /* Each item its own block inside its queue's block, under the queue's title: a hairline on a faint fill, the chosen
    one a light gray. */
 .nav { position: relative; display: flex; flex-direction: column; gap: 6px; }
-.nav .row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; column-gap: 12px; padding: 12px 12px; border-radius: var(--radius);
+.nav .row { position: relative; display: grid; grid-template-columns: var(--theme-w) minmax(0, 1fr) auto; row-gap: 2px; column-gap: 12px; padding: 12px 12px; border-radius: var(--radius);
   border: 1px solid rgb(255 255 255 / .08); background: rgb(255 255 255 / .03); text-align: left; transition: background var(--dur) var(--ease); }
 .nav .row:hover:not(.on) { background: rgb(255 255 255 / .07); }
 .nav .row.on { background: var(--gray-450); }
-.nav .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav .sub { grid-column: 1; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav .fig { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nav .theme { grid-row: 1 / span 2; grid-column: 1; align-self: center; display: flex; }
+.nav .theme .pill { flex: 1; text-align: center; padding: 0; }
+.nav .name { grid-column: 2; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .sub { grid-column: 2; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .fig { grid-row: 1 / span 2; grid-column: 3; align-self: center; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .green { color: var(--green); } .orange { color: var(--orange); } .red { color: var(--red); } .blue { color: var(--blue); } .grey { color: var(--faint); }
 
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: var(--float) 12px 0; }
@@ -157,8 +160,9 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 /* Queue rows: running ones carry a live dot, the passive tasks after the current one are one line each. */
 .nav .row.compact { padding: 10px 12px; }
 .nav .row.compact .name { font-weight: 500; color: #e5e5ea; }
-.nav .row.compact .fig { grid-row: 1; font-size: 12px; font-weight: 500; }
-.nav .row:not(:has(.sub)) .fig { grid-row: 1; }
+.nav .row.compact :is(.fig, .theme) { grid-row: 1; }
+.nav .row.compact .fig { font-size: 12px; font-weight: 500; }
+.nav .row:not(:has(.sub)) :is(.fig, .theme) { grid-row: 1; }
 .nav .row.compact.on .name { color: var(--text); }
 .nav .name .ord { margin-right: 10px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 .nav .name .dot { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: currentColor; vertical-align: middle; }
