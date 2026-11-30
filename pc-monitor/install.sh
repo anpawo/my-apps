@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ./build.sh
 DEST="$HOME/Applications/PC Monitor.app"
+WINDOW_UP_S=1  # time the new process takes to show its window and take the focus
 running=false
 for name in pc-monitor PCMonitor; do
   if pgrep -xq "$name"; then
@@ -16,5 +17,12 @@ done
 rm -rf "$DEST"; mkdir -p "$HOME/Applications"; cp -R "dist/PC Monitor.app" "$DEST"
 xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST"
-if $running; then open -g "$DEST"; fi
+if $running; then
+  # The app brings itself forward when it starts: the app that was in front gets the focus back.
+  front=$(lsappinfo info -only bundleid "$(lsappinfo front)" | sed -n 's/.*="\(.*\)"/\1/p')
+  open -g "$DEST"
+  until pgrep -xq pc-monitor; do sleep 0.2; done
+  sleep "$WINDOW_UP_S"
+  [ -n "$front" ] && osascript -e "tell application id \"$front\" to activate" >/dev/null || true
+fi
 echo "==> $DEST"

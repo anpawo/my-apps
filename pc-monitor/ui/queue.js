@@ -36,7 +36,9 @@ function passiveItems(s) {
   return passiveOrder(r).map((t, i) => {
     if (i) return { key: 'task ' + t.name, name: t.title, sub: '', fig: t.name.slice(0, 2), tone: 'grey', compact: true };
     const st = passiveState(r, s.now);
-    return { key: 'task ' + t.name, name: t.title, sub: st.text, fig: r.working && r.deadline ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working };
+    const mins = r.working && r.deadline;
+    // the minutes left stand on the right; the line under the name does not say them again
+    return { key: 'task ' + t.name, name: t.title, sub: mins ? 'left of its hour' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working };
   });
 }
 
