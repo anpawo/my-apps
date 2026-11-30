@@ -363,23 +363,35 @@ check(kept2.join(' / ') === drawn2.join(' / ') && moves2 === '[["move_to_passive
   `the PC gets it once, the next reading keeps it, and a job waiting for the rotation counts as queued, not running (${kept2.join(' / ')} / ${moves2} / ${waits})`);
 await page.screenshot({ path: join(out, 'queue-move.png'), clip: { x: 0, y: 0, width: 540, height: 780 } });
 
-// A row's delete button: hidden until the row is hovered, armed by a first click, deleting on the second.
-await page.hover('#queue .rank .item[data-unit="q-one"]');
-await page.waitForTimeout(200);
-const shownDel = await page.evaluate(() => getComputedStyle(document.querySelector('#queue .rank .item[data-unit="q-one"]').parentElement.querySelector('.del')).opacity);
-await page.click('#queue .del[data-unit="q-one"]');
-const armed = await page.evaluate(() => [document.querySelector('#queue .del[data-unit="q-one"]')?.textContent, window.__moves.length]);
-check(shownDel === '1' && armed[0] === 'Delete' && armed[1] === 2, `hovered, the row shows its delete button; a first click only arms it (${shownDel} / ${armed})`);
-await page.click('#queue .del[data-unit="q-one"]');
+// Each row's text sits on the row's vertical middle.
+const offCentre = await page.evaluate(() => [...document.querySelectorAll(".nav .row:not(:has(.sub))")].filter(row => row.offsetParent).map(row => {
+  const r = row.getBoundingClientRect(), t = row.querySelector('.name').getBoundingClientRect();
+  return Math.abs((t.top + t.bottom) / 2 - (r.top + r.bottom) / 2);
+}));
+check(offCentre.length && Math.max(...offCentre) <= 0.5, `each row's name is centred on the row (off by ${offCentre.map(x => x.toFixed(1))} px)`);
+
+// A right click on a row asks before it deletes it: Keep sends nothing, Delete sends it once.
+const ask = () => page.evaluate(() => [document.querySelector('#ask').hidden, document.querySelector('#ask p').textContent, window.__moves.length]);
+await page.click('#queue .rank .item[data-unit="q-one"]', { button: 'right' });
+const asked = await ask();
+check(!asked[0] && /^Cancel the waiting job /.test(asked[1]) && asked[2] === 2, `a right click on a waiting job asks first and sends nothing (${asked})`);
+await page.click('#ask .keep');
+await page.waitForTimeout(300);
+const kept3 = [await ask(), await places('queue')];
+check(kept3[0][0] && kept3[0][2] === 2 && kept3[1] === '1:q-three,2:idle-task-03-noise,3:q-one', `Keep closes it and the row stays (${kept3.flat()})`);
+await page.click('#queue .rank .item[data-unit="q-one"]', { button: 'right' });
+await page.click('#ask .drop');
 const gone = await places('queue');
-check(gone === '1:q-three,2:idle-task-03-noise', `the second click takes the waiting job out at once (${gone})`);
-await page.hover('#passive .rank .item[data-unit="01-features"]');
-await page.click('#passive .del[data-unit="01-features"]');
-await page.click('#passive .del[data-unit="01-features"]');
+check(gone === '1:q-three,2:idle-task-03-noise', `Delete takes the waiting job out at once (${gone})`);
+await page.click('#passive .rank .item[data-unit="01-features"]', { button: 'right' });
+const asked2 = await ask();
+await page.waitForTimeout(200);
+await page.screenshot({ path: join(out, 'queue-delete.png'), clip: { x: 0, y: 0, width: 540, height: 780 } });
+await page.click('#ask .drop');
 await page.waitForTimeout(700);
 const removed = [await places('queue'), await places('passive'), await page.evaluate(() => JSON.stringify(window.__moves.slice(2)))];
-check(removed[0] === '1:q-three,2:idle-task-03-noise' && removed[1] === '1:job:q-two' && removed[2] === '[["remove_row",{"name":"job:q-one"}],["remove_row",{"name":"01-features"}]]',
-  `a passive task leaves the rotation the same way, each delete sent once and kept on the next reading (${removed.join(' / ')})`);
+check(/out of the rotation\? Its folder stays\.$/.test(asked2[1]) && removed[0] === '1:q-three,2:idle-task-03-noise' && removed[1] === '1:job:q-two' && removed[2] === '[["remove_row",{"name":"job:q-one"}],["remove_row",{"name":"01-features"}]]',
+  `a passive task leaves the rotation the same way, each delete sent once and kept on the next reading (${asked2[1]} / ${removed.join(' / ')})`);
 
 // The PC not answering: the status says so, the reason shows, the Mac section stays.
 await page.evaluate(() => { window.__reply = { host: 'mr-pc', pc: null, unreachable: { reason: 'ssh: connect to host mr-pc port 22: Operation timed out', pc: ['tailnet: mr-pc offline, last seen 12 min ago'] }, ps: '', marker: 'pcmonitor' }; });

@@ -43,14 +43,10 @@ const GRIP = '<svg class="grip" viewBox="0 0 24 24" aria-hidden="true"><circle c
 
 // The jobs waiting their turn as the template's priority list (rank-drag): each place's number in a block of its
 // own, the job in a block with a grip on its left; a drag reorders them on the PC or moves them to the other list,
-// and the button over a row's right end, clicked twice, takes it out.
+// and a right click asks before it takes one out.
 // `lead`, the passive task at work or paused, stands first as place 0 and does not move.
 function rankGroup(items, on, lead) {
-  const del = x => {
-    const armed = state.armed?.name === x.remove && Date.now() - state.armed.at < DELETE_ARM_MS, what = x.remove.startsWith('job:') ? 'Cancel this waiting job' : 'Take this task out of the rotation (its folder stays)';
-    return `<button class="del${armed ? ' armed' : ''}" type="button" title="${esc(what)}" aria-label="${esc(what)}" data-remove="${esc(x.remove)}" data-unit="${esc(x.unit)}">${armed ? 'Delete' : '×'}</button>`;
-  };
-  const place = (x, n) => `<div class="place"><span class="num">${n}</span>${navRow(x, x.key === on)}${x.remove ? del(x) : ''}</div>`;
+  const place = (x, n) => `<div class="place"><span class="num">${n}</span>${navRow(x, x.key === on)}</div>`;
   return `<div class="rank">${lead ? place(lead, 0) : ''}${items.map((x, i) => place(x, i + 1)).join('')}</div>`;
 }
 
@@ -84,7 +80,7 @@ function ideaItems(ideas) {
 
 function navRow(x, on) {
   const fig = x.ord || (x.drag && !x.fig) ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`;
-  return `<button class="row${x.compact ? ' compact' : ''}${x.drag ? ' item' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}" data-key="${esc(x.key)}"${x.drag ? ` data-unit="${esc(x.unit)}"` : ''}>${x.drag ? GRIP : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
+  return `<button class="row${x.compact ? ' compact' : ''}${x.drag ? ' item' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}" data-key="${esc(x.key)}"${x.drag ? ` data-unit="${esc(x.unit)}"` : ''}${x.remove ? ` data-remove="${esc(x.remove)}"` : ''}>${x.drag ? GRIP : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
     ${fig}${x.theme ? `<span class="theme">${pill(x.theme.word, x.theme.fill)}</span>` : ''}</button>`;
 }
 
