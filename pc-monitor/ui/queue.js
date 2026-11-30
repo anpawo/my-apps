@@ -7,7 +7,7 @@ function queueItems(s, list) {
   for (const job of s.jobs) {
     const c = byId.get(job.unit);
     if (c?.state === 'queued') continue;
-    out.push({ key: 'job ' + job.unit, name: job.unit, sub: phaseText(job.phase, s) ?? 'starting', fig: duration(s.now - (job.since ?? s.now)), tone: 'green', live: true, theme: jobTheme(job) });
+    out.push({ key: 'job ' + job.unit, name: job.title ?? job.unit, sub: phaseText(job.phase, s) ?? 'starting', fig: duration(s.now - (job.since ?? s.now)), tone: 'green', live: true, theme: jobTheme(job) });
   }
   for (const l of s.loose) out.push({ key: 'loose ' + l.pid, name: looseName(l), sub: 'outside the queue', fig: duration(s.now - l.since), tone: 'orange', live: true, theme: theme(l.args) });
   for (const c of s.ssh) out.push({ key: 'ssh ' + c.pid, name: commandName(c.args), sub: 'over ssh', fig: duration(s.now - c.since), tone: 'blue', live: true, theme: theme(c.args) });
@@ -19,14 +19,16 @@ function queueItems(s, list) {
     out.push({ key: 'dl ' + d.name, name: d.name, sub: d.active === false ? 'download stopped' : 'downloading', fig: d.total ? `${Math.round(d.done / d.total * 100)}%` : '', tone: d.active === false ? 'orange' : 'blue', live: d.active !== false, theme: theme(d.name) });
   }
   queuedInOrder(s, list).forEach((c, i, all) => {
-    const free = roomFor(s, list, c), job = s.jobs.find(j => j.unit === c.id), above = all[i - 1];
-    // the first waiting one waits for what the first place waited for, even just dragged there
-    const after = !job?.place ? c.waits.join(', ') : above && s.jobs.some(j => j.unit === above.id && j.place) ? above.id : s.jobs.find(j => j.place === 1)?.after;
-    out.push({ key: 'job ' + c.id, name: c.id, sub: (after ? `after ${after}` : 'starts at its next look') + (free >= c.need ? '' : ', will not fit'), fig: `#${i + 1}`, tone: free >= c.need ? 'grey' : 'red',
-      theme: job ? jobTheme(job) : theme(c.id), drag: !!job?.place, unit: c.id });
+    const fits = fitsNow(s, list, c), job = s.jobs.find(j => j.unit === c.id), tone = fits ? 'grey' : 'red', th = job ? jobTheme(job) : theme(c.id), name = job?.title ?? c.id;
+    // one waiting its turn is a line of the priority list, its place said by its number
+    if (job?.place) out.push({ key: 'job ' + c.id, name, sub: '', fig: fits ? '' : 'will not fit', tone, compact: true, theme: th, drag: true, unit: c.id });
+    else out.push({ key: 'job ' + c.id, name, sub: `after ${c.waits.join(', ')}${fits ? '' : ', will not fit'}`, fig: `#${i + 1}`, tone, theme: th });
   });
   return out;
 }
+
+// A queued job fits when the RAM free at its turn holds its peak; one that loads no model always fits.
+const fitsNow = (s, list, c) => !c.usesModel || roomFor(s, list, c) >= c.need;
 
 // The queued jobs: those waiting their turn in /srv/queue/order first, in its order (or the one just dragged while
 // the PC has not been read since), then those chained by hand to another job.
@@ -41,11 +43,13 @@ const GRIP = '<svg class="grip" viewBox="0 0 24 24" aria-hidden="true"><circle c
 
 // The jobs waiting their turn as the template's priority list (rank-drag): each place's number in a block of its
 // own, the job in a block with a grip at both ends; a drag reorders them on the PC.
-function rankGroup(items, on) {
-  return `<div class="rank">${items.map((x, i) => `<div class="place"><span class="num">${i + 1}</span>${navRow(x, x.key === on)}</div>`).join('')}</div>`;
+// `lead`, the passive task at work or paused, stands first as place 0 and does not move.
+function rankGroup(items, on, lead) {
+  const place = (x, n) => `<div class="place"><span class="num">${n}</span>${navRow(x, x.key === on)}</div>`;
+  return `<div class="rank">${lead ? place(lead, 0) : ''}${items.map((x, i) => place(x, i + 1)).join('')}</div>`;
 }
 
-const jobTheme = job => theme(job.unit, job.script, job.description, ...job.models.map(m => m.name));
+const jobTheme = job => theme(job.unit, job.script, job.description, job.about, ...job.models.map(m => m.name));
 
 // A download a job or loose process already shows as its step.
 function hiddenDownload(s, d) {
@@ -72,8 +76,8 @@ function ideaItems(ideas) {
 }
 
 function navRow(x, on) {
-  const fig = x.ord || x.drag ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`;
-  return `<button class="row${x.compact ? ' compact' : ''}${x.drag ? ' item' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}"${x.drag ? ` data-key="${esc(x.key)}" data-unit="${esc(x.unit)}"` : ''}>${x.drag ? GRIP : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
+  const fig = x.ord || (x.drag && !x.fig) ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`;
+  return `<button class="row${x.compact ? ' compact' : ''}${x.drag ? ' item' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}" data-key="${esc(x.key)}"${x.drag ? ` data-unit="${esc(x.unit)}"` : ''}>${x.drag ? GRIP : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
     ${x.compact || !x.sub ? '' : `<span class="sub ${x.drag && x.tone === 'red' ? 'red' : ''}">${esc(x.sub)}</span>`}${fig}${x.theme ? `<span class="theme">${pill(x.theme.word, x.theme.fill)}</span>` : ''}${x.drag ? GRIP : ''}</button>`;
 }
 
@@ -113,12 +117,12 @@ function card(pillArgs, title, detail, about, parts) {
 
 function jobDetail(s, list, job) {
   const c = list.find(x => x.id === job.unit), queued = c?.state === 'queued', free = queued ? roomFor(s, list, c) : null;
-  const models = job.models.map(m => m.name), fit = queued ? `needs ${gb(c.need)} at its peak, ${gb(free)} will be free` : '';
-  const body = part('This job', facts([['Script', esc(job.script ?? job.description)], ['Now', num(queued ? `queued, starts after ${job.waits.join(', ')}` : phaseText(job.phase, s) ?? 'starting')],
-    ['Holds', num(holds(c))], ['Peak', num(fit || (c?.need ? `${gb(c.need)} (its largest model and drafter)` : ''))],
+  const models = job.models.map(m => m.name), fit = queued && c.usesModel ? `needs ${gb(c.need)} at its peak, ${gb(free)} will be free` : '';
+  const body = part('This job', facts([['Unit', esc(job.unit)], ['Script', esc(job.script ?? 'none, an inline command')], ['Now', num(queued ? `queued, starts after ${job.waits.join(', ')}` : phaseText(job.phase, s) ?? 'starting')],
+    ['Holds', num(holds(c))], ['Peak', num(fit || (c?.usesModel ? `${gb(c.need)} (its largest model and drafter)` : 'no model, it fits anytime'))],
     ['Stops', esc(job.stops.join(', '))], ['Processes', num(String(job.processes ?? ''))]]));
   const files = part('Models its script names', models.length ? `<ul class="files">${job.models.map(m => `<li><span class="who">${esc(m.name)}</span><b>${m.size ? gb(m.size) : '?'}</b></li>`).join('')}</ul>` : '<p class="empty">None.</p>');
-  return card(queued ? (free >= c.need ? ['Queued', 'grey'] : ['Will not fit', 'red']) : ['Runs', 'green'], job.unit, since(job.since, s.now), '',
+  return card(queued ? (fitsNow(s, list, c) ? ['Queued', 'grey'] : ['Will not fit', 'red']) : ['Runs', 'green'], job.title ?? job.unit, since(job.since, s.now), job.about ?? (job.script ? '' : 'No description: started with an inline command and no --description.'),
     [body, files, ...modelBlocks(s, list, models.filter(m => serverOf(s, m))), logBlock(job.log)]);
 }
 

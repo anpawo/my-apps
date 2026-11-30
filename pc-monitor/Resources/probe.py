@@ -3,6 +3,7 @@
 services, the jobs started with systemd-run, the processes left running outside any unit, downloads in progress and
 the jobs that ended in the last day. Read-only."""
 import glob
+import itertools
 import json
 import os
 import pwd
@@ -151,7 +152,7 @@ def space(now):
 
 
 def show(unit):
-    keys = "Id,Description,ActiveState,SubState,ActiveEnterTimestamp,ExecMainStartTimestamp,MainPID,NRestarts,Result,Transient"
+    keys = "Id,Description,ExecStart,ActiveState,SubState,ActiveEnterTimestamp,ExecMainStartTimestamp,MainPID,NRestarts,Result,Transient"
     props = dict(line.split("=", 1) for line in run(["systemctl", "show", "-p", keys, unit]).splitlines() if "=" in line)
     return props
 
@@ -259,8 +260,25 @@ def services(procs, g):
 
 
 def script_of(props):
-    m = re.search(r"\[systemd-run\] (.+)", props.get("Description", ""))
-    return m.group(1).split()[0] if m else None
+    """The file a unit runs: a .sh or .py among its command's words, else its program unless that is a shell running
+    an inline command."""
+    argv = re.search(r"argv\[\]=([^;]+)", props.get("ExecStart", ""))
+    words = argv.group(1).split() if argv else []
+    named = next((w for w in words if w.endswith((".sh", ".py"))), None)
+    return named or (words[0] if words and os.path.basename(words[0]) not in SHELLS else None)
+
+
+def title_of(props):
+    """The name given with `systemd-run --description`, None when systemd made it up."""
+    d = props.get("Description", "")
+    return None if not d or d.startswith("[systemd-run]") or d.endswith(".service") else d
+
+
+def header_of(text):
+    """What a script says it does: the comment lines under its shebang."""
+    lines = (text or "").splitlines()
+    head = [l.lstrip("# ").strip() for l in itertools.takewhile(lambda l: l.startswith("#"), lines[1:]) if not l.startswith("#!")]
+    return " ".join(x for x in head if x)[:ABOUT_CHARS] or None
 
 
 def waits_and_stops(text):
@@ -304,6 +322,7 @@ def jobs(procs, g):
         logs = os.path.splitext(script)[0] + ".log" if script else None
         out.append({
             "unit": unit.removesuffix(".service"), "description": props.get("Description", ""), "script": script,
+            "title": title_of(props), "about": header_of(text),
             "since": stamp(props.get("ActiveEnterTimestamp")), "pid": int(props.get("MainPID") or 0),
             "rss": sum(p["rss"] for p in members), "gpu": gpu_of(members, g), "waits": waits, "stops": stops,
             "models": model_files(text or ""), "ports": ports(text or ""), "phase": phase(members),

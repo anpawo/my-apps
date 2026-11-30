@@ -237,16 +237,15 @@ await page.evaluate(() => {
   const s = window.__reply.pc;
   ['q-one', 'q-two', 'q-three'].forEach((unit, i, all) => s.jobs.push({ unit, description: `[systemd-run] /srv/bench/${unit}.sh`, script: `/srv/bench/${unit}.sh`,
     since: s.now - 100, pid: 30 + i, rss: 4e6, gpu: 0, waits: ['heretic', ...all.slice(0, i)], stops: [], models: [], ports: [], phase: { kind: 'process', what: 'systemctl show' },
-    log: null, processes: 2, place: i + 1, after: i ? all[i - 1] : 'heretic' }));
+    log: null, processes: 2, place: i + 1, after: i ? all[i - 1] : 'heretic', title: unit === 'q-two' ? 'Second bench' : null, about: unit === 'q-two' ? 'Times the second bench.' : null }));
 });
 await page.keyboard.press('Meta+r');
 await page.waitForTimeout(700);
 const rank = () => page.evaluate(() => [...document.querySelectorAll('#queue .rank .place')].map(p => `${p.querySelector('.num').textContent}:${p.querySelector('.item').dataset.unit}`).join());
 const ranked = await rank();
 check(ranked === '1:q-one,2:q-two,3:q-three', `waiting jobs are drawn as the priority list in their queue order (${ranked})`);
-const subs = await page.evaluate(() => [...document.querySelectorAll('#queue .rank .item .sub')].map(e => e.textContent).join());
-const plain = t => t.replaceAll(', will not fit', '');
-check(plain(subs) === 'after heretic,after q-one,after q-two', `each waits for the one above it (${subs})`);
+const lines = await page.evaluate(() => [...document.querySelectorAll('#queue .rank .item')].map(e => `${e.querySelector('.name').textContent}${e.querySelector('.sub') ? '+sub' : ''}${e.querySelector('.fig')?.textContent ?? ''}`).join());
+check(lines === 'q-one,Second bench,q-three', `each waiting job is one line named by its --description, and one loading no model always fits (${lines})`);
 const chosenBefore = await page.evaluate(() => document.querySelector('.blocks .row.on')?.dataset.key);
 const box = await page.locator('#queue .rank .item[data-unit="q-three"]').boundingBox();
 const pitch = await page.evaluate(() => { const p = [...document.querySelectorAll('#queue .rank .item')].map(e => e.getBoundingClientRect().top); return p[1] - p[0]; });
@@ -278,16 +277,16 @@ const sent = await page.evaluate(() => window.__reorders);
 const chosenAfter = await page.evaluate(() => document.querySelector('.blocks .row.on')?.dataset.key);
 check(JSON.stringify(sent) === '[["q-three","q-one","q-two"]]' && chosenAfter === chosenBefore, `the PC gets the new order once, and the drop opens no page (${JSON.stringify(sent)} / ${chosenAfter})`);
 await page.waitForTimeout(700);
-const reread = await rank(), subs2 = await page.evaluate(() => [...document.querySelectorAll('#queue .rank .item .sub')].map(e => e.textContent).join());
-check(reread === '1:q-three,2:q-one,3:q-two' && plain(subs2) === 'after heretic,after q-three,after q-one', `the PC read again keeps the new order (${reread} / ${subs2})`);
+const reread = await rank();
+check(reread === '1:q-three,2:q-one,3:q-two', `the PC read again keeps the new order (${reread})`);
 await page.screenshot({ path: join(out, 'queue-drag.png'), clip: { x: 0, y: 0, width: 540, height: 780 } });
 await page.click('#queue .rank .item[data-unit="q-two"]');
 await page.waitForTimeout(400);
-const opened = await page.evaluate(() => document.querySelector('#page .detail h3')?.textContent);
-check(opened === 'q-two', `a click without a drag opens the job's page (${opened})`);
+const opened = await page.evaluate(() => [document.querySelector('#page .detail h3')?.textContent, document.querySelector('#page .detail .about')?.textContent].join('|'));
+check(opened === 'Second bench|Times the second bench.', `a click without a drag opens the job's page, its description under its name (${opened})`);
 
 // The passive tasks after the current one: dragged into another order, sent to next-order, kept on the next reading.
-const tasks = () => page.evaluate(() => [...document.querySelectorAll('#passive .rank .place')].map(p => `${p.querySelector('.num').textContent}:${p.querySelector('.item').dataset.unit}`).join());
+const tasks = () => page.evaluate(() => [...document.querySelectorAll('#passive .rank .place')].filter(p => p.querySelector('.item')).map(p => `${p.querySelector('.num').textContent}:${p.querySelector('.item').dataset.unit}`).join());
 const before = await tasks();
 check(before === '1:03-noise,2:01-features', `the tasks after the running one are a priority list (${before})`);
 const tb = await page.locator('#passive .rank .item[data-unit="01-features"]').boundingBox();
@@ -299,8 +298,8 @@ await page.mouse.up();
 await page.waitForTimeout(700);
 const after2 = await tasks(), sentTasks = await page.evaluate(() => window.__passiveOrders);
 check(after2 === '1:01-features,2:03-noise' && JSON.stringify(sentTasks) === '[["01-features","03-noise"]]', `a drop sends the new order once and the next reading keeps it (${after2} / ${JSON.stringify(sentTasks)})`);
-const runningStill = await page.evaluate(() => document.querySelector('#passive > .row')?.dataset.key);
-check(runningStill === 'task 02-net', `the running task stays on top, not draggable (${runningStill})`);
+const runningStill = await page.evaluate(() => { const p = document.querySelector('#passive .rank .place'), r = p?.querySelector('.row'); return `${p?.querySelector('.num').textContent}:${r?.dataset.key}:${r?.classList.contains('item')}`; });
+check(runningStill === '0:task 02-net:false', `the running task stays on top as place 0, not draggable (${runningStill})`);
 await page.screenshot({ path: join(out, 'passive-drag.png'), clip: { x: 0, y: 0, width: 540, height: 780 } });
 
 // The PC not answering: the status says so, the reason shows, the Mac section stays.
