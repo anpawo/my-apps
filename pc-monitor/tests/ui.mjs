@@ -212,11 +212,11 @@ check(/^Room for one more model of up to/.test(models.lead ?? '') && models.why,
 await page.click('#ideas .row[data-key="idea 0"]');
 await page.waitForTimeout(400);
 const ideas = await page.evaluate(() => ({
-  rows: [...document.querySelectorAll('#ideas .row')].map(r => [r.querySelector('.name').textContent, r.querySelector('.sub').textContent, r.querySelector('.fig').textContent].join('|')),
+  rows: [...document.querySelectorAll('#ideas .row')].map(r => [r.querySelector('.name').textContent, r.querySelector('.sub') ? '+sub' : '', r.querySelector('.fig').textContent].join('|')),
   counts: ['queue', 'passive', 'ideas'].map(id => document.getElementById('n-' + id).textContent).join(),
   page: [document.querySelector('#page .detail h3')?.textContent, document.querySelector('#page .detail .about')?.textContent].join('|'),
 }));
-check(ideas.rows.join() === 'Qwen heretic on the test|compare with 64/74|30/11,try ngram drafts|no reason written|', `the Ideas block: title, why and date from each list line, prose skipped (${ideas.rows})`);
+check(ideas.rows.join() === 'Qwen heretic on the test||30/11,try ngram drafts||', `the Ideas block: title and date from each list line, no line under the title, prose skipped (${ideas.rows})`);
 check(ideas.counts === '4,3,2' && ideas.page === 'Qwen heretic on the test|compare with 64/74', `three blocks with their counts; an idea clicked opens its page (${ideas.counts} / ${ideas.page})`);
 await page.click('#tabs .tab[data-key="memory"]');
 await page.waitForTimeout(400);
