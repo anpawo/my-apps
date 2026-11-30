@@ -212,6 +212,9 @@ footer { grid-column: 2; grid-row: 2; }
 :is(#tasks, #session) .bar { width: 100%; gap: 10px; }
 :is(#tasks, #session) .bar[hidden] { display: none; }
 :is(#tasks, #session) .bar-head { margin-bottom: -4px; padding-top: 4px; color: rgb(0 0 0 / .5); }
+/* A sub-project's name, centered on a hairline between the cards of its project, which it stays inside (30/11). */
+:is(#tasks, #session) .bar-sub { display: flex; align-items: center; gap: 8px; margin: -2px 2px; font-size: 10.5px; line-height: 14px; font-weight: 500; color: rgb(0 0 0 / .45); }
+:is(#tasks, #session) .bar-sub::before, :is(#tasks, #session) .bar-sub::after { content: ""; flex: 1; height: 1px; background: rgb(0 0 0 / .12); }
 :is(#tasks, #session) .card { min-width: 0; padding: 8px 12px; font-size: 12.5px; cursor: pointer; }
 :is(#tasks, #session) .name { overflow: hidden; text-overflow: ellipsis; }
 

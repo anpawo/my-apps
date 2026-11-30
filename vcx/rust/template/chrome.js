@@ -967,6 +967,13 @@
     return order.map(group => ({ group, entries: entries.filter(entry => entry.group === group) }));
   }
 
+  // Fleet's sub-cards: inside a project, each sub-project's windows under its name, the project's own windows first.
+  function subgroups(entries) {
+    const order = [''];
+    for (const entry of entries) if (!order.includes(entry.sub || '')) order.push(entry.sub || '');
+    return order.map(sub => ({ sub, entries: entries.filter(entry => (entry.sub || '') === sub) })).filter(part => part.entries.length);
+  }
+
   function taskCard(entry) {
     const card = make('button', 'card');
     card.type = 'button';
@@ -991,7 +998,7 @@
     bar.replaceChildren(...grouped.map(group => {
       const section = make('section', 'bar-group');
       if (grouped.length > 1) section.append(make('h2', 'bar-head', group.group.split('/').filter(Boolean).pop() || 'Uncategorized'));
-      section.append(...group.entries.map(taskCard));
+      section.append(...subgroups(group.entries).flatMap(part => [...(part.sub ? [make('div', 'bar-sub', part.sub)] : []), ...part.entries.map(taskCard)]));
       return section;
     }));
     bar.hidden = !entries.length;

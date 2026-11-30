@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The agent is asked for at most this many characters; a longer line is cut, as the Swift bar cuts it.
@@ -15,6 +15,8 @@ pub const TICK: Duration = Duration::from_secs(2);
 pub struct Entry {
     pub id: String,
     pub group: String,
+    /// The sub-project inside `group` (`sub`), empty for the group's own folder.
+    pub sub: String,
     pub task: String,
     pub state: &'static str,
 }
@@ -47,6 +49,54 @@ fn group_under(cwd: &str, root: &Path) -> String {
     top.map_or(folder.clone(), |top| root.join(top)).to_string_lossy().into_owned()
 }
 
+/// The sub-project a task is filed under inside its group, named as Fleet names a card (`Session.project`): the
+/// sub-folder a `.fleet` file names, else the nearest git repository, a worktree standing for the repository it was cut
+/// from; empty when that is the group's own folder.
+pub fn sub(cwd: &str) -> String {
+    sub_under(cwd, &vcx_config::homes::home_directory().join(SELF_FOLDER))
+}
+
+fn sub_under(cwd: &str, root: &Path) -> String {
+    let folder = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.into());
+    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
+    let Ok(inner) = folder.strip_prefix(&root) else { return String::new() };
+    let parts: Vec<String> = inner.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
+    let name = project(&parts, &root, true).unwrap_or_default();
+    if parts.first() == Some(&name) { String::new() } else { name }
+}
+
+/// `follow`: a worktree is followed to its repository once, so a repository pointing back at a worktree cannot loop.
+fn project(parts: &[String], root: &Path, follow: bool) -> Option<String> {
+    let dir = |depth: usize| root.join(parts[..depth].iter().collect::<PathBuf>());
+    for depth in (1..=parts.len()).rev() {
+        let Ok(text) = fs::read_to_string(dir(depth).join(".fleet")) else { continue };
+        let names: Vec<&str> = text.lines().map(str::trim).filter(|name| !name.is_empty()).collect();
+        if names.is_empty() {
+            return Some(parts[depth - 1].clone());
+        }
+        for name in names {
+            let sub: Vec<&str> = name.split('/').filter(|part| !part.is_empty()).collect();
+            if !sub.is_empty() && parts.len() - depth >= sub.len() && parts[depth..depth + sub.len()].iter().zip(&sub).all(|(part, wanted)| part == wanted) {
+                return sub.last().map(|last| (*last).to_owned());
+            }
+        }
+    }
+    for depth in (1..=parts.len()).rev() {
+        let git = dir(depth).join(".git");
+        if git.is_dir() {
+            return Some(parts[depth - 1].clone());
+        }
+        let Ok(pointer) = fs::read_to_string(&git) else { continue };
+        let Some((main, _)) = pointer.trim().strip_prefix("gitdir: ").and_then(|pointer| pointer.split_once("/.git/worktrees/")) else { continue };
+        let repo = fs::canonicalize(dir(depth).join(main)).unwrap_or_else(|_| dir(depth).join(main));
+        return match repo.strip_prefix(root) {
+            Ok(inner) if follow => project(&inner.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>(), root, false),
+            _ => repo.file_name().map(|name| name.to_string_lossy().into_owned()),
+        };
+    }
+    parts.first().cloned()
+}
+
 /// One list for both apps of an update, the older app's windows first, so a card keeps its place whichever app draws the bar.
 pub fn merge(own: Vec<Entry>, peers: Vec<Entry>, peer_is_older: bool) -> Vec<Entry> {
     let (first, last) = if peer_is_older { (peers, own) } else { (own, peers) };
@@ -55,7 +105,7 @@ pub fn merge(own: Vec<Entry>, peers: Vec<Entry>, peer_is_older: bool) -> Vec<Ent
 
 /// The message one page gets: every entry, its own window's marked current.
 pub fn message(entries: &[Entry], current: &str) -> Value {
-    let entries: Vec<Value> = entries.iter().map(|entry| json!({"id": entry.id, "group": entry.group, "task": entry.task, "state": entry.state, "current": entry.id == current})).collect();
+    let entries: Vec<Value> = entries.iter().map(|entry| json!({"id": entry.id, "group": entry.group, "sub": entry.sub, "task": entry.task, "state": entry.state, "current": entry.id == current})).collect();
     json!({"type": "tasks", "entries": entries})
 }
 
@@ -88,8 +138,24 @@ mod tests {
     }
 
     #[test]
+    fn names_the_sub_project_as_fleet_does() {
+        let root = std::env::temp_dir().join(format!("vcx-app-subs-{}", std::process::id()));
+        for folder in ["apps/vcx/rust", "apps/fleet", "labs/clients/cer/cer-os", "labs/clients/cer/.git", "labs/clients/cer/cer-os/.git", "labs/worktrees/cer-fix", "notes/a"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        fs::write(root.join("apps/.fleet"), "vcx\nfleet\n").unwrap();
+        fs::write(root.join("labs/worktrees/cer-fix/.git"), format!("gitdir: {}/labs/clients/cer/.git/worktrees/cer-fix\n", root.display())).unwrap();
+        let sub = |cwd: &str| sub_under(&root.join(cwd).to_string_lossy(), &root);
+
+        let subs = ["apps/vcx/rust", "apps/fleet", "apps", "labs/clients/cer", "labs/clients/cer/cer-os", "labs/worktrees/cer-fix", "notes/a"].map(sub);
+
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(subs, ["vcx", "fleet", "", "cer", "cer-os", "cer", ""]);
+    }
+
+    #[test]
     fn lists_the_older_apps_windows_first_in_both_apps() {
-        let entry = |id: &str| Entry { id: id.into(), group: "/p".into(), task: id.into(), state: "ready" };
+        let entry = |id: &str| Entry { id: id.into(), group: "/p".into(), sub: String::new(), task: id.into(), state: "ready" };
 
         let in_old = merge(vec![entry("old")], vec![entry("new")], false);
         let in_new = merge(vec![entry("new")], vec![entry("old")], true);
@@ -100,12 +166,12 @@ mod tests {
 
     #[test]
     fn marks_only_the_receiving_window_current() {
-        let entries = [Entry { id: "A".into(), group: "/p".into(), task: "one".into(), state: "working" }, Entry { id: "B".into(), group: "/q".into(), task: "two".into(), state: "ready" }];
+        let entries = [Entry { id: "A".into(), group: "/p".into(), sub: String::new(), task: "one".into(), state: "working" }, Entry { id: "B".into(), group: "/q".into(), sub: "app".into(), task: "two".into(), state: "ready" }];
 
         let sent = message(&entries, "B");
 
         assert_eq!(sent["type"], "tasks");
         assert_eq!(sent["entries"].as_array().unwrap().iter().map(|entry| entry["current"].as_bool().unwrap()).collect::<Vec<_>>(), [false, true]);
-        assert_eq!(sent["entries"][1], json!({"id": "B", "group": "/q", "task": "two", "state": "ready", "current": true}));
+        assert_eq!(sent["entries"][1], json!({"id": "B", "group": "/q", "sub": "app", "task": "two", "state": "ready", "current": true}));
     }
 }

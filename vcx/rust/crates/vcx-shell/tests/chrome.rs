@@ -650,6 +650,22 @@ fn lists_every_windows_task_by_project_and_brings_one_up(page: &Page) -> Result<
     same(&page.wait_post("focus")?, json!({"type": "focus", "id": "W2", "scroll": 0}), "the focus post")
 }
 
+// Fleet's sub-cards: a project's own windows first, then each sub-project's under its name, all inside the project.
+fn names_each_sub_project_between_the_cards_of_its_project(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    let entries = json!([
+        {"id": "W1", "group": "/Users/demo/self/m3-labs", "sub": "cer", "task": "CER deploy", "state": "ready", "current": false},
+        {"id": "W2", "group": "/Users/demo/self/m3-labs", "sub": "", "task": "Labs site", "state": "ready", "current": false},
+        {"id": "W3", "group": "/Users/demo/self/m3-labs", "sub": "cmt", "task": "CMT draft", "state": "working", "current": true},
+        {"id": "W4", "group": "/Users/demo/self/m3-labs", "sub": "cer", "task": "CER payments", "state": "ready", "current": false}
+    ]);
+    page.deliver(json!({"type": "tasks", "entries": entries}))?;
+
+    let order = page.eval("[...document.querySelectorAll('#tasks .bar-group > :not([data-ghost])')].map(node => node.className + ':' + node.textContent)")?;
+
+    same(&order, json!(["card:Labs site", "bar-sub:cer", "card:CER deploy", "card:CER payments", "bar-sub:cmt", "card:CMT draft"]), "the cards under their sub-projects")
+}
+
 // Each window draws its own task bar: the one a click brings up takes the clicked bar's scroll, never its own top.
 fn keeps_the_task_bar_scrolled_where_it_was_when_a_card_brings_up_its_window(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
@@ -1033,7 +1049,7 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 57] = [
+const TESTS: [(&str, Test); 58] = [
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
@@ -1067,6 +1083,7 @@ const TESTS: [(&str, Test); 57] = [
     ("asks the core for the quota and draws it", asks_the_core_for_the_quota_and_draws_it),
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
+    ("names each sub-project between the cards of its project", names_each_sub_project_between_the_cards_of_its_project),
     ("never says there is no session", never_says_there_is_no_session),
     ("keeps the task bar scrolled where it was when a card brings up its window", keeps_the_task_bar_scrolled_where_it_was_when_a_card_brings_up_its_window),
     ("changes the task list of a hidden window without motion", changes_the_task_list_of_a_hidden_window_without_motion),
