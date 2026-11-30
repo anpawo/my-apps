@@ -2,8 +2,9 @@
 
 use serde_json::{json, Value};
 use std::{
+    borrow::Cow,
     io::{Read, Write},
-    path::PathBuf,
+    path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -17,6 +18,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(40);
 const PC_SKILL_TIMEOUT: Duration = Duration::from_secs(20);
 const PS_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
+/// The front is served from this folder while it exists, so an edit shows without restarting the app.
+const UI_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui");
+const UI_WATCH: Duration = Duration::from_millis(700);
 
 struct Output {
     status: Option<i32>,
@@ -108,9 +112,82 @@ async fn read_pc() -> Value {
         .unwrap_or_else(|e| json!({ "host": host(), "pc": null, "unreachable": { "reason": e.to_string(), "pc": [] }, "ps": "" }))
 }
 
+/// The files of `ui/` on disk, the copy built into the app for any it lacks.
+struct LiveUi {
+    dir: PathBuf,
+    built: Box<dyn tauri::Assets<tauri::Wry>>,
+}
+
+impl tauri::Assets<tauri::Wry> for LiveUi {
+    fn get(&self, key: &tauri::utils::assets::AssetKey) -> Option<Cow<'_, [u8]>> {
+        let rel = Path::new(key.as_ref().trim_start_matches('/'));
+        let inside = rel.components().all(|c| matches!(c, Component::Normal(_)));
+        match inside.then(|| std::fs::read(self.dir.join(rel))) {
+            Some(Ok(bytes)) => Some(Cow::Owned(bytes)),
+            _ => self.built.get(key),
+        }
+    }
+    fn iter(&self) -> Box<tauri::utils::assets::AssetsIter<'_>> {
+        self.built.iter()
+    }
+    fn csp_hashes(&self, path: &tauri::utils::assets::AssetKey) -> Box<dyn Iterator<Item = tauri::utils::assets::CspHash<'_>> + '_> {
+        self.built.csp_hashes(path)
+    }
+}
+
+/// Holds the context's place for the moment the built copy moves into `LiveUi`.
+struct NoAssets;
+
+impl tauri::Assets<tauri::Wry> for NoAssets {
+    fn get(&self, _: &tauri::utils::assets::AssetKey) -> Option<Cow<'_, [u8]>> {
+        None
+    }
+    fn iter(&self) -> Box<tauri::utils::assets::AssetsIter<'_>> {
+        Box::new(std::iter::empty())
+    }
+    fn csp_hashes(&self, _: &tauri::utils::assets::AssetKey) -> Box<dyn Iterator<Item = tauri::utils::assets::CspHash<'_>> + '_> {
+        Box::new(std::iter::empty())
+    }
+}
+
+/// The newest change time among the front's files.
+fn ui_stamp(dir: &Path) -> Option<std::time::SystemTime> {
+    std::fs::read_dir(dir).ok()?.flatten().filter_map(|e| e.metadata().ok()?.modified().ok()).max()
+}
+
+fn ui_dir() -> Option<PathBuf> {
+    let dir = std::env::var_os("PC_MONITOR_UI").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(UI_DIR));
+    dir.join("index.html").is_file().then_some(dir)
+}
+
 fn main() {
+    let mut context = tauri::generate_context!();
+    let live = ui_dir();
+    if let Some(dir) = &live {
+        let built = context.set_assets(Box::new(NoAssets));
+        context.set_assets(Box::new(LiveUi { dir: dir.clone(), built }));
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![read_pc])
-        .run(tauri::generate_context!())
+        .setup(move |app| {
+            if let Some(dir) = live {
+                let handle = app.handle().clone();
+                thread::spawn(move || {
+                    let mut seen = ui_stamp(&dir);
+                    loop {
+                        thread::sleep(UI_WATCH);
+                        let now = ui_stamp(&dir);
+                        if now != seen {
+                            seen = now;
+                            if let Some(w) = tauri::Manager::get_webview_window(&handle, "main") {
+                                let _ = w.eval("location.reload()");
+                            }
+                        }
+                    }
+                });
+            }
+            Ok(())
+        })
+        .run(context)
         .expect("PC Monitor failed to start");
 }

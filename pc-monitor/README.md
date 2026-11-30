@@ -31,3 +31,5 @@ node tests/capture.mjs reading.json out.png     # draw a saved reading, no windo
 ```
 
 `PC_MONITOR_HOST` names another ssh host than `mr-pc`.
+
+The app serves `ui/` from this folder while it exists (`PC_MONITOR_UI` names another) and reloads the page when a file there changes: a front edit shows without rebuilding or restarting. Without the folder it uses the copy built in.
