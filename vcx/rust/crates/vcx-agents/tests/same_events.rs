@@ -124,3 +124,18 @@ fn keeps_the_turn_open_for_a_prompt_claude_queued_while_it_wrote_the_answer() {
     assert!(!after_first.iter().any(|step| step.starts_with("turn Completed")), "{after_first:?}");
     assert_eq!(after_second, ["turn Completed"]);
 }
+
+#[test]
+fn shows_a_hook_system_message_as_a_warning() {
+    let mut stream = ClaudeStream::new(PROJECT, "ask", claude_paths());
+    let stdout = json!({"systemMessage": "ERRORS.md outgrew its room"}).to_string();
+    let line = json!({"type": "system", "subtype": "hook_response", "hook_event": "SessionStart", "stdout": stdout});
+
+    let inbound = events(stream.receive(line.as_object().unwrap()));
+
+    let shown: Vec<String> = inbound.into_iter().filter_map(|message| match message {
+        Inbound::Event(Event { kind: Kind::Warning { message }, .. }) => Some(message),
+        _ => None,
+    }).collect();
+    assert_eq!(shown, ["ERRORS.md outgrew its room"]);
+}

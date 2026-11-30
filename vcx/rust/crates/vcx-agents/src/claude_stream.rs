@@ -270,6 +270,13 @@ impl ClaudeStream {
                 out.push(self.event("warning", object(json!({"message": content}))));
             }
         }
+        // A hook's systemMessage is meant for Marius; stream-json carries it only inside that hook's stdout.
+        if subtype == "hook_response" {
+            let reply = text(message, "stdout").and_then(|stdout| serde_json::from_str::<Value>(stdout.trim()).ok());
+            if let Some(content) = reply.as_ref().and_then(|reply| reply.get("systemMessage")).and_then(Value::as_str).filter(|content| !content.is_empty()) {
+                out.push(self.event("warning", object(json!({"message": content}))));
+            }
+        }
         // A refusal fallback swaps the session's model unless only a subagent or side question fell back.
         if subtype == "model_refusal_fallback" && text(message, "scope") != Some("local") {
             if let Some(model) = text(message, "fallback_model") {
