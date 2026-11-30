@@ -44,6 +44,13 @@
   let atEnd = true;
   let readerAt = -Infinity, held = false;
   const reader = () => held || performance.now() - readerAt < READER_SCROLL_MS;
+  // A transcript that shrank under the reader (a fold closed, a thread redrawn shorter) clamps its scroll without
+  // always firing `scroll`: the end is checked again there too, or Back to latest stays up with nothing below.
+  const reachedEnd = () => {
+    const near = endTop() - transcript.scrollTop < PINNED_DISTANCE_PX;
+    if (near) atEnd = true;
+    return near;
+  };
   const DETAILED = /^(work|action)\b/;
   let meta = {};
 
@@ -606,6 +613,8 @@
     for (const card of list.querySelectorAll('.prose .table:not([data-fitted])')) fitTable(card);
     measureQuestions();
     if (pinned) transcript.scrollTop = endTop();
+    reachedEnd();
+    $('latest').hidden = atEnd;
     liftPinned();
     post({ type: 'rendered', serial: message.serial });
   }
@@ -783,8 +792,7 @@
   }, true);
   // Back to latest shows once the reader has scrolled away from the end.
   transcript.addEventListener('scroll', () => {
-    if (endTop() - transcript.scrollTop < PINNED_DISTANCE_PX) atEnd = true;
-    else if (reader()) atEnd = false;
+    if (!reachedEnd() && reader()) atEnd = false;
     $('latest').hidden = atEnd;
     liftPinned();
   }, { passive: true });
@@ -826,6 +834,7 @@
   });
   const follow = new ResizeObserver(() => {
     if (atEnd) transcript.scrollTop = endTop();
+    else if (reachedEnd()) $('latest').hidden = true;
   });
   follow.observe(transcript);
   follow.observe($('rows'));
