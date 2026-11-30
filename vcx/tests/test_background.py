@@ -309,6 +309,24 @@ class BackgroundTests(unittest.TestCase):
             bg.ensure_qwen(prefs, run=lambda args, **kwargs: next(answers)(args))
         self.assertIsNone(bg.pc_busy(dict(qwenURL='http://192.0.2.1:8080/v1/chat/completions')))
 
+    def test_a_pc_that_answers_ssh_is_not_woken_when_its_qwen_server_is_down(self):
+        prefs = dict(qwenURL='http://100.100.151.8:8080/v1/chat/completions', qwenProxy='', qwenWake=True)
+        idle = ('{"is_sleeping":false}', '[{"id":0,"is_processing":false}]')
+        down = lambda args, **kwargs: (7, b'', b'')
+
+        def ensure(gemma):
+            calls = []
+            answers = iter([down, self.pc_answer(gemma=gemma)])
+            try:
+                bg.ensure_qwen(prefs, run=lambda args, **kwargs: calls.append(args) or next(answers)(args))
+            except bg.ProviderUnavailable as error:
+                return type(error), str(error), len(calls)
+
+        held, stopped = ensure(idle), ensure(('', ''))
+
+        self.assertEqual(held, (bg.PCBusy, 'Qwen is not used: Gemma (the evolve loop) holds the GPU, so the PC stays free for research.', 2))
+        self.assertEqual(stopped, (bg.ProviderUnavailable, 'Qwen is unavailable: the PC is on, but its Qwen server is stopped.', 2))
+
     def test_llama_server_is_probed_on_its_health_route(self):
         calls = []
 

@@ -249,6 +249,7 @@ PC_ADDRESS = '100.100.151.8'
 PC_SSH = 'mr-pc'
 PC_LLAMA_PORTS = {8080: 'Qwen3.6', 8090: 'Gemma (the evolve loop)', 8091: 'Qwen3.6 heretic'}
 PC_CHECK_SECONDS = 15
+PC_UNREADABLE = 'VCX could not check that the PC is free'
 # --ensure-qwen's exit status when the PC is busy, which VCX's worker hands to the next provider.
 ENSURE_BUSY = 3
 PC_CHECK = ("ps -eo args | grep -cE '[/]srv/bench/|[b]ench[.]sh'; for p in " + ' '.join(map(str, PC_LLAMA_PORTS)) +
@@ -283,7 +284,7 @@ def pc_busy(prefs, run=command):
     code, out, _ = run(['/usr/bin/ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', PC_SSH, PC_CHECK], timeout=PC_CHECK_SECONDS)
     lines = out.decode(errors='replace').split('\n')
     if code or len(lines) < 2 + 2 * len(PC_LLAMA_PORTS) or not lines[0].strip().isdigit():
-        return 'VCX could not check that the PC is free'
+        return PC_UNREADABLE
     if int(lines[0]):
         return 'a benchmark runs on the PC'
     target = endpoint.port if openai_url(prefs['qwenURL']) else None
@@ -303,7 +304,11 @@ def ensure_qwen(prefs, run=command, sleep=time.sleep, now=time.monotonic):
     reach_qwen(prefs, run, sleep, now)
     reason = pc_busy(prefs, run)
     if reason:
-        raise PCBusy('Qwen is not used: ' + reason + ', so the PC stays free for research.')
+        raise busy(reason)
+
+
+def busy(reason):
+    return PCBusy('Qwen is not used: ' + reason + ', so the PC stays free for research.')
 
 
 def reach_qwen(prefs, run=command, sleep=time.sleep, now=time.monotonic):
@@ -316,6 +321,14 @@ def reach_qwen(prefs, run=command, sleep=time.sleep, now=time.monotonic):
         return
     if endpoint.hostname in ('localhost', '127.0.0.1', '::1'):
         raise ProviderUnavailable('The local Qwen server is unavailable.')
+    if endpoint.hostname == PC_ADDRESS:
+        # A PC that answers ssh is on: its Qwen server is stopped or cannot load (another model holds the GPU), which
+        # waking it would not change.
+        reason = pc_busy(prefs, run)
+        if reason and reason != PC_UNREADABLE:
+            raise busy(reason)
+        if reason is None:
+            raise ProviderUnavailable('Qwen is unavailable: the PC is on, but its Qwen server is stopped.')
     if not prefs.get('qwenWake', False):
         raise ProviderUnavailable('Qwen is unavailable. Automatic Windows wake is disabled.')
     wake = HOME / '.local/bin/wake-pc'

@@ -89,15 +89,19 @@ enum Check {
     Ready,
     /// Why the PC is kept for research, as the command printed it.
     Busy(String),
-    Unavailable,
+    /// Why Qwen cannot answer, as the command printed it, or the generic hint.
+    Unavailable(String),
 }
 
 async fn check(command: &[String]) -> Check {
     let output = tokio::process::Command::new(&command[0]).args(&command[1..]).stdin(Stdio::null()).stderr(Stdio::null()).output().await;
-    match output {
-        Ok(output) if output.status.success() => Check::Ready,
-        Ok(output) if output.status.code() == Some(PC_BUSY) => Check::Busy(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
-        _ => Check::Unavailable,
+    let Ok(output) = output else { return Check::Unavailable(UNAVAILABLE.to_owned()) };
+    let printed = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    match output.status.code() {
+        Some(0) => Check::Ready,
+        Some(PC_BUSY) => Check::Busy(printed),
+        _ if printed.is_empty() => Check::Unavailable(UNAVAILABLE.to_owned()),
+        _ => Check::Unavailable(printed),
     }
 }
 
@@ -105,8 +109,8 @@ impl QwenConnection {
     pub async fn start(options: QwenOptions) -> Result<(Rc<Self>, mpsc::UnboundedReceiver<Incoming>), AgentError> {
         if let Some(wake) = options.wake.as_ref().filter(|command| !command.is_empty()) {
             // A busy PC still connects: each turn checks again and hands its prompt on while the PC is busy.
-            if matches!(check(wake).await, Check::Unavailable) {
-                return Err(failure(UNAVAILABLE));
+            if let Check::Unavailable(reason) = check(wake).await {
+                return Err(failure(reason));
             }
         }
         let (events, incoming) = mpsc::unbounded_channel();
@@ -229,7 +233,7 @@ impl QwenConnection {
             match outcome {
                 Check::Ready => {}
                 Check::Busy(reason) => return self.hand_on(&current, &reason),
-                Check::Unavailable => return self.emit("turn/completed", json!({"turn": {"id": current, "status": "failed", "error": {"message": UNAVAILABLE}}})),
+                Check::Unavailable(reason) => return self.emit("turn/completed", json!({"turn": {"id": current, "status": "failed", "error": {"message": reason}}})),
             }
         }
         let mut last = String::new();

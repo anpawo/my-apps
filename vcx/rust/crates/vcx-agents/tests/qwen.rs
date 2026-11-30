@@ -268,3 +268,17 @@ fn hands_the_turn_on_like_a_usage_limit_while_the_pc_runs_research() {
         assert!(server.bodies.borrow().is_empty(), "no request reaches the PC");
     });
 }
+
+#[test]
+fn refuses_to_connect_with_the_reason_the_check_printed() {
+    run(async {
+        let server = ollama(openai_answers(), false).await;
+        let mut options = options(&server, "bypass");
+        let reason = "Qwen is unavailable: the PC is on, but its Qwen server is stopped.";
+        options.wake = Some(vec!["/bin/sh".into(), "-c".into(), format!("echo '{reason}'; exit 1")]);
+
+        let outcome = QwenConnection::start(options).await;
+
+        assert_eq!(outcome.err().map(|error| error.to_string()).as_deref(), Some(reason));
+    });
+}
