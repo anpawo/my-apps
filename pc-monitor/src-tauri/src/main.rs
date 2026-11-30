@@ -17,6 +17,8 @@ const CONTROL_MARKER: &str = "pcmonitor";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(40);
 const PC_SKILL_TIMEOUT: Duration = Duration::from_secs(20);
 const PS_TIMEOUT: Duration = Duration::from_secs(10);
+const REORDER_TIMEOUT: Duration = Duration::from_secs(20);
+const QUEUE_REORDER: &str = "/srv/queue/reorder";
 const POLL: Duration = Duration::from_millis(50);
 /// The front is served from this folder while it exists, so an edit shows without restarting the app.
 const UI_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui");
@@ -121,6 +123,35 @@ async fn read_pc() -> Value {
         .unwrap_or_else(|e| json!({ "host": host(), "pc": null, "unreachable": { "reason": e.to_string(), "pc": [] }, "ps": "" }))
 }
 
+/// Puts the PC queue's waiting jobs in this order (`/srv/queue/reorder`, ~/self/ai-research/pc-big-models/queue) and
+/// returns the queue it prints. Unit names go through the remote shell, so only systemd's characters pass.
+fn reorder(units: &[String]) -> Value {
+    let valid = |u: &String| !u.is_empty() && u.chars().all(|c| c.is_ascii_alphanumeric() || "@._:-".contains(c));
+    if units.is_empty() || !units.iter().all(valid) {
+        return json!({ "ok": false, "error": "bad unit names" });
+    }
+    let host = host();
+    let control = format!("ControlPath=/tmp/{CONTROL_MARKER}-%C");
+    let mut args: Vec<&str> = vec![
+        "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ControlMaster=auto", "-o", &control,
+        "-o", "ControlPersist=120", &host, QUEUE_REORDER,
+    ];
+    args.extend(units.iter().map(String::as_str));
+    let r = run("/usr/bin/ssh", &args, None, REORDER_TIMEOUT);
+    if r.status == Some(0) {
+        json!({ "ok": true, "order": r.out.lines().collect::<Vec<_>>() })
+    } else {
+        json!({ "ok": false, "error": r.err.trim() })
+    }
+}
+
+#[tauri::command]
+async fn reorder_queue(units: Vec<String>) -> Value {
+    tauri::async_runtime::spawn_blocking(move || reorder(&units))
+        .await
+        .unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }))
+}
+
 /// The files of `ui/` on disk, the copy built into the app for any it lacks.
 struct LiveUi {
     dir: PathBuf,
@@ -177,7 +208,7 @@ fn main() {
         context.set_assets(Box::new(LiveUi { dir: dir.clone(), built }));
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![read_pc])
+        .invoke_handler(tauri::generate_handler![read_pc, reorder_queue])
         .setup(move |app| {
             if let Some(dir) = live {
                 let handle = app.handle().clone();

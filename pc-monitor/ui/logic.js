@@ -54,7 +54,8 @@ function consumers(s) {
   }
   const active = new Set([...s.services.filter(x => x.active === 'active').map(x => x.unit), ...s.jobs.map(j => j.unit)]);
   for (const job of s.jobs) {
-    const queued = job.phase == null && job.waits.some(w => active.has(w));
+    // one waiting its turn in /srv/queue/order polls with short-lived commands, so its phase is no sign of work
+    const queued = job.place != null || (job.phase == null && job.waits.some(w => active.has(w)));
     const now = job.rss + job.gpu;
     out.push({ id: job.unit, kind: 'job', state: queued ? 'queued' : 'working', now, ram: job.rss, vram: job.gpu, need: Math.max(now, peakModelBytes(job.models)),
       models: job.models.map(m => m.name), ports: job.ports, waits: job.waits, stops: job.stops, usesModel: job.models.length > 0 });

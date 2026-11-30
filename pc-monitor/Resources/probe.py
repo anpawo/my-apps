@@ -24,7 +24,9 @@ ABOUT_CHARS = 420
 HISTORY_SINCE = "-24h"
 LOG_TAIL_LINES = 3
 SSH_COMMAND_MIN_AGE_S = 30
-SHELLS = {"bash", "sh", "sleep", "sudo", "nohup", "setsid", "timeout", "env", "tail", "tee"}
+SHELLS = {"bash", "sh", "sleep", "sudo", "nohup", "setsid", "timeout", "env", "tail", "tee", "flock"}
+# The one queue's order (~/self/ai-research/pc-big-models/queue): jobs that call its `turn` wait there.
+QUEUE_DIR = "/srv/queue"
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 # What fills each disk is measured in the background (du over 100 GB takes too long for a 10 s reading) and kept here.
 SPACE_ROOTS = ["/", "/mnt/d"]
@@ -307,6 +309,23 @@ def jobs(procs, g):
             "models": model_files(text or ""), "ports": ports(text or ""), "phase": phase(members),
             "log": tail(logs) if logs else None, "processes": len(members),
         })
+    return queued_in_order(out)
+
+
+def queued_in_order(out):
+    """Jobs that wait their turn in QUEUE_DIR/order (/srv/queue/turn): each waits for the units above it, and its
+    place, counted among the waiting ones, orders the side panel. A unit marked started has taken its turn."""
+    order = [u for u in (read(os.path.join(QUEUE_DIR, "order")) or "").split() if u]
+    started = set(os.listdir(os.path.join(QUEUE_DIR, "started"))) if os.path.isdir(os.path.join(QUEUE_DIR, "started")) else set()
+    live = {j["unit"] for j in out}
+    order = [u for u in order if u in live]
+    waiting = [u for u in order if u not in started]
+    for j in out:
+        if j["unit"] in waiting:
+            i = order.index(j["unit"])
+            j["waits"] = sorted(set(j["waits"]) | set(order[:i]))
+            j["place"] = waiting.index(j["unit"]) + 1
+            j["after"] = order[i - 1] if i else None
     return out
 
 
