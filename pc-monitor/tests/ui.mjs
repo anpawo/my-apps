@@ -220,6 +220,10 @@ const tagOf = async key => {
 };
 const tags = [await tagOf('job heretic'), await tagOf('job np2')];
 check(/^shareable/.test(tags[0] ?? '') && /^monolith/.test(tags[1] ?? ''), `shows a shareable job and a monolith with their tags (${tags})`);
+const rowTags = await page.evaluate(() => [...document.querySelectorAll('#queue [data-key^="job "], #passive [data-key^="task "]')]
+  .map(r => `${r.dataset.key}:${r.querySelector('.tag')?.textContent ?? 'none'}`));
+check(rowTags.includes('job heretic:Shareable') && rowTags.filter(t => t.startsWith('task ')).every(t => t.endsWith(':Monolith')),
+  `each job and passive task row carries its tag pill, the rotation's tasks monoliths (${rowTags})`);
 
 // The tabs: each its own page, by click or ⌘ and its number.
 await page.click('#tabs .tab[data-key="memory"]');
