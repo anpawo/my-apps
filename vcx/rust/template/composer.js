@@ -780,6 +780,16 @@
     if (from !== start || to !== end) input.setSelectionRange(from, to, direction);
   }
 
+  // Backspace right after an "[Image #N]" token takes the whole image, as it cannot take half of it.
+  function deleteImageBefore() {
+    const caret = input.selectionStart;
+    if (caret !== input.selectionEnd) return false;
+    const place = placed().find(place => place.chip.kind === 'image' && place.at + place.token.length === caret);
+    if (!place) return false;
+    replace(place.at, caret, '');
+    return true;
+  }
+
   function keydown(event) {
     pointing = false;
     // Keys pressed while an input method composes belong to it: Return confirms the character, it does not send.
@@ -800,6 +810,8 @@
           closePalette();
           putBackDraft();
           return true;
+        case 'Backspace':
+          return deleteImageBefore();
         case 'ArrowUp':
         case 'ArrowDown':
           if (event.shiftKey || event.altKey) return false;

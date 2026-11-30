@@ -739,6 +739,18 @@ fn steps_the_caret_over_an_image_token_and_never_into_it(page: &Page) -> Result<
     page.state("Shift-Left to select the whole token", |state| state["selection"] == json!([0, end])).map(drop)
 }
 
+fn backspace_right_after_an_image_token_deletes_the_whole_image(page: &Page) -> Result<(), String> {
+    page.deliver(json!({"type": "attach", "items": [{"kind": "image", "path": "/tmp/c.png"}]}))?;
+    page.value("[Image #1] ")?;
+    page.press(Key::Left, NONE)?;
+    page.state("the caret right after the token", |state| state["selection"] == json!([10, 10]))?;
+
+    page.press(Key::Delete, NONE)?;
+
+    let state = page.value(" ")?;
+    check(state["chips"] == json!([]) && state["selection"] == json!([0, 0]), format!("{state}"))
+}
+
 // A drag of image data with no file reaches the page itself (wry hands the core file paths only); the drop here is made
 // in the page, so the system pasteboard and a real drag are not exercised.
 fn makes_a_chip_of_image_data_dropped_with_no_file(page: &Page) -> Result<(), String> {
@@ -1081,7 +1093,7 @@ fn names_what_a_model_alias_runs_in_the_model_palette(page: &Page) -> Result<(),
     check(models["palette"]["selected"] == 0 && detail == "claude-opus-5-5", format!("{models}, detail {detail}"))
 }
 
-const TESTS: [(&str, Test); 50] = [
+const TESTS: [(&str, Test); 51] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("glides the sent message from the composer into the transcript", glides_the_sent_message_from_the_composer_into_the_transcript),
@@ -1115,6 +1127,7 @@ const TESTS: [(&str, Test); 50] = [
     ("attaches dropped files, folders and images as chips", attaches_dropped_files_folders_and_images_as_chips),
     ("pastes an image through the core and shows it in its chip", pastes_an_image_through_the_core_and_shows_it_in_its_chip),
     ("steps the caret over an image token and never into it", steps_the_caret_over_an_image_token_and_never_into_it),
+    ("backspace right after an image token deletes the whole image", backspace_right_after_an_image_token_deletes_the_whole_image),
     ("makes a chip of image data dropped with no file",makes_a_chip_of_image_data_dropped_with_no_file),
     ("flies the sent message into its new bubble only", flies_the_sent_message_into_its_new_bubble_only),
     ("keeps marked text, paste, undo and focus together", keeps_marked_text_paste_undo_and_focus_together),
