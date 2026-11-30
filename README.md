@@ -56,7 +56,7 @@ Every app, built: [latest release](https://github.com/anpawo/my-apps/releases/la
 
 ### [pc-monitor](pc-monitor)
 
-[![PC Monitor: memory and disks, a benchmark job running beside a download started outside the queue, whether they fit together, the servers, downloads and the jobs that ended in the last day](pc-monitor/docs/screenshot.png)](pc-monitor)
+[![PC Monitor: the side panel of sections with their counts, then memory and disks, the jobs running and queued, and whether they fit together](pc-monitor/docs/screenshot.png)](pc-monitor)
 
 ### [screenshot](screenshot)
 

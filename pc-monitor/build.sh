@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
-# Builds and ad-hoc signs dist/PC Monitor.app. Does not install: `./install.sh` does.
-# Ad-hoc signed: it asks macOS for no permission, so no certificate has a grant to keep.
+# Checks the page headlessly, then builds dist/PC Monitor.app (Tauri, ad-hoc signed). Does not install: `./install.sh` does.
 set -euo pipefail
 cd "$(dirname "$0")"
-APP="dist/PC Monitor.app"
-swift run -c release check
-swift build -c release --product pc-monitor
-rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$(swift build -c release --show-bin-path)/pc-monitor" "$APP/Contents/MacOS/PCMonitor"
-cp Resources/Info.plist "$APP/Contents/"
-cp Resources/AppIcon.icns Resources/probe.py "$APP/Contents/Resources/"
-codesign --force --sign - "$APP"
-echo "==> $APP"
+node tests/ui.mjs
+(cd src-tauri && build-stack npx --yes @tauri-apps/cli build --bundles app)
+rm -rf dist; mkdir -p dist
+cp -R "src-tauri/target/release/bundle/macos/PC Monitor.app" dist/
+codesign --force --deep --sign - "dist/PC Monitor.app"
+echo "==> dist/PC Monitor.app"
