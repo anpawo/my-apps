@@ -32,8 +32,8 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
   background: var(--float-bg); border: 1px solid var(--float-line); border-radius: 12px; box-shadow: var(--float-shadow); }
 /* The window buttons (trafficLightPosition) end about 72px from the panel's edge: the name follows them a button's width later. */
 /* The traffic lights (tauri.conf.json trafficLightPosition x 22, three 14 px buttons 20 px apart) end 67 px into the
-   head; the name sits midway between them and the gear, the gear ends at the blocks' right edge. */
-.side-head { --lights-end: 67px; position: relative; display: flex; align-items: center; height: 32px; flex: none; margin: 0 -10px; padding: 0 10px 0 var(--lights-end); }
+   head; the name sits midway between them and the gear, the gear as far from the panel's right edge as from its top. */
+.side-head { --lights-end: 67px; --gear-inset: 3px; position: relative; display: flex; align-items: center; height: 32px; flex: none; margin: 0 -10px; padding: 0 var(--gear-inset) 0 var(--lights-end); }
 .side-head .brand { margin: 0 auto; }
 .gear { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: 7px; color: var(--muted); }
 .gear:hover, .gear[aria-expanded=true] { color: var(--text); background: var(--gray-100); }
@@ -163,6 +163,8 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .nav .name .ord { margin-right: 10px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 .nav .name .dot { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: currentColor; vertical-align: middle; }
 .nav .name .dot.green { animation: live 1.6s ease-in-out infinite; }
+/* Room inside the name's clip for the dot's 4 px pulse ring (@keyframes live), the text left where it was. */
+.nav .name:has(.dot) { padding-left: 4px; margin-left: -4px; }
 .nav-empty { padding: 6px 10px 8px; color: var(--muted); font-size: 12px; }
 
 /* The tab bar under the gauges. */

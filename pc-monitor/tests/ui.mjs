@@ -127,6 +127,16 @@ const seen = await page.evaluate(() => ({
   gauges: document.querySelectorAll('#gauges .gauge').length,
   overflow: document.documentElement.scrollWidth > innerWidth,
 }));
+const gear = await page.evaluate(() => {
+  const p = document.querySelector('.side-panel').getBoundingClientRect(), g = document.querySelector('#gear .ico').getBoundingClientRect();
+  return { top: g.top - p.top, right: p.right - g.right };
+});
+const ring = await page.evaluate(() => {
+  const n = document.querySelector('#passive .row .name').getBoundingClientRect(), d = document.querySelector('#passive .row .dot').getBoundingClientRect();
+  return Math.min(d.left - n.left, d.top - n.top, n.bottom - d.bottom);
+});
+check(ring >= 4, `the running dot's 4 px pulse ring fits inside its name's clip (${ring.toFixed(1)} px)`);
+check(Math.abs(gear.top - gear.right) < 1, `the gear stands as far from the panel's right edge as from its top (${JSON.stringify(gear)})`);
 check(seen.queue.join() === 'job heretic,loose 20,loose 21,job np2', `the queue: the job, both loose processes, then the queued job; downloads a step shows are not repeated (${seen.queue})`);
 check(seen.passive.join() === 'task 02-net:41 min,task 03-noise:03,task 01-features:01', `passive tasks from the current one, its minutes left and no line under it, then in turn (${seen.passive})`);
 check(seen.chosen === 'job heretic' && seen.head === 'heretic', `with nothing chosen, the first running job's page is open (${seen.chosen} / ${seen.head})`);
