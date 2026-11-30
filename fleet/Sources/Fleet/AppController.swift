@@ -147,6 +147,7 @@ final class AppController: ObservableObject {
     private let notifier = Notifier()
     private let awake = AwakeHold()
     private let sleepGuard = SleepGuard()
+    private let alertExpiry = AlertExpiry()
     private var overlay: OverlayWindowController?
     private var controlCenter: ControlCenterController?
     private var statusItem: StatusItemController?
@@ -200,6 +201,7 @@ final class AppController: ObservableObject {
         statusItem = StatusItemController(controller: self)
         bindHotKeys()
         notifier.start()
+        alertExpiry.start()
         // A banner names a session; clicking it should land you in that session, which is the
         // same handoff a tile click does.
         // A banner about no session, or one whose session has gone, opens the panel.
