@@ -155,7 +155,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 
 /* Queue rows: running ones carry a live dot, the passive tasks after the current one are one line each. */
 .nav .row.compact { padding: 10px 12px; }
-.nav .row.compact .name { font-weight: 500; color: var(--muted); }
+.nav .row.compact .name { font-weight: 500; color: #e5e5ea; }
 .nav .row.compact .fig { grid-row: 1; font-size: 12px; font-weight: 500; }
 .nav .row.compact.on .name { color: var(--text); }
 .nav .name .dot { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: currentColor; vertical-align: middle; }
