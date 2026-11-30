@@ -77,7 +77,7 @@
   const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Fallback: 'order', Qwen: 'cpu', Background: 'activity', Keys: 'keyboard' };
   // A dropped fallback order is read back once the worker has written it.
   const FALLBACK_READ_BACK_MS = 400;
-  const QWEN_HOSTS = { mac: 'This Mac', pc: 'Windows PC' };
+  const QWEN_HOSTS = { pc: 'Windows PC' };
   // Swift `SettingsPopup`'s own figures: the resends after a dropped connection, the conversation a new turn is handed.
   const NETWORK_RESUMES = 3;
   const RECENT_KB = 48;
