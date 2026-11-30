@@ -118,7 +118,7 @@ check(logic.etime.join() === '176405,109', 'ps elapsed time in seconds');
 await page.waitForTimeout(1200);
 const seen = await page.evaluate(() => ({
   queue: [...document.querySelectorAll('#queue .row')].map(r => r.dataset.key),
-  passive: [...document.querySelectorAll('#passive .row')].map(r => `${r.dataset.key}:${r.querySelector('.fig').textContent}`),
+  passive: [...document.querySelectorAll('#passive .row')].map(r => `${r.dataset.key}:${(r.querySelector('.fig') ?? r.querySelector('.ord')).textContent}${r.querySelector('.sub') ? '+sub' : ''}`),
   chosen: document.querySelector('#queue .row.on, #passive .row.on')?.dataset.key,
   head: document.querySelector('#page .detail h3')?.textContent,
   tabs: [...document.querySelectorAll('#tabs .tab')].map(t => t.textContent),
@@ -128,7 +128,7 @@ const seen = await page.evaluate(() => ({
   overflow: document.documentElement.scrollWidth > innerWidth,
 }));
 check(seen.queue.join() === 'job heretic,loose 20,loose 21,job np2', `the queue: the job, both loose processes, then the queued job; downloads a step shows are not repeated (${seen.queue})`);
-check(seen.passive.join() === 'task 02-net:41 min,task 03-noise:03,task 01-features:01', `passive tasks from the current one, its minutes left, then in turn (${seen.passive})`);
+check(seen.passive.join() === 'task 02-net:41 min,task 03-noise:03,task 01-features:01', `passive tasks from the current one, its minutes left and no line under it, then in turn (${seen.passive})`);
 check(seen.chosen === 'job heretic' && seen.head === 'heretic', `with nothing chosen, the first running job's page is open (${seen.chosen} / ${seen.head})`);
 check(seen.tabs.join() === 'Models3,Tests ran4,Memory19%,Disks84%,This Mac2', `the tabs and their counts (${seen.tabs})`);
 check(seen.warns.join() === 'Jobs run outside the one queue', `an alert over the queue when more than one job works (${seen.warns})`);
