@@ -8,12 +8,16 @@ use crate::shape::{Effect, int, new_id, now, number, obj, object, pretty, suffix
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// A tool result is kept to its last 16 KB, as the Swift adapter keeps it.
 const TOOL_OUTPUT_CHARS: usize = 16_384;
 const FIVE_HOURS_MINUTES: i64 = 300;
 const SEVEN_DAYS_MINUTES: i64 = 10_080;
 /// System lines Claude Code shows as a notice: a safeguard stop, a model fallback, a prompt a hook dropped.
+/// ScheduleWakeup clamps its delay to an hour; the margin covers the prompt it fires arriving late.
+const MAX_WAKEUP_SECONDS: f64 = 3600.0;
+const WAKEUP_MARGIN: Duration = Duration::from_secs(60);
 const NOTICES: [&str; 5] = ["informational", "model_fallback", "model_consent_fallback", "model_refusal_fallback", "model_refusal_no_fallback"];
 
 /// Where the adapter reads Claude's side files.
@@ -82,6 +86,11 @@ pub struct ClaudeStream {
     limit: Option<Value>,
     rate_limited: bool,
     retrying: bool,
+    background_tasks: usize,
+    /// A cron job lives in the process, so a session that made one is never put to sleep.
+    crons: bool,
+    /// A ScheduleWakeup prompts the process itself when it fires, so it stays awake until then.
+    awake_until: Option<Instant>,
 }
 
 impl ClaudeStream {
@@ -110,6 +119,9 @@ impl ClaudeStream {
             limit: None,
             rate_limited: false,
             retrying: false,
+            background_tasks: 0,
+            crons: false,
+            awake_until: None,
         }
     }
 
@@ -152,6 +164,12 @@ impl ClaudeStream {
     /// Nothing of a turn is held here: no prompt waits for its result, no permission for its answer.
     pub fn idle(&self) -> bool {
         self.pending_users.is_empty() && self.controls.is_empty() && !self.sending_now
+    }
+
+    /// Whether stopping the process now loses nothing the next `--resume` cannot bring back.
+    pub fn may_sleep(&self, now: Instant) -> bool {
+        let running_tool = self.tools.values().any(|tool| text(tool, "status") == Some("inProgress"));
+        self.idle() && !running_tool && self.background_tasks == 0 && !self.crons && self.awake_until.is_none_or(|until| now >= until)
     }
 
     /// What outlives a turn, for another image of the worker to go on from.
@@ -263,6 +281,7 @@ impl ClaudeStream {
         }
         if subtype == "background_tasks_changed" {
             let count = message.get("tasks").and_then(Value::as_array).map_or(0, Vec::len);
+            self.background_tasks = count;
             out.push(self.event("vcx/backgroundTasks", object(json!({"count": count}))));
         }
         if NOTICES.contains(&subtype) && text(message, "level") != Some("info") {
@@ -386,6 +405,7 @@ impl ClaudeStream {
                 let Some(tool_id) = text(&block, "id") else { continue };
                 let input = obj(block.get("input"));
                 let name = text(&block, "name").unwrap_or("Tool");
+                self.keep_awake_for(name, &input);
                 let command = text(&input, "command").map_or_else(|| format!("{name}\n{}", pretty(&Value::Object(input.clone()))), str::to_owned);
                 let mut tool = object(json!({"id": tool_id, "type": "commandExecution", "command": command, "cwd": self.cwd, "status": "inProgress"}));
                 if name == "Bash" {
@@ -401,6 +421,18 @@ impl ClaudeStream {
                 self.tools.insert(tool_id.to_owned(), tool.clone());
                 out.push(self.event("item/started", object(json!({"item": tool}))));
             }
+        }
+    }
+
+    fn keep_awake_for(&mut self, tool: &str, input: &Object) {
+        match tool {
+            "CronCreate" => self.crons = true,
+            "ScheduleWakeup" if input.get("stop") == Some(&Value::Bool(true)) => self.awake_until = None,
+            "ScheduleWakeup" => {
+                let delay = input.get("delaySeconds").and_then(Value::as_f64).unwrap_or(MAX_WAKEUP_SECONDS).clamp(0.0, MAX_WAKEUP_SECONDS);
+                self.awake_until = Some(Instant::now() + Duration::from_secs_f64(delay) + WAKEUP_MARGIN);
+            }
+            _ => {}
         }
     }
 

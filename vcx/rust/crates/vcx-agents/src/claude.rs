@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 
 /// claude -p can wait forever on an API request that never answers (2026-11-09: 204 of ~270 KB sent, then only
@@ -28,6 +28,11 @@ const REMOTE_CONTROL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Remote Control's "Session creation failed" is now and then a one-off on Anthropic's side, so it is tried again.
 const REMOTE_CONTROL_WAITS: [u64; 3] = [0, 5, 20];
 const IMAGE_LIMIT: usize = 20 * 1024 * 1024;
+/// An idle claude holds 200 to 300 MB (28 windows: 6.1 GB, 30/11/2026), so one quiet this long is stopped and the
+/// next prompt starts it again with `--resume`, as Docker's resource saver stops an idle VM.
+pub const SLEEP_AFTER: Duration = Duration::from_secs(20 * 60);
+/// How often a quiet process that still has something running (a background task, a pending wakeup) is looked at again.
+const SLEEP_RECHECK: Duration = Duration::from_secs(60);
 
 pub struct ClaudeOptions {
     /// A fixed command (a fixture agent) replaces `claude` and skips the sign-in check and Remote Control.
@@ -61,6 +66,8 @@ pub struct ClaudeConnection {
     pub history: RefCell<String>,
     first_event: Cell<u64>,
     stop_watch: Cell<u64>,
+    /// When the process last printed or was written to.
+    last_activity: Cell<Instant>,
 }
 
 type Answer = Result<Value, AgentError>;
@@ -96,6 +103,7 @@ impl ClaudeConnection {
             history: RefCell::default(),
             first_event: Cell::new(0),
             stop_watch: Cell::new(0),
+            last_activity: Cell::new(Instant::now()),
         });
         (connection, incoming)
     }
@@ -158,8 +166,27 @@ impl ClaudeConnection {
         let lines = Rc::new(RefCell::new(lines));
         *self.process.borrow_mut() = Some(process);
         *self.lines.borrow_mut() = Some(Rc::clone(&lines));
+        self.last_activity.set(Instant::now());
         tokio::task::spawn_local(Rc::clone(self).read(lines, generation));
+        tokio::task::spawn_local(Rc::clone(self).sleep_when_idle(generation));
         generation
+    }
+
+    async fn sleep_when_idle(self: Rc<Self>, generation: u64) {
+        loop {
+            tokio::time::sleep(SLEEP_AFTER.saturating_sub(self.last_activity.get().elapsed()).max(SLEEP_RECHECK)).await;
+            if !self.current(generation) || !self.running() {
+                return;
+            }
+            let quiet = self.last_activity.get().elapsed() >= SLEEP_AFTER;
+            if quiet && self.waiting.borrow().is_empty() && self.stream.borrow().may_sleep(Instant::now()) {
+                self.generation.set(generation + 1);
+                if let Some(process) = self.process.borrow_mut().take() {
+                    process.close(libc::SIGTERM);
+                }
+                return;
+            }
+        }
     }
 
     pub fn thread(&self) -> String {
@@ -190,6 +217,7 @@ impl ClaudeConnection {
     fn write(&self, line: &Object) -> Result<(), AgentError> {
         let process = self.process.borrow();
         let process = process.as_ref().filter(|process| process.is_running()).ok_or_else(|| failure("Claude is disconnected."))?;
+        self.last_activity.set(Instant::now());
         process.send(line).map_err(failure)
     }
 
@@ -242,6 +270,7 @@ impl ClaudeConnection {
             }
             match line {
                 Line::Message(message) => {
+                    self.last_activity.set(Instant::now());
                     let effects = self.stream.borrow_mut().receive(&message);
                     self.apply(effects);
                 }
@@ -385,6 +414,10 @@ impl ClaudeConnection {
             "model/list" => Ok(json!({"data": model_list(&self.catalog().await?)})),
             "vcx/catalog" => {
                 let mut result = self.catalog().await?;
+                // An asleep claude keeps the lists it last read rather than waking up for a menu.
+                if !self.running() {
+                    return Ok(Value::Object(result));
+                }
                 // initialize lists skills as at launch; reload_skills rereads only the user's and project's from disk.
                 if let Ok(fresh) = self.control_result(json!({"subtype": "reload_skills"}), RELOAD_TIMEOUT).await {
                     if let Some(skills) = fresh.get("skills").and_then(Value::as_array) {
