@@ -53,6 +53,21 @@
   };
   const DETAILED = /^(work|action)\b/;
   let meta = {};
+  // Only the sections near the view are drawn, as rows cost the window's WebKit process memory (a session reaches
+  // 1,700 rows and megabytes of tool output): those within this many screens of the view are drawn, and a drawn one
+  // stays until it is this many screens away, so a small scroll back and forth draws nothing again.
+  const DRAW_SCREENS = 1;
+  const KEEP_SCREENS = 2;
+  // A transcript not laid out yet counts as this tall, so the end is still drawn.
+  const MIN_SCREEN_PX = 600;
+  // Drawing a section can show that its neighbours were guessed wrong: the window is measured again at most this often.
+  const SLIDE_PASSES = 6;
+  // A section never drawn holds a height guessed from its text, so the scroll bar stays close to the truth.
+  const GUESS_ROW_PX = 52;
+  const GUESS_LINE_PX = 22;
+  const GUESS_LINE_CHARACTERS = 95;
+  // About this share of an answer's HTML is its text, the rest its tags.
+  const GUESS_HTML_TEXT_SHARE = 0.6;
 
   function make(tag, className, text) {
     const node = document.createElement(tag);
@@ -68,6 +83,7 @@
   function rememberFold(event) {
     const details = event.currentTarget;
     const key = foldKeys.get(details);
+    if (details.open) openBody(details);
     if (!details.classList.contains('gliding')) details.classList.toggle('opened', details.open);
     if (details.classList.contains('opened')) unfolded.add(key);
     else unfolded.delete(key);
@@ -101,6 +117,7 @@
   // Opens or shuts a fold smoothly, its height and its content's opacity on one clock, as Swift's `.smooth`.
   function glide(details, open, done) {
     const ms = details.classList.contains('work') ? WORK_GLIDE_MS : ACTION_GLIDE_MS;
+    if (open) openBody(details);
     details.classList.toggle('opened', open);
     if (reducedMotion.matches || !details.isConnected) {
       details.open = open;
@@ -146,13 +163,28 @@
   // The Swift `debateColor`: each model keeps its colour in every round.
   const SPEAKER_COLORS = { claude: '199, 97, 56', codex: '10, 122, 102', qwen: '51, 97, 209', agy: '133, 77, 199', gemini: '209, 64, 128' };
   const data = new Map();
+  // The row each node was drawn from: a node is drawn again only when its row changed.
+  const drawnFrom = new Map();
   const clocks = new Set();
   const sectionNodes = new Map();
   // The HTML each answer and each of its blocks was drawn from: chart.js may restyle a block, its source stays.
   const sources = new WeakMap();
+  // What a closed fold shows once opened, built only then: an action's command and output, a work block's rows.
+  const bodies = new WeakMap();
+  const workRows = new WeakMap();
+  // The text find.js searches in an answer not drawn, from its HTML.
+  const answerTexts = new WeakMap();
   let drawing = null;
   let ids = [];
   let clockTimer = 0;
+  // The sections in reading order, the index of each, and those drawn.
+  let sectionList = [];
+  const sectionIndex = new Map();
+  const live = new Set();
+  // Rows drawn while a message is applied fade in; rows drawn again as the reader scrolls back do not.
+  let entering = false;
+  // While a message is applied with the view held at the end, the window is the transcript's end.
+  let pinning = false;
 
   const unfoldButton = make('button', 'unfold');
   unfoldButton.type = 'button';
@@ -300,6 +332,33 @@
     return block;
   }
 
+  // A chart tagged `chart pin` pins itself as its answer arrives (chart.js, once its block is drawn). One whose section
+  // is not drawn is pinned from here, and its block, drawn later as the reader scrolls to it, pins nothing again.
+  const PINNED_CHART = /data-chart="([^"]+)" data-pin="true"/g;
+  const pinsOffered = new Set();
+
+  function offerPins(changed) {
+    if (!window.vcxCharts) return;
+    for (const row of changed) {
+      if (row.kind !== 'assistant' || !row.items.some(item => item.html?.includes('data-pin="true"'))) continue;
+      const at = sectionList.findIndex(section => section.rows.includes(row));
+      if (at < 0 || live.has(sectionList[at].id) || !spokenRows(parts(sectionList[at].rows), busyAt(at)).includes(row)) continue;
+      for (const item of row.items) {
+        for (const [, id] of (item.html || '').matchAll(PINNED_CHART)) {
+          if (pinsOffered.has(id)) continue;
+          pinsOffered.add(id);
+          if (vcxCharts.pinned !== id) vcxCharts.toggle(id);
+        }
+      }
+    }
+  }
+
+  function quietPins(root) {
+    for (const block of root.querySelectorAll('.chart[data-pin="true"]')) {
+      if (pinsOffered.has(block.dataset.chart)) block.dataset.pin = 'false';
+    }
+  }
+
   // Moving a frame reloads it: the blocks that did not change are left where they are, the others come and go around them.
   function morph(prose, html) {
     if (sources.get(prose) === html) return;
@@ -308,6 +367,7 @@
     fresh.innerHTML = html;
     if (!prose.firstChild) {
       for (const node of fresh.content.children) sources.set(node, node.outerHTML);
+      quietPins(fresh.content);
       prose.append(fresh.content);
       return;
     }
@@ -322,6 +382,7 @@
       }
       return was && was.nodeType === node.nodeType && was.data === node.data ? was : node;
     });
+    quietPins(fresh.content);
     for (let index = 0; index < old.length; index++) {
       if (old[index] !== next[index]) old[index].remove();
     }
@@ -368,9 +429,25 @@
     } else if (typeof item.seconds === 'number') {
       action.firstChild.append(make('span', 'clock', minutes(item.seconds)));
     }
+    if (action.open) actionBody(action, item);
+    else bodies.set(action, item);
+    return action;
+  }
+
+  function actionBody(action, item) {
     if (item.command) action.append(make('pre', 'command', item.command));
     if (item.output) action.append(make('pre', 'output', item.output));
-    return action;
+  }
+
+  // Builds what a fold shows open, the first time it opens.
+  function openBody(details) {
+    const item = bodies.get(details);
+    if (item) {
+      bodies.delete(details);
+      actionBody(details, item);
+    }
+    const blockRows = workRows.get(details);
+    if (blockRows) place(details, [details.firstElementChild, ...blockRows.map(nodeOf)]);
   }
 
   function speakerName(turn) {
@@ -483,12 +560,17 @@
     }
   }
 
+  function nodeOf(row) {
+    const node = rows.get(row.id);
+    return node && drawnFrom.get(row.id) === row ? node : draw(row);
+  }
+
   function draw(row) {
     let node = rows.get(row.id);
-    const previous = data.get(row.id);
-    data.set(row.id, row);
+    const previous = node ? drawnFrom.get(row.id) : undefined;
+    drawnFrom.set(row.id, row);
     if (!node) {
-      node = make('div', 'row enter');
+      node = make('div', entering ? 'row enter' : 'row');
       node.dataset.row = row.id;
       rows.set(row.id, node);
     }
@@ -579,7 +661,11 @@
     const words = [counted(actions, 'action', 'actions'), counted(sent, 'message sent', 'messages sent')].filter(Boolean).join(' · ');
     // Rewriting an unchanged count would lay out every section again on each streamed patch.
     if (count.textContent !== words) count.textContent = words;
-    place(block, [block.firstElementChild, ...blockRows.map(row => rows.get(row.id))]);
+    workRows.set(block, blockRows);
+    // Shut, its actions are not drawn (a gliding block is still open until its glide ends); its sent messages, one
+    // short line each, always are.
+    if (className === 'sent' || block.open || block.classList.contains('opened') || block.classList.contains('gliding')) openBody(block);
+    else place(block, [block.firstElementChild]);
     return block;
   }
 
@@ -641,11 +727,21 @@
 
   const ENDING = '.prose > p.answer.next, .prose > p.answer.done';
 
+  // A thought (a note, or a last message work follows) stays out of the chat: the status bar shows its first line.
+  function spokenRows(part, working) {
+    // A last message that tool work or thinking follows is not the answer yet: "Checking those now." then a command.
+    const workedAfter = working && part.workedAfter;
+    return (part.last ? [...part.notes, part.last] : part.notes)
+      .filter(row => ended(row) || (row === part.last && !workedAfter));
+  }
+
+  const busyAt = at => Boolean(meta.busy) && at === sectionList.length - 1;
+
   function sectionChildren(section, working, kept) {
     const part = parts(section.rows);
     const children = [];
     if (section.question) {
-      const question = rows.get(section.question.id);
+      const question = nodeOf(section.question);
       question.classList.toggle('heading', true);
       children.push(question);
     }
@@ -653,18 +749,15 @@
       kept.add(`work:${section.id}`);
       children.push(workBlock(`work:${section.id}`, part.trail, 'trail'));
     }
-    children.push(...part.debates.map(row => rows.get(row.id)));
-    // A last message that tool work or thinking follows is not the answer yet: "Checking those now." then a command.
-    const workedAfter = working && part.workedAfter;
-    // A thought (a note, or a last message work follows) stays out of the chat: the status bar shows its first line.
-    const spoken = (part.last ? [...part.notes, part.last] : part.notes)
-      .filter(row => ended(row) || (row === part.last && !workedAfter));
+    children.push(...part.debates.map(nodeOf));
+    const spoken = spokenRows(part, working);
+    const spokenNodes = spoken.map(nodeOf);
     // Answers to the same question, with nothing from him in between, read as one: the newest one's Next or Done
     // line stands for all of them, so an earlier one's is dropped (29/11: "they should merge").
     const lastEnds = spoken.length > 1 && spoken[spoken.length - 1] === part.last &&
-      Boolean(rows.get(part.last.id).querySelector(ENDING));
+      Boolean(spokenNodes[spokenNodes.length - 1].querySelector(ENDING));
     spoken.forEach((row, at) => {
-      const node = rows.get(row.id);
+      const node = spokenNodes[at];
       const final = row === part.last;
       node.classList.toggle('lead', at === 0);
       node.classList.toggle('final', final);
@@ -676,32 +769,167 @@
       kept.add(`sent:${section.id}`);
       children.push(workBlock(`sent:${section.id}`, part.sent, 'sent'));
     }
-    children.push(...part.notices.map(row => rows.get(row.id)));
+    children.push(...part.notices.map(nodeOf));
     return children;
   }
 
+  function questionText(item) {
+    return (item.content || [{ type: 'text', text: item.text || '' }])
+      .map(part => part.type === 'pictures' ? part.pictures.map(picture => `${picture.title ?? ''}Click to preview`).join('') : String(part.text))
+      .join('');
+  }
+
+  function answerText(item) {
+    let text = answerTexts.get(item);
+    if (text === undefined) {
+      const fresh = document.createElement('template');
+      fresh.innerHTML = item.html;
+      text = fresh.content.textContent;
+      answerTexts.set(item, text);
+    }
+    return text;
+  }
+
+  function guess(section, at) {
+    const part = parts(section.rows);
+    const shown = [...part.debates, ...part.notices, ...spokenRows(part, busyAt(at))];
+    let lines = 0;
+    if (section.question) {
+      const text = section.question.items.map(item => item.content ? questionText(item) : item.text || '').join('');
+      lines += Math.min(FOLDED_QUESTION_LINES, Math.ceil(text.length / GUESS_LINE_CHARACTERS));
+    }
+    for (const row of shown) {
+      const characters = row.items.reduce((sum, item) => sum + (item.html || item.text || '').length, 0);
+      lines += Math.ceil(characters * GUESS_HTML_TEXT_SHARE / GUESS_LINE_CHARACTERS);
+    }
+    const blocks = (section.question ? 1 : 0) + shown.length + (part.trail.length ? 1 : 0) + (part.sent.length ? 1 : 0);
+    return blocks * GUESS_ROW_PX + lines * GUESS_LINE_PX;
+  }
+
+  // A section not drawn is an empty box of its last drawn height, or of a guess when it was never drawn.
+  function hold(node, px) {
+    const height = `${px}px`;
+    if (node.held === height) return;
+    node.held = height;
+    node.style.height = height;
+  }
+
+  function fill(at, kept = new Set()) {
+    const section = sectionList[at];
+    const node = sectionNode(section.id);
+    if (node.held) {
+      node.held = '';
+      node.style.removeProperty('height');
+    }
+    place(node, sectionChildren(section, busyAt(at), kept));
+  }
+
+  function release(id, height) {
+    const node = sectionNodes.get(id);
+    node.measured = height;
+    node.replaceChildren();
+    hold(node, height);
+    sectionNodes.delete(`work:${id}`);
+    sectionNodes.delete(`sent:${id}`);
+    live.delete(id);
+  }
+
+  // The first and last index of the sections whose box meets [from, to] in the viewport: they stand in reading
+  // order, so each end is found by halving.
+  function meeting(from, to) {
+    const box = at => sectionNodes.get(sectionList[at].id).getBoundingClientRect();
+    let low = 0, high = sectionList.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (box(middle).bottom < from) low = middle + 1;
+      else high = middle;
+    }
+    const first = low;
+    high = sectionList.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (box(middle).top <= to) low = middle + 1;
+      else high = middle;
+    }
+    return [first, low - 1];
+  }
+
+  // Draws the sections near the view and empties those far from it. Held at the end, the window is the end;
+  // otherwise the first section in view keeps its place on screen as the ones above it change height.
+  function slide(pinned) {
+    let changed = false;
+    for (let pass = 0; pass < SLIDE_PASSES && sectionList.length; pass++) {
+      const screen = Math.max(transcript.clientHeight, MIN_SCREEN_PX);
+      const view = transcript.getBoundingClientRect();
+      const bottom = pinned ? list.getBoundingClientRect().bottom : view.bottom;
+      const top = pinned ? bottom - screen : view.top;
+      const [first, last] = meeting(top - screen * DRAW_SCREENS, bottom + screen * DRAW_SCREENS);
+      const [keepFirst, keepLast] = meeting(top - screen * KEEP_SCREENS, bottom + screen * KEEP_SCREENS);
+      const drops = [...live].filter(id => sectionIndex.get(id) < keepFirst || sectionIndex.get(id) > keepLast);
+      const adds = [];
+      for (let at = first; at <= last; at++) if (!live.has(sectionList[at].id)) adds.push(at);
+      if (!adds.length && !drops.length) break;
+      changed = true;
+      const anchorAt = pinned ? -1 : meeting(top, top)[0];
+      const anchor = anchorAt >= 0 && anchorAt < sectionList.length ? sectionNodes.get(sectionList[anchorAt].id) : null;
+      const anchorTop = anchor ? anchor.getBoundingClientRect().top : 0;
+      const heights = drops.map(id => sectionNodes.get(id).getBoundingClientRect().height);
+      drops.forEach((id, index) => release(id, heights[index]));
+      for (const at of adds) {
+        live.add(sectionList[at].id);
+        fill(at);
+      }
+      settle();
+      if (anchor) transcript.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+    }
+    return changed;
+  }
+
+  // Nodes no longer on the page are let go: a section emptied, a work block shut.
+  function collect() {
+    for (const [id, node] of rows) {
+      if (node.isConnected) continue;
+      rows.delete(id);
+      drawnFrom.delete(id);
+    }
+  }
+
+  // The window follows the reader's scroll: find.js searches again what came into view.
+  function slideNow(pinned = false) {
+    if (!slide(pinned)) return;
+    collect();
+    if (window.vcxFind) vcxFind.refresh();
+  }
+
   function arrange() {
-    const all = sections();
+    sectionList = sections();
+    sectionIndex.clear();
     const kept = new Set();
-    const nodes = all.map((section, index) => {
+    const nodes = sectionList.map((section, index) => {
       const node = sectionNode(section.id);
+      sectionIndex.set(section.id, index);
       kept.add(section.id);
       // A question with no answer yet sits close above the next one, as Swift's.
-      node.classList.toggle('unanswered', section.rows.length === 0 && index !== all.length - 1);
-      place(node, sectionChildren(section, Boolean(meta.busy) && index === all.length - 1, kept));
+      node.classList.toggle('unanswered', section.rows.length === 0 && index !== sectionList.length - 1);
+      if (live.has(section.id)) fill(index, kept);
+      else hold(node, node.measured ?? guess(section, index));
       return node;
     });
+    for (const id of [...live]) if (!sectionIndex.has(id)) live.delete(id);
     for (const key of [...sectionNodes.keys()]) if (!kept.has(key)) sectionNodes.delete(key);
     place(list, nodes);
+    slide(pinning);
+    collect();
   }
 
   function order(next) {
     ids = next;
     const known = new Set(next);
-    for (const id of rows.keys()) {
+    for (const id of data.keys()) {
       if (known.has(id)) continue;
       rows.delete(id);
       data.delete(id);
+      drawnFrom.delete(id);
     }
   }
 
@@ -716,27 +944,62 @@
       // Rows already drawn keep their nodes, so a worker's swap or reconnect does not fade the transcript in again;
       // order() and arrange() drop the ones the new state no longer holds.
       describe(message.meta);
-      for (const row of message.rows) draw(row);
+      for (const row of message.rows) data.set(row.id, row);
       order(message.rows.map(row => row.id));
       arrange();
+      offerPins(message.rows);
     } else if (message.type === 'patch') {
       const changed = message.rows || [];
       let next = message.order;
       if (!next) {
         const fresh = [];
         for (const row of changed) {
-          if (!rows.has(row.id)) fresh.push(row.id);
+          if (!data.has(row.id)) fresh.push(row.id);
         }
         if (fresh.length) next = ids.concat(fresh);
       }
       const label = meta.modelLabel;
-      for (const row of changed) draw(row);
+      for (const row of changed) data.set(row.id, row);
       if (next) order(next);
       if (message.meta) describe(message.meta);
       // A debate names this session's own turns after its model.
-      if (meta.modelLabel !== label) for (const row of data.values()) if (row.kind === 'debate') draw(row);
+      if (meta.modelLabel !== label) for (const [id, row] of data) if (row.kind === 'debate') drawnFrom.delete(id);
       arrange();
+      offerPins(changed);
     }
+  }
+
+  // What find.js searches, in reading order: a drawn section's own nodes, else the text of its question and of its
+  // answer as they would be drawn.
+  function findable() {
+    return sectionList.flatMap((section, at) => {
+      if (live.has(section.id)) return [{ element: sectionNodes.get(section.id) }];
+      const found = [];
+      const question = section.question;
+      if (question && question.kind === 'user') for (const item of question.items) found.push({ row: question.id, text: questionText(item) });
+      const part = parts(section.rows);
+      if (part.last && spokenRows(part, busyAt(at)).includes(part.last)) {
+        for (const item of part.last.items) if (item.type === 'agentMessage') found.push({ row: part.last.id, text: answerText(item) });
+      }
+      return found;
+    });
+  }
+
+  // Brings the section holding a row into view and draws it, for find.js to land on a match there.
+  function reveal(id) {
+    const at = sectionList.findIndex(section => section.question?.id === id || section.rows.some(row => row.id === id));
+    if (at < 0) return;
+    atEnd = false;
+    readerAt = performance.now();
+    const node = sectionNodes.get(sectionList[at].id);
+    transcript.scrollTop += node.getBoundingClientRect().top - transcript.getBoundingClientRect().top;
+    slideNow();
+    $('latest').hidden = atEnd;
+  }
+
+  function settle() {
+    for (const card of list.querySelectorAll('.prose .table:not([data-fitted])')) fitTable(card);
+    measureQuestions();
   }
 
   // Applied at once, with no requestAnimationFrame: a window that is hidden or covered gets no frames.
@@ -744,16 +1007,19 @@
     // A draft saved as he types comes back as a patch with no rows: it must not pull a reader near the end down to it.
     const redraws = message.type === 'full' || Boolean(message.rows || message.order);
     const pinned = sent || (redraws && atEnd);
-    const before = rows.size;
+    const before = data.size;
+    entering = true;
+    pinning = pinned;
     apply(message);
-    if (rows.size > before) sent = false;
+    entering = false;
+    pinning = false;
+    if (data.size > before) sent = false;
     const empty = $('empty');
-    const hasRows = rows.size > 0;
+    const hasRows = data.size > 0;
     if (empty.hidden !== hasRows) empty.hidden = hasRows;
     if (window.vcxFind) vcxFind.refresh();
     if (window.vcxQuestions) vcxQuestions.receive(message, meta);
-    for (const card of list.querySelectorAll('.prose .table:not([data-fitted])')) fitTable(card);
-    measureQuestions();
+    settle();
     if (pinned) transcript.scrollTop = endTop();
     if (!atEnd) reachedEnd();
     const latest = $('latest');
@@ -891,10 +1157,16 @@
 
   // The Swift `/preview`: the last picture of the conversation, false when there is none (the core says so).
   function previewLast() {
-    const pictures = list.querySelectorAll('button.picture[data-src]');
-    if (!pictures.length) return false;
-    preview(pictures[pictures.length - 1].dataset.src);
-    return true;
+    for (let at = ids.length - 1; at >= 0; at--) {
+      const row = data.get(ids[at]);
+      if (!row || row.kind !== 'user') continue;
+      const sources = row.items.flatMap(item => (item.content || [])
+        .filter(part => part.type === 'pictures').flatMap(part => part.pictures.filter(picture => picture.src).map(picture => picture.src)));
+      if (!sources.length) continue;
+      preview(sources[sources.length - 1]);
+      return true;
+    }
+    return false;
   }
 
   // Closing, it lets clicks through to the transcript, as Swift's: an image card clicked again during the fade opens it again.
@@ -930,6 +1202,8 @@
     } else if (event.target.closest('#preview')) {
       closePreview();
     } else if (event.target.closest('#latest')) {
+      atEnd = true;
+      slideNow(true);
       transcript.scrollTop = transcript.scrollHeight;
     }
   });
@@ -942,6 +1216,7 @@
   // Back to latest shows once the reader has scrolled away from the end.
   transcript.addEventListener('scroll', () => {
     if (!reachedEnd() && reader()) atEnd = false;
+    slideNow();
     $('latest').hidden = atEnd;
     liftPinned();
   }, { passive: true });
@@ -982,6 +1257,7 @@
     transcript.scrollTop = endTop();
   });
   const follow = new ResizeObserver(() => {
+    slideNow();
     if (atEnd) transcript.scrollTop = endTop();
     else if (reachedEnd()) $('latest').hidden = true;
   });
@@ -993,13 +1269,14 @@
     for (const fold of list.querySelectorAll('details.work, details.action')) {
       fold.getAnimations().forEach(motion => motion.cancel());
       fold.classList.remove('gliding');
+      if (detailsOn) openBody(fold);
       fold.open = detailsOn;
       fold.classList.toggle('opened', detailsOn);
     }
     return true;
   }
 
-  window.vcx = { receive, restyle, post, previewLast, toggleDetails };
+  window.vcx = { receive, restyle, post, previewLast, toggleDetails, findable, reveal };
   // Read by the app before a live update, which turns details back on in the new page.
   Object.defineProperty(window.vcx, 'details', { get: () => detailsOn });
   post({ type: 'ready', contract: CONTRACT });

@@ -58,19 +58,36 @@
     return { node: segment.node, offset: end ? offset + 1 : offset };
   }
 
+  // A match in a drawn row is a range; one in a row the page has not drawn (far from the view) holds its row and its
+  // place among that row's matches, and becomes a range once landed on.
   function search(query) {
     const needle = folded(query).text;
     const ranges = [];
     if (!needle) return ranges;
-    for (const element of document.querySelectorAll(SCOPE)) {
-      const { text, found } = segments(element);
-      for (let index = text.indexOf(needle); index >= 0; index = text.indexOf(needle, index + needle.length)) {
-        const start = point(found, index, false);
-        const end = point(found, index + needle.length - 1, true);
-        const range = document.createRange();
-        range.setStart(start.node, start.offset);
-        range.setEnd(end.node, Math.min(end.offset, end.node.length));
-        ranges.push(range);
+    const counts = new Map();
+    const add = (match, row) => {
+      match.row = row;
+      match.nth = counts.get(row) || 0;
+      counts.set(row, match.nth + 1);
+      ranges.push(match);
+    };
+    for (const part of window.vcx.findable()) {
+      if (!part.element) {
+        const text = folded(part.text).text;
+        for (let index = text.indexOf(needle); index >= 0; index = text.indexOf(needle, index + needle.length)) add({}, part.row);
+        continue;
+      }
+      for (const element of part.element.querySelectorAll(SCOPE)) {
+        const row = element.closest('[data-row]').dataset.row;
+        const { text, found } = segments(element);
+        for (let index = text.indexOf(needle); index >= 0; index = text.indexOf(needle, index + needle.length)) {
+          const start = point(found, index, false);
+          const end = point(found, index + needle.length - 1, true);
+          const range = document.createRange();
+          range.setStart(start.node, start.offset);
+          range.setEnd(end.node, Math.min(end.offset, end.node.length));
+          add(range, row);
+        }
       }
     }
     return ranges;
@@ -78,8 +95,8 @@
 
   function paint() {
     if (painted) {
-      CSS.highlights.set('vcx-find', new Highlight(...matches));
-      if (matches[current]) CSS.highlights.set('vcx-find-current', new Highlight(matches[current]));
+      CSS.highlights.set('vcx-find', new Highlight(...matches.filter(match => match instanceof Range)));
+      if (matches[current] instanceof Range) CSS.highlights.set('vcx-find-current', new Highlight(matches[current]));
       else CSS.highlights.delete('vcx-find-current');
     }
     count.textContent = !input.value ? '' : matches.length ? `${current + 1} of ${matches.length}` : 'No match';
@@ -87,8 +104,17 @@
   }
 
   function land() {
-    const range = matches[current];
-    if (!range) return;
+    let range = matches[current];
+    if (range && !(range instanceof Range)) {
+      const { row, nth } = range;
+      window.vcx.reveal(row);
+      matches = search(input.value);
+      const drawn = matches.findIndex(match => match.row === row && match.nth === nth);
+      current = drawn >= 0 ? drawn : Math.min(current, matches.length - 1);
+      paint();
+      range = matches[current];
+    }
+    if (!(range instanceof Range)) return;
     const bubble = range.startContainer.parentElement && range.startContainer.parentElement.closest('.bubble.long');
     if (bubble) bubble.classList.add('open');
     const box = range.getBoundingClientRect();
