@@ -1018,7 +1018,7 @@ impl App {
     fn show_tasks(&mut self) {
         let own: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
             let summary = win.summary.as_ref()?;
-            Some(tasks::Entry { id: win.session_id.clone(), group: tasks::group(&win.cwd), task: tasks::name(summary), state: summary.state })
+            Some(tasks::Entry { id: win.session_id.clone(), group: tasks::group(&win.cwd), sub: tasks::sub(&win.cwd), task: tasks::name(summary), state: summary.state })
         }).collect();
         let entries = tasks::merge(own, self.peer_tasks(), self.successor.is_none() && self.predecessor.is_some());
         for win in self.windows.values_mut() {
