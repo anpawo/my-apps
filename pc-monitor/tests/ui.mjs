@@ -20,7 +20,7 @@ const pc = {
   disks: [{ mount: '/', total: 128 * G, free: 20 * G }],
   services: [
     { unit: 'llama-cpp', description: '', active: 'active', sub: 'running', since: now - 5000, restarts: 0, rss: 262e6, gpu: 113e6,
-      models: [{ name: 'Qwen3.6-35B-A3B-Q4_K_M.gguf', size: 22 * G }], ports: [8080], alias: 'qwen', pid: 1 },
+      models: [{ name: 'Qwen3.6-35B-A3B-Q4_K_M.gguf', size: 22 * G }], ports: [8080], alias: 'qwen3.6-35b-a3b', pid: 1, speed: { decode: 28.93, prefill: 540, at: now - 60 } },
     { unit: 'llama-gemma4', description: '', active: 'active', sub: 'running', since: now - 2000, restarts: 20, rss: 750e6, gpu: 104e6,
       models: [{ name: 'gemma-4-26B-A4B-it-Q4_K_M.gguf', size: 16 * G }, { name: 'gemma-4-assistant.Q8_0.gguf', size: G / 2 }], ports: [8090], alias: 'gemma', pid: 2 },
     { unit: 'ollama', description: '', active: 'active', sub: 'running', since: now - 9000, restarts: 0, rss: 100, gpu: 0, models: [], ports: [], alias: null, pid: 3 }],
@@ -36,7 +36,12 @@ const pc = {
     { pid: 21, since: now - 1500, args: 'bash -c atsa', rss: 286e6, gpu: 0, phase: { kind: 'process', what: '/home/u/atsa/venv/bin/python3 /home/u/atsa/venv/bin/atsa run --symbols X' },
       models: [], ports: [], log: { path: '/x/run2.log', lines: ['gen 1'], mtime: now - 100 } }],
   ssh: [], downloads: [{ name: 'big.gguf', mtime: now - 30, total: 20 * G, done: 9 * G }, { name: 'heretic.gguf', mtime: now - 20, total: 16 * G, done: 15.98 * G }],
-  models: [], clients: [{ port: 8080, peer: '100.64.0.2' }], ollama: [], rotation: null,
+  models: [], clients: [{ port: 8080, peer: '100.64.0.2' }], ollama: [], rotation: { task: '02-net', tasks: 3, used: 300, hold: false, working: true, since: now - 600, rss: 255e6, deadline: now + 41 * 60 + 30,
+    waits: null, worker_model: 'qwen3.6-35b-a3b', sessions: 2, next_review: now + 900,
+    list: [{ name: '01-features', title: 'Features', about: 'Finds features.', runner: 'agent', models: [], review_minutes: 60 },
+      { name: '02-net', title: 'Net money', about: 'Scores rules on money.', runner: 'agent', models: [], review_minutes: 30 },
+      { name: '03-noise', title: 'Noise', about: 'Noise-area variants.', runner: 'script', models: ['gemma-4-26b-a4b'], review_minutes: 60 }],
+    hours: [{ task: '01-features', start: now - 4200, end: now - 1200, result: 'done' }, { task: '03-noise', start: now - 8000, end: now - 7000, result: 'yielded', why: 'job unit heretic' }] },
   history: [{ unit: 'mtp-np2', description: '[systemd-run] /srv/bench/mtp-np2.sh', start: now - 1800, end: now - 1560, result: 'ok', log: { lines: ['done: 41.2 tok/s'] } },
     { unit: 'gemma4-heretic', description: '[systemd-run] /srv/bench/gemma4-heretic.sh', start: now - 9000, end: now - 1700, result: 'exit-code', log: { lines: ['00:41 download failed'] } },
     { unit: 'run-p2596570-i6790487', description: '/run/wfv-low.sh', start: now - 900, end: now - 899, result: 'exit-code', log: null },
@@ -70,7 +75,7 @@ await page.route('http://pcmon.test/**', r => {
   r.fulfill({ body: readFileSync(join(ui, file)), contentType: type });
 });
 await page.goto('http://pcmon.test/index.html');
-await page.waitForSelector('#s-now .item');
+await page.waitForSelector('#queue .row');
 
 const logic = await page.evaluate(() => {
   const s = window.__reply.pc, list = consumers(s), by = Object.fromEntries(list.map(c => [c.id, c])), cap = capacity(s);
@@ -109,50 +114,85 @@ check(JSON.stringify(logic.mac.map(m => m.pid)) === '[101,103]' && logic.mac[0].
   'the Mac side lists tunnels and forever.py, not this app\'s ssh, a shell or a one-off ssh');
 check(logic.etime.join() === '176405,109', 'ps elapsed time in seconds');
 
-// The page drawn from that reading.
+// The page drawn from that reading: the queue in the side bar, the first job's page open.
 await page.waitForTimeout(1200);
 const seen = await page.evaluate(() => ({
-  cards: [...document.querySelectorAll('#nav .row')].map(c => `${c.querySelector('.name').textContent}:${c.querySelector('.fig').textContent}`),
+  queue: [...document.querySelectorAll('#queue .row')].map(r => r.dataset.key),
+  passive: [...document.querySelectorAll('#passive .row')].map(r => `${r.dataset.key}:${r.querySelector('.fig').textContent}`),
+  chosen: document.querySelector('#queue .row.on, #passive .row.on')?.dataset.key,
+  head: document.querySelector('#page .detail h3')?.textContent,
+  tabs: [...document.querySelectorAll('#tabs .tab')].map(t => t.textContent),
   warns: [...document.querySelectorAll('#alerts [role=alert]')].map(e => e.textContent),
   pill: document.querySelector('#status').textContent,
-  now: [...document.querySelectorAll('#s-now .item .pill')].map(p => p.textContent),
-  next: [...document.querySelectorAll('#s-next .item .pill')].map(p => p.textContent),
-  lead: document.querySelector('#s-next .lead')?.textContent,
-  stacks: [...document.querySelectorAll('#s-memory .stack-head b, #s-disk .stack-head b')].map(b => b.textContent),
-  folders: [...document.querySelectorAll('#s-disk .stack:first-child li .who')].map(b => b.textContent),
-  files: [...document.querySelectorAll('#s-disk .files li .what')].map(b => b.textContent),
-  more: document.querySelector('#s-history .empty.small')?.textContent,
-  ideas: [...document.querySelectorAll('#s-ideas .item')].map(e => [e.querySelector('b').textContent, e.querySelector('.detail').textContent, e.querySelector('p')?.textContent ?? ''].join('|')),
   gauges: document.querySelectorAll('#gauges .gauge').length,
-  ended: [...document.querySelectorAll('#s-history .item .pill')].map(p => p.textContent),
   overflow: document.documentElement.scrollWidth > innerWidth,
 }));
-check(seen.cards.join() === 'Running now:3,Up next:1,Ideas:2,Memory:19%,Disks:84%,Model servers:3,Finished today:2,This Mac:2', `side panel rows and their counts (${seen.cards})`);
-check(seen.warns.join() === 'Jobs run outside the one queue', `an alert over the rows when more than one job works (${seen.warns})`);
+check(seen.queue.join() === 'job heretic,loose 20,loose 21,job np2', `the queue: the job, both loose processes, then the queued job; downloads a step shows are not repeated (${seen.queue})`);
+check(seen.passive.join() === 'task 02-net:41 min,task 03-noise:03,task 01-features:01', `passive tasks from the current one, its minutes left, then in turn (${seen.passive})`);
+check(seen.chosen === 'job heretic' && seen.head === 'heretic', `with nothing chosen, the first running job's page is open (${seen.chosen} / ${seen.head})`);
+check(seen.tabs.join() === 'Models3,Tests ran4,Memory19%,Disks84%,Ideas2,This Mac2', `the tabs and their counts (${seen.tabs})`);
+check(seen.warns.join() === 'Jobs run outside the one queue', `an alert over the queue when more than one job works (${seen.warns})`);
 check(/^mr-pc up 2 h 30 min · load 0.42 on 16 CPUs/.test(seen.pill), `the status line says the PC is up, how long and its load (${seen.pill})`);
-check(seen.now.join() === 'Job,Outside the queue,Outside the queue', `what runs now: the job and both loose processes, no server awake (${seen.now})`);
-check(seen.next.join() === 'Queued' && /^Room for one more model of up to/.test(seen.lead ?? ''), `up next: the queued job fits, then the room left (${seen.next} / ${seen.lead})`);
-check(seen.stacks.join() === 'RAM,VRAM (RTX),System SSD (/),Model files', `memory and disk split bars (${seen.stacks})`);
-check(seen.folders.join() === '/srv/models,/nix/store,Everything else', `the SSD's biggest folders, small ones folded (${seen.folders})`);
-check(seen.files.join() === 'SSD · loaded by gemma :8090,SSD · no server or job loads it', `each model file says where it is and who uses it (${seen.files})`);
-check(seen.ideas.join() === 'Qwen heretic on the test|added 30/11|compare with 64/74,try ngram drafts||', `ideas: title, date and why from each list line, prose skipped (${seen.ideas})`);
-check(/2 system steps/.test(seen.more ?? ''), `system steps are counted, not listed (${seen.more})`);
 check(seen.gauges === 5 && !seen.overflow, `five gauges, nothing wider than the window (${seen.gauges})`);
-check(seen.ended.join() === 'Done,Failed', `finished jobs newest first, a failure in red (${seen.ended})`);
 await page.screenshot({ path: join(out, 'page.png') });
 
-// A row clicked scrolls its section to the top and is chosen.
-await page.click('#nav .row[data-key="history"]');
-await page.waitForTimeout(900);
-const chosen = await page.evaluate(() => [document.querySelector('#nav .row.on')?.dataset.key, Math.round(document.querySelector('#page').scrollTop)]);
-check(chosen[0] === 'history' && chosen[1] > 0, `Finished today clicked: the page scrolls to it and its row stays chosen (${chosen})`);
+// The passive task at work clicked: what it is, its hour, and why its model, figures in bold.
+await page.click('#passive .row[data-key="task 02-net"]');
+await page.waitForTimeout(400);
+const task = await page.evaluate(() => ({
+  head: document.querySelector('#page .detail h3')?.textContent, pill: document.querySelector('#page .detail .pill')?.textContent,
+  facts: [...document.querySelectorAll('#page .detail > .facts dt')].map(d => d.textContent),
+  model: document.querySelector('#page .model .top b')?.textContent,
+  why: document.querySelectorAll('#page .why-list li').length,
+  speed: [...document.querySelectorAll('#page .model dd')].map(d => d.textContent).find(t => /tok\/s/.test(t)),
+  plainName: !document.querySelector('#page .model dd b')?.textContent.includes('3.6'),
+}));
+check(task.head === 'Net money' && task.pill === 'Runs' && task.model === 'qwen3.6-35b-a3b' && task.why === 3,
+  `the passive task's page names its model and three reasons (${JSON.stringify(task)})`);
+check(task.facts.join() === 'Runs as,This hour,Sessions,Review,Holds' && /^28\.9 tok\/s decode/.test(task.speed ?? '') && task.plainName,
+  `its figures: the hour, sessions, review, what it holds, and the server's last speed (${task.facts} / ${task.speed})`);
+await page.screenshot({ path: join(out, 'task.png') });
 
-// A second reading with a job gone and a download moved changes rows in place, without an error.
+// The tabs: each its own page, by click or ⌘ and its number.
+await page.click('#tabs .tab[data-key="memory"]');
+await page.keyboard.press('Meta+4');
+await page.waitForTimeout(400);
+const disks = await page.evaluate(() => ({
+  on: document.querySelector('#tabs .tab.on')?.dataset.key, chosen: !!document.querySelector('#queue .row.on, #passive .row.on'),
+  panels: [...document.querySelectorAll('#page .panel h3')].map(h => h.textContent),
+  folders: [...document.querySelectorAll('#s-disks .stack:first-child li .who')].map(b => b.textContent),
+  files: [...document.querySelectorAll('#s-disks .files li .what')].map(b => b.textContent),
+}));
+check(disks.on === 'disks' && !disks.chosen && disks.panels.join() === 'Disks', `⌘4 opens Disks alone, no queue item chosen (${JSON.stringify(disks)})`);
+check(disks.folders.join() === '/srv/models,/nix/store,Everything else', `the SSD's biggest folders, small ones folded (${disks.folders})`);
+check(disks.files.join() === 'SSD · loaded by gemma :8090,SSD · no server or job loads it', `each model file says where it is and who uses it (${disks.files})`);
+await page.click('#tabs .tab[data-key="tests"]');
+await page.waitForTimeout(400);
+const tests = await page.evaluate(() => ({
+  pills: [...document.querySelectorAll('#s-tests .item .pill')].map(p => p.textContent), more: document.querySelector('#s-tests .empty.small')?.textContent,
+}));
+check(tests.pills.join() === 'Done,Failed,Done,Gave way', `jobs, then the passive hours, each newest first (${tests.pills})`);
+check(/2 system steps/.test(tests.more ?? ''), `system steps are counted, not listed (${tests.more})`);
+await page.click('#tabs .tab[data-key="models"]');
+await page.waitForTimeout(400);
+const models = await page.evaluate(() => ({ lead: document.querySelector('#s-models .lead')?.textContent, why: [...document.querySelectorAll('#s-models .item p')].some(p => p.textContent.startsWith('why: Mixture')) }));
+check(/^Room for one more model of up to/.test(models.lead ?? '') && models.why, `Models: the room left, then each server with why its model (${JSON.stringify(models)})`);
+await page.click('#tabs .tab[data-key="ideas"]');
+await page.waitForTimeout(400);
+const ideas = await page.evaluate(() => [...document.querySelectorAll('#s-ideas .item')].map(e => [e.querySelector('b').textContent, e.querySelector('.detail').textContent, e.querySelector('p')?.textContent ?? ''].join('|')));
+check(ideas.join() === 'Qwen heretic on the test|added 30/11|compare with 64/74,try ngram drafts||', `ideas: title, date and why from each list line, prose skipped (${ideas})`);
+await page.click('#tabs .tab[data-key="memory"]');
+await page.waitForTimeout(400);
+const stacks = await page.evaluate(() => [...document.querySelectorAll('#s-memory .stack-head b')].map(b => b.textContent));
+check(stacks.join() === 'RAM,VRAM (RTX)', `Memory: RAM and VRAM split bars (${stacks})`);
+
+// ↓ from a tab chooses the first queue item; a second reading with a loose job gone drops its row, without an error.
+await page.keyboard.press('ArrowDown');
 await page.evaluate(() => { window.__reply.pc.loose.pop(); window.__reply.pc.downloads[0].done += GiB; window.__reply.pc.now += 10; });
 await page.keyboard.press('Meta+r');
 await page.waitForTimeout(600);
-const after = await page.evaluate(() => [document.querySelectorAll('#s-now .item').length, document.querySelector('#nav .row[data-key="now"] .fig').textContent]);
-check(after[0] === 2 && after[1] === '2', `⌘R reads again: the gone job leaves the list and its row counts 2 (${after})`);
+const after = await page.evaluate(() => [document.querySelectorAll('#queue .row').length, document.querySelector('#queue .row.on')?.dataset.key]);
+check(after[0] === 3 && after[1] === 'job heretic', `⌘R reads again: the gone job leaves the queue, the chosen item stays (${after})`);
 
 // The PC not answering: the status says so, the reason shows, the Mac section stays.
 await page.evaluate(() => { window.__reply = { host: 'mr-pc', pc: null, unreachable: { reason: 'ssh: connect to host mr-pc port 22: Operation timed out', pc: ['tailnet: mr-pc offline, last seen 12 min ago'] }, ps: '', marker: 'pcmonitor' }; });

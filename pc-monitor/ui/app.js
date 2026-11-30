@@ -1,12 +1,7 @@
-// Reads the PC every 10 s through the Rust side's read_pc, then draws the side bar and the page from it.
+// Reads the PC every 10 s through the Rust side's read_pc, then draws the side bar's queue, the gauges and the chosen
+// tab or queue item from it.
 const REFRESH_MS = 10000;
 const TICK_MS = 1000;
-// The side bar's chosen row follows the section whose title is within this many pixels of the page's top.
-const SPY_OFFSET = 48;
-// After a row is clicked the page scrolls to its section: the spy waits this long so the choice does not visit the
-// sections passed on the way.
-const SPY_HOLD_MS = 700;
-let spyHeld = 0;
 // Share of a gauge above which it turns orange, then red.
 const GAUGE_WARN = .75, GAUGE_FULL = .9;
 // A holder of memory or a folder under this is folded into "Everything else".
@@ -28,7 +23,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const state = { ideas: [], snap: null, unreachable: null, mac: [], host: 'mr-pc', updated: null, loading: false, readings: {}, rates: {} };
+const state = { view: { tab: 'models' }, auto: true, ideas: [], snap: null, unreachable: null, mac: [], host: 'mr-pc', updated: null, loading: false, readings: {}, rates: {} };
 
 // m:ss, then h:mm:ss past an hour (the status line's own clock).
 function elapsed(ms) {
@@ -66,60 +61,11 @@ function phaseText(p, s) {
   return `runs ${commandName(p.what)}${step}`;
 }
 
-// ---- Sections: each returns its trailing note, its rows (keyed), and its side panel row's count, colour and line.
+// ---- Tabs: each returns its trailing note, its rows (keyed), and its tab's count and colour.
 
 // RAM and VRAM a thing holds now, for a row's right side.
 const holds = c => !c ? '' : [c.ram >= MEMORY_SHOWN && `${gb(c.ram)} RAM`, c.vram >= MEMORY_SHOWN && `${gb(c.vram)} VRAM`].filter(Boolean).join(' · ');
 const serverName = svc => [svc.alias ?? svc.unit, svc.ports.map(x => ':' + x).join(' ')].filter(Boolean).join(' ');
-
-function nowSection(s, list) {
-  const byId = new Map(list.map(c => [c.id, c])), busy = working(list), rows = [];
-  if (busy.length > 1) rows.push(['warn', `<p class="lead orange">${busy.length} jobs run at the same time, against the one queue: ${esc(busy.map(c => c.id).join(', '))}</p>`]);
-  for (const job of s.jobs) {
-    const c = byId.get(job.unit);
-    if (c?.state === 'queued') continue;
-    const lines = [phaseText(job.phase, s)];
-    if (job.stops.length) lines.push(`stops ${job.stops.join(', ')} while it runs`);
-    rows.push(['job ' + job.unit, row({ pill: ['Job', 'green'], name: job.unit, detail: [since(job.since, s.now), holds(c)].filter(Boolean).join(' · '),
-      lines, mono: job.log?.lines.at(-1) ?? job.script })]);
-  }
-  for (const l of s.loose) {
-    const name = looseName(l);
-    rows.push(['loose ' + l.pid, row({ pill: ['Outside the queue', 'orange'], name, detail: [since(l.since, s.now), holds(byId.get(name))].filter(Boolean).join(' · '),
-      lines: [l.phase.kind === 'download' ? downloadText(l.phase.what, s) : `started over ssh with nohup (pid ${l.pid})`], mono: l.log?.lines.at(-1) })]);
-  }
-  for (const c of s.ssh) rows.push(['ssh ' + c.pid, row({ pill: ['Over ssh', 'blue'], name: commandName(c.args), detail: `${since(c.since, s.now)} · ${gb(c.rss)} RAM`, mono: c.args })]);
-  const loaded = s.services.filter(svc => byId.get(svc.unit)?.state === 'loaded');
-  for (const svc of loaded) {
-    const users = s.clients.filter(x => svc.ports.includes(x.port)).map(x => x.peer);
-    rows.push(['svc ' + svc.unit, row({ pill: ['Model loaded', 'blue'], name: serverName(svc), detail: holds(byId.get(svc.unit)),
-      lines: [`${svc.models.map(m => m.name).join(' + ')}`, users.length ? `answering ${users.join(', ')}` : 'waiting for requests, drops the model when idle'] })]);
-  }
-  for (const m of s.ollama ?? []) rows.push(['ollama ' + m.name, row({ pill: ['Model loaded', 'blue'], name: `ollama ${m.name}`, detail: `${gb(m.size)} · ${gb(m.vram)} on the GPU` })]);
-  const count = s.jobs.length - list.filter(c => c.state === 'queued').length + s.loose.length + s.ssh.length;
-  if (!rows.length) rows.push(['none', '<p class="empty">Nothing runs: the PC is idle. The model servers below load their model on the first request.</p>']);
-  const color = busy.length > 1 || s.loose.length ? 'orange' : count ? 'green' : 'grey';
-  return { note: '', rows, count, color,
-    sub: count ? busy.map(c => c.id).join(', ') : loaded.length ? `idle, ${loaded.length} model loaded` : 'the PC is idle' };
-}
-
-function nextSection(s, list) {
-  const rows = [], cap = capacity(s), left = room(s, list);
-  for (const c of list.filter(x => x.state === 'queued')) {
-    const job = s.jobs.find(j => j.unit === c.id), free = roomFor(s, list, c);
-    const fit = free >= c.need ? `needs ${gb(c.need)} at its peak, ${gb(free)} will be free: fits`
-      : `needs ${gb(c.need)} at its peak, only ${gb(free)} will be free: the PC would swap`;
-    rows.push(['job ' + c.id, row({ pill: free >= c.need ? ['Queued', 'grey'] : ['Will not fit', 'red'], name: c.id, detail: `queued ${since(job.since, s.now)}`,
-      lines: [`starts when ${c.waits.join(', ')} ends`, fit], mono: job.script })]);
-  }
-  if (!rows.length) rows.push(['none', '<p class="empty">Nothing queued.</p>']);
-  rows.push(['room', left > 0
-    ? `<p class="lead green">Room for one more model of up to ${gb(left)} beside what is loaded and running now</p>`
-    : `<p class="lead orange">No room for another model: what is loaded and running needs ${gb(-left)} more than the PC has</p>`]);
-  const n = list.filter(x => x.state === 'queued').length;
-  return { note: `RAM + VRAM ${gb(cap)}, ${gb(SYSTEM_RESERVE)} kept for the system`, rows, count: n, color: n ? 'blue' : 'grey',
-    sub: n ? `next: ${list.find(x => x.state === 'queued').id}` : 'nothing queued' };
-}
 
 // A bar split between what holds the memory, then the list of them with their share.
 function stack(title, total, parts) {
@@ -204,44 +150,49 @@ function serverState(svc, c, s) {
 function serversSection(s, list) {
   const rows = s.services.map(svc => {
     if (svc.unit === 'idle-rotation' && s.rotation) {
-      const r = s.rotation, busy = /busy:|yielded/.test(r.last ?? '');
-      return ['svc ' + svc.unit, row({ pill: r.hold ? ['Held', 'orange'] : busy ? ['Waiting', 'grey'] : ['Working', 'green'], name: 'Idle rotation',
-        detail: `task ${r.task ?? '?'} of ${r.tasks}`, lines: [r.hold ? 'held by hand (HOLD file)' : busy ? 'runs research tasks when the PC is free; waits while a model or job holds the GPU' : 'runs a research task while the PC is free'] })];
+      const r = s.rotation, st = passiveState(r, s.now);
+      return ['svc ' + svc.unit, row({ pill: [st.word, st.tone], name: 'Idle rotation', detail: `task ${r.task ?? '?'} of ${r.tasks}`,
+        lines: [`runs the passive tasks, one hour each, while nothing else wants the PC: ${st.text}`] })];
     }
     if (svc.unit === 'ollama') {
       const loaded = s.ollama ?? [];
       return ['svc ' + svc.unit, row({ pill: s.ollama == null ? ['Not answering', 'red'] : loaded.length ? ['Loaded', 'blue'] : ['Asleep', 'grey'], name: 'ollama :11434',
-        detail: since(svc.since, s.now), lines: [loaded.length ? loaded.map(m => m.name).join(', ') : 'no model loaded'] })];
+        detail: since(svc.since, s.now), lines: [loaded.length ? loaded.map(m => `${m.name} · ${gb(m.size)}, ${gb(m.vram)} on the GPU`).join(', ') : 'no model loaded'] })];
     }
-    const c = list.find(x => x.id === svc.unit), [p, what] = serverState(svc, c, s), lines = [what];
+    const c = list.find(x => x.id === svc.unit), [p, what] = serverState(svc, c, s), lines = [[what, holds(c)].filter(Boolean).join(' · ')];
     if (svc.models.length) lines.push(`${svc.models.map(m => m.name).join(' + ')} · ${gb(sum(svc.models.map(m => m.size ?? 0)))}`);
+    if (svc.speed?.decode) lines.push(`last answer ${svc.speed.decode.toFixed(1)} tok/s at ${clock(svc.speed.at, s.now)}`);
+    if (MODEL_WHY[svc.alias]) lines.push(`why: ${MODEL_WHY[svc.alias][0]}`);
     if (svc.restarts > 0) lines.push(`restarted ${svc.restarts} times since boot`);
     return ['svc ' + svc.unit, row({ pill: p, name: svc.models.length ? serverName(svc) : svc.unit, detail: since(svc.since, s.now), lines })];
   });
-  const loaded = list.filter(c => c.kind === 'server' && c.state === 'loaded').length, asleep = list.filter(c => c.kind === 'server' && c.state === 'sleeping').length;
+  const left = room(s, list);
+  rows.unshift(['room', left > 0
+    ? `<p class="lead green">Room for one more model of up to ${gb(left)} beside what is loaded and running now</p>`
+    : `<p class="lead orange">No room for another model: what is loaded and running needs ${gb(-left)} more than the PC has</p>`]);
   const hurt = s.services.some(x => x.active === 'failed');
-  return { note: '', rows, count: s.services.length, color: hurt ? 'red' : 'green', sub: `${loaded} loaded, ${asleep} asleep` };
+  return { note: `RAM + VRAM ${gb(capacity(s))}, ${gb(SYSTEM_RESERVE)} kept for the system`, rows, count: s.services.length, color: hurt ? 'red' : 'green' };
 }
 
-// Downloads no job or loose process already shows as its step.
-function downloadsRows(s) {
-  const shown = new Set([...s.jobs.map(j => j.phase), ...s.loose.map(l => l.phase)].filter(p => p?.kind === 'download').map(p => p.what.replace('.part', '')));
-  return s.downloads.filter(d => !shown.has(d.name)).map(d => ['dl ' + d.name, row({ pill: d.active === false ? ['Stopped', 'orange'] : ['Downloading', 'blue'], name: d.name,
-    lines: [downloadText(d.name, s).replace(/^\S+ \S+: ?/, '')], bar: d.done / Math.max(1, d.total ?? d.done) })]);
-}
+const HOUR_ENDS = { done: ['Done', 'green'], early: ['Ended early', 'orange'], yielded: ['Gave way', 'grey'] };
 
-function historySection(s) {
+function testsSection(s) {
   const done = [...s.history].sort((a, b) => b.end - a.end), mine = done.filter(p => !systemStep(p.unit)), steps = done.length - mine.length;
-  const rows = mine.slice(0, HISTORY_SHOWN).map(p => [`run ${p.unit} ${p.start}`, row({ pill: p.result === 'ok' ? ['Done', 'green'] : ['Failed', 'red'], name: p.unit,
+  const rows = [['h-jobs', '<h4 class="sub-head">Jobs from the queue</h4>']];
+  rows.push(...mine.slice(0, HISTORY_SHOWN).map(p => [`run ${p.unit} ${p.start}`, row({ pill: p.result === 'ok' ? ['Done', 'green'] : ['Failed', 'red'], name: p.unit,
     detail: `${clock(p.start, s.now)} to ${clock(p.end, s.now)} · ${duration(p.end - p.start)}`,
-    lines: [p.log?.lines.at(-1) ? `last log line: ${p.log.lines.at(-1)}` : p.result !== 'ok' && `ended with ${p.result}`] })]);
-  if (!rows.length) rows.push(['none', '<p class="empty">No job finished in the last 24 h</p>']);
+    lines: [p.log?.lines.at(-1) ? `last log line: ${p.log.lines.at(-1)}` : p.result !== 'ok' && `ended with ${p.result}`] })]));
+  if (!mine.length) rows.push(['none', '<p class="empty">No job finished in the last 24 h</p>']);
   const more = mine.length - HISTORY_SHOWN;
   const tail = [more > 0 && `${more} older ${more > 1 ? 'jobs' : 'job'}`, steps && `${steps} system ${steps > 1 ? 'steps' : 'step'} (NixOS rebuilds, agents' quick checks)`].filter(Boolean);
   if (tail.length) rows.push(['more', `<p class="empty small">Not shown: ${esc(tail.join(', '))}</p>`]);
+  const hours = [...(s.rotation?.hours ?? [])].sort((a, b) => b.end - a.end), titles = new Map((s.rotation?.list ?? []).map(t => [t.name, t.title]));
+  rows.push(['h-passive', '<h4 class="sub-head">Passive tasks</h4>']);
+  rows.push(...hours.map(h => [`hour ${h.task} ${h.start}`, row({ pill: HOUR_ENDS[h.result], name: titles.get(h.task) ?? h.task,
+    detail: `${clock(h.start, s.now)} to ${clock(h.end, s.now)} · ${duration(h.end - h.start)}`, lines: [h.result === 'yielded' && `gave way to ${h.why}`] })]));
+  if (!hours.length) rows.push(['none-p', '<p class="empty">No passive hour in the last 24 h</p>']);
   const failed = mine.filter(p => p.result !== 'ok').length;
-  return { note: 'last 24 h', rows, count: mine.length, color: failed ? 'red' : mine.length ? 'green' : 'grey',
-    sub: failed ? `${failed} failed` : mine.length ? 'all ended well' : 'none' };
+  return { note: 'last 24 h', rows, count: mine.length + hours.length, color: failed ? 'red' : mine.length + hours.length ? 'green' : 'grey' };
 }
 
 function ideasSection(ideas) {
@@ -256,21 +207,12 @@ function macSection(mac) {
   return { note: '', rows, count: mac.length, color: mac.length ? 'blue' : 'grey', sub: mac.length ? 'tunnels and jobs to the PC' : 'nothing' };
 }
 
-function withDownloads(r, s) {
-  const dl = downloadsRows(s);
-  if (!dl.length) return r;
-  const rows = r.rows.filter(x => x[0] !== 'none');
-  return { ...r, rows: [...rows, ...dl] };
-}
-
-const SECTIONS = [
-  { id: 'now', title: 'Running now', make: (s, l) => withDownloads(nowSection(s, l), s) },
-  { id: 'next', title: 'Up next', make: (s, l) => nextSection(s, l) },
-  { id: 'ideas', title: 'Ideas to try', card: 'Ideas', make: () => ideasSection(state.ideas), always: true },
-  { id: 'memory', title: 'What uses the memory', card: 'Memory', make: (s, l) => memorySection(s, l) },
-  { id: 'disk', title: 'What fills the disks', card: 'Disks', make: s => diskSection(s) },
-  { id: 'servers', title: 'Model servers', make: (s, l) => serversSection(s, l) },
-  { id: 'history', title: 'Finished today', make: s => historySection(s) },
+const TABS = [
+  { id: 'models', title: 'Models', make: (s, l) => serversSection(s, l) },
+  { id: 'tests', title: 'Tests ran', make: s => testsSection(s) },
+  { id: 'memory', title: 'Memory', make: (s, l) => memorySection(s, l) },
+  { id: 'disks', title: 'Disks', make: s => diskSection(s) },
+  { id: 'ideas', title: 'Ideas', make: () => ideasSection(state.ideas), always: true },
   { id: 'mac', title: 'This Mac', make: () => macSection(state.mac), always: true },
 ];
 
@@ -331,43 +273,34 @@ function drawGauges(s) {
   }
 }
 
-// The side panel: an alert per broken rule, then a row per section with its count in its state's colour.
-function sidePanel(results) {
+// The side panel: an alert per broken rule, then the queue (what runs, what is queued) and the passive tasks after it.
+function sidePanel(s, list) {
   const alerts = [];
   if (state.unreachable) alerts.push(['red', `${state.host} does not answer`]);
-  if (state.snap && working(consumers(state.snap)).length > 1) alerts.push(['orange', 'Jobs run outside the one queue']);
-  const ssd = state.snap?.disks.find(d => d.mount === '/');
+  if (s && working(list).length > 1) alerts.push(['orange', 'Jobs run outside the one queue']);
+  const ssd = s?.disks.find(d => d.mount === '/');
   if (ssd && 1 - ssd.free / Math.max(1, ssd.total) >= GAUGE_FULL) alerts.push(['red', `System SSD almost full: ${gb(ssd.free)} free`]);
   patch($('#alerts'), alerts.map(([tone, text]) => [text, `<div class="alert ${tone}" role="alert">${esc(text)}</div>`]), true);
-  $('#host').textContent = state.host;
-  const on = $('#nav .row.on')?.dataset.key ?? SECTIONS[0].id;
-  patch($('#nav'), SECTIONS.map(x => {
-    const r = results[x.id];
-    return [x.id, `<button class="row${x.id === on ? ' on' : ''}" type="button" ${r ? '' : 'disabled'}><span class="name">${esc(x.card ?? x.title)}</span>
-      <span class="sub">${esc(r?.sub ?? 'not read')}</span><span class="fig ${r ? r.color : 'grey'}">${r ? r.count : ''}</span></button>`];
+  $('#host').textContent = `${state.host} · queue`;
+  const queue = s ? queueItems(s, list) : [], passive = s ? passiveItems(s) : [], on = state.view.item;
+  patch($('#queue'), queue.length ? queue.map(x => [x.key, navRow(x, x.key === on)])
+    : [['none', `<p class="nav-empty">${s ? 'Empty: the PC is free for the passive tasks' : 'Not read'}</p>`]], false);
+  $('#passive-head').hidden = !passive.length;
+  patch($('#passive'), passive.map(x => [x.key, navRow(x, x.key === on)]), false);
+}
+
+// With nothing chosen by hand, the page shows what runs: the queue's first job, else the passive task at work.
+function autoView(s, list) {
+  const first = s && (queueItems(s, list).find(x => x.live) ?? passiveItems(s).find(x => x.live));
+  return first ? { item: first.key } : { tab: 'models' };
+}
+
+function tabBar(results) {
+  const on = state.view.tab;
+  patch($('#tabs'), TABS.map((t, i) => {
+    const r = results[t.id];
+    return [t.id, `<button class="tab${t.id === on ? ' on' : ''}" type="button" role="tab" aria-selected="${t.id === on}" title="⌘${i + 1}" ${r ? '' : 'disabled'}>${esc(t.title)}${r && r.count !== '' ? `<span class="${r.color}">${esc(r.count)}</span>` : ''}</button>`];
   }), false);
-}
-
-function choose(id) {
-  for (const row of document.querySelectorAll('#nav .row')) row.classList.toggle('on', row.dataset.key === id);
-}
-
-function scrollToSection(id) {
-  const sec = document.getElementById('s-' + id), page = $('#page');
-  if (!sec) return;
-  choose(id);
-  spyHeld = Date.now() + SPY_HOLD_MS;
-  page.scrollTo({ top: sec.offsetTop - page.offsetTop - 2, behavior: still() ? 'auto' : 'smooth' });
-}
-
-function spy() {
-  if (Date.now() < spyHeld) return;
-  const page = $('#page'), top = page.getBoundingClientRect().top + SPY_OFFSET, all = [...page.querySelectorAll('section[id^="s-"]')];
-  let at = all.filter(sec => sec.getBoundingClientRect().top <= top).at(-1);
-  // at the end of the page, the last section is the one read even when its title cannot reach the top
-  if (page.scrollTop + page.clientHeight >= page.scrollHeight - 2) at = all.at(-1);
-  at ??= all[0];
-  if (at) choose(at.id.slice(2));
 }
 
 function header() {
@@ -383,26 +316,36 @@ const section = (id, title, note) => `<section class="panel" id="s-${id}"><div c
 function draw() {
   header();
   const s = state.snap, list = s ? consumers(s) : [], results = {};
+  for (const t of TABS) if (s || t.always) results[t.id] = t.make(s, list);
+  if (state.auto || (state.view.item && !(s && itemDetail(s, list, state.view.item)))) state.view = autoView(s, list);
+  if (!s && state.view.item) state.view = { tab: 'mac' };
+  if (state.view.tab && !results[state.view.tab]) state.view = { tab: 'mac' };
   const items = [];
   if (state.unreachable) items.push(['down', `<section class="panel down"><div class="panel-heading"><h3 class="red">The PC does not answer</h3></div>
     <code class="why">${esc(state.unreachable.reason)}</code>${state.unreachable.pc.map(l => `<p>${esc(l)}</p>`).join('')}</section>`]);
-  if (s) items.push(['gauges', '<div id="gauges" class="gauges"></div>']);
-  for (const x of SECTIONS) {
-    if (!s && !x.always) continue;
-    const r = results[x.id] = x.make(s, list);
-    items.push([x.id, section(x.id, x.title, '')]);
+  if (!s && !state.unreachable) items.push(['loading', '<section class="loading"><div class="block"></div><div class="block"></div><div class="block tall"></div></section>']);
+  else if (state.view.item) items.push(['item ' + state.view.item, itemDetail(s, list, state.view.item)]);
+  else {
+    const t = TABS.find(x => x.id === state.view.tab);
+    items.push(['tab ' + t.id, section(t.id, t.title, '')]);
   }
-  if (!s && !state.unreachable) items.unshift(['loading', '<section class="loading"><div class="block"></div><div class="block"></div><div class="block tall"></div></section>']);
-  patch($('#page'), items, true);
+  $('#gauges').hidden = !s;
   if (s) drawGauges(s);
-  for (const x of SECTIONS) {
-    const sec = document.getElementById('s-' + x.id);
-    if (!sec || !results[x.id]) continue;
-    sec.querySelector('.note').textContent = results[x.id].note;
-    patch(sec.querySelector('.rows'), results[x.id].rows, true);
+  patch($('#page'), items, true);
+  const tab = state.view.tab && document.getElementById('s-' + state.view.tab);
+  if (tab) {
+    tab.querySelector('.note').textContent = results[state.view.tab].note;
+    patch(tab.querySelector('.rows'), results[state.view.tab].rows, true);
   }
-  sidePanel(results);
-  spy();
+  tabBar(results);
+  sidePanel(s, list);
+}
+
+function show(view) {
+  state.view = view;
+  state.auto = false;
+  $('#page').scrollTop = 0;
+  draw();
 }
 
 // Readings of each download, oldest first, kept over three rate windows: aria2 saves its progress about once a
@@ -444,15 +387,21 @@ async function refresh() {
 }
 
 $('#refresh').addEventListener('click', refresh);
-$('#nav').addEventListener('click', e => { const row = e.target.closest('.row'); if (row && !row.disabled) scrollToSection(row.dataset.key); });
+for (const box of ['#queue', '#passive']) $(box).addEventListener('click', e => { const row = e.target.closest('.row'); if (row) show({ item: row.dataset.key }); });
+$('#tabs').addEventListener('click', e => { const tab = e.target.closest('.tab'); if (tab && !tab.disabled) show({ tab: tab.dataset.key }); });
 addEventListener('keydown', e => {
   if (e.metaKey && e.key === 'r') { e.preventDefault(); refresh(); return; }
+  const n = Number(e.key);
+  if (e.metaKey && n >= 1 && n <= TABS.length) {
+    const tab = $(`#tabs .tab[data-key="${TABS[n - 1].id}"]`);
+    if (tab && !tab.disabled) { e.preventDefault(); show({ tab: tab.dataset.key }); }
+    return;
+  }
   if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-  const rows = [...document.querySelectorAll('#nav .row:not(:disabled)')], i = rows.findIndex(r => r.classList.contains('on'));
-  const next = rows[Math.min(rows.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))];
-  if (next) { e.preventDefault(); scrollToSection(next.dataset.key); }
+  const rows = [...document.querySelectorAll('#queue .row, #passive .row')], i = rows.findIndex(r => r.classList.contains('on'));
+  const next = rows[i < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+  if (next) { e.preventDefault(); show({ item: next.dataset.key }); next.scrollIntoView({ block: 'nearest' }); }
 });
-$('#page').addEventListener('scroll', spy, { passive: true });
 setInterval(refresh, REFRESH_MS);
 setInterval(header, TICK_MS);
 draw();
