@@ -7,7 +7,7 @@ What the Linux PC is doing, read from the Mac: what runs there and since when, w
 Every 10 s it runs `Resources/probe.py` on the PC over `ssh mr-pc` (one shared connection) and draws what it prints. Nothing is started, stopped or changed on the PC.
 
 - **Side panel, three blocks**: **Priority**, the one queue of `systemd-run` jobs: what runs (with processes left from a closed ssh session in orange, downloads, a server answering a client), then what is queued and whether it fits. **Passive**: the idle rotation's tasks (`/srv/idle/tasks`), one hour each in turn while Priority is empty, the current one first with its minutes left. **Ideas**: experiments to maybe run later, one line each in `~/self/ai-research/pc-big-models/ideas.md` (read on the Mac, `PC_MONITOR_IDEAS` names another file), with the day each was added and why. A red block above them when the PC does not answer or its SSD is 90 % full, an orange one when jobs run outside the one queue.
-- **An item clicked**: what it is (a task's brief, a job's script and step), its figures (hour used, sessions, Claude's next review, RAM and VRAM held, its peak against the room left), its model with the server's last decode and prompt speed, and why that model, in measured figures from `mr-pc.nix`. With nothing clicked, the page shows what runs.
+- **An item clicked**, its page in blocks: what it is (a task's brief, a job's script and step), its figures (hour used, sessions, Claude's next review, RAM and VRAM held, its peak against the room left), its model with the server's last decode and prompt speed, and why that model, in measured figures from `mr-pc.nix`. With nothing clicked, the page shows what runs.
 - **Top line**: a live dot, the PC's uptime and load and when it was last read; **Read now** (⌘R) reads it at once. Under it, RAM, swap, VRAM, GPU and the disks, each as used of its total.
 - **Tabs** under the gauges, each its own page:
   - **Models**: the room left for one more model, then each server (loaded, asleep, stopped while a job runs, restarts) with its last speed and why its model; Ollama; the idle rotation.
@@ -17,6 +17,8 @@ Every 10 s it runs `Resources/probe.py` on the PC over `ssh mr-pc` (one shared c
   - **This Mac**: the ssh tunnels to the PC and `forever.py`.
 
 When the PC does not answer, it shows ssh's error and the `pc` skill's layer-by-layer verdict.
+
+The keys, also under the gear beside the name:
 
 | Key | Does |
 |---|---|

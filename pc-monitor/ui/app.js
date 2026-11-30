@@ -383,8 +383,12 @@ async function refresh() {
 
 $('#refresh').addEventListener('click', refresh);
 for (const box of ['#queue', '#passive', '#ideas']) $(box).addEventListener('click', e => { const row = e.target.closest('.row'); if (row) show({ item: row.dataset.key }); });
+const settings = open => { $('#settings').hidden = !open; $('#gear').setAttribute('aria-expanded', open); };
+$('#gear').addEventListener('click', () => settings($('#settings').hidden));
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#settings, #gear')) settings(false); });
 $('#tabs').addEventListener('click', e => { const tab = e.target.closest('.tab'); if (tab && !tab.disabled) show({ tab: tab.dataset.key }); });
 addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#settings').hidden) { settings(false); return; }
   if (e.metaKey && e.key === 'r') { e.preventDefault(); refresh(); return; }
   const n = Number(e.key);
   if (e.metaKey && n >= 1 && n <= TABS.length) {

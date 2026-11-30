@@ -56,37 +56,42 @@ const facts = pairs => `<dl class="facts">${pairs.filter(p => p && p[1]).map(([k
 // A figure stands alone: digits inside a name (Qwen3.6-35B, 8k) stay plain.
 const num = s => esc(s).replace(/(?<![\w.\/-])(\d+(?:[.,:/]\d+)*(?:\s?(?:GB|MB|tok\/s|min|h|s|%))?)(?![\w.\/-]?\w)/g, '<b>$1</b>');
 
-function modelBlock(s, list, models) {
-  if (!models.length) return '<p class="empty">It names no local model.</p>';
-  return models.map(name => {
+// A block per model, and one more for why it was chosen.
+function modelBlocks(s, list, models) {
+  return models.flatMap(name => {
     const svc = serverOf(s, name), c = svc && list.find(x => x.id === svc.unit), why = MODEL_WHY[svc?.alias ?? name];
     const file = svc?.models[0], sp = svc?.speed;
     const state = !svc ? 'not served by a unit: the script starts it' : svc.active !== 'active' ? 'its server is stopped'
       : c?.state === 'loaded' ? `loaded, holds ${holds(c) || 'little'}` : 'asleep: loads on the first request';
-    return `<div class="model"><div class="top"><b>${esc(svc?.alias ?? name)}</b><span class="detail">${esc(svc ? `${svc.unit} ${svc.ports.map(p => ':' + p).join(' ')}` : '')}</span></div>
+    const model = `<div class="model"><div class="top"><b>${esc(svc?.alias ?? name)}</b><span class="where">${esc(svc ? `${svc.unit} ${svc.ports.map(p => ':' + p).join(' ')}` : '')}</span></div>
       ${facts([['File', file ? num(`${file.name} · ${gb(file.size ?? 0)}`) : ''], ['Now', num(state)],
-        ['Last answer', sp?.decode ? num(`${sp.decode.toFixed(1)} tok/s decode, ${sp.prefill?.toFixed(0) ?? '?'} tok/s prompt, at ${clock(sp.at, s.now)}`) : '']])}
-      ${why ? `<h4>Why this model</h4><ul class="why-list">${why.map(w => `<li>${num(w)}</li>`).join('')}</ul>` : ''}</div>`;
-  }).join('');
+        ['Last answer', sp?.decode ? num(`${sp.decode.toFixed(1)} tok/s decode, ${sp.prefill?.toFixed(0) ?? '?'} tok/s prompt, at ${clock(sp.at, s.now)}`) : '']])}</div>`;
+    return [part('Model', model), why && part('Why this model', `<ul class="why-list">${why.map(w => `<li>${num(w)}</li>`).join('')}</ul>`)];
+  });
 }
 
 function logBlock(log) {
-  return log?.lines?.length ? `<h4>Log <span>${esc(log.path ?? '')}</span></h4><pre class="log">${log.lines.map(esc).join('\n')}</pre>` : '';
+  return log?.lines?.length && part(`Log <span>${esc(log.path ?? '')}</span>`, `<pre class="log">${log.lines.map(esc).join('\n')}</pre>`, true);
 }
 
-function card(pillArgs, title, detail, body) {
-  return `<section class="panel detail"><div class="panel-heading"><span class="head">${pill(...pillArgs)}<h3>${esc(title)}</h3></span><span class="note">${esc(detail)}</span></div>${body}</section>`;
+// One block of an item's page: its title on top, then what it holds; a wide one spans the page.
+const part = (title, body, wide) => `<section class="panel part${wide ? ' wide' : ''}"><h4>${title}</h4>${body}</section>`;
+
+// An item's page: a block with its state, name and what it is, then its blocks side by side.
+function card(pillArgs, title, detail, about, parts) {
+  return `<div class="detail"><section class="panel part wide"><div class="panel-heading"><span class="head">${pill(...pillArgs)}<h3>${esc(title)}</h3></span><span class="note">${esc(detail)}</span></div>
+    ${about ? `<p class="about">${esc(about)}</p>` : ''}</section>${parts.filter(Boolean).join('')}</div>`;
 }
 
 function jobDetail(s, list, job) {
   const c = list.find(x => x.id === job.unit), queued = c?.state === 'queued', free = queued ? roomFor(s, list, c) : null;
   const models = job.models.map(m => m.name), fit = queued ? `needs ${gb(c.need)} at its peak, ${gb(free)} will be free` : '';
-  const body = facts([['Script', esc(job.script ?? job.description)], ['Now', num(queued ? `queued, starts after ${job.waits.join(', ')}` : phaseText(job.phase, s) ?? 'starting')],
+  const body = part('This job', facts([['Script', esc(job.script ?? job.description)], ['Now', num(queued ? `queued, starts after ${job.waits.join(', ')}` : phaseText(job.phase, s) ?? 'starting')],
     ['Holds', num(holds(c))], ['Peak', num(fit || (c?.need ? `${gb(c.need)} (its largest model and drafter)` : ''))],
-    ['Stops', esc(job.stops.join(', '))], ['Processes', num(String(job.processes ?? ''))]])
-    + `<h4>Models its script names</h4>` + (models.length ? `<ul class="files">${job.models.map(m => `<li><span class="who">${esc(m.name)}</span><b>${m.size ? gb(m.size) : '?'}</b></li>`).join('')}</ul>` : '<p class="empty">None.</p>')
-    + modelBlock(s, list, models.filter(m => serverOf(s, m))) + logBlock(job.log);
-  return card(queued ? (free >= c.need ? ['Queued', 'grey'] : ['Will not fit', 'red']) : ['Runs', 'green'], job.unit, since(job.since, s.now), body);
+    ['Stops', esc(job.stops.join(', '))], ['Processes', num(String(job.processes ?? ''))]]));
+  const files = part('Models its script names', models.length ? `<ul class="files">${job.models.map(m => `<li><span class="who">${esc(m.name)}</span><b>${m.size ? gb(m.size) : '?'}</b></li>`).join('')}</ul>` : '<p class="empty">None.</p>');
+  return card(queued ? (free >= c.need ? ['Queued', 'grey'] : ['Will not fit', 'red']) : ['Runs', 'green'], job.unit, since(job.since, s.now), '',
+    [body, files, ...modelBlocks(s, list, models.filter(m => serverOf(s, m))), logBlock(job.log)]);
 }
 
 function taskDetail(s, list, name) {
@@ -96,44 +101,43 @@ function taskDetail(s, list, name) {
   const hour = current ? (r.working && r.deadline
     ? `${Math.round((r.used + s.now - (r.since ?? s.now)) / 60)} of 60 min used, ends ${clock(r.deadline, s.now)}`
     : `${Math.round(r.used / 60)} of 60 min used`) : `after ${i} other ${i > 1 ? 'tasks' : 'task'}: about ${i} h of free PC from now`;
-  const body = `<p class="about">${esc(t.about)}</p>` + facts([
+  const body = part('This task', facts([
     ['Runs as', esc(t.runner === 'script' ? 'its own script (run.sh), no agent' : 'Claude Code driven by the local model (worker.sh), one session after another')],
     ['This hour', num(hour)], ['Sessions', current && t.runner === 'agent' ? num(`${r.sessions} this hour`) : ''],
     ['Review', t.review_minutes ? num(`Claude reads its results every ${t.review_minutes} min${current && r.next_review ? `, next at ${clock(r.next_review, s.now)}` : ''}`) : ''],
     ['Last hour', last ? num(`${clock(last.start, s.now)} to ${clock(last.end, s.now)} (${duration(last.end - last.start)}), ${last.result === 'yielded' ? `gave way to ${last.why}` : last.result === 'early' ? 'its worker ended early' : 'done'}`) : ''],
-    ['Holds', current && r.working ? num(`${gb(r.rss)} RAM for the worker`) : '']])
-    + modelBlock(s, list, passiveModels(r, t));
-  return card(current ? [st.word, st.tone] : ['Passive', 'slate'], t.title, `task ${t.name.slice(0, 2)} of ${r.tasks}`, body);
+    ['Holds', current && r.working ? num(`${gb(r.rss)} RAM for the worker`) : '']]));
+  return card(current ? [st.word, st.tone] : ['Passive', 'slate'], t.title, `task ${t.name.slice(0, 2)} of ${r.tasks}`, t.about, [body, ...modelBlocks(s, list, passiveModels(r, t))]);
 }
 
 function itemDetail(s, list, key) {
   const [kind, ...rest] = key.split(' '), id = rest.join(' ');
   if (kind === 'idea') {
     const x = state.ideas[Number(id)];
-    return x && card(['Idea', 'slate'], x.title, x.date && `added ${x.date}`, `<p class="about">${esc(x.why || 'No reason written beside it.')}</p>`
-      + facts([['From', '<code>~/self/ai-research/pc-big-models/ideas.md</code>']]));
+    return x && card(['Idea', 'slate'], x.title, x.date && `added ${x.date}`, x.why || 'No reason written beside it.',
+      [part('Where', facts([['From', '<code>~/self/ai-research/pc-big-models/ideas.md</code>']]))]);
   }
   if (!s) return null;
   if (kind === 'task') return taskDetail(s, list, id);
   if (kind === 'job') { const job = s.jobs.find(j => j.unit === id); return job && jobDetail(s, list, job); }
   if (kind === 'loose') {
     const l = s.loose.find(x => String(x.pid) === id), name = l && looseName(l);
-    return l && card(['Outside the queue', 'orange'], name, since(l.since, s.now), facts([['Command', `<code>${esc(l.args)}</code>`],
-      ['Why orange', esc('started over ssh with nohup, so the one queue does not wait for it')], ['Holds', num(holds(list.find(c => c.id === name)))], ['Pid', num(String(l.pid))]])
-      + modelBlock(s, list, l.models.map(m => m.name).filter(m => serverOf(s, m))) + logBlock(l.log));
+    return l && card(['Outside the queue', 'orange'], name, since(l.since, s.now), 'Started over ssh with nohup, so the one queue does not wait for it.',
+      [part('This process', facts([['Command', `<code>${esc(l.args)}</code>`], ['Holds', num(holds(list.find(c => c.id === name)))], ['Pid', num(String(l.pid))]])),
+        ...modelBlocks(s, list, l.models.map(m => m.name).filter(m => serverOf(s, m))), logBlock(l.log)]);
   }
   if (kind === 'ssh') {
     const c = s.ssh.find(x => String(x.pid) === id);
-    return c && card(['Over ssh', 'blue'], commandName(c.args), since(c.since, s.now), facts([['Command', `<code>${esc(c.args)}</code>`], ['Holds', num(`${gb(c.rss)} RAM`)]]));
+    return c && card(['Over ssh', 'blue'], commandName(c.args), since(c.since, s.now), '', [part('This process', facts([['Command', `<code>${esc(c.args)}</code>`], ['Holds', num(`${gb(c.rss)} RAM`)]]))]);
   }
   if (kind === 'svc') {
     const svc = s.services.find(x => x.unit === id);
-    return svc && card(['Answers', 'blue'], serverName(svc), since(svc.since, s.now),
-      facts([['Clients', esc(s.clients.filter(x => svc.ports.includes(x.port)).map(x => x.peer).join(', '))]]) + modelBlock(s, list, [svc.alias ?? svc.models[0]?.name].filter(Boolean)));
+    return svc && card(['Answers', 'blue'], serverName(svc), since(svc.since, s.now), '',
+      [part('Clients', facts([['Clients', esc(s.clients.filter(x => svc.ports.includes(x.port)).map(x => x.peer).join(', '))]])), ...modelBlocks(s, list, [svc.alias ?? svc.models[0]?.name].filter(Boolean))]);
   }
   if (kind === 'dl') {
     const d = s.downloads.find(x => x.name === id);
-    return d && card(d.active === false ? ['Stopped', 'orange'] : ['Downloading', 'blue'], d.name, '', facts([['Progress', num(downloadText(d.name, s))]]));
+    return d && card(d.active === false ? ['Stopped', 'orange'] : ['Downloading', 'blue'], d.name, '', '', [part('Progress', facts([['Progress', num(downloadText(d.name, s))]]))]);
   }
   return null;
 }
