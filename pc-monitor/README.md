@@ -1,18 +1,19 @@
 # PC Monitor
 
-What the Linux PC is doing, read from the Mac: the jobs running and queued and since when, whether two of them fit in its memory at the same time, its model servers, downloads and what ended today.
+What the Linux PC is doing, read from the Mac: what runs there and since when, what is queued and whether it will fit, what holds its RAM and VRAM, what fills its disks, its model servers and the jobs that finished today.
 
-![PC Monitor: the side panel of sections with their counts, then memory and disks, the jobs running and queued, and whether they fit together](docs/screenshot.png)
+![PC Monitor: the side panel of sections, then what runs now, what is queued, and what uses the memory and disks](docs/screenshot.png)
 
 Every 10 s it runs `Resources/probe.py` on the PC over `ssh mr-pc` (one shared connection) and draws what it prints. Nothing is started, stopped or changed on the PC.
 
-- **Side panel**: one row per section with its count, coloured by its worst state, and a line under its name; a red block above them when the PC does not answer, an orange one when jobs run outside the one queue. A row clicked scrolls to its section; ↑ ↓ move between them.
-- **Top line**: a live dot, the PC's uptime and load and when it was last read; **Read now** (⌘R) reads it at once. Under it, RAM, swap, VRAM, GPU and the disks.
-- **Jobs**: each `systemd-run` unit (the queue's jobs), with when it started, what it does right now (downloading a model and how far, a `llama-server` on which model, a script) and its log's last line. A unit whose script waits for another (`while systemctl is-active …`) and does nothing yet is **Queued**. Processes left running from a closed ssh session (`nohup`, `setsid`) show as **Outside the queue**.
-- **Can they run at the same time?**: each pair of model servers and jobs, judged on RAM plus VRAM at their peaks (the largest model a job's script names, plus its drafter): fits, too big, one after the other, never together (one stops the other), or the same port. Above them, the room left for one more model.
-- **Servers**: `llama-server` units (asleep, loaded, starting, stopped by a job, restarts), Ollama's loaded models, the idle rotation's task and why it yields.
-- **Downloads**, from aria2's own progress file, with the speed once a minute and a half of readings is in.
-- **Ended in the last 24 h**, from the journal, with each job's last log line.
+- **Side panel**: one row per section with its count or share, and a line under its name; a red block above them when the PC does not answer or its SSD is 90 % full, an orange one when jobs run outside the one queue. A row clicked scrolls to its section; ↑ ↓ move between them.
+- **Top line**: a live dot, the PC's uptime and load and when it was last read; **Read now** (⌘R) reads it at once. Under it, RAM, swap, VRAM, GPU and the disks, each as used of its total.
+- **Running now**: the queue's jobs at work (`systemd-run` units: what they do right now, since when, the RAM and VRAM they hold, their log's last line), processes left from a closed ssh session (**Outside the queue**), downloads and the models loaded in a server. Nothing: says the PC is idle.
+- **Up next**: each queued job (its script waits for another), what it waits for, and whether its peak fits once that one ends, judged on RAM plus VRAM (the largest model its script names, plus its drafter). Then the room left for one more model.
+- **What uses the memory**: RAM and VRAM each as a bar split between the servers, jobs and processes holding them, then everything else.
+- **What fills the disks**: each disk split between its biggest folders (`du`, measured in the background every 10 min), then every model file, where it is and which server or job uses it.
+- **Model servers**: loaded, asleep (loads on the first request), stopped while a job runs, restarts; Ollama; the idle rotation and why it waits.
+- **Finished today**: the jobs that ended in the last 24 h, from the journal, with their last log line; NixOS rebuilds and agents' quick checks are only counted.
 - **This Mac**: the ssh tunnels to the PC and `forever.py`.
 
 When the PC does not answer, it shows ssh's error and the `pc` skill's layer-by-layer verdict.

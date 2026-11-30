@@ -38,7 +38,11 @@ const pc = {
   ssh: [], downloads: [{ name: 'big.gguf', mtime: now - 30, total: 20 * G, done: 9 * G }, { name: 'heretic.gguf', mtime: now - 20, total: 16 * G, done: 15.98 * G }],
   models: [], clients: [{ port: 8080, peer: '100.64.0.2' }], ollama: [], rotation: null,
   history: [{ unit: 'mtp-np2', description: '[systemd-run] /srv/bench/mtp-np2.sh', start: now - 1800, end: now - 1560, result: 'ok', log: { lines: ['done: 41.2 tok/s'] } },
-    { unit: 'gemma4-heretic', description: '[systemd-run] /srv/bench/gemma4-heretic.sh', start: now - 9000, end: now - 1700, result: 'exit-code', log: { lines: ['00:41 download failed'] } }],
+    { unit: 'gemma4-heretic', description: '[systemd-run] /srv/bench/gemma4-heretic.sh', start: now - 9000, end: now - 1700, result: 'exit-code', log: { lines: ['00:41 download failed'] } },
+    { unit: 'run-p2596570-i6790487', description: '/run/wfv-low.sh', start: now - 900, end: now - 899, result: 'exit-code', log: null },
+    { unit: 'nixos-rebuild-switch-to-configuration', description: 'switch', start: now - 800, end: now - 798, result: 'ok', log: null }],
+  space: { at: now - 120, mounts: { '/': [{ path: '/', size: 100 * G }, { path: '/srv', size: 80 * G }, { path: '/srv/models', size: 80 * G }, { path: '/nix', size: 9 * G }, { path: '/nix/store', size: 9 * G }, { path: '/home/u', size: 0.5 * G }] },
+    models: [{ path: '/srv/models/old.gguf', size: 6 * G }, { path: '/srv/models/gemma-4-26B-A4B-it-Q4_K_M.gguf', size: 16 * G }] },
   gpu: { name: 'RTX', total: 6 * G, used: 236e6, util: 0, procs: [{ pid: 1, bytes: 113e6 }] },
 };
 const ps = [
@@ -66,7 +70,7 @@ await page.route('http://pcmon.test/**', r => {
   r.fulfill({ body: readFileSync(join(ui, file)), contentType: type });
 });
 await page.goto('http://pcmon.test/index.html');
-await page.waitForSelector('#s-jobs .item');
+await page.waitForSelector('#s-now .item');
 
 const logic = await page.evaluate(() => {
   const s = window.__reply.pc, list = consumers(s), by = Object.fromEntries(list.map(c => [c.id, c])), cap = capacity(s);
@@ -82,6 +86,7 @@ const logic = await page.evaluate(() => {
     clash: verdict(clash, by.heretic, cap).kind,
     noPair: !pairs(list, cap).some(p => p.a === 'download big.gguf' && p.b === 'atsa run'),
     working: working(list).map(c => c.id).join(','), room: room(s, list) === cap - SYSTEM_RESERVE - held,
+    roomNp2: roomFor(s, list, by.np2) / GiB, steps: ['run-p2596570-i6790487', 'nixos-rebuild-switch-to-configuration', 'gemma4-sweep'].map(systemStep).join(),
     forever: commandName('/usr/bin/python3 -u /a/b/forever.py --x'), hours: duration(3 * 3600 + 5 * 60), days: duration(90000),
     rate: rate({ done: 100, total: 1000 }, 0, { done: 300, total: 1000 }, 10), mb: gb(300 * 1048576),
     mac: macProcesses(window.__reply.ps, 'pcmonitor'), etime: [elapsedSeconds('2-01:00:05'), elapsedSeconds('01:49')],
@@ -96,6 +101,8 @@ check(logic.cap === 38 && logic.both === 'tooBig', 'capacity is RAM plus VRAM, a
 check(logic.seq === 'sequential' && logic.excl === 'exclusive' && logic.fits === 'fits' && logic.clash === 'portClash', 'waiting, stopping, fitting and port clash verdicts');
 check(logic.noPair && logic.working === 'heretic,download big.gguf,atsa run', 'no pair between two jobs without a model; working lists the busy jobs');
 check(logic.room, 'room leaves out servers a working job stops');
+check(Math.abs(logic.roomNp2 - (36 - (21e6 + 286e6) / G)) < 1e-9, `a queued job gets back what it waits for and the servers it stops (${logic.roomNp2})`);
+check(logic.steps === 'true,true,false', 'NixOS rebuilds and agents\' one-off units are system steps, a named job is not');
 check(logic.forever === 'forever.py' && logic.hours === '3 h 05 min' && logic.days === '1 d 1 h' && logic.mb === '300 MB', 'names and durations');
 check(logic.rate?.perSecond === 20 && logic.rate?.left === 35, 'rate and time left from two readings');
 check(JSON.stringify(logic.mac.map(m => m.pid)) === '[101,103]' && logic.mac[0].what === 'ssh tunnel -R 8765:127.0.0.1:8765',
@@ -108,35 +115,42 @@ const seen = await page.evaluate(() => ({
   cards: [...document.querySelectorAll('#nav .row')].map(c => `${c.querySelector('.name').textContent}:${c.querySelector('.fig').textContent}`),
   warns: [...document.querySelectorAll('#alerts [role=alert]')].map(e => e.textContent),
   pill: document.querySelector('#status').textContent,
-  jobs: [...document.querySelectorAll('#s-jobs .item .pill')].map(p => p.textContent),
-  fitTop: document.querySelector('#s-fit .item .pill')?.textContent,
-  lead: document.querySelector('#s-fit .lead')?.textContent,
+  now: [...document.querySelectorAll('#s-now .item .pill')].map(p => p.textContent),
+  next: [...document.querySelectorAll('#s-next .item .pill')].map(p => p.textContent),
+  lead: document.querySelector('#s-next .lead')?.textContent,
+  stacks: [...document.querySelectorAll('#s-memory .stack-head b, #s-disk .stack-head b')].map(b => b.textContent),
+  folders: [...document.querySelectorAll('#s-disk .stack:first-child li .who')].map(b => b.textContent),
+  files: [...document.querySelectorAll('#s-disk .files li .what')].map(b => b.textContent),
+  more: document.querySelector('#s-history .empty.small')?.textContent,
   gauges: document.querySelectorAll('#gauges .gauge').length,
   ended: [...document.querySelectorAll('#s-history .item .pill')].map(p => p.textContent),
   overflow: document.documentElement.scrollWidth > innerWidth,
 }));
-check(seen.cards.join() === 'Jobs:4,Together:14,Servers:3,Downloads:2,Ended:2,This Mac:2', `side panel rows and their counts (${seen.cards})`);
+check(seen.cards.join() === 'Running now:3,Up next:1,Memory:19%,Disks:84%,Model servers:3,Finished today:2,This Mac:2', `side panel rows and their counts (${seen.cards})`);
 check(seen.warns.join() === 'Jobs run outside the one queue', `an alert over the rows when more than one job works (${seen.warns})`);
 check(/^mr-pc up 2 h 30 min · load 0.42 on 16 CPUs/.test(seen.pill), `the status line says the PC is up, how long and its load (${seen.pill})`);
-check(seen.jobs.join() === 'Running,Queued,Outside the queue,Outside the queue', `job pills (${seen.jobs})`);
-check(seen.fitTop === 'Too big', `the worst pair comes first (${seen.fitTop})`);
-check(/^No room|^Room for/.test(seen.lead ?? ''), `the room left heads the fit section (${seen.lead})`);
+check(seen.now.join() === 'Job,Outside the queue,Outside the queue', `what runs now: the job and both loose processes, no server awake (${seen.now})`);
+check(seen.next.join() === 'Queued' && /^Room for one more model of up to/.test(seen.lead ?? ''), `up next: the queued job fits, then the room left (${seen.next} / ${seen.lead})`);
+check(seen.stacks.join() === 'RAM,VRAM (RTX),System SSD (/),Model files', `memory and disk split bars (${seen.stacks})`);
+check(seen.folders.join() === '/srv/models,/nix/store,Everything else', `the SSD's biggest folders, small ones folded (${seen.folders})`);
+check(seen.files.join() === 'SSD · used by gemma :8090,SSD · no server or job uses it', `each model file says where it is and who uses it (${seen.files})`);
+check(/2 system steps/.test(seen.more ?? ''), `system steps are counted, not listed (${seen.more})`);
 check(seen.gauges === 5 && !seen.overflow, `five gauges, nothing wider than the window (${seen.gauges})`);
-check(seen.ended.join() === 'Done,exit-code', `ended runs newest first, a failure in red (${seen.ended})`);
+check(seen.ended.join() === 'Done,Failed', `finished jobs newest first, a failure in red (${seen.ended})`);
 await page.screenshot({ path: join(out, 'page.png') });
 
 // A row clicked scrolls its section to the top and is chosen.
 await page.click('#nav .row[data-key="history"]');
 await page.waitForTimeout(900);
 const chosen = await page.evaluate(() => [document.querySelector('#nav .row.on')?.dataset.key, Math.round(document.querySelector('#page').scrollTop)]);
-check(chosen[0] === 'history' && chosen[1] > 0, `Ended clicked: the page scrolls to it and its row stays chosen (${chosen})`);
+check(chosen[0] === 'history' && chosen[1] > 0, `Finished today clicked: the page scrolls to it and its row stays chosen (${chosen})`);
 
 // A second reading with a job gone and a download moved changes rows in place, without an error.
 await page.evaluate(() => { window.__reply.pc.loose.pop(); window.__reply.pc.downloads[0].done += GiB; window.__reply.pc.now += 10; });
 await page.keyboard.press('Meta+r');
 await page.waitForTimeout(600);
-const after = await page.evaluate(() => [document.querySelectorAll('#s-jobs .item').length, document.querySelector('#nav .row[data-key="jobs"] .fig').textContent]);
-check(after[0] === 3 && after[1] === '3', `⌘R reads again: the gone job leaves the list and its row counts 3 (${after})`);
+const after = await page.evaluate(() => [document.querySelectorAll('#s-now .item').length, document.querySelector('#nav .row[data-key="now"] .fig').textContent]);
+check(after[0] === 2 && after[1] === '2', `⌘R reads again: the gone job leaves the list and its row counts 2 (${after})`);
 
 // The PC not answering: the status says so, the reason shows, the Mac section stays.
 await page.evaluate(() => { window.__reply = { host: 'mr-pc', pc: null, unreachable: { reason: 'ssh: connect to host mr-pc port 22: Operation timed out', pc: ['tailnet: mr-pc offline, last seen 12 min ago'] }, ps: '', marker: 'pcmonitor' }; });

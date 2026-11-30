@@ -8,6 +8,7 @@ import os
 import re
 import struct
 import subprocess
+import sys
 import time
 
 SERVICES = ["llama-cpp", "llama-gemma4", "ollama", "idle-rotation", "claude-session"]
@@ -18,6 +19,39 @@ LOG_TAIL_LINES = 3
 SSH_COMMAND_MIN_AGE_S = 30
 SHELLS = {"bash", "sh", "sleep", "sudo", "nohup", "setsid", "timeout", "env", "tail", "tee"}
 CLK_TCK = os.sysconf("SC_CLK_TCK")
+# What fills each disk is measured in the background (du over 100 GB takes too long for a 10 s reading) and kept here.
+SPACE_ROOTS = ["/", "/mnt/d"]
+SPACE_CACHE = "/tmp/pcmonitor-space.json"
+SPACE_LOCK = "/tmp/pcmonitor-space.lock"
+SPACE_TTL_S = 600
+# A measure still running after this is taken for dead and started again.
+SPACE_LOCK_S = 1800
+MODEL_SEARCH_DEPTH = 4
+SPACE_SCRIPT = r"""
+import json, os, subprocess, sys
+roots, out, depth, lock = json.loads(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4]
+mounts, models = {}, []
+for r in roots:
+    try:
+        text = subprocess.run(["du", "-x", "-B1", "-d2", r], capture_output=True, text=True, timeout=900).stdout
+    except Exception:
+        continue
+    mounts[r] = [{"path": p, "size": int(n)} for n, p in (l.split("\t", 1) for l in text.splitlines() if "\t" in l)]
+    dev, top = os.stat(r).st_dev, r.rstrip("/").count("/")
+    for d, subs, files in os.walk(r):
+        subs[:] = [x for x in subs if not x.startswith(".") and d.count("/") - top < depth
+                   and os.path.join(d, x) not in ("/nix", "/proc", "/sys", "/dev", "/run")
+                   and os.lstat(os.path.join(d, x)).st_dev == dev]
+        models += [{"path": os.path.join(d, f), "size": os.path.getsize(os.path.join(d, f))} for f in files if f.endswith(".gguf")]
+with open(out + ".new", "w") as f:
+    json.dump({"mounts": mounts, "models": models}, f)
+os.chmod(out + ".new", 0o644)
+os.replace(out + ".new", out)
+try:
+    os.remove(lock)
+except OSError:
+    pass
+"""
 BOOT = time.time() - float(open("/proc/uptime").read().split()[0])
 
 
@@ -85,6 +119,25 @@ def disks():
             continue
         out.append({"mount": mount, "total": s.f_blocks * s.f_frsize, "free": s.f_bavail * s.f_frsize})
     return out
+
+
+def space(now):
+    """The biggest folders on each disk and every model file, from the last background measure; starts the next one
+    when that is older than SPACE_TTL_S."""
+    try:
+        at = os.path.getmtime(SPACE_CACHE)
+        with open(SPACE_CACHE) as f:
+            cached = dict(json.load(f), at=at)
+    except (OSError, ValueError):
+        cached = None
+    lock_age = now - os.path.getmtime(SPACE_LOCK) if os.path.exists(SPACE_LOCK) else None
+    if (cached is None or now - cached["at"] > SPACE_TTL_S) and (lock_age is None or lock_age > SPACE_LOCK_S):
+        open(SPACE_LOCK, "w").close()
+        args = ["-c", SPACE_SCRIPT, json.dumps(SPACE_ROOTS), SPACE_CACHE, str(MODEL_SEARCH_DEPTH), SPACE_LOCK]
+        root = subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0
+        subprocess.Popen((["sudo", "-n"] if root else []) + [sys.executable] + args, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return cached
 
 
 def show(unit):
@@ -387,7 +440,7 @@ def main():
         "cpus": os.cpu_count(), "memory": memory(), "disks": disks(), "services": services(procs, g),
         "jobs": jobs(procs, g), "loose": loose_jobs, "ssh": over_ssh(procs, own_scope, now, skip),
         "downloads": downloads(procs), "models": models(), "clients": clients(), "ollama": ollama(),
-        "rotation": rotation(), "history": history(),
+        "rotation": rotation(), "history": history(), "space": space(now),
     }
     if g:
         g["procs"] = [{"pid": p, "bytes": b} for p, b in g["procs"].items()]
