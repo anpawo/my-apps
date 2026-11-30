@@ -22,7 +22,8 @@
   const PRESS_SHRINK_PX = 6;
   const PRESS_SCALE_MIN = 0.94;
   const UPDATE_BUBBLE_GAP_PX = 6;
-  const TASK_STATES = { working: 'working', ready: 'ready', waiting: 'waiting for you', failed: 'needs attention', pending: 'background agents running', fresh: 'new' };
+  const TASK_STATES = { working: 'working', ready: 'ready', waiting: 'waiting for you', failed: 'needs attention', pending: 'background agents running', fresh: 'new',
+    detached: 'window closed, still running' };
   // The status pill's own fills (WT-037): violet, orange, grey and green.
   const TONE_FILLS = { busy: '#b4a5e7', pending: '#e28e4f', off: '#afb2b7', ready: '#88cb9e' };
   const COLORS = {
@@ -32,7 +33,7 @@
   const DEBATE_COLORS = { claude: 'rgb(199 97 56)', codex: 'rgb(10 122 102)', qwen: 'rgb(51 97 209)', agy: 'rgb(133 77 199)', gemini: 'rgb(209 64 128)' };
   // Fleet's session tints (Swift `SessionState.tint`); fresh has no hue there, grey on this white panel.
   const TASK_COLORS = { working: 'rgb(255 89 82)', ready: 'rgb(61 209 89)', waiting: 'rgb(69 158 255)', failed: 'rgb(255 158 38)', pending: 'rgb(179 122 255)',
-    fresh: 'rgb(150 150 150)' };
+    fresh: 'rgb(150 150 150)', detached: 'rgb(150 150 150)' };
   // Swift `sessionPanel`: what the session loaded, in this order, and what each card is called.
   const CAPABILITIES = [['Hooks', 'HOOKS', 'link'], ['Skills', 'SKILLS', 'sparkles'], ['Commands', 'COMMANDS', 'command'], ['MCP', 'MCP', 'server'],
     ['Instructions', 'MD Files', 'file'], ['RAG', 'RAG', 'brain']];

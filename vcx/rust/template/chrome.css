@@ -202,6 +202,7 @@ footer { grid-column: 2; grid-row: 2; }
   background-color: color-mix(in srgb, color-mix(in srgb, var(--full), white var(--lighten, 15%)), transparent var(--clear, 20%)); }
 :is(#tasks, #session) .card:enabled:active { transform: scale(var(--press, .97)); }
 :is(#tasks, #session) .card:disabled { cursor: default; }
+#tasks .card[data-state=detached] { opacity: .55; }
 :is(#tasks, #session) .name { flex: 1; white-space: nowrap; }
 /* its number is as wide as its digits from the start; on the first draw it rises out of its box as it counts */
 :is(#tasks, #session) .num { overflow: hidden; text-align: center; line-height: 1; font-variant-numeric: tabular-nums; }
