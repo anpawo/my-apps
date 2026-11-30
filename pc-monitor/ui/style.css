@@ -183,7 +183,15 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .rank .item .fig { grid-column: 3; }
 .rank .item .theme { grid-column: 4; }
 .rank .place > .row:not(.item) { flex: 1; min-width: 0; }
-.rank .item .grip { grid-row: 1 / span 2; align-self: center; width: 14px; height: 14px; fill: rgb(246 247 249 / .3); }.rank .item.held { z-index: 10; cursor: grabbing; background: #1e2433; box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1); }
+.rank .item .grip { grid-row: 1 / span 2; align-self: center; width: 14px; height: 14px; fill: rgb(246 247 249 / .3); }
+/* A row's delete button, over its right end while hovered; a first click arms it red, a second deletes. */
+.rank .place { position: relative; }
+.rank .del { position: absolute; right: calc(var(--theme-w) + 20px); top: 50%; translate: 0 -50%; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px;
+  border-radius: 999px; background: var(--gray-450); color: var(--muted); font-size: 14px; line-height: 1; opacity: 0; pointer-events: none; transition: opacity 120ms, background-color 120ms; }
+.rank .place:hover .del, .rank .del.armed { opacity: 1; pointer-events: auto; }
+.rank .del:hover { color: var(--text); }
+.rank .del.armed { background: #3a1414; color: var(--red); font-size: 12px; font-weight: 600; }
+.rank:has(.held) .del { opacity: 0; pointer-events: none; }.rank .item.held { z-index: 10; cursor: grabbing; background: #1e2433; box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1); }
 /* ---- End of effect ---- */
 
 /* The tab bar under the gauges. */

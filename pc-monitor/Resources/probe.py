@@ -28,6 +28,7 @@ SSH_COMMAND_MIN_AGE_S = 30
 SHELLS = {"bash", "sh", "sleep", "sudo", "nohup", "setsid", "timeout", "env", "tail", "tee", "flock"}
 # The one queue's order (~/self/ai-research/pc-big-models/queue): jobs that call its `turn` wait there.
 QUEUE_DIR = "/srv/queue"
+TASK_JOB_PREFIX = "idle-task-"
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 # What fills each disk is measured in the background (du over 100 GB takes too long for a 10 s reading) and kept here.
 SPACE_ROOTS = ["/", "/mnt/d"]
@@ -320,9 +321,13 @@ def jobs(procs, g):
         members = unit_procs(procs, unit)
         waits, stops = waits_and_stops(text or "")
         logs = os.path.splitext(script)[0] + ".log" if script else None
+        name = unit.removesuffix(".service")
+        # an idle task moved into Priority (/srv/queue/move priority) runs as unit idle-task-<task>
+        task = name.removeprefix(TASK_JOB_PREFIX) if name.startswith(TASK_JOB_PREFIX) else None
+        task = task if task and os.path.isdir(f"{ROTATION}/tasks/{task}") else None
         out.append({
-            "unit": unit.removesuffix(".service"), "description": props.get("Description", ""), "script": script,
-            "title": title_of(props), "about": header_of(text),
+            "unit": name, "description": props.get("Description", ""), "script": script, "task": task,
+            "title": title_of(props), "about": task_info(f"{ROTATION}/tasks/{task}")["about"] if task else header_of(text),
             "since": stamp(props.get("ActiveEnterTimestamp")), "pid": int(props.get("MainPID") or 0),
             "rss": sum(p["rss"] for p in members), "gpu": gpu_of(members, g), "waits": waits, "stops": stops,
             "models": model_files(text or ""), "ports": ports(text or ""), "phase": phase(members),
@@ -331,15 +336,22 @@ def jobs(procs, g):
     return queued_in_order(out)
 
 
+def marks(kind):
+    path = os.path.join(QUEUE_DIR, kind)
+    return set(os.listdir(path)) if os.path.isdir(path) else set()
+
+
 def queued_in_order(out):
     """Jobs that wait their turn in QUEUE_DIR/order (/srv/queue/turn): each waits for the units above it, and its
-    place, counted among the waiting ones, orders the side panel. A unit marked started has taken its turn."""
+    place, counted among the waiting ones, orders the side panel. A unit marked started has taken its turn; one
+    marked passive waits for the idle rotation instead (PC Monitor moved it to Passive)."""
     order = [u for u in (read(os.path.join(QUEUE_DIR, "order")) or "").split() if u]
-    started = set(os.listdir(os.path.join(QUEUE_DIR, "started"))) if os.path.isdir(os.path.join(QUEUE_DIR, "started")) else set()
+    started, passive = marks("started"), marks("passive")
     live = {j["unit"] for j in out}
-    order = [u for u in order if u in live]
+    order = [u for u in order if u in live and u not in passive]
     waiting = [u for u in order if u not in started]
     for j in out:
+        j["passive"] = j["unit"] in passive and j["unit"] not in started
         if j["unit"] in waiting:
             i = order.index(j["unit"])
             j["waits"] = sorted(set(j["waits"]) | set(order[:i]))
@@ -500,22 +512,32 @@ def rotation_log(now):
     return [h for h in hours if now - h["end"] <= 86400], waits, deadline
 
 
-def rotation(procs, now):
+def rotation(procs, now, jobs):
     state = read(f"{ROTATION}/state")
     if state is None:
         return None
     values = dict(re.findall(r"(\w+)=(\S*)", state))
-    paths = sorted(t for t in glob.glob(f"{ROTATION}/tasks/*") if os.path.isdir(t))
+    # the tasks PC Monitor took out of the rotation (/srv/queue/move remove) keep their folders
+    retired = set((read(f"{ROTATION}/retired") or "").split())
+    paths = sorted(t for t in glob.glob(f"{ROTATION}/tasks/*") if os.path.isdir(t) and os.path.basename(t) not in retired)
     by_name = {os.path.basename(t): task_info(t) for t in paths}
     # rotation.sh writes its hour-by-hour schedule (speed-up tasks every other hour); task_i indexes it
     schedule = [n for n in (read(f"{ROTATION}/schedule") or "").split() if n in by_name] or list(by_name)
     i = int(values.get("task_i") or 0)
     i = i if i < len(schedule) else 0
+    # queue jobs moved to Passive wait in next as job:<unit>, released to the queue when the rotation reaches them
+    for j in jobs:
+        if j["passive"]:
+            by_name["job:" + j["unit"]] = {"name": "job:" + j["unit"], "job": j["unit"], "title": j["title"] or j["unit"],
+                                           "about": j["about"] or "", "runner": "job", "models": [], "review_minutes": None}
     # the tasks dragged first in PC Monitor (next) run before the schedule resumes at resume_i
     picked = [n for n in (read(f"{ROTATION}/next") or "").split() if n in by_name]
+    picked += [n for n in by_name if n.startswith("job:") and n not in picked]
     r = values.get("resume_i")
     r = int(r) % len(schedule) if r and schedule else (i + 1) % max(1, len(schedule))
-    ahead = schedule[i:i + 1] + picked + schedule[r:] + schedule[:r]
+    # a task moved into Priority shows there, as its job, until that job ends
+    moved = {j["task"] for j in jobs if j.get("task")}
+    ahead = schedule[i:i + 1] + [n for n in picked + schedule[r:] + schedule[:r] if n not in moved]
     tasks = [by_name[n] for n in dict.fromkeys(ahead)]
     log = tail(f"{ROTATION}/rotation.log", 1)
     try:
@@ -574,12 +596,13 @@ def main():
     load = (read("/proc/loadavg") or "0 0 0").split()[:3]
     loose_jobs = loose(procs, g, own_scope)
     skip = {pid for job in loose_jobs for pid in job.pop("tree")}
+    job_list = jobs(procs, g)
     snap = {
         "now": now, "host": os.uname().nodename, "boot": BOOT, "load": [float(x) for x in load],
         "cpus": os.cpu_count(), "memory": memory(), "disks": disks(), "services": services(procs, g),
-        "jobs": jobs(procs, g), "loose": loose_jobs, "ssh": over_ssh(procs, own_scope, now, skip),
+        "jobs": job_list, "loose": loose_jobs, "ssh": over_ssh(procs, own_scope, now, skip),
         "downloads": downloads(procs), "models": models(), "clients": clients(), "ollama": ollama(),
-        "rotation": rotation(procs, now), "history": history(), "space": space(now),
+        "rotation": rotation(procs, now, job_list), "history": history(), "space": space(now),
     }
     if g:
         g["procs"] = [{"pid": p, "bytes": b} for p, b in g["procs"].items()]

@@ -64,7 +64,7 @@ page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => m.type() === 'error' && errors.push(m.text()));
 await page.addInitScript(({ pc, ps }) => {
   window.__reply = { host: 'mr-pc', pc, ps, marker: 'pcmonitor', ideas: '# Ideas\n\nformat line\n- 30/11 Qwen heretic on the test: compare with 64/74\n- try ngram drafts\n' };
-  window.__reorders = [], window.__passiveOrders = [];
+  window.__reorders = [], window.__passiveOrders = [], window.__moves = [];
   window.__TAURI__ = { core: { invoke: async (cmd, args) => {
     if (cmd === 'reorder_queue') {
       // the PC's reorder: the waiting jobs take the places sent
@@ -81,6 +81,33 @@ await page.addInitScript(({ pc, ps }) => {
       const r = window.__reply.pc.rotation, cur = r.list.find(t => t.name === r.task);
       r.list = [cur, ...args.names.map(n => r.list.find(t => t.name === n))];
       return { ok: true, order: args.names };
+    }
+    // /srv/queue/move: the rows sent take their places in the other list, or leave
+    const pc = window.__reply.pc, r = pc?.rotation, place = names => pc.jobs.forEach(j => { if (names.includes(j.unit)) j.place = names.indexOf(j.unit) + 1; });
+    if (cmd === 'move_to_priority') {
+      window.__moves.push([cmd, args]);
+      const t = r.list.find(x => x.name === args.name);
+      pc.jobs.push({ unit: 'idle-task-' + t.name, task: t.name, description: t.title, title: t.title, about: t.about, script: '/srv/idle/task-job.sh', since: pc.now, pid: 40, rss: 4e6, gpu: 0,
+        waits: ['heretic'], stops: [], models: [], ports: [], phase: null, log: null, processes: 2 });
+      r.list = r.list.filter(x => x !== t);
+      place(args.names);
+      return { ok: true, order: args.names };
+    }
+    if (cmd === 'move_to_passive') {
+      window.__moves.push([cmd, args]);
+      const j = pc.jobs.find(x => x.unit === args.unit);
+      j.passive = true; delete j.place;
+      place(pc.jobs.filter(x => x.place).sort((a, b) => a.place - b.place).map(x => x.unit));
+      const row = { name: 'job:' + j.unit, job: j.unit, title: j.title ?? j.unit, about: j.about ?? '', runner: 'job', models: [], review_minutes: null };
+      r.list = [r.list[0], ...args.names.map(n => n === row.name ? row : r.list.find(x => x.name === n))];
+      return { ok: true, order: args.names };
+    }
+    if (cmd === 'remove_row') {
+      window.__moves.push([cmd, args]);
+      if (args.name.startsWith('job:')) pc.jobs = pc.jobs.filter(x => x.unit !== args.name.slice(4));
+      r.list = r.list.filter(x => x.name !== args.name);
+      place(pc.jobs.filter(x => x.place).sort((a, b) => a.place - b.place).map(x => x.unit));
+      return { ok: true, order: [] };
     }
     if (cmd !== 'read_pc') throw new Error(`unknown command ${cmd}`);
     return structuredClone(window.__reply);
@@ -301,6 +328,58 @@ check(after2 === '1:01-features,2:03-noise' && JSON.stringify(sentTasks) === '[[
 const runningStill = await page.evaluate(() => { const p = document.querySelector('#passive .rank .place'), r = p?.querySelector('.row'); return `${p?.querySelector('.num').textContent}:${r?.dataset.key}:${r?.classList.contains('item')}`; });
 check(runningStill === '0:task 02-net:false', `the running task stays on top as place 0, not draggable (${runningStill})`);
 await page.screenshot({ path: join(out, 'passive-drag.png'), clip: { x: 0, y: 0, width: 540, height: 780 } });
+
+// Rows move between the lists both ways: a passive task dropped into Priority runs as a job at that place, a waiting
+// job dropped into Passive waits for the rotation there. Each move is drawn at once, sent once, and kept on the next
+// reading.
+const places = id => page.evaluate(id => [...document.querySelectorAll(`#${id} .rank .place`)].filter(p => p.querySelector('.item')).map(p => `${p.querySelector('.num').textContent}:${p.querySelector('.item').dataset.unit}`).join(), id);
+const centre = (sel, i) => page.evaluate(([sel, i]) => { const b = document.querySelectorAll(sel)[i].getBoundingClientRect(); return { x: b.x + 60, y: b.y + b.height / 2 }; }, [sel, i]);
+async function dragTo(from, toY) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let k = 1; k <= 10; k++) await page.mouse.move(from.x, from.y + (toY - from.y) * k / 10);
+}
+let a = await centre('#passive .rank .item', 1), q1 = await centre('#queue .rank .place', 0), q2 = await centre('#queue .rank .place', 1);
+await dragTo(a, (q1.y + q2.y) / 2);
+await page.waitForTimeout(300);
+const opened2 = await page.evaluate(() => { const f = [...document.querySelectorAll('#queue .rank .item')].map(e => new DOMMatrix(getComputedStyle(e).transform).m42); return f.map(Math.round); });
+await page.mouse.up();
+const drawn = [await places('queue'), await places('passive')];
+check(opened2[0] === 0 && opened2.slice(1).every(y => y > 10), `over Priority, its rows below the pointer slide down to open a place (${opened2})`);
+check(drawn[0] === '1:q-three,2:idle-task-03-noise,3:q-one,4:q-two' && drawn[1] === '1:01-features', `a task dropped into Priority shows at once at its place, gone from Passive (${drawn.join(' / ')})`);
+await page.waitForTimeout(700);
+const kept = [await places('queue'), await places('passive')], moves1 = await page.evaluate(() => JSON.stringify(window.__moves));
+check(kept.join(' / ') === drawn.join(' / ') && moves1 === '[["move_to_priority",{"name":"03-noise","names":["q-three","idle-task-03-noise","q-one","q-two"]}]]', `the PC gets the move once and the next reading keeps it (${kept.join(' / ')} / ${moves1})`);
+a = await centre('#queue .rank .item', 3);
+const p1 = await centre('#passive .rank .place', 1);
+await dragTo(a, p1.y - 10);
+await page.mouse.up();
+const drawn2 = [await places('queue'), await places('passive')];
+check(drawn2[0] === '1:q-three,2:idle-task-03-noise,3:q-one' && drawn2[1] === '1:job:q-two,2:01-features', `a waiting job dropped into Passive shows at once at its place there (${drawn2.join(' / ')})`);
+await page.waitForTimeout(700);
+const kept2 = [await places('queue'), await places('passive')], moves2 = await page.evaluate(() => JSON.stringify(window.__moves.slice(1)));
+const waits = await page.evaluate(() => consumers(window.__reply.pc).find(c => c.id === 'q-two').state);
+check(kept2.join(' / ') === drawn2.join(' / ') && moves2 === '[["move_to_passive",{"unit":"q-two","names":["job:q-two","01-features"]}]]' && waits === 'queued',
+  `the PC gets it once, the next reading keeps it, and a job waiting for the rotation counts as queued, not running (${kept2.join(' / ')} / ${moves2} / ${waits})`);
+await page.screenshot({ path: join(out, 'queue-move.png'), clip: { x: 0, y: 0, width: 540, height: 780 } });
+
+// A row's delete button: hidden until the row is hovered, armed by a first click, deleting on the second.
+await page.hover('#queue .rank .item[data-unit="q-one"]');
+await page.waitForTimeout(200);
+const shownDel = await page.evaluate(() => getComputedStyle(document.querySelector('#queue .rank .item[data-unit="q-one"]').parentElement.querySelector('.del')).opacity);
+await page.click('#queue .del[data-unit="q-one"]');
+const armed = await page.evaluate(() => [document.querySelector('#queue .del[data-unit="q-one"]')?.textContent, window.__moves.length]);
+check(shownDel === '1' && armed[0] === 'Delete' && armed[1] === 2, `hovered, the row shows its delete button; a first click only arms it (${shownDel} / ${armed})`);
+await page.click('#queue .del[data-unit="q-one"]');
+const gone = await places('queue');
+check(gone === '1:q-three,2:idle-task-03-noise', `the second click takes the waiting job out at once (${gone})`);
+await page.hover('#passive .rank .item[data-unit="01-features"]');
+await page.click('#passive .del[data-unit="01-features"]');
+await page.click('#passive .del[data-unit="01-features"]');
+await page.waitForTimeout(700);
+const removed = [await places('queue'), await places('passive'), await page.evaluate(() => JSON.stringify(window.__moves.slice(2)))];
+check(removed[0] === '1:q-three,2:idle-task-03-noise' && removed[1] === '1:job:q-two' && removed[2] === '[["remove_row",{"name":"job:q-one"}],["remove_row",{"name":"01-features"}]]',
+  `a passive task leaves the rotation the same way, each delete sent once and kept on the next reading (${removed.join(' / ')})`);
 
 // The PC not answering: the status says so, the reason shows, the Mac section stays.
 await page.evaluate(() => { window.__reply = { host: 'mr-pc', pc: null, unreachable: { reason: 'ssh: connect to host mr-pc port 22: Operation timed out', pc: ['tailnet: mr-pc offline, last seen 12 min ago'] }, ps: '', marker: 'pcmonitor' }; });

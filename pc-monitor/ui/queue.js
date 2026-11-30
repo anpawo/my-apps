@@ -21,7 +21,7 @@ function queueItems(s, list) {
   queuedInOrder(s, list).forEach((c, i, all) => {
     const fits = fitsNow(s, list, c), job = s.jobs.find(j => j.unit === c.id), tone = fits ? 'grey' : 'red', th = job ? jobTheme(job) : theme(c.id), name = job?.title ?? c.id;
     // one waiting its turn is a line of the priority list, its place said by its number
-    if (job?.place) out.push({ key: 'job ' + c.id, name, sub: '', fig: fits ? '' : 'will not fit', tone, compact: true, theme: th, drag: true, unit: c.id });
+    if (job?.place) out.push({ key: 'job ' + c.id, name, sub: '', fig: fits ? '' : 'will not fit', tone, compact: true, theme: th, drag: true, unit: c.id, remove: 'job:' + c.id });
     else out.push({ key: 'job ' + c.id, name, sub: `after ${c.waits.join(', ')}${fits ? '' : ', will not fit'}`, fig: `#${i + 1}`, tone, theme: th });
   });
   return out;
@@ -31,21 +31,26 @@ function queueItems(s, list) {
 const fitsNow = (s, list, c) => !c.usesModel || roomFor(s, list, c) >= c.need;
 
 // The queued jobs: those waiting their turn in /srv/queue/order first, in its order (or the one just dragged while
-// the PC has not been read since), then those chained by hand to another job.
+// the PC has not been read since), then those chained by hand to another job. One moved to Passive shows there.
 function queuedInOrder(s, list) {
-  const place = new Map(s.jobs.filter(j => j.place).map(j => [j.unit, j.place]));
+  const place = new Map(s.jobs.filter(j => j.place).map(j => [j.unit, j.place])), passive = new Set(s.jobs.filter(j => j.passive).map(j => j.unit));
   const mine = state.dragged ? new Map(state.dragged.map((u, i) => [u, i])) : null;
   const rank = c => !place.has(c.id) ? Infinity : mine?.has(c.id) ? mine.get(c.id) : place.get(c.id);
-  return list.filter(c => c.state === 'queued').map((c, i) => [rank(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  return list.filter(c => c.state === 'queued' && !passive.has(c.id)).map((c, i) => [rank(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 }
 
 const GRIP = '<svg class="grip" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="5" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="9" cy="19" r="1.6"/><circle cx="15" cy="5" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="15" cy="19" r="1.6"/></svg>';
 
 // The jobs waiting their turn as the template's priority list (rank-drag): each place's number in a block of its
-// own, the job in a block with a grip on its left; a drag reorders them on the PC.
+// own, the job in a block with a grip on its left; a drag reorders them on the PC or moves them to the other list,
+// and the button over a row's right end, clicked twice, takes it out.
 // `lead`, the passive task at work or paused, stands first as place 0 and does not move.
 function rankGroup(items, on, lead) {
-  const place = (x, n) => `<div class="place"><span class="num">${n}</span>${navRow(x, x.key === on)}</div>`;
+  const del = x => {
+    const armed = state.armed?.name === x.remove && Date.now() - state.armed.at < DELETE_ARM_MS, what = x.remove.startsWith('job:') ? 'Cancel this waiting job' : 'Take this task out of the rotation (its folder stays)';
+    return `<button class="del${armed ? ' armed' : ''}" type="button" title="${esc(what)}" aria-label="${esc(what)}" data-remove="${esc(x.remove)}" data-unit="${esc(x.unit)}">${armed ? 'Delete' : '×'}</button>`;
+  };
+  const place = (x, n) => `<div class="place"><span class="num">${n}</span>${navRow(x, x.key === on)}${x.remove ? del(x) : ''}</div>`;
   return `<div class="rank">${lead ? place(lead, 0) : ''}${items.map((x, i) => place(x, i + 1)).join('')}</div>`;
 }
 
@@ -63,7 +68,9 @@ function passiveItems(s) {
   // the order just dragged, while the PC has not been read since
   if (mine) rest.sort((a, b) => (mine.indexOf(a.name) + 1 || Infinity) - (mine.indexOf(b.name) + 1 || Infinity));
   return [current, ...rest].map((t, i) => {
-    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name };
+    // a queue job moved here waits as job:<unit>, its page the job's
+    if (t.job) return { key: 'job ' + t.job, name: t.title, sub: '', fig: '', tone: 'grey', compact: true, theme: theme(t.job, t.title, t.about), drag: true, unit: t.name, remove: t.name };
+    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name, remove: t.name };
     const st = passiveState(r, s.now);
     const mins = r.working && r.deadline;
     // the minutes left on the right say it all: no line under the name
@@ -118,7 +125,7 @@ function card(pillArgs, title, detail, about, parts) {
 function jobDetail(s, list, job) {
   const c = list.find(x => x.id === job.unit), queued = c?.state === 'queued', free = queued ? roomFor(s, list, c) : null;
   const models = job.models.map(m => m.name), fit = queued && c.usesModel ? `needs ${gb(c.need)} at its peak, ${gb(free)} will be free` : '';
-  const body = part('This job', facts([['Unit', esc(job.unit)], ['Script', esc(job.script ?? 'none, an inline command')], ['Now', num(queued ? `queued, starts after ${job.waits.join(', ')}` : phaseText(job.phase, s) ?? 'starting')],
+  const body = part('This job', facts([['Unit', esc(job.unit)], ['Script', esc(job.script ?? 'none, an inline command')], ['Now', num(job.passive ? 'moved to Passive: starts when the idle rotation reaches its place' : queued ? `queued, starts after ${job.waits.join(', ')}` : phaseText(job.phase, s) ?? 'starting')],
     ['Holds', num(holds(c))], ['Peak', num(fit || (c?.usesModel ? `${gb(c.need)} (its largest model and drafter)` : 'no model, it fits anytime'))],
     ['Stops', esc(job.stops.join(', '))], ['Processes', num(String(job.processes ?? ''))]]));
   const files = part('Models its script names', models.length ? `<ul class="files">${job.models.map(m => `<li><span class="who">${esc(m.name)}</span><b>${m.size ? gb(m.size) : '?'}</b></li>`).join('')}</ul>` : '<p class="empty">None.</p>');
@@ -174,36 +181,56 @@ function itemDetail(s, list, key) {
   return null;
 }
 
-// ---- The template's drag (~/self/templates/web/templates/rank-drag.html), on a list `root` redraws: the list is
-// found at each press. A press and a move of DRAG_START_PX start it; the job follows the pointer inside its list, the
-// others slide out of its way, and `change(units, unit, off)` hears the new order with the dropped job's offset from
-// its place, so the redrawn row glides from there.
+// ---- The template's drag (~/self/templates/web/templates/rank-drag.html), over the lists `roots` (Priority and
+// Passive), which redraws replace: a list is found at each press. A press and a move of DRAG_START_PX start it; the
+// row follows the pointer and the others slide out of its way, in its own list or in the other list's block it is
+// over. Let go in its list, `reorder(root, units, unit, off)` hears the new order with the row's offset from its
+// place, so the redrawn row glides from there; let go over the other list, `move(from, to, unit, at)` hears the place
+// it takes there.
 const DRAG_START_PX = 4, DRAG_SLIDE_MS = 200, DRAG_CURVE = 'cubic-bezier(.2, .8, .2, 1)';
 // A click this soon after a drop is the drop's own, not a choice of the row.
 const DROP_CLICK_MS = 300;
 
-function rankDrag(root, change) {
+function rankDrag(roots, { reorder, move }) {
   let held = null, dropped = 0;
-  root.addEventListener('pointerdown', e => {
-    const item = e.target.closest('.rank .item');
-    if (!item || e.button) return;
-    const all = [...item.closest('.rank').querySelectorAll('.item')], i = all.indexOf(item);
-    held = { item, all, i, y: e.clientY, to: i, dy: 0, moved: false, pitch: all.length > 1 ? all[1].getBoundingClientRect().top - all[0].getBoundingClientRect().top : 0 };
-  });
+  const items = root => [...root.querySelectorAll('.rank .item')];
+  const blockAt = y => roots.find(r => { const b = r.closest('.block').getBoundingClientRect(); return y >= b.top && y <= b.bottom; });
+  const slide = (el, shift) => {
+    el.style.transition = still() ? 'none' : `transform ${DRAG_SLIDE_MS}ms ${DRAG_CURVE}, background-color 150ms`;
+    el.style.transform = shift ? `translateY(${shift}px)` : '';
+  };
+  for (const root of roots) {
+    root.addEventListener('pointerdown', e => {
+      const item = e.target.closest('.rank .item');
+      if (!item || e.button) return;
+      const all = items(root), i = all.indexOf(item), gap = parseFloat(getComputedStyle(item.closest('.rank')).rowGap) || 0;
+      held = { root, item, all, i, y: e.clientY, to: i, dy: 0, moved: false, over: root, at: 0, pitch: item.offsetHeight + gap };
+    });
+    root.addEventListener('click', e => { if (performance.now() - dropped < DROP_CLICK_MS) e.stopImmediatePropagation(); }, true);
+  }
   addEventListener('pointermove', e => {
     const h = held;
     if (!h) return;
-    const dy = Math.max(-h.i * h.pitch, Math.min((h.all.length - 1 - h.i) * h.pitch, e.clientY - h.y));
-    if (!h.moved && Math.abs(dy) < DRAG_START_PX) return;
-    if (!h.moved) { h.moved = true; h.item.classList.add('held'); state.holding = root.id; }
-    h.dy = dy; h.to = Math.round(h.i + dy / h.pitch);
-    h.item.style.transform = `translateY(${dy}px)`;
-    h.all.forEach((el, j) => {
-      if (el === h.item) return;
-      const shift = h.i < j && j <= h.to ? -h.pitch : h.to <= j && j < h.i ? h.pitch : 0;
-      el.style.transition = still() ? 'none' : `transform ${DRAG_SLIDE_MS}ms ${DRAG_CURVE}, background-color 150ms`;
-      el.style.transform = shift ? `translateY(${shift}px)` : '';
-    });
+    const free = e.clientY - h.y;
+    if (!h.moved && Math.abs(free) < DRAG_START_PX) return;
+    if (!h.moved) { h.moved = true; h.item.classList.add('held'); state.holding = roots.map(r => r.id); }
+    const over = blockAt(e.clientY) ?? h.root;
+    if (over !== h.over && h.over !== h.root) items(h.over).forEach(el => slide(el, 0));
+    h.over = over;
+    if (over === h.root) {
+      const dy = Math.max(-h.i * h.pitch, Math.min((h.all.length - 1 - h.i) * h.pitch, free));
+      h.dy = dy; h.to = Math.round(h.i + dy / h.pitch);
+      h.item.style.transform = `translateY(${dy}px)`;
+      h.all.forEach((el, j) => el !== h.item && slide(el, h.i < j && j <= h.to ? -h.pitch : h.to <= j && j < h.i ? h.pitch : 0));
+      return;
+    }
+    // over the other list: its own closes the gap, the other opens one where the pointer is (measured on the rows'
+    // places, which the slides do not move)
+    h.item.style.transform = `translateY(${free}px)`;
+    h.all.forEach((el, j) => el !== h.item && slide(el, j > h.i ? -h.pitch : 0));
+    const there = items(over);
+    h.at = there.filter(el => { const b = el.parentElement.getBoundingClientRect(); return b.top + b.height / 2 < e.clientY; }).length;
+    there.forEach((el, j) => slide(el, j >= h.at ? h.pitch : 0));
   });
   const drop = () => {
     const h = held;
@@ -211,15 +238,15 @@ function rankDrag(root, change) {
     if (!h?.moved) return;
     dropped = performance.now();
     state.holding = null;
+    for (const el of [...h.all, ...(h.over !== h.root ? items(h.over) : [])]) { el.style.transition = 'none'; el.style.transform = ''; }
+    h.item.classList.remove('held');
+    if (h.over !== h.root) return move(h.root, h.over, h.item.dataset.unit, h.at);
     const order = h.all.filter(el => el !== h.item);
     order.splice(h.to, 0, h.item);
-    for (const el of h.all) { el.style.transition = 'none'; el.style.transform = ''; }
-    h.item.classList.remove('held');
-    change(order.map(el => el.dataset.unit), h.item.dataset.unit, h.to !== h.i ? h.dy - (h.to - h.i) * h.pitch : h.dy);
+    reorder(h.root, order.map(el => el.dataset.unit), h.item.dataset.unit, h.to !== h.i ? h.dy - (h.to - h.i) * h.pitch : h.dy);
   };
   addEventListener('pointerup', drop);
   addEventListener('pointercancel', drop);
-  root.addEventListener('click', e => { if (performance.now() - dropped < DROP_CLICK_MS) e.stopImmediatePropagation(); }, true);
 }
 
 // The dropped job glides from where it was let go into its redrawn place.

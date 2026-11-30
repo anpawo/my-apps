@@ -21,6 +21,8 @@ const REORDER_TIMEOUT: Duration = Duration::from_secs(20);
 /// The queue's waiting jobs (~/self/ai-research/pc-big-models/queue) and the idle tasks to run next (idle/bin).
 const QUEUE_REORDER: &str = "/srv/queue/reorder";
 const PASSIVE_REORDER: &str = "/srv/idle/bin/next-order";
+/// Moves a row between the two queues, or takes it out (queue/move).
+const QUEUE_MOVE: &str = "/srv/queue/move";
 const POLL: Duration = Duration::from_millis(50);
 /// The front is served from this folder while it exists, so an edit shows without restarting the app.
 const UI_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui");
@@ -163,6 +165,21 @@ async fn reorder_passive(names: Vec<String>) -> Value {
     reorder_on_pc(PASSIVE_REORDER, names).await
 }
 
+#[tauri::command]
+async fn move_to_priority(name: String, names: Vec<String>) -> Value {
+    reorder_on_pc(QUEUE_MOVE, [vec!["priority".into(), name], names].concat()).await
+}
+
+#[tauri::command]
+async fn move_to_passive(unit: String, names: Vec<String>) -> Value {
+    reorder_on_pc(QUEUE_MOVE, [vec!["passive".into(), unit], names].concat()).await
+}
+
+#[tauri::command]
+async fn remove_row(name: String) -> Value {
+    reorder_on_pc(QUEUE_MOVE, vec!["remove".into(), name]).await
+}
+
 /// The files of `ui/` on disk, the copy built into the app for any it lacks.
 struct LiveUi {
     dir: PathBuf,
@@ -219,7 +236,7 @@ fn main() {
         context.set_assets(Box::new(LiveUi { dir: dir.clone(), built }));
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![read_pc, reorder_queue, reorder_passive])
+        .invoke_handler(tauri::generate_handler![read_pc, reorder_queue, reorder_passive, move_to_priority, move_to_passive, remove_row])
         .setup(move |app| {
             if let Some(dir) = live {
                 let handle = app.handle().clone();
