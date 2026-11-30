@@ -195,12 +195,6 @@ function testsSection(s) {
   return { note: 'last 24 h', rows, count: mine.length + hours.length, color: failed ? 'red' : mine.length + hours.length ? 'green' : 'grey' };
 }
 
-function ideasSection(ideas) {
-  const rows = ideas.map((x, i) => [`idea ${i} ${x.title}`, row({ pill: ['Idea', 'slate'], name: x.title, detail: x.date && `added ${x.date}`, lines: [x.why] })]);
-  if (!rows.length) rows.push(['none', '<p class="empty">No idea waiting</p>']);
-  return { note: 'ai-research/pc-big-models/ideas.md', rows, count: ideas.length, color: ideas.length ? 'blue' : 'grey', sub: ideas[0]?.title ?? 'none' };
-}
-
 function macSection(mac) {
   const rows = mac.map(m => ['mac ' + m.pid, row({ name: m.what, detail: `pid ${m.pid} · for ${m.elapsed}` })]);
   if (!rows.length) rows.push(['none', '<p class="empty">No tunnel or job on this Mac talks to the PC</p>']);
@@ -212,7 +206,6 @@ const TABS = [
   { id: 'tests', title: 'Tests ran', make: s => testsSection(s) },
   { id: 'memory', title: 'Memory', make: (s, l) => memorySection(s, l) },
   { id: 'disks', title: 'Disks', make: s => diskSection(s) },
-  { id: 'ideas', title: 'Ideas', make: () => ideasSection(state.ideas), always: true },
   { id: 'mac', title: 'This Mac', make: () => macSection(state.mac), always: true },
 ];
 
@@ -281,18 +274,21 @@ function sidePanel(s, list) {
   const ssd = s?.disks.find(d => d.mount === '/');
   if (ssd && 1 - ssd.free / Math.max(1, ssd.total) >= GAUGE_FULL) alerts.push(['red', `System SSD almost full: ${gb(ssd.free)} free`]);
   patch($('#alerts'), alerts.map(([tone, text]) => [text, `<div class="alert ${tone}" role="alert">${esc(text)}</div>`]), true);
-  $('#host').textContent = `${state.host} · queue`;
-  const queue = s ? queueItems(s, list) : [], passive = s ? passiveItems(s) : [], on = state.view.item;
-  patch($('#queue'), queue.length ? queue.map(x => [x.key, navRow(x, x.key === on)])
-    : [['none', `<p class="nav-empty">${s ? 'Empty: the PC is free for the passive tasks' : 'Not read'}</p>`]], false);
-  $('#passive-head').hidden = !passive.length;
-  patch($('#passive'), passive.map(x => [x.key, navRow(x, x.key === on)]), false);
+  const on = state.view.item, blocks = {
+    queue: [s ? queueItems(s, list) : [], s ? 'Empty: the PC is free for the passive tasks' : 'Not read'],
+    passive: [s ? passiveItems(s) : [], s ? 'No idle rotation on the PC' : 'Not read'],
+    ideas: [ideaItems(state.ideas), 'No idea waiting'],
+  };
+  for (const [id, [items, empty]] of Object.entries(blocks)) {
+    $('#n-' + id).textContent = items.length || '';
+    patch($('#' + id), items.length ? items.map(x => [x.key, navRow(x, x.key === on)]) : [['none', `<p class="nav-empty">${esc(empty)}</p>`]], true);
+  }
 }
 
 // With nothing chosen by hand, the page shows what runs: the queue's first job, else the passive task at work.
 function autoView(s, list) {
   const first = s && (queueItems(s, list).find(x => x.live) ?? passiveItems(s).find(x => x.live));
-  return first ? { item: first.key } : { tab: 'models' };
+  return first ? { item: first.key } : { tab: s ? 'models' : 'mac' };
 }
 
 function tabBar(results) {
@@ -317,8 +313,7 @@ function draw() {
   header();
   const s = state.snap, list = s ? consumers(s) : [], results = {};
   for (const t of TABS) if (s || t.always) results[t.id] = t.make(s, list);
-  if (state.auto || (state.view.item && !(s && itemDetail(s, list, state.view.item)))) state.view = autoView(s, list);
-  if (!s && state.view.item) state.view = { tab: 'mac' };
+  if (state.auto || (state.view.item && !itemDetail(s, list, state.view.item))) state.view = autoView(s, list);
   if (state.view.tab && !results[state.view.tab]) state.view = { tab: 'mac' };
   const items = [];
   if (state.unreachable) items.push(['down', `<section class="panel down"><div class="panel-heading"><h3 class="red">The PC does not answer</h3></div>
@@ -387,7 +382,7 @@ async function refresh() {
 }
 
 $('#refresh').addEventListener('click', refresh);
-for (const box of ['#queue', '#passive']) $(box).addEventListener('click', e => { const row = e.target.closest('.row'); if (row) show({ item: row.dataset.key }); });
+for (const box of ['#queue', '#passive', '#ideas']) $(box).addEventListener('click', e => { const row = e.target.closest('.row'); if (row) show({ item: row.dataset.key }); });
 $('#tabs').addEventListener('click', e => { const tab = e.target.closest('.tab'); if (tab && !tab.disabled) show({ tab: tab.dataset.key }); });
 addEventListener('keydown', e => {
   if (e.metaKey && e.key === 'r') { e.preventDefault(); refresh(); return; }
@@ -398,7 +393,7 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-  const rows = [...document.querySelectorAll('#queue .row, #passive .row')], i = rows.findIndex(r => r.classList.contains('on'));
+  const rows = [...document.querySelectorAll('.blocks .row')], i = rows.findIndex(r => r.classList.contains('on'));
   const next = rows[i < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))];
   if (next) { e.preventDefault(); show({ item: next.dataset.key }); next.scrollIntoView({ block: 'nearest' }); }
 });

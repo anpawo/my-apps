@@ -10,12 +10,15 @@
   <div class="side-panel">
     <div class="side-head" data-tauri-drag-region><span class="brand" data-tauri-drag-region><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><b data-tauri-drag-region>PC Monitor</b></span></div>
     <div class="alerts" id="alerts"></div>
-    <section class="group"><h2 id="host">mr-pc · queue</h2><div class="nav" id="queue"></div>
-      <h2 id="passive-head" class="passive-head">Passive <span>when the queue is empty</span></h2><div class="nav" id="passive"></div></section>
+    <div class="blocks">
+      <section class="block"><h2>Priority<span>one job at a time</span><b id="n-queue"></b></h2><div class="nav" id="queue"></div></section>
+      <section class="block"><h2>Passive<span>when Priority is empty</span><b id="n-passive"></b></h2><div class="nav" id="passive"></div></section>
+      <section class="block"><h2>Ideas<span>to try later</span><b id="n-ideas"></b></h2><div class="nav" id="ideas"></div></section>
+    </div>
     <dl class="keys">
       <dt><kbd>⌘</kbd><kbd>R</kbd></dt><dd>Read the PC now</dd>
-      <dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Queue item</dd>
-      <dt><kbd>⌘</kbd><kbd>1</kbd>–<kbd>6</kbd></dt><dd>Tab</dd>
+      <dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Item</dd>
+      <dt><kbd>⌘</kbd><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Tab</dd>
     </dl>
   </div>
 </nav>

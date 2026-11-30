@@ -130,7 +130,7 @@ const seen = await page.evaluate(() => ({
 check(seen.queue.join() === 'job heretic,loose 20,loose 21,job np2', `the queue: the job, both loose processes, then the queued job; downloads a step shows are not repeated (${seen.queue})`);
 check(seen.passive.join() === 'task 02-net:41 min,task 03-noise:03,task 01-features:01', `passive tasks from the current one, its minutes left, then in turn (${seen.passive})`);
 check(seen.chosen === 'job heretic' && seen.head === 'heretic', `with nothing chosen, the first running job's page is open (${seen.chosen} / ${seen.head})`);
-check(seen.tabs.join() === 'Models3,Tests ran4,Memory19%,Disks84%,Ideas2,This Mac2', `the tabs and their counts (${seen.tabs})`);
+check(seen.tabs.join() === 'Models3,Tests ran4,Memory19%,Disks84%,This Mac2', `the tabs and their counts (${seen.tabs})`);
 check(seen.warns.join() === 'Jobs run outside the one queue', `an alert over the queue when more than one job works (${seen.warns})`);
 check(/^mr-pc up 2 h 30 min · load 0.42 on 16 CPUs/.test(seen.pill), `the status line says the PC is up, how long and its load (${seen.pill})`);
 check(seen.gauges === 5 && !seen.overflow, `five gauges, nothing wider than the window (${seen.gauges})`);
@@ -177,10 +177,15 @@ await page.click('#tabs .tab[data-key="models"]');
 await page.waitForTimeout(400);
 const models = await page.evaluate(() => ({ lead: document.querySelector('#s-models .lead')?.textContent, why: [...document.querySelectorAll('#s-models .item p')].some(p => p.textContent.startsWith('why: Mixture')) }));
 check(/^Room for one more model of up to/.test(models.lead ?? '') && models.why, `Models: the room left, then each server with why its model (${JSON.stringify(models)})`);
-await page.click('#tabs .tab[data-key="ideas"]');
+await page.click('#ideas .row[data-key="idea 0"]');
 await page.waitForTimeout(400);
-const ideas = await page.evaluate(() => [...document.querySelectorAll('#s-ideas .item')].map(e => [e.querySelector('b').textContent, e.querySelector('.detail').textContent, e.querySelector('p')?.textContent ?? ''].join('|')));
-check(ideas.join() === 'Qwen heretic on the test|added 30/11|compare with 64/74,try ngram drafts||', `ideas: title, date and why from each list line, prose skipped (${ideas})`);
+const ideas = await page.evaluate(() => ({
+  rows: [...document.querySelectorAll('#ideas .row')].map(r => [r.querySelector('.name').textContent, r.querySelector('.sub').textContent, r.querySelector('.fig').textContent].join('|')),
+  counts: ['queue', 'passive', 'ideas'].map(id => document.getElementById('n-' + id).textContent).join(),
+  page: [document.querySelector('#page .detail h3')?.textContent, document.querySelector('#page .detail .about')?.textContent].join('|'),
+}));
+check(ideas.rows.join() === 'Qwen heretic on the test|compare with 64/74|30/11,try ngram drafts|no reason written|', `the Ideas block: title, why and date from each list line, prose skipped (${ideas.rows})`);
+check(ideas.counts === '4,3,2' && ideas.page === 'Qwen heretic on the test|compare with 64/74', `three blocks with their counts; an idea clicked opens its page (${ideas.counts} / ${ideas.page})`);
 await page.click('#tabs .tab[data-key="memory"]');
 await page.waitForTimeout(400);
 const stacks = await page.evaluate(() => [...document.querySelectorAll('#s-memory .stack-head b')].map(b => b.textContent));

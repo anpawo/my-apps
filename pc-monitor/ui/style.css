@@ -6,10 +6,10 @@
 :root {
   color-scheme: dark;
   --bg: #000; --panel: #000; --line: #262626; --text: #f5f5f5; --muted: #a8a8a8; --faint: #6e6e73; --accent: #4c8dff;
-  --gray-0: #1c1c1e; --gray-50: #323234; --gray-100: #3a3a3c; --float-bg: #28282a; --float-line: rgb(255 255 255 / .14);
+  --gray-0: #1c1c1e; --gray-50: #323234; --gray-100: #3a3a3c; --gray-450: #48484a; --float-bg: #28282a; --float-line: rgb(255 255 255 / .14);
   --float-shadow: 0 1px 2px rgb(0 0 0 / .4), 0 6px 18px -4px rgb(0 0 0 / .55);
   --green: #34d399; --orange: #fbbf24; --red: #f87171; --blue: #60a5fa;
-  --radius: 10px; --side-open: 248px; --float: 8px;
+  --radius: 10px; --side-open: 288px; --float: 8px;
   --ease: cubic-bezier(.2, .8, .2, 1); --dur: 260ms;
   font: 13px/1.4 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--text);
@@ -33,10 +33,14 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 .side-head { display: flex; align-items: center; height: 32px; flex: none; margin: 0 -10px; padding: 0 12px 0 88px; }
 .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 14px; letter-spacing: -.01em; }
 .brand .ico { width: 17px; height: 17px; color: var(--accent); }
-/* One Text's favourites group: the list a block lifted off the panel by a shadow under it. */
-.group { display: flex; flex-direction: column; gap: 4px; min-height: 0; flex: 0 1 auto; overflow-y: auto; margin-top: 12px; padding: 10px 6px 8px;
-  border: 1px solid var(--float-line); border-radius: 12px; background: var(--gray-50); box-shadow: 0 12px 12px -10px rgb(0 0 0 / .7); }
-.group h2 { margin: 0 10px 4px; }
+/* One block per queue, each my-daily-trading's side panel row: a hairline, 12px corners, lifted off the panel by a
+   shadow under it. The blocks scroll together when they outgrow the panel. */
+.blocks { display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1 1 auto; overflow-y: auto; margin: 12px -4px 0; padding: 0 4px 14px; }
+.block { flex: none; display: flex; flex-direction: column; padding: 10px 6px 6px; border: 1px solid var(--float-line); border-radius: 12px; background: var(--gray-50);
+  box-shadow: 0 12px 12px -10px rgb(0 0 0 / .7); }
+.block h2 { display: flex; align-items: baseline; gap: 7px; margin: 0 10px 4px; }
+.block h2 span { flex: 1; min-width: 0; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--faint); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.block h2 b { font-size: 12px; color: var(--text); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .alerts { display: flex; flex-direction: column; gap: 6px; }
 .alert { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-radius: 9px; background: #3a1414; color: var(--red); font-size: 12.5px; font-weight: 500; }
 .alert.orange { background: #3a2a10; color: #ffc46b; }
@@ -48,7 +52,7 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 .nav .row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; column-gap: 12px; padding: 8px 10px; border-radius: var(--radius);
   text-align: left; transition: background var(--dur) var(--ease); }
 .nav .row:hover:not(.on) { background: rgb(255 255 255 / .05); }
-.nav .row.on { background: rgb(255 255 255 / .1); }
+.nav .row.on { background: var(--gray-450); }
 .nav .row + .row::before { content: ''; position: absolute; top: 0; left: 10px; right: 10px; height: 1px; background: rgb(255 255 255 / .08); transition: opacity 150ms; }
 .nav .row:is(.on, :hover)::before, .nav .row:is(.on, :hover) + .row::before { opacity: 0; }
 .nav .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -142,10 +146,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .empty.small { font-size: 12px; padding: 8px 0; }
 .stack .who.muted { color: var(--muted); }
 
-/* The side bar's queue: running rows carry a live dot, the passive tasks after the current one are one line each. */
-.group { flex: 1 1 auto; }
-.passive-head { display: flex; align-items: baseline; gap: 6px; margin-top: 10px !important; }
-.passive-head span { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--faint); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Queue rows: running ones carry a live dot, the passive tasks after the current one are one line each. */
 .nav .row.compact { padding: 5px 10px; }
 .nav .row.compact .name { font-weight: 500; color: var(--muted); }
 .nav .row.compact .fig { grid-row: 1; font-size: 12px; font-weight: 500; }
