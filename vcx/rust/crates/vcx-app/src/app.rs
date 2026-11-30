@@ -1015,11 +1015,11 @@ impl App {
     /// Reads every window's task file and gives each page the list that changed for it, each window under the one name
     /// Fleet and `--sessions` give it too.
     fn show_tasks(&mut self) {
-        let mut entries: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
+        let own: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
             let summary = win.summary.as_ref()?;
             Some(tasks::Entry { id: win.session_id.clone(), group: tasks::group(&win.cwd), task: tasks::name(summary), state: summary.state })
         }).collect();
-        entries.extend(self.peer_tasks());
+        let entries = tasks::merge(own, self.peer_tasks(), self.successor.is_none() && self.predecessor.is_some());
         for win in self.windows.values_mut() {
             let message = tasks::message(&entries, &win.session_id);
             if message != win.tasks_shown {

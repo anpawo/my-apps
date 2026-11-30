@@ -47,6 +47,12 @@ fn group_under(cwd: &str, root: &Path) -> String {
     top.map_or(folder.clone(), |top| root.join(top)).to_string_lossy().into_owned()
 }
 
+/// One list for both apps of an update, the older app's windows first, so a card keeps its place whichever app draws the bar.
+pub fn merge(own: Vec<Entry>, peers: Vec<Entry>, peer_is_older: bool) -> Vec<Entry> {
+    let (first, last) = if peer_is_older { (peers, own) } else { (own, peers) };
+    first.into_iter().chain(last).collect()
+}
+
 /// The message one page gets: every entry, its own window's marked current.
 pub fn message(entries: &[Entry], current: &str) -> Value {
     let entries: Vec<Value> = entries.iter().map(|entry| json!({"id": entry.id, "group": entry.group, "task": entry.task, "state": entry.state, "current": entry.id == current})).collect();
@@ -79,6 +85,17 @@ mod tests {
         let groups = [group_under("/nonexistent-self/money/passive-income", root), group_under("/nonexistent-self/money", root), group_under("/nonexistent-self", root), group_under("/elsewhere/x", root)];
 
         assert_eq!(groups, ["/nonexistent-self/money", "/nonexistent-self/money", "/nonexistent-self", "/elsewhere/x"]);
+    }
+
+    #[test]
+    fn lists_the_older_apps_windows_first_in_both_apps() {
+        let entry = |id: &str| Entry { id: id.into(), group: "/p".into(), task: id.into(), state: "ready" };
+
+        let in_old = merge(vec![entry("old")], vec![entry("new")], false);
+        let in_new = merge(vec![entry("new")], vec![entry("old")], true);
+
+        assert_eq!(in_old, in_new);
+        assert_eq!(in_old.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ["old", "new"]);
     }
 
     #[test]
