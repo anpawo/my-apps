@@ -5,7 +5,7 @@ const TICK_MS = 1000;
 // How long a failed reorder, move or delete stays as an alert over the queue.
 const REORDER_ALERT_MS = 8000;
 // A row's delete button deletes on a second click within this time.
-const DELETE_ARM_MS = 3000;
+const ASK_POP_MS = 100;
 // Share of a gauge above which it turns orange, then red.
 const GAUGE_WARN = .75, GAUGE_FULL = .9;
 // A holder of memory or a folder under this is folded into "Everything else".
@@ -464,21 +464,40 @@ rankDrag([$('#queue'), $('#passive')], {
     else sendToPc('move_to_passive', { unit: name, names }, 'Not moved', undo);
   },
 });
-for (const box of ['#queue', '#passive']) $(box).addEventListener('click', e => {
-  const del = e.target.closest('.del');
-  if (!del) return;
-  const name = del.dataset.remove;
-  if (state.armed?.name !== name || Date.now() - state.armed.at >= DELETE_ARM_MS) {
-    state.armed = { name, at: Date.now() };
+// A right click on a row asks before it takes it out (the templates' pill-remove-confirm, Keep or Delete).
+const ask = $('#ask');
+const askClose = () => {
+  if (ask.hidden) return;
+  const turn = ask.turn = (ask.turn ?? 0) + 1; // a reopening during the fade keeps it shown
+  ask.animate({ opacity: [1, 0], scale: [1, 0.95] }, { duration: still() ? 0 : ASK_POP_MS, easing: 'ease-out', fill: 'forwards' })
+    .finished.then(a => { if (ask.turn === turn) ask.hidden = true; a.cancel(); }, () => {});
+};
+for (const box of ['#queue', '#passive']) $(box).addEventListener('contextmenu', e => {
+  const row = e.target.closest('.rank .item[data-remove]');
+  if (!row) return;
+  e.preventDefault();
+  const name = row.dataset.remove, unit = row.dataset.unit;
+  const label = [...row.querySelector('.name').childNodes].filter(n => !n.classList?.contains('ord')).map(n => n.textContent).join('').trim();
+  ask.querySelector('p').textContent = name.startsWith('job:') ? `Cancel the waiting job ${label}?` : `Take ${label} out of the rotation? Its folder stays.`;
+  ask.hidden = false;
+  ask.turn = (ask.turn ?? 0) + 1;
+  ask.getAnimations().forEach(a => a.cancel());
+  const r = row.getBoundingClientRect(), h = ask.offsetHeight, below = r.bottom + 4 + h <= innerHeight;
+  ask.style.left = Math.min(r.left, innerWidth - ask.offsetWidth - 8) + 'px';
+  ask.style.top = (below ? r.bottom + 4 : r.top - 4 - h) + 'px';
+  ask.style.transformOrigin = below ? 'top left' : 'bottom left';
+  if (!still()) ask.animate({ opacity: [0, 1], scale: [0.95, 1], translate: [below ? '0 -8px' : '0 8px', '0 0'] }, { duration: ASK_POP_MS, easing: 'ease-out' });
+  ask.querySelector('.keep').onclick = askClose;
+  ask.querySelector('.drop').onclick = () => {
+    askClose();
+    state.pending = { from: box.slice(1), unit };
     draw();
-    setTimeout(draw, DELETE_ARM_MS);
-    return;
-  }
-  state.armed = null;
-  state.pending = { from: box.slice(1), unit: del.dataset.unit };
-  draw();
-  sendToPc('remove_row', { name }, 'Not deleted', () => { state.pending = null; });
+    sendToPc('remove_row', { name }, 'Not deleted', () => { state.pending = null; });
+  };
+  ask.querySelector('.keep').focus();
 });
+document.addEventListener('pointerdown', e => { if (!ask.hidden && !ask.contains(e.target)) askClose(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') askClose(); });
 const settings = open => { $('#settings').hidden = !open; $('#gear').setAttribute('aria-expanded', open); };
 $('#gear').addEventListener('click', () => settings($('#settings').hidden));
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#settings, #gear')) settings(false); });
