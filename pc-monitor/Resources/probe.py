@@ -220,9 +220,16 @@ def gpu_of(members, g):
     return sum((g or {}).get("procs", {}).get(p["pid"], 0) for p in members)
 
 
+def service_names():
+    """SERVICES, plus any other llama-server unit the PC defines (one started by hand, such as llama-qwen36-heretic)."""
+    found = [line.split()[0].removesuffix(".service") for line in
+             run(["systemctl", "list-unit-files", "--no-legend", "llama-*.service"]).splitlines() if line.strip()]
+    return SERVICES + [n for n in found if n not in SERVICES]
+
+
 def services(procs, g):
     out = []
-    for name in SERVICES:
+    for name in service_names():
         props = show(f"{name}.service")
         if not props.get("Id"):
             continue
