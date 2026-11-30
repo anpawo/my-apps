@@ -34,11 +34,11 @@ function passiveItems(s) {
   const r = s.rotation;
   if (!r?.list?.length) return [];
   return passiveOrder(r).map((t, i) => {
-    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', fig: t.name.slice(0, 2), tone: 'grey', compact: true };
+    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true };
     const st = passiveState(r, s.now);
     const mins = r.working && r.deadline;
-    // the minutes left stand on the right; the line under the name does not say them again
-    return { key: 'task ' + t.name, name: t.title, sub: mins ? 'left of its hour' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working };
+    // the minutes left on the right say it all: no line under the name
+    return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working };
   });
 }
 
@@ -47,8 +47,8 @@ function ideaItems(ideas) {
 }
 
 function navRow(x, on) {
-  return `<button class="row${x.compact ? ' compact' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}"><span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${esc(x.name)}</span>
-    ${x.compact ? '' : `<span class="sub">${esc(x.sub)}</span>`}<span class="fig ${x.tone}">${esc(x.fig)}</span></button>`;
+  return `<button class="row${x.compact ? ' compact' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}"><span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
+    ${x.compact || !x.sub ? '' : `<span class="sub">${esc(x.sub)}</span>`}${x.ord ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`}</button>`;
 }
 
 // ---- The page of one queue item.
