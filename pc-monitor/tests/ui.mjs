@@ -64,16 +64,23 @@ page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => m.type() === 'error' && errors.push(m.text()));
 await page.addInitScript(({ pc, ps }) => {
   window.__reply = { host: 'mr-pc', pc, ps, marker: 'pcmonitor', ideas: '# Ideas\n\nformat line\n- 30/11 Qwen heretic on the test: compare with 64/74\n- try ngram drafts\n' };
-  window.__reorders = [];
+  window.__reorders = [], window.__passiveOrders = [];
   window.__TAURI__ = { core: { invoke: async (cmd, args) => {
     if (cmd === 'reorder_queue') {
       // the PC's reorder: the waiting jobs take the places sent
-      window.__reorders.push(args.units);
+      window.__reorders.push(args.names);
       for (const j of window.__reply.pc.jobs) if (j.place) {
-        j.place = args.units.indexOf(j.unit) + 1;
-        j.after = args.units[j.place - 2] ?? 'heretic';
+        j.place = args.names.indexOf(j.unit) + 1;
+        j.after = args.names[j.place - 2] ?? 'heretic';
       }
-      return { ok: true, order: args.units };
+      return { ok: true, order: args.names };
+    }
+    if (cmd === 'reorder_passive') {
+      // next-order: the tasks after the current one in the order sent
+      window.__passiveOrders.push(args.names);
+      const r = window.__reply.pc.rotation, cur = r.list.find(t => t.name === r.task);
+      r.list = [cur, ...args.names.map(n => r.list.find(t => t.name === n))];
+      return { ok: true, order: args.names };
     }
     if (cmd !== 'read_pc') throw new Error(`unknown command ${cmd}`);
     return structuredClone(window.__reply);
@@ -278,6 +285,23 @@ await page.click('#queue .rank .item[data-unit="q-two"]');
 await page.waitForTimeout(400);
 const opened = await page.evaluate(() => document.querySelector('#page .detail h3')?.textContent);
 check(opened === 'q-two', `a click without a drag opens the job's page (${opened})`);
+
+// The passive tasks after the current one: dragged into another order, sent to next-order, kept on the next reading.
+const tasks = () => page.evaluate(() => [...document.querySelectorAll('#passive .rank .place')].map(p => `${p.querySelector('.num').textContent}:${p.querySelector('.item').dataset.unit}`).join());
+const before = await tasks();
+check(before === '1:03-noise,2:01-features', `the tasks after the running one are a priority list (${before})`);
+const tb = await page.locator('#passive .rank .item[data-unit="01-features"]').boundingBox();
+const tp = await page.evaluate(() => { const p = [...document.querySelectorAll('#passive .rank .item')].map(e => e.getBoundingClientRect().top); return p[1] - p[0]; });
+await page.mouse.move(tb.x + 60, tb.y + tb.height / 2);
+await page.mouse.down();
+for (let k = 1; k <= 8; k++) await page.mouse.move(tb.x + 60, tb.y + tb.height / 2 - tp * 0.8 * k / 8);
+await page.mouse.up();
+await page.waitForTimeout(700);
+const after2 = await tasks(), sentTasks = await page.evaluate(() => window.__passiveOrders);
+check(after2 === '1:01-features,2:03-noise' && JSON.stringify(sentTasks) === '[["01-features","03-noise"]]', `a drop sends the new order once and the next reading keeps it (${after2} / ${JSON.stringify(sentTasks)})`);
+const runningStill = await page.evaluate(() => document.querySelector('#passive > .row')?.dataset.key);
+check(runningStill === 'task 02-net', `the running task stays on top, not draggable (${runningStill})`);
+await page.screenshot({ path: join(out, 'passive-drag.png'), clip: { x: 0, y: 0, width: 540, height: 780 } });
 
 // The PC not answering: the status says so, the reason shows, the Mac section stays.
 await page.evaluate(() => { window.__reply = { host: 'mr-pc', pc: null, unreachable: { reason: 'ssh: connect to host mr-pc port 22: Operation timed out', pc: ['tailnet: mr-pc offline, last seen 12 min ago'] }, ps: '', marker: 'pcmonitor' }; });

@@ -55,8 +55,11 @@ function hiddenDownload(s, d) {
 function passiveItems(s) {
   const r = s.rotation;
   if (!r?.list?.length) return [];
-  return passiveOrder(r).map((t, i) => {
-    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about) };
+  const [current, ...rest] = passiveOrder(r), mine = state.draggedTasks;
+  // the order just dragged, while the PC has not been read since
+  if (mine) rest.sort((a, b) => (mine.indexOf(a.name) + 1 || Infinity) - (mine.indexOf(b.name) + 1 || Infinity));
+  return [current, ...rest].map((t, i) => {
+    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name };
     const st = passiveState(r, s.now);
     const mins = r.working && r.deadline;
     // the minutes left on the right say it all: no line under the name
@@ -188,7 +191,7 @@ function rankDrag(root, change) {
     if (!h) return;
     const dy = Math.max(-h.i * h.pitch, Math.min((h.all.length - 1 - h.i) * h.pitch, e.clientY - h.y));
     if (!h.moved && Math.abs(dy) < DRAG_START_PX) return;
-    if (!h.moved) { h.moved = true; h.item.classList.add('held'); state.holding = true; }
+    if (!h.moved) { h.moved = true; h.item.classList.add('held'); state.holding = root.id; }
     h.dy = dy; h.to = Math.round(h.i + dy / h.pitch);
     h.item.style.transform = `translateY(${dy}px)`;
     h.all.forEach((el, j) => {
@@ -203,7 +206,7 @@ function rankDrag(root, change) {
     held = null;
     if (!h?.moved) return;
     dropped = performance.now();
-    state.holding = false;
+    state.holding = null;
     const order = h.all.filter(el => el !== h.item);
     order.splice(h.to, 0, h.item);
     for (const el of h.all) { el.style.transition = 'none'; el.style.transform = ''; }

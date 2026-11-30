@@ -492,7 +492,11 @@ def rotation(procs, now):
     schedule = [n for n in (read(f"{ROTATION}/schedule") or "").split() if n in by_name] or list(by_name)
     i = int(values.get("task_i") or 0)
     i = i if i < len(schedule) else 0
-    ahead = schedule[i:] + schedule[:i]
+    # the tasks dragged first in PC Monitor (next) run before the schedule resumes at resume_i
+    picked = [n for n in (read(f"{ROTATION}/next") or "").split() if n in by_name]
+    r = values.get("resume_i")
+    r = int(r) % len(schedule) if r and schedule else (i + 1) % max(1, len(schedule))
+    ahead = schedule[i:i + 1] + picked + schedule[r:] + schedule[:r]
     tasks = [by_name[n] for n in dict.fromkeys(ahead)]
     log = tail(f"{ROTATION}/rotation.log", 1)
     try:
