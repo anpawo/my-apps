@@ -14,6 +14,7 @@
         "height": 780,
         "minWidth": 1000,
         "minHeight": 520,
+        "maximized": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "theme": "Dark",
