@@ -95,12 +95,12 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 
 /* The figures: memory and disks, each a block a touch lighter than the page with One Text's light edge. */
 .gauges { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; }
-.gauge { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px 12px; border: 1px solid var(--float-line); border-radius: 12px; background: #0b0b0c;
+.gauge { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 10px 12px; border: 1px solid var(--float-line); border-radius: 12px; background: #0b0b0c;
   box-shadow: 0 18px 40px -12px rgb(0 0 0 / .9), 0 2px 6px rgb(0 0 0 / .6); }
 .gauge .label { display: flex; justify-content: space-between; gap: 6px; overflow: hidden; white-space: nowrap; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .gauge .label > :first-child { overflow: hidden; text-overflow: ellipsis; }
 .gauge .label .path { text-transform: none; letter-spacing: 0; }
-.gauge b { font-size: 16px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gauge b { font-size: 15px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meter { height: 4px; margin-top: 6px; border-radius: 2px; background: rgb(255 255 255 / .1); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
 .meter.orange i { background: var(--orange); } .meter.red i { background: var(--red); }
@@ -123,3 +123,21 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
   * { transition-duration: 100ms !important; animation-duration: 100ms !important; }
   .status i, .tbtn.spin .ico, .loading .block { animation: none; }
 }
+
+/* What holds the memory or fills a disk: a bar split between them, then each with its size. */
+.stack { padding: 6px 0 12px; }
+.stack + .stack, .rows > .stack + * { border-top: 1px solid rgb(255 255 255 / .08); padding-top: 12px; }
+.stack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.stack-head span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stack-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: rgb(255 255 255 / .08); }
+.stack-bar i { display: block; height: 100%; flex: none; }
+.stack-bar i + i { box-shadow: -1px 0 0 #000; }
+.stack ul { list-style: none; margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
+.stack li { display: grid; grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr) auto; align-items: baseline; gap: 8px; font-size: 12.5px; }
+.stack .files li { grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto; }
+.stack .dot { width: 8px; height: 8px; border-radius: 2px; align-self: center; }
+.stack .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stack .what { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stack li b { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.empty.small { font-size: 12px; padding: 8px 0; }
+.stack .who.muted { color: var(--muted); }

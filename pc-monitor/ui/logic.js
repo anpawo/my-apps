@@ -48,7 +48,7 @@ function consumers(s) {
   for (const svc of s.services) {
     if (!['active', 'activating', 'reloading'].includes(svc.active) || !svc.models.length) continue;
     const now = svc.rss + svc.gpu;
-    out.push({ id: svc.unit, kind: 'server', state: now >= LOADED_FLOOR ? 'loaded' : 'sleeping', now,
+    out.push({ id: svc.unit, kind: 'server', state: now >= LOADED_FLOOR ? 'loaded' : 'sleeping', now, ram: svc.rss, vram: svc.gpu,
       need: Math.max(now, sum(svc.models.map(m => m.size ?? 0))), models: svc.models.map(m => m.name), ports: svc.ports,
       waits: [], stops: [], usesModel: true });
   }
@@ -56,13 +56,13 @@ function consumers(s) {
   for (const job of s.jobs) {
     const queued = job.phase == null && job.waits.some(w => active.has(w));
     const now = job.rss + job.gpu;
-    out.push({ id: job.unit, kind: 'job', state: queued ? 'queued' : 'working', now, need: Math.max(now, peakModelBytes(job.models)),
+    out.push({ id: job.unit, kind: 'job', state: queued ? 'queued' : 'working', now, ram: job.rss, vram: job.gpu, need: Math.max(now, peakModelBytes(job.models)),
       models: job.models.map(m => m.name), ports: job.ports, waits: job.waits, stops: job.stops, usesModel: job.models.length > 0 });
   }
   for (const l of s.loose) {
     // A loose download writes its model to disk; only a loose llama-server holds one in memory.
     const serving = l.phase.kind === 'model', now = l.rss + l.gpu;
-    out.push({ id: looseName(l), kind: 'loose', state: 'working', now, need: serving ? Math.max(now, peakModelBytes(l.models)) : now,
+    out.push({ id: looseName(l), kind: 'loose', state: 'working', now, ram: l.rss, vram: l.gpu, need: serving ? Math.max(now, peakModelBytes(l.models)) : now,
       models: serving ? l.models.map(m => m.name) : [], ports: l.ports, waits: [], stops: [], usesModel: serving });
   }
   return out;
@@ -100,6 +100,17 @@ function room(s, list) {
   const held = sum(list.filter(c => c.state !== 'queued' && !(c.kind === 'server' && stopped.has(c.id))).map(c => c.need));
   return capacity(s) - SYSTEM_RESERVE - held;
 }
+
+// Memory left for a queued job once it starts: what it waits for has ended, the servers it stops are down, the rest
+// keeps its peak.
+function roomFor(s, list, job) {
+  const gone = new Set([...job.waits, ...job.stops, job.id]);
+  const held = sum(list.filter(c => c.state !== 'queued' && !gone.has(c.id)).map(c => c.need));
+  return capacity(s) - SYSTEM_RESERVE - held;
+}
+
+// A unit NixOS or an agent's one-off check starts, not a job of his.
+const systemStep = unit => /^run-[pu]\d|^nixos-rebuild|switch-to-configuration/.test(unit);
 
 // Jobs doing work at the same moment (queued ones aside): his rule is one at a time.
 const working = list => list.filter(c => c.kind !== 'server' && c.state === 'working');
