@@ -175,6 +175,13 @@ final class App: NSObject, NSApplicationDelegate {
             (kVK_ANSI_O, cmdKey | optionKey, "⌥⌘O", {
                 NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: NSHomeDirectory() + "/Applications/One Text.app"), configuration: .init())
             }),
+            (kVK_ANSI_P, cmdKey | optionKey, "⌥⌘P", {
+                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: NSHomeDirectory() + "/Applications/PC Monitor.app"), configuration: .init())
+            }),
+            // Takes the chord from Firefox, where it opened the developer tools (2026-11-30, his choice).
+            (kVK_ANSI_I, cmdKey | optionKey, "⌥⌘I", {
+                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: NSHomeDirectory() + "/Applications/Trading.app"), configuration: .init())
+            }),
         ])
     }
 }
