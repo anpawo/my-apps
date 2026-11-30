@@ -49,8 +49,8 @@ function ideaItems(ideas) {
 }
 
 function navRow(x, on) {
-  return `<button class="row${x.compact ? ' compact' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}">${x.theme ? `<span class="theme">${pill(x.theme.word, x.theme.fill)}</span>` : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
-    ${x.compact || !x.sub ? '' : `<span class="sub">${esc(x.sub)}</span>`}${x.ord ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`}</button>`;
+  return `<button class="row${x.compact ? ' compact' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}"><span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
+    ${x.compact || !x.sub ? '' : `<span class="sub">${esc(x.sub)}</span>`}${x.ord ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`}${x.theme ? `<span class="theme">${pill(x.theme.word, x.theme.fill)}</span>` : ''}</button>`;
 }
 
 // ---- The page of one queue item.
