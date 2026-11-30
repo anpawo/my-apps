@@ -105,6 +105,54 @@ pub fn merge(own: Vec<Entry>, peers: Vec<Entry>, peer_is_older: bool) -> Vec<Ent
     first.into_iter().chain(last).collect()
 }
 
+/// How many gone cards keep their place, so a window reopened from its card, or after a relaunch, comes back where it was.
+const REMEMBERED: usize = 200;
+
+/// Where a card sits in the bar, kept across closes and launches.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub id: String,
+    pub group: String,
+    pub sub: String,
+}
+
+/// Puts the cards in the places they already hold, so closing a window moves no other card or group. A new card, or one
+/// whose folder moved, goes after the last card of its sub-project, else of its project, else at the end.
+pub fn arrange(mut entries: Vec<Entry>, places: &mut Vec<Place>) -> Vec<Entry> {
+    for entry in &entries {
+        let known = places.iter().position(|place| place.id == entry.id);
+        if known.is_some_and(|at| places[at].group == entry.group && places[at].sub == entry.sub) {
+            continue;
+        }
+        if let Some(at) = known {
+            places.remove(at);
+        }
+        let after = |same: &dyn Fn(&Place) -> bool| places.iter().rposition(same).map(|at| at + 1);
+        let at = after(&|place| place.group == entry.group && place.sub == entry.sub).or_else(|| after(&|place| place.group == entry.group)).unwrap_or(places.len());
+        places.insert(at, Place { id: entry.id.clone(), group: entry.group.clone(), sub: entry.sub.clone() });
+    }
+    while places.len() > REMEMBERED {
+        let Some(gone) = places.iter().position(|place| !entries.iter().any(|entry| entry.id == place.id)) else { break };
+        places.remove(gone);
+    }
+    entries.sort_by_key(|entry| places.iter().position(|place| place.id == entry.id));
+    entries
+}
+
+pub fn read_places(file: &Path) -> Vec<Place> {
+    let Ok(text) = fs::read_to_string(file) else { return Vec::new() };
+    let Ok(Value::Array(places)) = serde_json::from_str(&text) else { return Vec::new() };
+    places.iter().filter_map(|place| Some(Place { id: place["id"].as_str()?.into(), group: place["group"].as_str()?.into(), sub: place["sub"].as_str()?.into() })).collect()
+}
+
+pub fn write_places(file: &Path, places: &[Place]) -> Result<(), String> {
+    if let Some(folder) = file.parent() {
+        vcx_config::private_folder(folder)?;
+    }
+    let places: Vec<Value> = places.iter().map(|place| json!({"id": place.id, "group": place.group, "sub": place.sub})).collect();
+    vcx_config::write_private(file, (serde_json::to_string_pretty(&places).expect("JSON values") + "\n").as_bytes())
+}
+
 /// The message one page gets: every entry, its own window's marked current.
 pub fn message(entries: &[Entry], current: &str) -> Value {
     let entries: Vec<Value> = entries.iter().map(|entry| json!({"id": entry.id, "group": entry.group, "sub": entry.sub, "task": entry.task, "state": entry.state, "current": entry.id == current})).collect();
@@ -164,6 +212,58 @@ mod tests {
 
         assert_eq!(in_old, in_new);
         assert_eq!(in_old.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ["old", "new"]);
+    }
+
+    fn card(id: &str, group: &str, sub: &str) -> Entry {
+        Entry { id: id.into(), group: group.into(), sub: sub.into(), task: id.into(), state: "ready" }
+    }
+
+    fn ids(entries: &[Entry]) -> Vec<&str> {
+        entries.iter().map(|entry| entry.id.as_str()).collect()
+    }
+
+    #[test]
+    fn keeps_every_card_and_group_in_place_when_a_window_closes_or_detaches() {
+        let mut places = Vec::new();
+        arrange(vec![card("a", "/p", ""), card("b", "/q", ""), card("c", "/p", "")], &mut places);
+
+        let closed = arrange(vec![card("b", "/q", ""), card("c", "/p", "")], &mut places);
+        let detached_last = arrange(vec![card("c", "/p", ""), card("b", "/q", ""), card("a", "/p", "")], &mut places);
+
+        assert_eq!(ids(&closed), ["c", "b"]);
+        assert_eq!(ids(&detached_last), ["a", "c", "b"]);
+    }
+
+    #[test]
+    fn puts_a_new_card_after_the_last_of_its_sub_project_else_its_project_else_at_the_end() {
+        let mut places = Vec::new();
+        arrange(vec![card("a", "/p", "x"), card("b", "/p", "y"), card("c", "/q", "")], &mut places);
+
+        let added = arrange(vec![card("a", "/p", "x"), card("b", "/p", "y"), card("c", "/q", ""), card("d", "/p", "x"), card("e", "/p", "z"), card("f", "/r", "")], &mut places);
+
+        assert_eq!(ids(&added), ["a", "d", "b", "e", "c", "f"]);
+    }
+
+    #[test]
+    fn moves_a_card_whose_folder_changed_into_its_new_project() {
+        let mut places = Vec::new();
+        arrange(vec![card("a", "/p", ""), card("b", "/q", ""), card("c", "/q", "")], &mut places);
+
+        let moved = arrange(vec![card("a", "/q", ""), card("b", "/q", ""), card("c", "/q", "")], &mut places);
+
+        assert_eq!(ids(&moved), ["b", "c", "a"]);
+    }
+
+    #[test]
+    fn reads_back_the_places_it_wrote() {
+        let file = std::env::temp_dir().join(format!("vcx-app-places-{}/places.json", std::process::id()));
+        let places = vec![Place { id: "a".into(), group: "/p".into(), sub: "x".into() }];
+
+        write_places(&file, &places).unwrap();
+        let read = read_places(&file);
+
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
+        assert_eq!(read, places);
     }
 
     #[test]

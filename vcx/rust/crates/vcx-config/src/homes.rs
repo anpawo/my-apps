@@ -123,6 +123,11 @@ impl Homes {
         self.state.join("windows.json")
     }
 
+    /// The task bar's card places, so a card keeps its place across closes and launches.
+    pub fn task_places(&self) -> PathBuf {
+        self.state.join("task-places.json")
+    }
+
     /// One `<pid>.json` per app process, in the Swift app's Fleet record shape.
     pub fn fleet(&self) -> PathBuf {
         self.state.join("fleet")

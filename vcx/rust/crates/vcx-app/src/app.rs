@@ -249,6 +249,8 @@ pub(crate) struct App {
     closes: Vec<Saved>,
     /// Sessions whose window he closed: their worker runs on, the task bar lists them and a click brings them back.
     detached: Vec<Saved>,
+    /// The task bar's card places (`tasks::arrange`).
+    task_places: Vec<tasks::Place>,
     /// A new build is installed and starts beside this app at the next tick.
     update_ready: bool,
     /// The new build this app hands its windows to.
@@ -300,6 +302,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
     });
     let pid = std::process::id();
     let started_at = vcx_config::process::start_time(pid as i32).unwrap_or_default();
+    let task_places = tasks::read_places(&options.homes.task_places());
     let mut app = App {
         homes: options.homes,
         settings,
@@ -331,6 +334,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         ending: BTreeMap::new(),
         closes: Vec::new(),
         detached: Vec::new(),
+        task_places,
         update_ready: false,
         successor: None,
         predecessor,
@@ -1062,7 +1066,11 @@ impl App {
             let summary = win.summary.as_ref()?;
             Some(tasks::Entry { id: win.session_id.clone(), group: tasks::group(&win.cwd), sub: tasks::sub(&win.cwd), task: tasks::name(summary), state: summary.state })
         }).chain(self.detached.iter().map(|entry| tasks::Entry { id: entry.session_id.clone(), group: tasks::group(&entry.cwd), sub: tasks::sub(&entry.cwd), task: entry.detached.clone().unwrap_or_default(), state: tasks::DETACHED })).collect();
-        let entries = tasks::merge(own, self.peer_tasks(), self.successor.is_none() && self.predecessor.is_some());
+        let held = self.task_places.clone();
+        let entries = tasks::arrange(tasks::merge(own, self.peer_tasks(), self.successor.is_none() && self.predecessor.is_some()), &mut self.task_places);
+        if self.task_places != held && let Err(problem) = tasks::write_places(&self.homes.task_places(), &self.task_places) {
+            eprintln!("vcx-rust: {problem}");
+        }
         for win in self.windows.values_mut() {
             let message = tasks::message(&entries, &win.session_id);
             if message != win.tasks_shown {
