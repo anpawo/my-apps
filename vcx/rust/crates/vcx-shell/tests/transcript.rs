@@ -771,6 +771,18 @@ fn stays_where_the_reader_scrolled_up_as_new_rows_arrive(page: &Page) -> Result<
     check(gap.as_f64().is_some_and(|gap| gap > 2.0), "a new row pulled the reader back to the end")
 }
 
+fn hides_back_to_latest_once_the_thread_no_longer_scrolls(page: &Page) -> Result<(), String> {
+    let long = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("Paragraph {line} of a long answer.")).collect::<Vec<_>>().join("\n\n");
+    page.show(json!({"rows": [user("R1", "first"), assistant("R2", &long, true)]}))?;
+    page.eval(&format!("(() => {{ {FINISH_MOTION}; const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight; t.dispatchEvent(new WheelEvent('wheel', {{deltaY: -1}})); t.scrollTop = t.scrollHeight - t.clientHeight * 3; t.dispatchEvent(new Event('scroll')); return 0; }})()"))?;
+    page.until("Back to latest", "!document.getElementById('latest').hidden", |shown| shown == &json!(true))?;
+
+    page.show(json!({"rows": [user("R1", "first"), assistant("R2", "short", true)]}))?;
+
+    let state = page.eval("(() => { const t = document.getElementById('transcript'); return {latest: !document.getElementById('latest').hidden, room: t.scrollHeight - t.clientHeight}; })()")?;
+    check(state["latest"] == false, format!("Back to latest stayed up over a thread with nothing below: {state}"))
+}
+
 fn streams_into_a_thread_of_five_thousand_rows_touching_only_its_row(page: &Page) -> Result<(), String> {
     let mut rows = Vec::new();
     for section in 0..LONG_THREAD_SECTIONS {
@@ -804,7 +816,7 @@ fn keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again(page: &Pa
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 32] = [
+const TESTS: [(&str, Test); 33] = [
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
     ("steps_with_the_find_arrows_and_closes_with_its_button", steps_with_the_find_arrows_and_closes_with_its_button),
     ("opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves", opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves),
@@ -836,6 +848,7 @@ const TESTS: [(&str, Test); 32] = [
     ("keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer", keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer),
     ("follows_new_rows_after_the_transcript_grew_in_a_window_drawing_no_frames", follows_new_rows_after_the_transcript_grew_in_a_window_drawing_no_frames),
     ("stays_where_the_reader_scrolled_up_as_new_rows_arrive", stays_where_the_reader_scrolled_up_as_new_rows_arrive),
+    ("hides_back_to_latest_once_the_thread_no_longer_scrolls", hides_back_to_latest_once_the_thread_no_longer_scrolls),
     ("streams_into_a_thread_of_five_thousand_rows_touching_only_its_row", streams_into_a_thread_of_five_thousand_rows_touching_only_its_row),
 ];
 
