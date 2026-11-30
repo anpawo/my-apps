@@ -286,10 +286,11 @@ function sidePanel(s, list) {
     $('#n-' + id).textContent = items.length || '';
     // a row held by a drag stays as it is until it is let go
     if (state.holding === id) continue;
-    const rows = [], waiting = items.filter(x => x.drag);
+    const rows = [], waiting = items.filter(x => x.drag), lead = id === 'passive' && waiting.length ? items.find(x => !x.drag) : null;
     for (const x of items) {
+      if (x === lead) continue;
       if (!x.drag) rows.push([x.key, navRow(x, x.key === on)]);
-      else if (x === waiting[0]) rows.push(['rank', rankGroup(waiting, on)]);
+      else if (x === waiting[0]) rows.push(['rank', rankGroup(waiting, on, lead)]);
     }
     patch($('#' + id), rows.length ? rows : [['none', `<p class="nav-empty">${esc(empty)}</p>`]], true);
   }
