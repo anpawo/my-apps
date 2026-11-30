@@ -74,6 +74,24 @@ check "a press older than its window"                     quiet "$(run PreToolUs
 machine true ''
 check "no press at all"                                   quiet "$(run UserPromptSubmit running)"
 
+# The strain nudge goes only to the session a heavy process works under: the others cannot free
+# it, and were told every five minutes of every turn while the machine struggled (30-11).
+printf '{"struggling":true,"reason":"every core is busy","hogs":"rustc","dirs":"/w/proj/sub:/tmp/x","at":%s}' \
+    "$(date +%s)" > "$FAKE/.claude/fleet/machine.json"
+nudged() {
+    rm -f "$FAKE/.claude/fleet/state/$SID.nudge"
+    printf '{"session_id":"%s","hook_event_name":"PostToolUse","transcript_path":"/tmp/t.jsonl","cwd":"%s"}' \
+        "$SID" "$1" | HOME="$FAKE" sh "$HOOK" running
+}
+nudge() {
+    case "$(nudged "$3")" in *'under strain'*) got=nudged ;; *) got=quiet ;; esac
+    if [ "$got" = "$2" ]; then printf '  ok    %s\n' "$1"
+    else printf '  FAIL  %s — wanted %s, got %s\n' "$1" "$2" "$got"; fail=1; fi
+}
+nudge "the session a hog works under is nudged"   nudged /w/proj
+nudge "a folder that only shares a prefix is not" quiet  /w/pro
+nudge "a session with no hog is not"              quiet  /w/other
+
 S="$FAKE/.claude/fleet/state"
 rm -f "$FAKE/.claude/fleet/machine.json"
 ok() { if eval "$2"; then printf '  ok    %s\n' "$1"; else printf '  FAIL  %s\n' "$1"; fail=1; fi; }
