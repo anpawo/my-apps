@@ -115,6 +115,14 @@ const systemStep = unit => /^run-[pu]\d|^nixos-rebuild|switch-to-configuration/.
 // Jobs doing work at the same moment (queued ones aside): his rule is one at a time.
 const working = list => list.filter(c => c.kind !== 'server' && c.state === 'working');
 
+// ideas.md's list: "- DD/MM title: why" per line; a line without a date or a colon keeps what it has.
+function parseIdeas(text) {
+  return (text ?? '').split('\n').filter(l => /^\s*[-*] /.test(l)).map(l => {
+    const m = l.replace(/^\s*[-*] /, '').replace(/`/g, '').trim().match(/^(?:(\d{1,2}\/\d{1,2})\s+)?([^:]+?)(?::\s*(.*))?$/);
+    return { date: m?.[1] ?? '', title: m?.[2] ?? l, why: m?.[3] ?? '' };
+  });
+}
+
 function gb(bytes) {
   const g = bytes / GiB;
   if (g < 1) return `${Math.round(bytes / 1048576)} MB`;
@@ -174,3 +182,42 @@ function macProcesses(ps, own) {
   }
   return out;
 }
+
+// Why each served model was picked: the measures written beside its unit in ~/self/my-setup/linux/nixos/mr-pc.nix
+// (29/11, ~/self/ai-research/pc-big-models), keyed by the alias it is served under.
+const MODEL_WHY = {
+  'qwen3.6-35b-a3b': [
+    'Mixture of experts: 3B of its 35B parameters work per token, so it decodes 32.9 tok/s at 8k on a 6 GB card',
+    'The fastest that fits 32 GB RAM + 6 GB VRAM: a dense 27B decodes 3.4 tok/s, qwen3.5-9b 12.0',
+    'Its MTP head drafts 2 tokens: 32.9 tok/s against 30.8 without, prefill 958 tok/s at 8k'],
+  'gemma-4-26b-a4b': [
+    'Scores 71/74 on the held battery against 64 for Qwen3.6: picked for fischer-entry\'s search',
+    'Decodes 33.5 tok/s at 8k and 18.7 at 32k with its MTP drafter, prefill 525 tok/s',
+    'Uses 5.2 GB of VRAM, so it loads only once Qwen has slept 10 min'],
+  'qwen3.6-35b-a3b-heretic': [
+    'Qwen3.6 with refusals removed: 10/100 refused against 83/100 for the stock model, KL 0.0015',
+    'Same speed and setup as qwen3.6-35b-a3b; started by hand for work the stock model refuses'],
+};
+
+// The idle rotation runs its tasks one hour each in turn: the current one first, then the ones after it.
+function passiveOrder(r) {
+  const all = r?.list ?? [], i = all.findIndex(t => t.name === r.task);
+  return i < 0 ? all : [...all.slice(i), ...all.slice(0, i)];
+}
+
+// The rotation waits this long with nothing else on the PC before it starts (IDLE_AFTER_S in rotation.sh).
+const PASSIVE_IDLE_MIN = 10;
+
+// What the rotation's current task is doing: the pill's word and tone, and a line.
+function passiveState(r, now) {
+  if (r.hold) return { word: 'Held', tone: 'orange', text: 'held by hand (HOLD file)' };
+  if (r.working) return { word: 'Runs', tone: 'green', text: r.deadline ? `${duration(r.deadline - now)} left of its hour` : 'runs' };
+  if (r.waits) return { word: 'Paused', tone: 'grey', text: `paused for ${r.waits}` };
+  return { word: 'Waiting', tone: 'grey', text: `starts once the PC has been free ${PASSIVE_IDLE_MIN} min` };
+}
+
+// The models a passive task works with: its own script's, or the one worker.sh drives Claude Code with.
+const passiveModels = (r, t) => t.runner === 'script' ? t.models : [r.worker_model].filter(Boolean);
+
+// The server that serves a model, by its alias or its file.
+const serverOf = (s, model) => s.services.find(svc => svc.alias === model || svc.models.some(m => m.name === model));

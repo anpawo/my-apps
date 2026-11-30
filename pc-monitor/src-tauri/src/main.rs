@@ -21,6 +21,8 @@ const POLL: Duration = Duration::from_millis(50);
 /// The front is served from this folder while it exists, so an edit shows without restarting the app.
 const UI_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui");
 const UI_WATCH: Duration = Duration::from_millis(700);
+/// Ideas to try on the PC later, one per line; read on the Mac, `PC_MONITOR_IDEAS` names another file.
+const IDEAS_FILE: &str = "self/ai-research/pc-big-models/ideas.md";
 
 struct Output {
     status: Option<i32>,
@@ -87,7 +89,7 @@ fn read() -> Value {
     let ps = run("/bin/ps", &["-axo", "pid=,etime=,comm=,args="], None, PS_TIMEOUT).out;
     let pc: Option<Value> = if r.status == Some(0) { serde_json::from_str(&r.out).ok() } else { None };
     if let Some(pc) = pc {
-        return json!({ "host": host, "pc": pc, "ps": ps, "marker": CONTROL_MARKER });
+        return json!({ "host": host, "pc": pc, "ps": ps, "marker": CONTROL_MARKER, "ideas": ideas() });
     }
     let why = r.err.trim();
     let reason = if why.is_empty() {
@@ -102,7 +104,14 @@ fn read() -> Value {
     } else {
         vec![]
     };
-    json!({ "host": host, "pc": null, "unreachable": { "reason": reason, "pc": verdict }, "ps": ps, "marker": CONTROL_MARKER })
+    json!({ "host": host, "pc": null, "unreachable": { "reason": reason, "pc": verdict }, "ps": ps, "marker": CONTROL_MARKER, "ideas": ideas() })
+}
+
+fn ideas() -> Option<String> {
+    let path = std::env::var_os("PC_MONITOR_IDEAS")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(IDEAS_FILE)))?;
+    std::fs::read_to_string(path).ok()
 }
 
 #[tauri::command]
