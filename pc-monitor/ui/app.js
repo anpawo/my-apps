@@ -16,7 +16,7 @@ const SPACE_EVERY_S = 600;
 const HISTORY_SHOWN = 8;
 // The colours of a split bar's parts, in order of size.
 const PARTS = ['#4c8dff', '#34d399', '#fbbf24', '#c084fc', '#f472b6', '#22d3ee', '#fb923c', '#a3e635'];
-const FILL = { green: '#88cb9e', yellow: '#e3be3b', orange: '#e28e4f', red: '#e2828a', blue: '#86b3de', grey: '#afb2b7', slate: '#a4b3c7' };
+const FILL = { green: '#88cb9e', yellow: '#e3be3b', orange: '#e28e4f', red: '#e2828a', blue: '#86b3de', grey: '#afb2b7', slate: '#a4b3c7', teal: '#7fc9c0', violet: '#b9a7e0' };
 
 const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
 const $ = s => document.querySelector(s);

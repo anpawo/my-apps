@@ -221,3 +221,16 @@ const passiveModels = (r, t) => t.runner === 'script' ? t.models : [r.worker_mod
 
 // The server that serves a model, by its alias or its file.
 const serverOf = (s, model) => s.services.find(svc => svc.alias === model || svc.models.some(m => m.name === model));
+
+// What kind of work an item is, read off its names and brief, first match wins: crypto before trading, since crypto
+// tasks also speak of symbols and backtests; a job without a known word is Other.
+const THEMES = [
+  ['Crypto', 'yellow', /crypto|\bbtc\b|bitcoin|\beth\b|ethereum|binance/i],
+  ['Trading', 'blue', /trading|fischer|\bqqq\b|\bspy\b|tqqq|ticker|intraday|backtest|momentum|\betf\b|\batsa\b|--symbols|stock/i],
+  ['Apps', 'teal', /\bapps?\b|gateguard|mcp-launch|\bvcx\b|\bfleet\b/i],
+  ['Models', 'violet', /model|gguf|llama|gemma|qwen|\bmtp\b|heretic|bonsai|\bptq\b|quant|drafter|tok\/s/i],
+];
+function theme(...texts) {
+  const text = texts.filter(Boolean).join(' '), hit = THEMES.find(([, , re]) => re.test(text));
+  return hit ? { word: hit[0], fill: hit[1] } : { word: 'Other', fill: 'grey' };
+}
