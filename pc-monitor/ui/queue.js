@@ -40,6 +40,10 @@ function passiveItems(s) {
   });
 }
 
+function ideaItems(ideas) {
+  return ideas.map((x, i) => ({ key: `idea ${i}`, name: x.title, sub: x.why || 'no reason written', fig: x.date, tone: 'grey' }));
+}
+
 function navRow(x, on) {
   return `<button class="row${x.compact ? ' compact' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}"><span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${esc(x.name)}</span>
     ${x.compact ? '' : `<span class="sub">${esc(x.sub)}</span>`}<span class="fig ${x.tone}">${esc(x.fig)}</span></button>`;
@@ -104,6 +108,12 @@ function taskDetail(s, list, name) {
 
 function itemDetail(s, list, key) {
   const [kind, ...rest] = key.split(' '), id = rest.join(' ');
+  if (kind === 'idea') {
+    const x = state.ideas[Number(id)];
+    return x && card(['Idea', 'slate'], x.title, x.date && `added ${x.date}`, `<p class="about">${esc(x.why || 'No reason written beside it.')}</p>`
+      + facts([['From', '<code>~/self/ai-research/pc-big-models/ideas.md</code>']]));
+  }
+  if (!s) return null;
   if (kind === 'task') return taskDetail(s, list, id);
   if (kind === 'job') { const job = s.jobs.find(j => j.unit === id); return job && jobDetail(s, list, job); }
   if (kind === 'loose') {

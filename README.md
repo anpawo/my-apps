@@ -56,7 +56,7 @@ Every app, built: [latest release](https://github.com/anpawo/my-apps/releases/la
 
 ### [pc-monitor](pc-monitor)
 
-[![PC Monitor: the queue and the passive tasks in the side panel, the gauges and tabs, and the running task with why its model](pc-monitor/docs/screenshot.png)](pc-monitor)
+[![PC Monitor: the Priority, Passive and Ideas blocks in the side panel, the gauges and tabs, and the running task with why its model](pc-monitor/docs/screenshot.png)](pc-monitor)
 
 ### [screenshot](screenshot)
 
