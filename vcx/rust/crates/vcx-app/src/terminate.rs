@@ -1,7 +1,7 @@
 //! Quit from the Dock, at logout, or by a quit Apple event (Swift `applicationShouldTerminate`): AppKit asks the
-//! app's delegate first, and tao's delegate has no answer, so AppKit would end the process at once with every session
-//! left running. The answer added here is "later": the app asks him while a window is busy, ends every session, then
-//! exits on its own, or tells AppKit it stays.
+//! app's delegate first, and tao's delegate has no answer, so AppKit would end the process at once with its windows
+//! unsaved. The answer added here is "later": the app saves its windows for the next launch, leaves every session
+//! running on its worker, then exits on its own.
 
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{ffi, sel};
@@ -39,7 +39,7 @@ pub fn listen(mtm: MainThreadMarker, deliver: impl Fn() + 'static) {
     }
 }
 
-/// AppKit's answer once the sessions ended (`quit`) or he declined: back to normal then, and a logout is cancelled.
+/// AppKit's answer once the windows are saved (`quit`), or `false` to stay, which cancels a logout.
 pub fn answer(mtm: MainThreadMarker, quit: bool) {
     NSApplication::sharedApplication(mtm).replyToApplicationShouldTerminate(quit);
 }

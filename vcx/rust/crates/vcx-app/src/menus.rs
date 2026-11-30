@@ -25,6 +25,9 @@ const COMMAND: NSEventModifierFlags = NSEventModifierFlags::Command;
 pub enum MenuAction {
     NewWindow,
     OpenProject,
+    /// ⌘W and the close button: the window goes, its session runs on and the task bar brings it back.
+    DetachWindow,
+    /// ⌘Q (Close Session): the front session ends, asking first while it works.
     CloseWindow,
     /// Swift's ⌘K: the front session closes at once, its agent at work or not.
     CloseNow,
@@ -45,7 +48,7 @@ pub fn file_entries() -> [Entry; 3] {
     [
         Entry { title: "New Window", key: "N", modifiers: COMMAND, action: MenuAction::NewWindow },
         Entry { title: "Open Project…", key: "o", modifiers: COMMAND, action: MenuAction::OpenProject },
-        Entry { title: "Close Window", key: "w", modifiers: COMMAND, action: MenuAction::CloseWindow },
+        Entry { title: "Close Window", key: "w", modifiers: COMMAND, action: MenuAction::DetachWindow },
     ]
 }
 
@@ -53,6 +56,7 @@ fn selector(action: MenuAction) -> Sel {
     match action {
         MenuAction::NewWindow => sel!(newWindow:),
         MenuAction::OpenProject => sel!(openProject:),
+        MenuAction::DetachWindow => sel!(detachWindow:),
         MenuAction::CloseWindow => sel!(closeWindow:),
         MenuAction::CloseNow => sel!(closeNow:),
         MenuAction::Find => sel!(toggleFind:),
@@ -82,6 +86,12 @@ define_class!(
         #[unsafe(method(openProject:))]
         fn open_project(&self, _sender: Option<&AnyObject>) {
             (self.ivars().act)(MenuAction::OpenProject);
+        }
+
+        // SAFETY: as above.
+        #[unsafe(method(detachWindow:))]
+        fn detach_window(&self, _sender: Option<&AnyObject>) {
+            (self.ivars().act)(MenuAction::DetachWindow);
         }
 
         // SAFETY: as above.
@@ -259,7 +269,7 @@ mod tests {
 
         let routed: Vec<(MenuAction, Sel)> = entries.iter().map(|entry| (entry.action, selector(entry.action))).collect();
 
-        let expected = [(MenuAction::NewWindow, sel!(newWindow:)), (MenuAction::OpenProject, sel!(openProject:)), (MenuAction::CloseWindow, sel!(closeWindow:))];
+        let expected = [(MenuAction::NewWindow, sel!(newWindow:)), (MenuAction::OpenProject, sel!(openProject:)), (MenuAction::DetachWindow, sel!(detachWindow:))];
         assert_eq!(routed, expected);
     }
 }

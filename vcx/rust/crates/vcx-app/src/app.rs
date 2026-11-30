@@ -96,8 +96,6 @@ pub enum AppEvent {
     Focus(String),
     /// A quit from the Dock, at logout or by Apple event.
     Terminate,
-    /// His answer to the quit's question: whether to end every session.
-    QuitConfirmed(bool),
     /// The close of this session, cut short by a crash, is finished.
     CloseFinished(String),
     /// The main thread's beat, for the freeze watchdog.
@@ -164,7 +162,7 @@ struct Reopen {
 /// on a new one; then each running session no frontend holds that the list lost.
 fn plan(saved: &[Saved], running: &[worker::Running]) -> Vec<Reopen> {
     let mut reopened = Vec::new();
-    for entry in saved.iter().filter(|entry| !entry.closing) {
+    for entry in saved.iter().filter(|entry| !entry.closing && entry.detached.is_none()) {
         let live = running.iter().any(|session| session.session_id == entry.session_id);
         let resume = entry.record_id.as_ref().map(|record| format!("native:{record}"));
         if !live && resume.is_none() {
@@ -245,11 +243,12 @@ pub(crate) struct App {
     /// The updating chip every window shows.
     update_shown: Value,
     lock: File,
-    asking_quit: bool,
     /// Windows whose session is ending, out of sight until the worker says it ended.
     ending: BTreeMap<u64, Win>,
     /// Closes a crash cut short, finished at launch: saved until their worker confirms them.
     closes: Vec<Saved>,
+    /// Sessions whose window he closed: their worker runs on, the task bar lists them and a click brings them back.
+    detached: Vec<Saved>,
     /// A new build is installed and starts beside this app at the next tick.
     update_ready: bool,
     /// The new build this app hands its windows to.
@@ -329,9 +328,9 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         refreshed_at: Instant::now(),
         update_shown: Value::Null,
         lock,
-        asking_quit: false,
         ending: BTreeMap::new(),
         closes: Vec::new(),
+        detached: Vec::new(),
         update_ready: false,
         successor: None,
         predecessor,
@@ -398,6 +397,9 @@ impl App {
         let saved: Vec<Saved> = windows::read(&self.homes.windows()).into_iter().filter(|entry| !self.windows.values().any(|win| win.session_id == entry.session_id)).collect();
         let running = worker::running(&self.homes);
         self.finish_closes(saved.iter().filter(|entry| entry.closing), &running);
+        // A detached session comes back on a click only, while its worker runs or its record can resume it.
+        let live = |entry: &Saved| running.iter().any(|session| session.session_id == entry.session_id);
+        self.detached = saved.iter().filter(|entry| entry.detached.is_some() && !entry.closing && (live(entry) || entry.record_id.is_some())).cloned().collect();
         let first = self.next;
         for mut reopen in plan(&saved, &running) {
             // A window taken from the Swift app keeps its worker's socket, which `running` does not list: still listening,
@@ -608,6 +610,7 @@ impl App {
                     match note {
                         Note::Local(text) => exit = exit.or(local::run(self, target, key, &text)),
                         Note::Reopen { session, cwd } => self.reopen(target, key, &session, &cwd),
+                        Note::Focus(id, _) if self.detached.iter().any(|entry| entry.session_id.eq_ignore_ascii_case(&id)) => self.attach(target, &id),
                         note => self.noted(key, note),
                     }
                 }
@@ -663,8 +666,7 @@ impl App {
                 None
             }
             AppEvent::CloseConfirmed(key) => self.close_window(key),
-            AppEvent::Terminate => self.ask_quit(),
-            AppEvent::QuitConfirmed(quit) => self.end_quit(quit),
+            AppEvent::Terminate => self.quit_from_outside(),
             AppEvent::Beat => {
                 let active = !self.windowless && objc2_foundation::MainThreadMarker::new().is_some_and(|mtm| objc2_app_kit::NSApplication::sharedApplication(mtm).isActive());
                 freeze::beat(active);
@@ -834,27 +836,14 @@ impl App {
         None
     }
 
-    /// A quit from outside ends every session, asking first while a window is busy (Swift `applicationShouldTerminate`).
-    fn ask_quit(&mut self) -> Option<i32> {
-        if self.asking_quit {
-            return None;
-        }
-        let busy: Vec<String> = self.windows.values().filter_map(|win| win.summary.as_ref().and_then(|summary| confirm::running_work(summary.busy, summary.background_tasks as usize)).map(|work| format!("{}: {work}", win.cwd))).collect();
-        let front = self.focused.filter(|key| self.windows.contains_key(key)).or_else(|| self.windows.keys().next().copied());
-        let Some(key) = front.filter(|_| !busy.is_empty() && !self.windowless) else { return self.end_quit(true) };
-        self.asking_quit = true;
-        let proxy = self.proxy.clone();
-        confirm::ask(&self.windows[&key].window, confirm::QUIT_TITLE, &busy.join("\n"), confirm::QUIT_BUTTON, move |quit| drop(proxy.send_event(AppEvent::QuitConfirmed(quit))));
-        None
-    }
-
-    fn end_quit(&mut self, quit: bool) -> Option<i32> {
-        self.asking_quit = false;
-        let code = quit.then(|| self.quit());
+    /// A quit from outside (Dock, logout) closes the app only: every session runs on and its window comes back at the
+    /// next launch.
+    fn quit_from_outside(&mut self) -> Option<i32> {
+        let code = self.leave(true);
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
-            terminate::answer(mtm, quit);
+            terminate::answer(mtm, true);
         }
-        code
+        Some(code)
     }
 
     /// The File menu (Swift `newWindow`, `openProject`, and `performClose:` on the front window).
@@ -869,6 +858,7 @@ impl App {
                 let proxy = self.proxy.clone();
                 folder::choose(&cwd, move |path| drop(proxy.send_event(AppEvent::OpenProject(path))));
             }
+            MenuAction::DetachWindow => return front.and_then(|key| self.detach_window(key)),
             MenuAction::CloseWindow => return front.and_then(|key| self.ask_close(key)),
             MenuAction::CloseNow => return front.and_then(|key| self.close_window(key)),
             MenuAction::Find => {
@@ -878,6 +868,58 @@ impl App {
             }
         }
         None
+    }
+
+    /// Closes the window and leaves its session running on its worker, listed in the task bar until a click brings it
+    /// back. The app leaves once its last window is gone, every session still running.
+    pub(crate) fn detach_window(&mut self, key: u64) -> Option<i32> {
+        let task = self.windows.get(&key)?.summary.as_ref().map(tasks::name);
+        let mut entry = self.saved(&self.windows[&key], false);
+        entry.detached = Some(task.unwrap_or_else(|| title(&entry.cwd)));
+        self.detached.retain(|kept| kept.session_id != entry.session_id);
+        self.detached.push(entry);
+        self.drop_window(key);
+        self.save_now();
+        self.publish_now();
+        self.show_tasks();
+        (self.windows.is_empty() && self.ending.is_empty() && !self.windowless).then(|| self.leave(false))
+    }
+
+    /// Opens a window on a detached session again, on its running worker, or resuming its record if the worker is gone.
+    fn attach(&mut self, target: &EventLoopWindowTarget<AppEvent>, session_id: &str) {
+        let Some(index) = self.detached.iter().position(|entry| entry.session_id.eq_ignore_ascii_case(session_id)) else { return };
+        let mut entry = self.detached.remove(index);
+        entry.detached = None;
+        let running = worker::running(&self.homes);
+        let Some(mut reopen) = plan(std::slice::from_ref(&entry), &running).pop() else {
+            self.save_now();
+            return self.show_tasks();
+        };
+        if reopen.start_worker {
+            self.start_worker(&reopen.spec.socket, &reopen.spec.request.cwd, reopen.spec.state_directory.as_deref());
+        }
+        reopen.spec.focus = true;
+        self.open_window(target, reopen.spec);
+        self.save_now();
+        self.show_tasks();
+    }
+
+    /// The app ends and every session runs on: `keep` keeps the windows to reopen at the next launch, otherwise only
+    /// the detached sessions stay listed.
+    pub(crate) fn leave(&mut self, keep: bool) -> i32 {
+        if keep {
+            self.save_now();
+        }
+        for win in self.windows.values_mut() {
+            win.pane.release();
+        }
+        self.windows.clear();
+        if !keep {
+            self.save_now();
+        }
+        let _ = fleet::publish(&self.homes.fleet(), std::process::id(), None);
+        let _ = std::fs::remove_file(self.homes.control());
+        0
     }
 
     /// Ends the window's session: the window goes at once, and comes back if the worker cannot save the session
@@ -959,7 +1001,7 @@ impl App {
     fn window_event(&mut self, id: WindowId, event: WindowEvent) -> Option<i32> {
         let key = *self.keys.get(&id)?;
         match event {
-            WindowEvent::CloseRequested => return self.ask_close(key),
+            WindowEvent::CloseRequested => return self.detach_window(key),
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => self.schedule_save(),
             WindowEvent::Focused(true) => {
                 self.focused = Some(key);
@@ -1019,7 +1061,7 @@ impl App {
         let own: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
             let summary = win.summary.as_ref()?;
             Some(tasks::Entry { id: win.session_id.clone(), group: tasks::group(&win.cwd), sub: tasks::sub(&win.cwd), task: tasks::name(summary), state: summary.state })
-        }).collect();
+        }).chain(self.detached.iter().map(|entry| tasks::Entry { id: entry.session_id.clone(), group: tasks::group(&entry.cwd), sub: tasks::sub(&entry.cwd), task: entry.detached.clone().unwrap_or_default(), state: tasks::DETACHED })).collect();
         let entries = tasks::merge(own, self.peer_tasks(), self.successor.is_none() && self.predecessor.is_some());
         for win in self.windows.values_mut() {
             let message = tasks::message(&entries, &win.session_id);
@@ -1055,6 +1097,9 @@ impl App {
         });
         if let Some(id) = shown.map(|win| win.session_id.clone()) {
             return self.bring(&id, None);
+        }
+        if let Some(id) = self.detached.iter().find(|entry| shows_session(session, &entry.session_id, None, [entry.record_id.as_deref(), None])).map(|entry| entry.session_id.clone()) {
+            return self.attach(target, &id);
         }
         if self.windowless || vcx_shell::bridge::focus_terminal_session(session) {
             return;
@@ -1158,6 +1203,7 @@ impl App {
         let closing = self.ending.values().map(|win| (win, true));
         let mut saved: Vec<Saved> = wins.into_iter().map(|win| (win, false)).chain(closing).map(|(win, closing)| self.saved(win, closing)).collect();
         saved.extend(self.closes.iter().cloned());
+        saved.extend(self.detached.iter().cloned());
         saved.extend(self.successor.iter().flat_map(|successor| successor.handed.iter().cloned()));
         if let Err(problem) = windows::write(&self.homes.windows(), &saved) {
             eprintln!("vcx-rust: {problem}");
@@ -1181,7 +1227,7 @@ impl App {
     }
 
     fn saved(&self, win: &Win, closing: bool) -> Saved {
-        Saved { session_id: win.session_id.clone(), socket: win.socket.clone(), cwd: win.cwd.clone(), frame: Some(frame(win)), record_id: win.record_id.clone(), state_directory: win.state_directory.clone(), desktop: self.desktop_of(win), closing, scroll: None }
+        Saved { session_id: win.session_id.clone(), socket: win.socket.clone(), cwd: win.cwd.clone(), frame: Some(frame(win)), record_id: win.record_id.clone(), state_directory: win.state_directory.clone(), desktop: self.desktop_of(win), closing, scroll: None, detached: None }
     }
 
     fn publish_now(&self) {
@@ -1276,7 +1322,7 @@ mod tests {
     use worker::Running;
 
     fn saved(id: &str, record: Option<&str>) -> Saved {
-        Saved { session_id: id.into(), socket: format!("/r/{id}.sock").into(), cwd: format!("/work/{id}"), frame: None, record_id: record.map(str::to_owned), state_directory: None, desktop: None, closing: false, scroll: None }
+        Saved { session_id: id.into(), socket: format!("/r/{id}.sock").into(), cwd: format!("/work/{id}"), frame: None, record_id: record.map(str::to_owned), state_directory: None, desktop: None, closing: false, scroll: None, detached: None }
     }
 
     fn running(id: &str, attached: bool) -> Running {

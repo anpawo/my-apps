@@ -916,7 +916,7 @@ fn closes_the_front_session_on_command_q_and_offers_the_file_menu() {
     assert!(application.iter().all(|item| item["action"] != "terminate:"), "{menus}");
     let file = items("File");
     let file: Vec<(&str, &str)> = file.iter().map(|item| (item["title"].as_str().unwrap(), item["action"].as_str().unwrap())).collect();
-    assert_eq!(file, [("New Window", "newWindow:"), ("Open Project…", "openProject:"), ("Close Window", "closeWindow:")]);
+    assert_eq!(file, [("New Window", "newWindow:"), ("Open Project…", "openProject:"), ("Close Window", "detachWindow:")]);
     // AppKit appends items of its own (Emoji & Symbols) to an Edit menu: Find follows the last of the app's.
     let edit = items("Edit");
     assert_eq!(edit.iter().skip_while(|item| item["title"] != "Select All").nth(1), Some(&json!({"title": "Find", "key": "f", "action": "toggleFind:"})), "{menus}");
@@ -1013,6 +1013,38 @@ fn shows_each_window_its_task_else_its_first_prompt_and_marks_its_own_card_curre
     let card = &windows(&report)[0]["page"]["tasks"][0];
     assert!(card["text"].as_str().unwrap().contains("Add a task bar to VCX"), "{card}");
     assert_eq!((card["state"].as_str(), card["current"].as_bool()), (Some("ready"), Some(true)), "an idle session with no prompt open is ready, done or not");
+}
+
+#[test]
+fn keeps_the_session_of_a_closed_window_running_and_brings_it_back_from_its_task_card() {
+    let Some(mut run) = Run::new("detach") else { return };
+    let (kept, closed) = (run.folder("kept"), run.folder("closed"));
+    run.start(&["--cwd", kept.to_str().unwrap(), "stay open"]);
+    let gone = open(&run, &closed, "close my window");
+    let report = run.wait_for(|report| windows(report).len() == 2 && windows(report).iter().all(|window| drew_turns(window, 1)));
+    let socket = PathBuf::from(windows(&report).iter().find(|window| window["sessionId"] == json!(gone)).unwrap()["socket"].as_str().unwrap());
+    let presence = run.root.join(format!("state/fleet/{}.json", report["pid"]));
+    post_focus(&gone);
+    let deadline = Instant::now() + WAIT;
+    while !fs::read_to_string(&presence).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).is_some_and(|record| record["sessionId"] == json!(gone)) {
+        assert!(Instant::now() < deadline, "the window to close never came to the front");
+        thread::sleep(POLL);
+    }
+
+    let pressed = run.ask(&json!({"menu": {"title": "Close Window"}}));
+    let card = |report: &Value| windows(report).first().and_then(|window| window["page"]["tasks"].as_array().cloned()).unwrap_or_default().into_iter().find(|card| card["state"] == "detached");
+    let listed = run.wait_for(|report| windows(report).len() == 1 && card(report).is_some());
+    // Past the worker's idle grace: a worker whose session had ended would have stopped listening by now.
+    thread::sleep(HELD_FOR);
+    let listening = std::os::unix::net::UnixStream::connect(&socket).is_ok();
+    let saved = fs::read_to_string(run.root.join("state/windows.json")).unwrap();
+    run.ask(&json!({"evaluate": {"to": windows(&listed)[0]["sessionId"], "script": format!("document.querySelector('#tasks .card[data-id=\"{gone}\"]').click(), true")}}));
+    let back = run.wait_for(|report| windows(report).iter().any(|window| window["sessionId"] == json!(gone) && drew_turns(window, 1)));
+
+    assert_eq!(pressed, Some(json!({"pressed": "Close Window"})));
+    assert!(listening, "the closed window's worker stopped");
+    assert!(saved.contains("\"detached\""), "the detached session is not saved for the next launch: {saved}");
+    assert_eq!(windows(&back).len(), 2, "{back:#}");
 }
 
 #[test]
@@ -1253,16 +1285,18 @@ fn send_quit_event(pid: u32) {
 }
 
 #[test]
-fn ends_its_sessions_and_clears_its_list_when_quit_from_the_dock_or_at_logout() {
+fn leaves_its_sessions_running_and_keeps_its_windows_for_the_next_launch_when_quit_from_the_dock_or_at_logout() {
     let Some(mut run) = Run::new("dockquit") else { return };
     let folder = run.folder("dockquit");
     run.start(&["--cwd", folder.to_str().unwrap(), "then quit from the dock"]);
-    run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
+    let report = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
+    let (id, socket) = (windows(&report)[0]["sessionId"].as_str().unwrap().to_owned(), PathBuf::from(windows(&report)[0]["socket"].as_str().unwrap()));
 
     send_quit_event(run.app.as_ref().unwrap().id());
 
     assert!(run.wait_for_exit(), "the app did not end");
-    assert_eq!(fs::read_to_string(run.root.join("state/windows.json")).unwrap().trim(), "[]");
+    assert!(fs::read_to_string(run.root.join("state/windows.json")).unwrap().contains(&id), "the window is not kept for the next launch");
+    assert!(std::os::unix::net::UnixStream::connect(&socket).is_ok(), "the session's worker ended with the app");
     assert!(!run.root.join("state/control.sock").exists());
 }
 

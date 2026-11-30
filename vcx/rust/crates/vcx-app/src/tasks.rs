@@ -10,6 +10,8 @@ use std::time::Duration;
 pub const LONGEST_TASK: usize = 40;
 /// How often the task files are read again (Swift `progressTick`).
 pub const TICK: Duration = Duration::from_secs(2);
+/// The state of a session whose window he closed and that still runs: its card brings the window back.
+pub const DETACHED: &str = "detached";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
