@@ -67,12 +67,12 @@ final class Notifier: NSObject {
     /// it killed. Bypasses `announced`, which exists to stop a *standing* condition repeating
     /// itself; this is an event, and it happens once.
     /// `opening` is the file a click on the banner opens — the report behind a one-line verdict.
-    func announce(title: String, body: String, opening: URL? = nil) {
+    func announce(title: String, body: String, opening: URL? = nil, silent: Bool = false) {
         guard available, authorized else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.sound = .default
+        if !silent { content.sound = .default }
         if let opening { content.userInfo = ["open": opening.path] }
         let request = UNNotificationRequest(identifier: "fleet.notice.\(UUID().uuidString)",
                                             content: content, trigger: nil)
