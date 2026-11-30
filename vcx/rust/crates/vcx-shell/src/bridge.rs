@@ -26,6 +26,10 @@ const RUNNABLE_EXTENSIONS: [&str; 16] = ["app", "command", "tool", "sh", "bash",
 const EXECUTABLE_BITS: u32 = 0o111;
 /// What the page may ask the worker to read again, and the worker action that does it.
 const REFRESHES: [(&str, &str); 4] = [("usage", "refreshUsage"), ("repository", "refreshRepository"), ("capabilities", "refreshCapabilities"), ("catalog", "refreshCatalog")];
+/// A session a chart may reopen: a window id, a Claude session id or `native:<record>`, never a path or an option.
+const MAX_SESSION_CHARS: usize = 120;
+/// How Claude Code names a process started in a terminal, not by an SDK client such as VCX's worker.
+const TERMINAL_ENTRYPOINT: &str = "cli";
 
 #[derive(Debug, PartialEq)]
 pub enum FromPage {
@@ -51,6 +55,8 @@ pub enum FromPage {
     Focus { id: String, scroll: f64 },
     /// The line of a message to or from another session: its Claude process and when that started.
     FocusPeer { pid: i64, started_at: f64 },
+    /// A chart's `vcx.open`: the session to bring up or resume, and the folder it resumes in.
+    Reopen { session: String, cwd: String },
     Quota,
     Settings,
     /// The worker action that reads `what` again: `refreshUsage`, `refreshRepository`, `refreshCapabilities`, `refreshCatalog`.
@@ -94,6 +100,7 @@ pub fn parse(body: &str) -> Option<FromPage> {
         "title" => Some(FromPage::Title { text: text("text")? }),
         "focus" => Some(FromPage::Focus { id: text("id")?, scroll: message.get("scroll").and_then(Value::as_f64).unwrap_or_default() }),
         "focusPeer" => Some(FromPage::FocusPeer { pid: message.get("pid")?.as_i64().filter(|pid| *pid > 0)?, started_at: message.get("startedAt")?.as_f64()? }),
+        "chartOpen" => Some(FromPage::Reopen { session: text("session").filter(|session| is_session(session))?, cwd: text("cwd").unwrap_or_default() }),
         "quota" => Some(FromPage::Quota),
         "settings" => Some(FromPage::Settings),
         "refresh" => Some(FromPage::Refresh { action: REFRESHES.iter().find(|(what, _)| Some(*what) == message.get("what").and_then(Value::as_str))?.1 }),
@@ -176,6 +183,31 @@ pub fn peer_running(pid: i64, started_at: f64, sessions: &Path) -> bool {
     alive && entry.and_then(|entry| entry.get("startedAt").and_then(Value::as_f64)) == Some(started_at)
 }
 
+fn is_session(id: &str) -> bool {
+    !id.is_empty() && id.len() <= MAX_SESSION_CHARS && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':'))
+}
+
+/// The running terminal Claude process of session `id`, as `(pid, startedAt)`: VCX's own Claude processes are left
+/// out, their window is found by its thread instead.
+pub fn terminal_session(id: &str, sessions: &Path) -> Option<(i64, f64)> {
+    std::fs::read_dir(sessions).ok()?.flatten().find_map(|file| {
+        let entry: Value = serde_json::from_slice(&std::fs::read(file.path()).ok()?).ok()?;
+        if entry.get("sessionId")?.as_str()? != id || entry.get("entrypoint").and_then(Value::as_str) != Some(TERMINAL_ENTRYPOINT) {
+            return None;
+        }
+        let (pid, started_at) = (entry.get("pid")?.as_i64()?, entry.get("startedAt")?.as_f64()?);
+        peer_running(pid, started_at, sessions).then_some((pid, started_at))
+    })
+}
+
+/// Brings up the terminal running Claude session `id`; false when no terminal runs it.
+pub fn focus_terminal_session(id: &str) -> bool {
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let Some((pid, started_at)) = terminal_session(id, &home.join(CLAUDE_SESSIONS)) else { return false };
+    focus_peer(pid, started_at);
+    true
+}
+
 /// Asks Fleet to bring up the peer session's window, as the Swift `focusPeer` does; a peer that is gone is left alone.
 pub fn focus_peer(pid: i64, started_at: f64) {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
@@ -252,7 +284,7 @@ mod tests {
 
     #[test]
     fn ignores_what_is_not_a_known_message() {
-        let bodies = ["not json", r#"{"type":"eval","code":"1"}"#, r#"{"type":"send"}"#, r#"{"type":"rendered"}"#, r#"{"type":"answer","rpcID":7,"method":"m","result":"yes"}"#, r#"{"type":"answer","method":"m","result":{}}"#, r#"{"type":"send","text":"hi","images":[3]}"#, r#"{"type":"refresh","what":"everything"}"#];
+        let bodies = ["not json", r#"{"type":"eval","code":"1"}"#, r#"{"type":"send"}"#, r#"{"type":"rendered"}"#, r#"{"type":"answer","rpcID":7,"method":"m","result":"yes"}"#, r#"{"type":"answer","method":"m","result":{}}"#, r#"{"type":"send","text":"hi","images":[3]}"#, r#"{"type":"refresh","what":"everything"}"#, r#"{"type":"chartOpen","session":"--help"}"#, r#"{"type":"chartOpen","session":"a/../b"}"#];
 
         let parsed: Vec<FromPage> = bodies.iter().filter_map(|body| parse(body)).collect();
 
@@ -264,6 +296,7 @@ mod tests {
         let bodies = [
             r#"{"type":"send","text":"hi","images":["/tmp/a.png"],"draft":[],"generation":4}"#, r#"{"type":"sendNow"}"#, r#"{"type":"command","text":"/model claude opus high"}"#,
             r#"{"type":"title","text":"Fix the bar"}"#, r#"{"type":"focus","id":"A1","scroll":120}"#, r#"{"type":"focusPeer","pid":42,"startedAt":1700000000000}"#, r#"{"type":"quota"}"#, r#"{"type":"refresh","what":"usage"}"#, r#"{"type":"chooseDirectory"}"#, r#"{"type":"settings"}"#,
+            r#"{"type":"chartOpen","session":"native:R1","cwd":"/tmp"}"#,
         ];
 
         let parsed: Vec<FromPage> = bodies.iter().filter_map(|body| parse(body)).collect();
@@ -279,6 +312,7 @@ mod tests {
             FromPage::Refresh { action: "refreshUsage" },
             FromPage::ChooseDirectory,
             FromPage::Settings,
+            FromPage::Reopen { session: "native:R1".into(), cwd: "/tmp".into() },
         ];
         assert_eq!(parsed, expected);
     }
@@ -294,6 +328,18 @@ mod tests {
 
         assert_eq!(running, [true, false]);
         assert!(!unlisted);
+    }
+
+    #[test]
+    fn finds_only_a_terminal_claude_running_the_session() {
+        let folder = folder("terminal-sessions");
+        let pid = i64::from(std::process::id());
+        std::fs::write(folder.0.join(format!("{pid}.json")), format!(r#"{{"pid":{pid},"sessionId":"s1","entrypoint":"cli","startedAt":5}}"#)).unwrap();
+        std::fs::write(folder.0.join("1.json"), r#"{"pid":1,"sessionId":"s2","entrypoint":"sdk-cli","startedAt":5}"#).unwrap();
+
+        let found = ["s1", "s2", "s3"].map(|id| terminal_session(id, &folder.0));
+
+        assert_eq!(found, [Some((pid, 5.0)), None, None]);
     }
 
     #[test]

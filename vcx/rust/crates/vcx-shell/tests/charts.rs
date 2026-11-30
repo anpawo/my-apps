@@ -425,6 +425,24 @@ fn draws_cards(page: &Page) -> Result<(), String> {
     check(first[2] >= 96.0 && second[0] >= first[0] + first[2], format!("the cards sit side by side: {first:?} {second:?}"))
 }
 
+/// The sweep's recap: two lanes side by side, a click on a row asks the core for that session, and a page that calls
+/// vcx.open by itself, with no click, asks for nothing.
+fn opens_a_session_from_a_board_row(page: &Page) -> Result<(), String> {
+    page.answer("```chart\n<script>vcx.open({ session: 'unclicked', cwd: '/tmp' }); vcx.chart({ kind: 'board', title: 'Sessions', data: [{ title: 'Done', columns: ['Session', 'What'], data: [{ Session: 'Fix bar', What: 'moved the bar', open: { session: 'native:R1', cwd: '/tmp' } }] }, { title: 'Running', data: [{ Session: 'Recon', What: 'reads mails', open: { session: 'AB12', cwd: '/tmp' } }] }] })</script>\n```\n", 1)?;
+
+    let tabs = page.read_until(FRAME, ".vcx-board .tab", |read| items(read).len() == 2)?;
+    let rows = page.read(FRAME, ".vcx-board tbody tr")?;
+    let rows = items(&rows);
+    let (done, running) = (boxed(&rows[0]["box"]).ok_or("no row")?, boxed(&rows[1]["box"]).ok_or("no row")?);
+    input::click(&page.webview, done[0] + done[2] / 2.0, done[1] + done[3] / 2.0)?;
+    page.wait("the core to hear the click", |page| page.posts.lock().unwrap().iter().any(|(_, post)| post["type"] == "chartOpen"))?;
+    let opened: Vec<Value> = page.posts.lock().unwrap().iter().filter(|(_, post)| post["type"] == "chartOpen").map(|(_, post)| post.clone()).collect();
+
+    check(texts(&tabs) == ["Done1", "Running1"], format!("each lane's title and count: {tabs}"))?;
+    check(running[0] >= done[0] + done[2], format!("the lanes sit side by side: {done:?} {running:?}"))?;
+    check(opened == [json!({"type": "chartOpen", "session": "native:R1", "cwd": "/tmp"})], format!("only the clicked row reached the core: {opened:?}"))
+}
+
 /// A page that fits, with the body's bottom padding (16 px) below its table: the frame takes that padding too, or the
 /// page keeps room to scroll and takes the wheel from the chat (28/11).
 fn fits_a_padded_page_without_room_to_scroll(page: &Page) -> Result<(), String> {
@@ -600,11 +618,12 @@ type Test = fn(&Page) -> Result<(), String>;
 
 const LIVE_TESTS: [(&str, Test); 1] = [("draws a Nasdaq symbol from the live API", draws_a_nasdaq_symbol_from_the_live_api)];
 
-const TESTS: [(&str, Test); 11] = [
+const TESTS: [(&str, Test); 12] = [
     ("draws a time series", draws_a_time_series),
     ("draws a table", draws_a_table),
     ("fits a padded page without room to scroll", fits_a_padded_page_without_room_to_scroll),
     ("draws cards", draws_cards),
+    ("opens a session from a board row", opens_a_session_from_a_board_row),
     ("refuses a frame the network", refuses_a_frame_the_network),
     ("lets a frame without the policy reach the network", lets_a_frame_without_the_policy_reach_the_network),
     ("hears a frame that posts to its parent", hears_a_frame_that_posts_to_its_parent),

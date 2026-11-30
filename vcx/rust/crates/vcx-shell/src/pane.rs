@@ -57,6 +57,8 @@ pub enum Note {
     Title(String),
     /// A click on another session's task card: bring that window up, its task bar scrolled as far as the clicked one.
     Focus(String, f64),
+    /// A chart's `vcx.open`: bring that session's window up, or resume it in a new one in that folder.
+    Reopen { session: String, cwd: String },
     /// The folder chip: ask for the session's new folder.
     ChooseDirectory,
     /// The Settings sheet opened: it asks for his accounts and what the session runs on.
@@ -301,6 +303,8 @@ impl Pane {
                 }
                 Vec::new()
             }
+            FromPage::Reopen { .. } if self.quiet => Vec::new(),
+            FromPage::Reopen { session, cwd } => vec![Note::Reopen { session, cwd }],
             FromPage::ChooseDirectory => vec![Note::ChooseDirectory],
             FromPage::Quota => vec![Note::Quota],
             FromPage::Settings => vec![Note::Settings],

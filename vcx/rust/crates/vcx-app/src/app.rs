@@ -607,6 +607,7 @@ impl App {
                 for note in notes {
                     match note {
                         Note::Local(text) => exit = exit.or(local::run(self, target, key, &text)),
+                        Note::Reopen { session, cwd } => self.reopen(target, key, &session, &cwd),
                         note => self.noted(key, note),
                     }
                 }
@@ -807,7 +808,7 @@ impl App {
                     drop(proxy.send_event(AppEvent::Quota(quota::message(&quota::read(&settings, &home, &state, now)))));
                 });
             }
-            Note::Settled(_) | Note::Sent | Note::Edited | Note::Reloading | Note::Local(_) | Note::Ended(_) => {}
+            Note::Settled(_) | Note::Sent | Note::Edited | Note::Reloading | Note::Local(_) | Note::Reopen { .. } | Note::Ended(_) => {}
         }
     }
 
@@ -1045,6 +1046,28 @@ impl App {
         self.schedule_publish();
     }
 
+    /// A chart's `vcx.open`: the window already showing `session`, else the terminal running it, else a new window
+    /// resuming it in `cwd`, so a second click finds the window the first one opened.
+    fn reopen(&mut self, target: &EventLoopWindowTarget<AppEvent>, from: u64, session: &str, cwd: &str) {
+        let shown = self.windows.values().find(|win| {
+            let summary = win.summary.as_ref();
+            shows_session(session, &win.session_id, summary.and_then(|summary| summary.thread_id.as_deref()), [win.record_id.as_deref(), summary.and_then(|summary| summary.record_id.as_deref())])
+        });
+        if let Some(id) = shown.map(|win| win.session_id.clone()) {
+            return self.bring(&id, None);
+        }
+        if self.windowless || vcx_shell::bridge::focus_terminal_session(session) {
+            return;
+        }
+        if !Path::new(cwd).is_dir() {
+            if let Some(win) = self.windows.get_mut(&from) {
+                win.pane.note("Directory does not exist.".into());
+            }
+            return;
+        }
+        drop(self.new_session(target, Open { cwd: cwd.to_owned(), resume: Some(session.to_owned()), focus: true, ..Open::default() }));
+    }
+
     /// Takes a window away, its session left to the frontend that took it.
     pub(crate) fn drop_window(&mut self, key: u64) {
         let Some(mut win) = self.windows.remove(&key) else { return };
@@ -1231,9 +1254,25 @@ fn title(cwd: &str) -> String {
     folder + TITLE_SUFFIX
 }
 
+/// Whether a window shows `session`: its own window id, its thread (`claude:<id>` or the bare id) or its saved record
+/// (`native:<record>`).
+fn shows_session(session: &str, window: &str, thread: Option<&str>, records: [Option<&str>; 2]) -> bool {
+    let record = session.strip_prefix("native:");
+    window.eq_ignore_ascii_case(session) || thread.is_some_and(|thread| thread == session || thread.split_once(':').is_some_and(|(_, id)| id == session)) || (record.is_some() && records.contains(&record))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_window_of_a_session_by_window_thread_or_record() {
+        let window = |session| shows_session(session, "AB12", Some("claude:c-1"), [None, Some("R9")]);
+
+        let found = ["ab12", "c-1", "claude:c-1", "native:R9", "R9", "c-2", "native:R8"].map(window);
+
+        assert_eq!(found, [true, true, true, true, false, false, false]);
+    }
     use worker::Running;
 
     fn saved(id: &str, record: Option<&str>) -> Saved {

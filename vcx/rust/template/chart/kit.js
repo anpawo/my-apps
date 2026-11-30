@@ -36,6 +36,8 @@ window.vcx = (() => {
     measure,
     isInteractive(px, py) { return interactive(document.elementFromPoint(px, py)) },
     live(url, seconds, callback) { const id = ++n; subs[id] = callback; tell({ type: 'live', id, url: String(url), seconds: Number(seconds) || DEFAULT_LIVE_SECONDS }) },
+    // Brings up a session's window, or resumes it in `cwd`: only from a click, so a page cannot open windows by itself.
+    open({ session, cwd } = {}) { if (navigator.userActivation?.isActive === false || !session) return false; tell({ type: 'open', session: String(session), cwd: String(cwd || '') }); return true },
     // A page that draws with vcx.chart zooms its time axis instead (onzoom/onpan/onreset), so the price scale stays in view.
     zoom(factor, px, py) { if (vcx.onzoom?.(factor, px, py)) return; const k = Math.min(MAX_ZOOM, Math.max(1, s * factor)); x = px - (px - x) * k / s; y = py + scrollY - (py + scrollY - y) * k / s; s = k; apply() },
     pan(dx, dy) { if (vcx.onpan?.(dx, dy)) return; x += dx; y += dy; apply() },
@@ -143,7 +145,7 @@ window.vcx = (() => {
     return rows => {
       data = rows;
       const keyed = rows.find(r => r && !Array.isArray(r));
-      cols = o.columns || (keyed ? Object.keys(keyed).filter(k => k !== 'tone' && k !== 'pin') : []);
+      cols = o.columns || (keyed ? Object.keys(keyed).filter(k => k !== 'tone' && k !== 'pin' && k !== 'open') : []);
       const width = cols.length || Math.max(0, ...rows.map(r => r.length));
       const num = Array.from({ length: width }, (_, i) => rows.some(r => typeof value(r, i) === 'number') && rows.every(r => value(r, i) == null || value(r, i) === '' || typeof value(r, i) === 'number'));
       // A number column shows every figure with as many decimals as its most precise one, two at most.
@@ -161,6 +163,8 @@ window.vcx = (() => {
       body.replaceChildren(...order().map(r => {
         const tr = make('tr', { className: [r.tone && 't-' + r.tone, r.pin && 'pin'].filter(Boolean).join(' ') });
         tr.row = r;
+        // A row with open: {session, cwd} brings that session's window up, or resumes it (vcx.open).
+        if (r.open) Object.assign(tr, { tabIndex: 0, onclick: () => vcx.open(r.open), onkeydown: e => e.key === 'Enter' && vcx.open(r.open) }).setAttribute('role', 'button');
         tr.append(...Array.from({ length: width }, (_, i) => make('td', { className: num[i] ? 'num' : '', textContent: text(value(r, i), fmt(i)) })));
         return tr;
       }));
@@ -193,9 +197,15 @@ window.vcx = (() => {
       while (box.children.length > items.length) box.lastChild.remove();
     };
   };
+  // Tables side by side, each a lane {title, columns, data} of o.data: the sweep's Done and Running.
+  const board = (o, card) => {
+    const box = make('div', { className: 'vcx-board' });
+    card.append(box);
+    return lanes => box.replaceChildren(...lanes.map(lane => { const cell = make('div'); table(lane, cell)(lane.data || []); return cell }));
+  };
   const plain = (o, card) => {
     if (o.title && o.kind !== 'table') card.append(make('div', { className: 'vcx-title', textContent: o.title }));
-    const draw = o.kind === 'table' ? table(o, card) : cards(o, card);
+    const draw = o.kind === 'table' ? table(o, card) : o.kind === 'board' ? board(o, card) : cards(o, card);
     const set = rows => { draw(rows); vcx.measure() };
     set(o.data || []);
     return { el: card, set };
@@ -225,7 +235,7 @@ window.vcx = (() => {
     if (!document.body) await new Promise(ready => addEventListener('DOMContentLoaded', ready, { once: true }));
     const card = make('div', { className: 'vcx-card' });
     ((typeof o.el === 'string' ? document.querySelector(o.el) : o.el) || document.body).appendChild(card);
-    if (o.kind === 'table' || o.kind === 'cards') return plain(o, card);
+    if (o.kind === 'table' || o.kind === 'cards' || o.kind === 'board') return plain(o, card);
     card.innerHTML = '<div class="vcx-head"><span class="vcx-title"></span><span class="vcx-value"></span><span class="vcx-change"></span><span class="vcx-note"></span></div><div class="vcx-plot"><div class="legend"></div></div><div class="vcx-days"></div>';
     const $ = q => card.querySelector(q), plot = $('.vcx-plot'), legend = $('.legend');
     plot.style.height = (o.height || DEFAULT_HEIGHT) + 'px';
