@@ -1,0 +1,165 @@
+// What the PC's reading means: who holds memory, whether two of them fit together, and the Mac's side. No DOM here.
+const GiB = 1073741824;
+// Memory the OS, the desktop-less NixOS services and the page cache's floor keep for themselves.
+const SYSTEM_RESERVE = 2 * GiB;
+// A llama-server with --sleep-idle-seconds drops its weights when idle: below this it is asleep, not loaded.
+const LOADED_FLOOR = 2 * GiB;
+// aria2 writes its progress file about once a minute: a speed is read over at least this long.
+const RATE_WINDOW_S = 90;
+// An ssh to the PC younger than this is an agent's one-off command, not something running on the PC's behalf.
+const SSH_MIN_S = 60;
+const PC_HOSTS = ['mr-pc', 'marius-pc', 'jarvis-pc'];
+const MAC_JOBS = ['forever.py'];
+
+const sum = xs => xs.reduce((a, b) => a + b, 0);
+const max0 = xs => xs.length ? Math.max(...xs) : 0;
+const base = p => p.split('/').pop();
+
+const isDrafter = name => /assistant|draft/i.test(name);
+
+// A job's scripts run their models one after another: its peak is the largest model, plus a drafter if it uses one.
+function peakModelBytes(models) {
+  const main = max0(models.filter(m => !isDrafter(m.name) && m.size != null).map(m => m.size));
+  const drafter = max0(models.filter(m => isDrafter(m.name) && m.size != null).map(m => m.size));
+  return main === 0 ? 0 : main + drafter;
+}
+
+// "…/venv/bin/python3 …/venv/bin/atsa run --symbols …" -> "atsa run"
+function commandName(args) {
+  const words = args.split(' ').filter(Boolean);
+  const interpreters = new Set(['python', 'python3', 'node', 'bash', 'sh', 'uv', 'env']);
+  while (words.length && (interpreters.has(base(words[0])) || words[0].startsWith('-'))) words.shift();
+  if (!words.length) return args;
+  const name = base(words[0]), verb = words[1];
+  return verb && !verb.startsWith('-') && !verb.includes('/') ? `${name} ${verb}` : name;
+}
+
+function looseName(l) {
+  if (l.phase.kind === 'download') return 'download ' + l.phase.what.replace('.part', '');
+  if (l.phase.kind === 'model') return 'llama-server ' + l.phase.what;
+  return commandName(l.phase.what);
+}
+
+// Something on the PC that holds or will hold memory: a model server, a queued or running job, a loose process.
+// now: RAM + VRAM measured on its processes; need: what it takes at its peak.
+function consumers(s) {
+  const out = [];
+  // A server still starting will hold its model in a moment: it counts like a running one.
+  for (const svc of s.services) {
+    if (!['active', 'activating', 'reloading'].includes(svc.active) || !svc.models.length) continue;
+    const now = svc.rss + svc.gpu;
+    out.push({ id: svc.unit, kind: 'server', state: now >= LOADED_FLOOR ? 'loaded' : 'sleeping', now,
+      need: Math.max(now, sum(svc.models.map(m => m.size ?? 0))), models: svc.models.map(m => m.name), ports: svc.ports,
+      waits: [], stops: [], usesModel: true });
+  }
+  const active = new Set([...s.services.filter(x => x.active === 'active').map(x => x.unit), ...s.jobs.map(j => j.unit)]);
+  for (const job of s.jobs) {
+    const queued = job.phase == null && job.waits.some(w => active.has(w));
+    const now = job.rss + job.gpu;
+    out.push({ id: job.unit, kind: 'job', state: queued ? 'queued' : 'working', now, need: Math.max(now, peakModelBytes(job.models)),
+      models: job.models.map(m => m.name), ports: job.ports, waits: job.waits, stops: job.stops, usesModel: job.models.length > 0 });
+  }
+  for (const l of s.loose) {
+    // A loose download writes its model to disk; only a loose llama-server holds one in memory.
+    const serving = l.phase.kind === 'model', now = l.rss + l.gpu;
+    out.push({ id: looseName(l), kind: 'loose', state: 'working', now, need: serving ? Math.max(now, peakModelBytes(l.models)) : now,
+      models: serving ? l.models.map(m => m.name) : [], ports: l.ports, waits: [], stops: [], usesModel: serving });
+  }
+  return out;
+}
+
+// Can a and b hold their peaks at the same time? Queue order and stopped units come first: those never overlap.
+// Capacity is RAM plus VRAM: llama.cpp splits a model between the two.
+function verdict(a, b, capacity) {
+  const together = a.need + b.need;
+  const v = (kind, reason) => ({ kind, a: a.id, b: b.id, together, reason });
+  if (a.waits.includes(b.id)) return v('sequential', `${a.id} waits for ${b.id} to end`);
+  if (b.waits.includes(a.id)) return v('sequential', `${b.id} waits for ${a.id} to end`);
+  if (b.kind === 'server' && a.stops.includes(b.id)) return v('exclusive', `${a.id} stops ${b.id} while it runs`);
+  if (a.kind === 'server' && b.stops.includes(a.id)) return v('exclusive', `${b.id} stops ${a.id} while it runs`);
+  const shared = a.ports.filter(p => b.ports.includes(p));
+  if (shared.length) return v('portClash', `both listen on :${Math.min(...shared)}`);
+  const room = capacity - SYSTEM_RESERVE;
+  if (together <= room) return v('fits', `${gb(together)} of ${gb(room)} at their peaks`);
+  return v('tooBig', `${gb(together)} at their peaks, ${gb(room)} available: the PC would swap`);
+}
+
+// Every pair worth judging: two consumers that hold a model, or anything beside a model holder.
+function pairs(list, capacity) {
+  const out = [];
+  list.forEach((a, i) => list.slice(i + 1).forEach(b => { if (a.usesModel || b.usesModel) out.push(verdict(a, b, capacity)); }));
+  return out;
+}
+
+const capacity = s => s.memory.total + (s.gpu?.total ?? 0);
+
+// Memory left for one more model if everything running or awake now reached its peak. Servers a working job stops
+// are left out: they are down while it holds its model.
+function room(s, list) {
+  const stopped = new Set(list.filter(c => c.state === 'working').flatMap(c => c.stops));
+  const held = sum(list.filter(c => c.state !== 'queued' && !(c.kind === 'server' && stopped.has(c.id))).map(c => c.need));
+  return capacity(s) - SYSTEM_RESERVE - held;
+}
+
+// Jobs doing work at the same moment (queued ones aside): his rule is one at a time.
+const working = list => list.filter(c => c.kind !== 'server' && c.state === 'working');
+
+function gb(bytes) {
+  const g = bytes / GiB;
+  if (g < 1) return `${Math.round(bytes / 1048576)} MB`;
+  return g >= 10 ? `${Math.round(g)} GB` : `${g.toFixed(1)} GB`;
+}
+
+function duration(seconds) {
+  const s = Math.floor(Math.max(0, seconds)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  if (d > 0) return `${d} d ${h} h`;
+  if (h > 0) return `${h} h ${String(m).padStart(2, '0')} min`;
+  if (m > 0) return `${m} min`;
+  return `${s} s`;
+}
+
+function clock(epoch, now) {
+  if (epoch == null) return '?';
+  const d = new Date(epoch * 1000), n = new Date(now * 1000), two = x => String(x).padStart(2, '0');
+  const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return d.toDateString() === n.toDateString() ? time : `${two(d.getDate())}/${two(d.getMonth() + 1)} ${time}`;
+}
+
+const since = (epoch, now) => epoch == null ? '' : `since ${clock(epoch, now)} (${duration(now - epoch)})`;
+
+// Download speed and time left from an older reading of the same file and the current one.
+function rate(previous, previousAt, current, at) {
+  if (!previous || previousAt == null || at <= previousAt || current.done < previous.done) return null;
+  const r = (current.done - previous.done) / (at - previousAt);
+  if (r <= 0) return { perSecond: 0, left: null };
+  return { perSecond: r, left: current.total != null ? (current.total - current.done) / r : null };
+}
+
+// ps's etime, [[dd-]hh:]mm:ss, in seconds.
+function elapsedSeconds(etime) {
+  const [days, clockPart] = etime.includes('-') ? etime.split('-') : ['0', etime];
+  return Number(days) * 86400 + clockPart.split(':').map(Number).reduce((a, b) => a * 60 + b, 0);
+}
+
+// The Mac's processes that work with the PC, from `ps -axo pid=,etime=,comm=,args=`: ssh tunnels to it, ssh
+// sessions older than a one-off command, and forever.py. `own` marks this app's own ssh, left out.
+function macProcesses(ps, own) {
+  const out = [];
+  for (const line of ps.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/);
+    if (!m) continue;
+    const [, pid, etime, path, args] = m, comm = base(path);
+    if (args.includes(own)) continue;
+    const words = args.split(' ').filter(Boolean);
+    const host = words.find(w => PC_HOSTS.includes(w));
+    if (comm === 'ssh' && host) {
+      const forwards = words.slice(0, -1).flatMap((w, i) => ['-L', '-R'].includes(w) ? [`${w} ${words[i + 1]}`] : []);
+      if (!forwards.length && elapsedSeconds(etime) < SSH_MIN_S) continue;
+      out.push({ pid: Number(pid), elapsed: etime, what: forwards.length ? `ssh tunnel ${forwards.join(', ')}` : `ssh ${host}` });
+    } else if (/^python/i.test(comm)) {
+      const script = words.find(w => MAC_JOBS.some(j => w.endsWith(j)));
+      if (script) out.push({ pid: Number(pid), elapsed: etime, what: base(script) });
+    }
+  }
+  return out;
+}
