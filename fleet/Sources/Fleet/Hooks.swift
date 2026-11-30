@@ -155,7 +155,8 @@ enum Hooks {
     }
 
     private static func write(_ json: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject: json, options: .withoutEscapingSlashes)
+        else { return }
         try? FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
         try? data.write(to: URL(fileURLWithPath: machinePath), options: .atomic)
     }
@@ -194,6 +195,9 @@ enum Hooks {
             "struggling": struggling,
             "reason": reason,
             "hogs": names,
+            // Where each hog works, in full, so the hook nudges only the session standing there.
+            "dirs": hogs.prefix(4).compactMap(\.cwd)
+                .filter { $0 != "/" && $0 != NSHomeDirectory() }.joined(separator: ":"),
             "pause": pause.joined(separator: ","),
             "at": Int(Date().timeIntervalSince1970),
         ]
@@ -854,6 +858,10 @@ enum Hooks {
         case "$event" in PostToolUse | UserPromptSubmit ) ;; * ) return 0 ;; esac
         num at "$payload"; at=$v
         [ -n "${at:-}" ] && [ $((now - at)) -lt 300 ] || return 0
+        # Only the session a heavy process works under can free it; the others are told nothing.
+        str dirs "$payload"; dirs=$v; here=$(printf '%s' "$input" | cwd)
+        [ -n "$here" ] && [ "$here" != "$HOME" ] || return 0
+        case ":${dirs:-}:" in *":$here:"* | *":$here/"*) ;; *) return 0 ;; esac
 
         stamp="$dir/$sid.nudge"
         if [ -f "$stamp" ]; then
