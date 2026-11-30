@@ -170,22 +170,20 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .nav .name:has(.dot) { padding-left: 4px; margin-left: -4px; }
 .nav-empty { padding: 6px 10px 8px; color: var(--muted); font-size: 12px; }
 /* ---- Effect: priority list reordered by dragging (templates/web rank-drag), in this panel's rows ---- */
-/* The jobs waiting their turn: each place's number in a block of its own, then the job in a block with a grip at
-   both ends. A drag lifts the job in an opaque slate with a shadow, the others sliding out of its way; the numbers
+/* The jobs waiting their turn: each place's number in a block of its own, then the job in a block with a grip on
+   its left. A drag lifts the job in an opaque slate with a shadow, the others sliding out of its way; the numbers
    stay: they are the places. */
 .rank { display: flex; flex-direction: column; gap: 6px; }
 .rank .place { display: flex; gap: 6px; }
 .rank .num { display: grid; place-items: center; flex: none; width: 36px; border: 1px solid rgb(255 255 255 / .08); border-radius: var(--radius);
   background: rgb(255 255 255 / .03); color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.rank .item { flex: 1; min-width: 0; grid-template-columns: 14px minmax(0, 1fr) auto var(--theme-w) 14px; cursor: grab; touch-action: none;
+.rank .item { flex: 1; min-width: 0; grid-template-columns: 14px minmax(0, 1fr) auto var(--theme-w); cursor: grab; touch-action: none;
   transition: background-color 150ms cubic-bezier(.4, 0, .2, 1), box-shadow 150ms cubic-bezier(.4, 0, .2, 1); }
 .rank .item :is(.name, .sub) { grid-column: 2; }
 .rank .item .fig { grid-column: 3; }
 .rank .item .theme { grid-column: 4; }
 .rank .place > .row:not(.item) { flex: 1; min-width: 0; }
-.rank .item .grip { grid-row: 1 / span 2; align-self: center; width: 14px; height: 14px; fill: rgb(246 247 249 / .3); }
-.rank .item .grip:last-child { grid-column: 5; }
-.rank .item.held { z-index: 10; cursor: grabbing; background: #1e2433; box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1); }
+.rank .item .grip { grid-row: 1 / span 2; align-self: center; width: 14px; height: 14px; fill: rgb(246 247 249 / .3); }.rank .item.held { z-index: 10; cursor: grabbing; background: #1e2433; box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1); }
 /* ---- End of effect ---- */
 
 /* The tab bar under the gauges. */
