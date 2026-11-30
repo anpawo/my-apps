@@ -239,6 +239,8 @@ fn saves_qwen_settings_and_imports_a_profile() {
 
     let menu = command(&mut held, "/qwen")["commandQuery"].clone();
     command(&mut held, "/qwen host mac");
+    command(&mut held, "/qwen url http://localhost:11434/api/chat");
+    command(&mut held, "/qwen proxy none");
     command(&mut held, "/qwen url ftp://pc.fixture");
     command(&mut held, "/qwen model none");
     command(&mut held, "/profile gemini ~/x");
@@ -246,7 +248,7 @@ fn saves_qwen_settings_and_imports_a_profile() {
     held.follow(noticed("Profile added. Select it with /account."));
 
     let shown = notices(held.replica.state().unwrap());
-    for expected in ["Qwen setting saved.", "Enter an HTTP or HTTPS Ollama URL without credentials.", "Model names cannot be empty.", "Use /profile claude|codex <profile directory>."] {
+    for expected in ["Qwen setting saved.", "Use /qwen host pc.", "Enter an HTTP or HTTPS Ollama URL without credentials.", "Model names cannot be empty.", "Use /profile claude|codex <profile directory>."] {
         assert!(shown.contains(&expected.to_owned()), "{expected} not in {shown:?}");
     }
     let settings: Value = serde_json::from_str(&std::fs::read_to_string(worker.directory.join("config/settings.json")).unwrap()).unwrap();

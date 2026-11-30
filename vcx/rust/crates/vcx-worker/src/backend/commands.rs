@@ -574,7 +574,7 @@ impl SessionBackend {
         let value = if given == "none" { "" } else { given };
         let refusal = match key {
             "model" if value.is_empty() => Some("Model names cannot be empty."),
-            "host" if !QWEN_HOSTS.iter().any(|(host, _, _)| *host == value) => Some("Use /qwen host mac or /qwen host pc."),
+            "host" if !QWEN_HOSTS.iter().any(|(host, _, _)| *host == value) => Some("Use /qwen host pc."),
             "url" if !valid_ollama_url(value) => Some("Enter an HTTP or HTTPS Ollama URL without credentials."),
             "proxy" if !value.is_empty() && !matches!(vcx_agents::http::proxy(value), Ok(Some(_))) => Some("Use socks5://host:port without credentials, or none."),
             _ => None,
