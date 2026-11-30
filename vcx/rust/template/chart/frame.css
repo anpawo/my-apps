@@ -55,6 +55,13 @@ body { font: 13px/1.4 -apple-system, system-ui, Inter, sans-serif; color: #09090
 .vcx-table tbody tr:hover > td { background-image: linear-gradient(rgb(var(--over) / .06), rgb(var(--over) / .06)); }
 .vcx-table tbody tr.pin > td { font-weight: 600; background-color: var(--head); }
 .vcx-table tbody tr.t-red > td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+.vcx-table tbody tr[role="button"] { cursor: pointer; outline: none; }
+.vcx-table tbody tr[role="button"]:focus-visible > td { background-image: linear-gradient(rgb(var(--over) / .1), rgb(var(--over) / .1)); }
+/* A board's lanes share the width and their text wraps, so two lanes of long lines stay side by side. */
+.vcx-board { display: flex; gap: 12px; align-items: flex-start; }
+.vcx-board > div { flex: 1 1 0; min-width: 0; }
+.vcx-board .grid-frame { width: 100%; }
+.vcx-board .vcx-table td { white-space: normal; }
 /* A column name is a button; its mark (an arrow, or both chevrons while the column is not sorted) sits in the padding
    after it, out of the flow, so it widens no column. Faint under the pointer, full on the sorted column. */
 .vcx-table .sort { display: block; width: 100%; padding: 4px 10px; border: 0; background: none; text-align: inherit; font: inherit; color: inherit; outline: none; cursor: pointer; }

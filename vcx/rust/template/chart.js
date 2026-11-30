@@ -209,6 +209,7 @@
       case 'hello': post({ type: 'chartStop', frame: key(element) }); element.dataset.heard = 'yes'; break;
       case 'size': if (Number.isFinite(message.height)) size(element, message.height); break;
       case 'live': post({ type: 'chartLive', frame: key(element), id: Number(message.id), url: String(message.url), seconds: Number(message.seconds) }); break;
+      case 'open': post({ type: 'chartOpen', session: String(message.session), cwd: String(message.cwd) }); break;
       case 'pin': if (id) toggle(id); break;
       case 'enlarge': if (id) enlarge(id, blockOf(element)); break;
       case 'escape': close(); break;
