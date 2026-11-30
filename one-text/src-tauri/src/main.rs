@@ -451,6 +451,37 @@ fn open_at_login() -> bool {
     }
 }
 
+/// The page's WebKit process grew to 1.5 GB in a day (30/11/2026): every hour it is replaced by a fresh one.
+const PAGE_RESET: Duration = Duration::from_secs(3600);
+/// A reset waits while the window has the focus, so nothing he is typing or watching is dropped.
+const PAGE_RESET_RETRY: Duration = Duration::from_secs(300);
+
+fn reset_page_hourly(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut wait = PAGE_RESET;
+        loop {
+            std::thread::sleep(wait);
+            let Some(w) = app.get_webview_window("main") else { continue };
+            if w.is_focused().unwrap_or(true) {
+                wait = PAGE_RESET_RETRY;
+                continue;
+            }
+            wait = PAGE_RESET;
+            // Unsent text and the open conversation are saved by the page, so a reload keeps them.
+            let _ = w.with_webview(|wv| unsafe {
+                use objc2::{msg_send, runtime::AnyObject, sel};
+                let view = wv.inner() as *mut AnyObject;
+                // WebKit's private call ends the page's process; the reload starts a new, empty one.
+                let can_kill: bool = msg_send![view, respondsToSelector: sel!(_killWebContentProcess)];
+                if can_kill {
+                    let _: () = msg_send![view, _killWebContentProcess];
+                }
+                let _: *mut AnyObject = msg_send![view, reload];
+            });
+        }
+    });
+}
+
 fn main() {
     let lock = home().join("Library/Application Support/com.mr.one-text/instance.lock");
     let Some(_instance) = single_instance::claim(&lock).expect("cannot lock One Text instance") else { return };
@@ -523,6 +554,7 @@ fn main() {
                     let _: *mut AnyObject = msg_send![view, reload];
                 })?;
             }
+            reset_page_hourly(app.handle().clone());
             Ok(())
         })
         .on_window_event(|w, e| {
