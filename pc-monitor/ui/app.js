@@ -2,8 +2,10 @@
 // tab or queue item from it.
 const REFRESH_MS = 10000;
 const TICK_MS = 1000;
-// How long a failed reorder stays as an alert over the queue.
+// How long a failed reorder, move or delete stays as an alert over the queue.
 const REORDER_ALERT_MS = 8000;
+// A row's delete button deletes on a second click within this time.
+const DELETE_ARM_MS = 3000;
 // Share of a gauge above which it turns orange, then red.
 const GAUGE_WARN = .75, GAUGE_FULL = .9;
 // A holder of memory or a folder under this is folded into "Everything else".
@@ -275,17 +277,18 @@ function sidePanel(s, list) {
   if (s && working(list).length > 1) alerts.push(['orange', 'Jobs run outside the one queue']);
   const ssd = s?.disks.find(d => d.mount === '/');
   if (ssd && 1 - ssd.free / Math.max(1, ssd.total) >= GAUGE_FULL) alerts.push(['red', `System SSD almost full: ${gb(ssd.free)} free`]);
-  if (state.reorderError && Date.now() - state.reorderError.at < REORDER_ALERT_MS) alerts.push(['red', `Not reordered: ${state.reorderError.why}`]);
+  if (state.reorderError && Date.now() - state.reorderError.at < REORDER_ALERT_MS) alerts.push(['red', `${state.reorderError.what}: ${state.reorderError.why}`]);
   patch($('#alerts'), alerts.map(([tone, text]) => [text, `<div class="alert ${tone}" role="alert">${esc(text)}</div>`]), true);
   const on = state.view.item, blocks = {
     queue: [s ? queueItems(s, list) : [], s ? 'Empty: the PC is free for the passive tasks' : 'Not read'],
     passive: [s ? passiveItems(s) : [], s ? 'No idle rotation on the PC' : 'Not read'],
     ideas: [ideaItems(state.ideas), 'No idea waiting'],
   };
-  for (const [id, [items, empty]] of Object.entries(blocks)) {
+  for (const [id, [shown, empty]] of Object.entries(blocks)) {
+    const items = withPending(id, shown);
     $('#n-' + id).textContent = items.length || '';
     // a row held by a drag stays as it is until it is let go
-    if (state.holding === id) continue;
+    if (state.holding?.includes(id)) continue;
     const rows = [], waiting = items.filter(x => x.drag), lead = id === 'passive' && waiting.length ? items.find(x => !x.drag) : null;
     for (const x of items) {
       if (x === lead) continue;
@@ -294,6 +297,21 @@ function sidePanel(s, list) {
     }
     patch($('#' + id), rows.length ? rows : [['none', `<p class="nav-empty">${esc(empty)}</p>`]], true);
   }
+}
+
+// A row just moved or deleted, while the PC has not been read since: gone from its list, in its new place in the
+// other one, the order there the one sent.
+function withPending(id, items) {
+  const p = state.pending;
+  if (!p || (id !== p.from && id !== p.to)) return items;
+  let out = id === p.from ? items.filter(x => !(x.drag && x.unit === p.unit)) : items;
+  if (id === p.to && !out.some(x => x.unit === p.item.unit)) {
+    const drag = [...out.filter(x => x.drag), p.item], at = out.findIndex(x => x.drag);
+    drag.sort((a, b) => (p.names.indexOf(a.unit) + 1 || Infinity) - (p.names.indexOf(b.unit) + 1 || Infinity));
+    const rest = out.filter(x => !x.drag);
+    out = at < 0 ? [...rest, ...drag] : [...rest.slice(0, at), ...drag, ...rest.slice(at)];
+  }
+  return out;
 }
 
 // With nothing chosen by hand, the page shows what runs: the queue's first job, else the passive task at work.
@@ -382,7 +400,7 @@ async function refresh() {
     state.host = r.host ?? state.host;
     if (r.pc) { state.snap = r.pc; state.unreachable = null; measureDownloads(r.pc); }
     else state.unreachable = r.unreachable ?? { reason: 'no answer', pc: [] };
-    if (r.pc && state.reorderedAt && asked >= state.reorderedAt) state.dragged = state.draggedTasks = state.reorderedAt = null;
+    if (r.pc && state.reorderedAt && asked >= state.reorderedAt) state.dragged = state.draggedTasks = state.pending = state.reorderedAt = null;
     state.mac = macProcesses(r.ps ?? '', r.marker ?? 'pcmonitor');
     state.ideas = parseIdeas(r.ideas);
   } catch (e) {
@@ -396,31 +414,71 @@ async function refresh() {
 
 $('#refresh').addEventListener('click', refresh);
 for (const box of ['#queue', '#passive', '#ideas']) $(box).addEventListener('click', e => { const row = e.target.closest('.row'); if (row) show({ item: row.dataset.key }); });
-// A row dragged to another place: drawn there at once, then sent to the PC; a reading taken after the PC answered
-// replaces the order drawn. `key` holds the order drawn meanwhile, `shown()` the one read.
-function dragTo(box, key, shown, command) {
-  rankDrag($(box), async (names, name, off) => {
-    const moved = names.join() !== (state[key] ?? shown()).join();
-    if (moved) state[key] = names;
+// A row dragged to another place, moved to the other list or deleted: drawn so at once, then sent to the PC; a
+// reading taken after the PC answered replaces what was drawn. `undo()` puts the drawing back if the PC refuses.
+async function sendToPc(command, args, what, undo) {
+  try {
+    const r = await invoke(command, args);
+    if (!r.ok) throw new Error(r.error || 'the PC did not answer');
+    state.reorderedAt = Date.now();
+    state.reorderError = null;
+  } catch (e) {
+    undo();
+    state.reorderError = { at: Date.now(), what, why: String(e?.message ?? e) };
     draw();
-    settle($(box), name, off);
-    if (!moved) return;
-    try {
-      const r = await invoke(command, { names });
-      if (!r.ok) throw new Error(r.error || 'the PC did not answer');
-      state.reorderedAt = Date.now();
-      state.reorderError = null;
-    } catch (e) {
-      state[key] = null;
-      state.reorderError = { at: Date.now(), why: String(e?.message ?? e) };
-      draw();
-      return;
-    }
-    refresh();
-  });
+    return;
+  }
+  refresh();
 }
-dragTo('#queue', 'dragged', () => (state.snap?.jobs ?? []).filter(j => j.place).sort((a, b) => a.place - b.place).map(j => j.unit), 'reorder_queue');
-dragTo('#passive', 'draggedTasks', () => passiveOrder(state.snap?.rotation).slice(1).map(t => t.name), 'reorder_passive');
+
+// Each list's drag order drawn meanwhile (`key`), the order read (`shown()`) and the PC command that sets it. The PC
+// names a row of Priority by its unit, one of Passive by its task, or job:<unit> for a job moved there.
+const LISTS = {
+  queue: { key: 'dragged', shown: () => (state.snap?.jobs ?? []).filter(j => j.place).sort((a, b) => a.place - b.place).map(j => j.unit), command: 'reorder_queue' },
+  passive: { key: 'draggedTasks', shown: () => passiveOrder(state.snap?.rotation).slice(1).map(t => t.name), command: 'reorder_passive' },
+};
+const TASK_JOB = 'idle-task-';
+const rowsOf = id => !state.snap ? [] : id === 'queue' ? queueItems(state.snap, consumers(state.snap)) : passiveItems(state.snap);
+
+rankDrag([$('#queue'), $('#passive')], {
+  reorder(root, names, name, off) {
+    const l = LISTS[root.id], moved = names.join() !== (state[l.key] ?? l.shown()).join();
+    if (moved) state[l.key] = names;
+    draw();
+    settle(root, name, off);
+    if (moved) sendToPc(l.command, { names }, 'Not reordered', () => { state[l.key] = null; });
+  },
+  // into Priority, a task runs as job idle-task-<task> and a job moved to Passive comes back; into Passive, a job
+  // waits for the rotation as job:<unit>, and a task's job not yet started gives the task its place back
+  move(from, to, name, at) {
+    const item = rowsOf(from.id).find(x => x.drag && x.unit === name);
+    if (!item) return;
+    const toQueue = to.id === 'queue', task = state.snap?.jobs.find(j => j.unit === name)?.task;
+    const unit = toQueue ? (name.startsWith('job:') ? name.slice(4) : TASK_JOB + name) : task ?? 'job:' + name;
+    const l = LISTS[to.id], names = (state[l.key] ?? l.shown()).filter(n => n !== unit);
+    names.splice(at, 0, unit);
+    state.pending = { from: from.id, unit: name, to: to.id, names, item: { ...item, unit, remove: toQueue ? 'job:' + unit : unit, ord: !toQueue && !unit.startsWith('job:') ? unit.slice(0, 2) : '' } };
+    draw();
+    const undo = () => { state.pending = null; };
+    if (toQueue) sendToPc('move_to_priority', { name, names }, 'Not moved', undo);
+    else sendToPc('move_to_passive', { unit: name, names }, 'Not moved', undo);
+  },
+});
+for (const box of ['#queue', '#passive']) $(box).addEventListener('click', e => {
+  const del = e.target.closest('.del');
+  if (!del) return;
+  const name = del.dataset.remove;
+  if (state.armed?.name !== name || Date.now() - state.armed.at >= DELETE_ARM_MS) {
+    state.armed = { name, at: Date.now() };
+    draw();
+    setTimeout(draw, DELETE_ARM_MS);
+    return;
+  }
+  state.armed = null;
+  state.pending = { from: box.slice(1), unit: del.dataset.unit };
+  draw();
+  sendToPc('remove_row', { name }, 'Not deleted', () => { state.pending = null; });
+});
 const settings = open => { $('#settings').hidden = !open; $('#gear').setAttribute('aria-expanded', open); };
 $('#gear').addEventListener('click', () => settings($('#settings').hidden));
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#settings, #gear')) settings(false); });
