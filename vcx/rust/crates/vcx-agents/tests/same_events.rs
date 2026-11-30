@@ -139,3 +139,32 @@ fn shows_a_hook_system_message_as_a_warning() {
     }).collect();
     assert_eq!(shown, ["ERRORS.md outgrew its room"]);
 }
+
+#[test]
+fn keeps_claude_awake_until_its_scheduled_wakeup_has_fired() {
+    let mut stream = ClaudeStream::new(PROJECT, "ask", claude_paths());
+    let line = |value: serde_json::Value| value.as_object().unwrap().clone();
+    let wakeup = json!({"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": "ScheduleWakeup", "input": {"delaySeconds": 1200}}]}});
+    let scheduled = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "scheduled"}]}});
+    let now = std::time::Instant::now();
+
+    stream.receive(&line(wakeup));
+    stream.receive(&line(scheduled));
+
+    assert!(!stream.may_sleep(now));
+    assert!(stream.may_sleep(now + std::time::Duration::from_secs(1200 + 120)));
+}
+
+#[test]
+fn keeps_claude_awake_while_a_background_task_runs() {
+    let mut stream = ClaudeStream::new(PROJECT, "ask", claude_paths());
+    let tasks = |count: usize| json!({"type": "system", "subtype": "background_tasks_changed", "tasks": vec![json!({}); count]}).as_object().unwrap().clone();
+    let now = std::time::Instant::now();
+
+    stream.receive(&tasks(1));
+    let with_task = stream.may_sleep(now);
+    stream.receive(&tasks(0));
+
+    assert!(!with_task);
+    assert!(stream.may_sleep(now));
+}
