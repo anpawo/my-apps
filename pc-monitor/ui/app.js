@@ -2,6 +2,8 @@
 // tab or queue item from it.
 const REFRESH_MS = 10000;
 const TICK_MS = 1000;
+// How long a failed reorder stays as an alert over the queue.
+const REORDER_ALERT_MS = 8000;
 // Share of a gauge above which it turns orange, then red.
 const GAUGE_WARN = .75, GAUGE_FULL = .9;
 // A holder of memory or a folder under this is folded into "Everything else".
@@ -273,6 +275,7 @@ function sidePanel(s, list) {
   if (s && working(list).length > 1) alerts.push(['orange', 'Jobs run outside the one queue']);
   const ssd = s?.disks.find(d => d.mount === '/');
   if (ssd && 1 - ssd.free / Math.max(1, ssd.total) >= GAUGE_FULL) alerts.push(['red', `System SSD almost full: ${gb(ssd.free)} free`]);
+  if (state.reorderError && Date.now() - state.reorderError.at < REORDER_ALERT_MS) alerts.push(['red', `Queue not reordered: ${state.reorderError.why}`]);
   patch($('#alerts'), alerts.map(([tone, text]) => [text, `<div class="alert ${tone}" role="alert">${esc(text)}</div>`]), true);
   const on = state.view.item, blocks = {
     queue: [s ? queueItems(s, list) : [], s ? 'Empty: the PC is free for the passive tasks' : 'Not read'],
@@ -281,7 +284,14 @@ function sidePanel(s, list) {
   };
   for (const [id, [items, empty]] of Object.entries(blocks)) {
     $('#n-' + id).textContent = items.length || '';
-    patch($('#' + id), items.length ? items.map(x => [x.key, navRow(x, x.key === on)]) : [['none', `<p class="nav-empty">${esc(empty)}</p>`]], true);
+    // a row held by a drag stays as it is until it is let go
+    if (id === 'queue' && state.holding) continue;
+    const rows = [], waiting = items.filter(x => x.drag);
+    for (const x of items) {
+      if (!x.drag) rows.push([x.key, navRow(x, x.key === on)]);
+      else if (x === waiting[0]) rows.push(['rank', rankGroup(waiting, on)]);
+    }
+    patch($('#' + id), rows.length ? rows : [['none', `<p class="nav-empty">${esc(empty)}</p>`]], true);
   }
 }
 
@@ -365,11 +375,13 @@ async function refresh() {
   if (state.loading) return;
   state.loading = true;
   $('#refresh').classList.add('spin');
+  const asked = Date.now();
   try {
     const r = await invoke('read_pc');
     state.host = r.host ?? state.host;
     if (r.pc) { state.snap = r.pc; state.unreachable = null; measureDownloads(r.pc); }
     else state.unreachable = r.unreachable ?? { reason: 'no answer', pc: [] };
+    if (r.pc && state.reorderedAt && asked >= state.reorderedAt) state.dragged = state.reorderedAt = null;
     state.mac = macProcesses(r.ps ?? '', r.marker ?? 'pcmonitor');
     state.ideas = parseIdeas(r.ideas);
   } catch (e) {
@@ -383,6 +395,28 @@ async function refresh() {
 
 $('#refresh').addEventListener('click', refresh);
 for (const box of ['#queue', '#passive', '#ideas']) $(box).addEventListener('click', e => { const row = e.target.closest('.row'); if (row) show({ item: row.dataset.key }); });
+// A job dragged to another place: drawn there at once, then sent to the PC's queue; a reading taken after the PC
+// answered replaces the order drawn.
+rankDrag($('#queue'), async (units, unit, off) => {
+  const now = state.dragged ?? state.snap?.jobs.filter(j => j.place).sort((a, b) => a.place - b.place).map(j => j.unit) ?? [];
+  const moved = units.join() !== now.join();
+  if (moved) state.dragged = units;
+  draw();
+  settle($('#queue'), unit, off);
+  if (!moved) return;
+  try {
+    const r = await invoke('reorder_queue', { units });
+    if (!r.ok) throw new Error(r.error || 'the PC did not answer');
+    state.reorderedAt = Date.now();
+    state.reorderError = null;
+  } catch (e) {
+    state.dragged = null;
+    state.reorderError = { at: Date.now(), why: String(e?.message ?? e) };
+    draw();
+    return;
+  }
+  refresh();
+});
 const settings = open => { $('#settings').hidden = !open; $('#gear').setAttribute('aria-expanded', open); };
 $('#gear').addEventListener('click', () => settings($('#settings').hidden));
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#settings, #gear')) settings(false); });

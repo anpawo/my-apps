@@ -64,7 +64,17 @@ page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => m.type() === 'error' && errors.push(m.text()));
 await page.addInitScript(({ pc, ps }) => {
   window.__reply = { host: 'mr-pc', pc, ps, marker: 'pcmonitor', ideas: '# Ideas\n\nformat line\n- 30/11 Qwen heretic on the test: compare with 64/74\n- try ngram drafts\n' };
-  window.__TAURI__ = { core: { invoke: async cmd => {
+  window.__reorders = [];
+  window.__TAURI__ = { core: { invoke: async (cmd, args) => {
+    if (cmd === 'reorder_queue') {
+      // the PC's reorder: the waiting jobs take the places sent
+      window.__reorders.push(args.units);
+      for (const j of window.__reply.pc.jobs) if (j.place) {
+        j.place = args.units.indexOf(j.unit) + 1;
+        j.after = args.units[j.place - 2] ?? 'heretic';
+      }
+      return { ok: true, order: args.units };
+    }
     if (cmd !== 'read_pc') throw new Error(`unknown command ${cmd}`);
     return structuredClone(window.__reply);
   } } };
@@ -213,6 +223,61 @@ await page.keyboard.press('Meta+r');
 await page.waitForTimeout(600);
 const after = await page.evaluate(() => [document.querySelectorAll('#queue .row').length, document.querySelector('#queue .row.on')?.dataset.key]);
 check(after[0] === 3 && after[1] === 'job heretic', `⌘R reads again: the gone job leaves the queue, the chosen item stays (${after})`);
+
+// Jobs waiting their turn in /srv/queue/order: a drag lifts one, the others slide out of its way, the drop sends the
+// new order to the PC and the row glides into its place; a plain click still opens the job's page.
+await page.evaluate(() => {
+  const s = window.__reply.pc;
+  ['q-one', 'q-two', 'q-three'].forEach((unit, i, all) => s.jobs.push({ unit, description: `[systemd-run] /srv/bench/${unit}.sh`, script: `/srv/bench/${unit}.sh`,
+    since: s.now - 100, pid: 30 + i, rss: 4e6, gpu: 0, waits: ['heretic', ...all.slice(0, i)], stops: [], models: [], ports: [], phase: { kind: 'process', what: 'systemctl show' },
+    log: null, processes: 2, place: i + 1, after: i ? all[i - 1] : 'heretic' }));
+});
+await page.keyboard.press('Meta+r');
+await page.waitForTimeout(700);
+const rank = () => page.evaluate(() => [...document.querySelectorAll('#queue .rank .place')].map(p => `${p.querySelector('.num').textContent}:${p.querySelector('.item').dataset.unit}`).join());
+const ranked = await rank();
+check(ranked === '1:q-one,2:q-two,3:q-three', `waiting jobs are drawn as the priority list in their queue order (${ranked})`);
+const subs = await page.evaluate(() => [...document.querySelectorAll('#queue .rank .item .sub')].map(e => e.textContent).join());
+const plain = t => t.replaceAll(', will not fit', '');
+check(plain(subs) === 'after heretic,after q-one,after q-two', `each waits for the one above it (${subs})`);
+const chosenBefore = await page.evaluate(() => document.querySelector('.blocks .row.on')?.dataset.key);
+const box = await page.locator('#queue .rank .item[data-unit="q-three"]').boundingBox();
+const pitch = await page.evaluate(() => { const p = [...document.querySelectorAll('#queue .rank .item')].map(e => e.getBoundingClientRect().top); return p[1] - p[0]; });
+await page.mouse.move(box.x + 60, box.y + box.height / 2);
+await page.mouse.down();
+const steps = 12, frames = [];
+for (let k = 1; k <= steps; k++) {
+  // let go between two places, so the drop has a distance to glide
+  await page.mouse.move(box.x + 60, box.y + box.height / 2 - 1.6 * pitch * k / steps);
+  frames.push(await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#queue .rank .item')].map(e => [e.dataset.unit, new DOMMatrix(getComputedStyle(e).transform).m42]))));
+}
+const mid = await page.evaluate(() => ({ held: document.querySelector('#queue .rank .item.held')?.dataset.unit, cursor: getComputedStyle(document.querySelector('#queue .rank .item.held')).cursor }));
+await page.waitForTimeout(300);
+const slid = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#queue .rank .item')].map(e => [e.dataset.unit, new DOMMatrix(getComputedStyle(e).transform).m42])));
+check(mid.held === 'q-three' && mid.cursor === 'grabbing', `the pressed job lifts once moved (${JSON.stringify(mid)})`);
+const heldPath = frames.map(f => f['q-three']);
+check(heldPath.every((y, k) => k === 0 || y <= heldPath[k - 1]) && Math.abs(slid['q-three'] + 1.6 * pitch) < 0.5, `it follows the pointer up (${heldPath.map(Math.round)})`);
+check(Math.abs(slid['q-one'] - pitch) < 0.5 && Math.abs(slid['q-two'] - pitch) < 0.5, `the others slide down one place to make room (${JSON.stringify(slid)})`);
+await page.mouse.up();
+const glide = [];
+for (let k = 0; k < 8; k++) {
+  glide.push(await page.evaluate(() => { const e = document.querySelector('#queue .rank .item[data-unit="q-three"]'); return new DOMMatrix(getComputedStyle(e).transform).m42; }));
+  await page.waitForTimeout(30);
+}
+const dropped = await rank();
+check(dropped === '1:q-three,2:q-one,3:q-two', `let go, it takes the top place and the numbers stay (${dropped})`);
+check(glide[0] > 1 && glide.every((y, k) => k === 0 || y <= glide[k - 1] + 0.01) && Math.abs(glide.at(-1)) < 0.5, `the dropped row glides into its place, one way only (${glide.map(y => y.toFixed(1))})`);
+const sent = await page.evaluate(() => window.__reorders);
+const chosenAfter = await page.evaluate(() => document.querySelector('.blocks .row.on')?.dataset.key);
+check(JSON.stringify(sent) === '[["q-three","q-one","q-two"]]' && chosenAfter === chosenBefore, `the PC gets the new order once, and the drop opens no page (${JSON.stringify(sent)} / ${chosenAfter})`);
+await page.waitForTimeout(700);
+const reread = await rank(), subs2 = await page.evaluate(() => [...document.querySelectorAll('#queue .rank .item .sub')].map(e => e.textContent).join());
+check(reread === '1:q-three,2:q-one,3:q-two' && plain(subs2) === 'after heretic,after q-three,after q-one', `the PC read again keeps the new order (${reread} / ${subs2})`);
+await page.screenshot({ path: join(out, 'queue-drag.png'), clip: { x: 0, y: 0, width: 540, height: 780 } });
+await page.click('#queue .rank .item[data-unit="q-two"]');
+await page.waitForTimeout(400);
+const opened = await page.evaluate(() => document.querySelector('#page .detail h3')?.textContent);
+check(opened === 'q-two', `a click without a drag opens the job's page (${opened})`);
 
 // The PC not answering: the status says so, the reason shows, the Mac section stays.
 await page.evaluate(() => { window.__reply = { host: 'mr-pc', pc: null, unreachable: { reason: 'ssh: connect to host mr-pc port 22: Operation timed out', pc: ['tailnet: mr-pc offline, last seen 12 min ago'] }, ps: '', marker: 'pcmonitor' }; });
