@@ -214,7 +214,7 @@ final class AppController: ObservableObject {
         // discovering it was not there. One banner per reap, saying what went and how much
         // that gave back.
         reaper.onReaped = { [weak self] summary in
-            self?.notifier.announce(title: "Fleet freed some memory", body: summary)
+            self?.notifier.announce(title: "Fleet freed some memory", body: summary, silent: true)
         }
         fixer.report = { [weak self] title, verdict in
             self?.notifier.announce(title: title, body: verdict, opening: Fixer.log)
