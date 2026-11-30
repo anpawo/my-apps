@@ -26,7 +26,7 @@ The keys, also under the gear beside the name:
 | ↑ ↓ | Previous or next item in the blocks |
 | ⌘1 to ⌘5 | A tab |
 
-Tauri 2: `src-tauri/` runs ssh and `ps`, `ui/` is plain HTML, CSS and JS in the look of One Text and my-daily-trading (black page, Inter, floating side panel), with the status pill and resource gauges of `~/self/templates/web`.
+Tauri 2: `src-tauri/` runs ssh and `ps`, `ui/` is plain HTML, CSS and JS in the look of One Text and Trading (black page, Inter, floating side panel), with the status pill and resource gauges of `~/self/templates/web`.
 
 ```sh
 ./install.sh                                    # check, build, copy to ~/Applications

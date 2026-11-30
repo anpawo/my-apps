@@ -1,4 +1,4 @@
-/* my-daily-trading's front (~/self/money/trading/my-daily-trading/ui) in One Text's colours: black ground, Inter, the
+/* Trading's front (~/self/money/trading/app/ui) in One Text's colours: black ground, Inter, the
    side panel floating inside the window with its sections as One Text's rows, the live status dot, tbtn buttons and
    black panels with a hairline. States are the status pill (WT status-pill) at the status line's size. */
 @font-face { font-family: "Inter"; src: url("inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
@@ -41,7 +41,7 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
   border-radius: 10px; background: var(--float-bg); box-shadow: 0 12px 30px rgb(0 0 0 / .45); }
 .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 14px; letter-spacing: -.01em; }
 .brand .ico { width: 17px; height: 17px; color: var(--accent); }
-/* One block per queue, each my-daily-trading's side panel row: a hairline, 12px corners, lifted off the panel by a
+/* One block per queue, each Trading's side panel row: a hairline, 12px corners, lifted off the panel by a
    shadow under it. The blocks scroll together when they outgrow the panel. */
 .blocks { display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1 1 auto; overflow-y: auto; margin: 12px -4px 0; padding: 0 4px 14px; }
 .block { flex: none; display: flex; flex-direction: column; padding: 10px 8px 8px; border: 1px solid var(--float-line); border-radius: 12px; background: var(--gray-50);
