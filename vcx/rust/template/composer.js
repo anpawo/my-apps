@@ -758,7 +758,30 @@
     replace(input.selectionStart, input.selectionEnd, `${pasteToken(number)} `);
   }
 
+  // The caret never stands inside an "[Image #N]" token. A key steps it over the token the way it moved; a click puts it
+  // at the nearest edge, and a selection grows to take the whole token.
+  let selectionWas = [0, 0];
+  let pointing = false;
+  function stepOverImages() {
+    if (document.activeElement !== input) return;
+    const images = placed().filter(place => place.chip.kind === 'image');
+    const edge = (at, was, still) => {
+      const place = images.find(place => at > place.at && at < place.at + place.token.length);
+      if (!place) return at;
+      const after = place.at + place.token.length;
+      if (!pointing && was <= place.at) return after;
+      if (!pointing && was >= after) return place.at;
+      return still === 'nearest' ? (at - place.at < after - at ? place.at : after) : still === 'start' ? place.at : after;
+    };
+    const { selectionStart: start, selectionEnd: end, selectionDirection: direction } = input;
+    const caret = start === end && edge(start, selectionWas[0], 'nearest');
+    const [from, to] = start === end ? [caret, caret] : [edge(start, selectionWas[0], 'start'), edge(end, selectionWas[1], 'end')];
+    selectionWas = [from, to];
+    if (from !== start || to !== end) input.setSelectionRange(from, to, direction);
+  }
+
   function keydown(event) {
+    pointing = false;
     // Keys pressed while an input method composes belong to it: Return confirms the character, it does not send.
     if (event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey) return;
     const listed = Boolean(palette.kind);
@@ -1057,6 +1080,8 @@
     if (!changed && !event.defaultPrevented && !event.isComposing && meta.busy) post({ type: 'stop', source: 'Escape' });
   });
   input.addEventListener('keydown', keydown);
+  input.addEventListener('mousedown', () => { pointing = true; });
+  document.addEventListener('selectionchange', stepOverImages);
   input.addEventListener('paste', paste);
   input.addEventListener('input', () => {
     if (!applying) history = null;

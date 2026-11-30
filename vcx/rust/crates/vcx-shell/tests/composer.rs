@@ -724,6 +724,21 @@ fn pastes_an_image_through_the_core_and_shows_it_in_its_chip(page: &Page) -> Res
     check(state["chips"] == json!(["Image #1 · shot.png"]) && state["previews"] == 1, format!("{state}"))
 }
 
+fn steps_the_caret_over_an_image_token_and_never_into_it(page: &Page) -> Result<(), String> {
+    page.deliver(json!({"type": "attach", "items": [{"kind": "image", "path": "/tmp/c.png"}]}))?;
+    page.value("[Image #1] ")?;
+    let end = "[Image #1]".len();
+
+    page.press(Key::Left, NONE)?;
+    page.press(Key::Left, NONE)?;
+    page.state("Left at the token's end to jump to its start", |state| state["selection"] == json!([0, 0]))?;
+    page.press(Key::Right, NONE)?;
+    page.state("Right at the token's start to jump to its end", |state| state["selection"] == json!([end, end]))?;
+    page.press(Key::Left, SHIFT)?;
+
+    page.state("Shift-Left to select the whole token", |state| state["selection"] == json!([0, end])).map(drop)
+}
+
 // A drag of image data with no file reaches the page itself (wry hands the core file paths only); the drop here is made
 // in the page, so the system pasteboard and a real drag are not exercised.
 fn makes_a_chip_of_image_data_dropped_with_no_file(page: &Page) -> Result<(), String> {
@@ -1066,7 +1081,7 @@ fn names_what_a_model_alias_runs_in_the_model_palette(page: &Page) -> Result<(),
     check(models["palette"]["selected"] == 0 && detail == "claude-opus-5-5", format!("{models}, detail {detail}"))
 }
 
-const TESTS: [(&str, Test); 49] = [
+const TESTS: [(&str, Test); 50] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("glides the sent message from the composer into the transcript", glides_the_sent_message_from_the_composer_into_the_transcript),
@@ -1099,7 +1114,8 @@ const TESTS: [(&str, Test); 49] = [
     ("keeps the draft of the session and takes only newer ones", keeps_the_draft_of_the_session_and_takes_only_newer_ones),
     ("attaches dropped files, folders and images as chips", attaches_dropped_files_folders_and_images_as_chips),
     ("pastes an image through the core and shows it in its chip", pastes_an_image_through_the_core_and_shows_it_in_its_chip),
-    ("makes a chip of image data dropped with no file", makes_a_chip_of_image_data_dropped_with_no_file),
+    ("steps the caret over an image token and never into it", steps_the_caret_over_an_image_token_and_never_into_it),
+    ("makes a chip of image data dropped with no file",makes_a_chip_of_image_data_dropped_with_no_file),
     ("flies the sent message into its new bubble only", flies_the_sent_message_into_its_new_bubble_only),
     ("keeps marked text, paste, undo and focus together", keeps_marked_text_paste_undo_and_focus_together),
     ("/attach asks the core for the picture instead of sending the command", attach_asks_the_core_for_the_picture_instead_of_sending_the_command),
