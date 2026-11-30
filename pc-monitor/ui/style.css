@@ -29,8 +29,8 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 .side { position: relative; z-index: 40; flex: none; width: calc(var(--side-open) + var(--float)); }
 .side-panel { position: absolute; inset: var(--float) 0 var(--float) var(--float); display: flex; flex-direction: column; gap: 10px; padding: 0 10px 14px; overflow: hidden;
   background: var(--float-bg); border: 1px solid var(--float-line); border-radius: 12px; box-shadow: var(--float-shadow); }
-/* The window buttons (trafficLightPosition) end 72px from the panel's edge: the name follows them on their row. */
-.side-head { display: flex; align-items: center; height: 32px; flex: none; margin: 0 -10px; padding: 0 12px 0 72px; }
+/* The window buttons (trafficLightPosition) end about 72px from the panel's edge: the name follows them a button's width later. */
+.side-head { display: flex; align-items: center; height: 32px; flex: none; margin: 0 -10px; padding: 0 12px 0 88px; }
 .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 14px; letter-spacing: -.01em; }
 .brand .ico { width: 17px; height: 17px; color: var(--accent); }
 /* One Text's favourites group: the list a block lifted off the panel by a shadow under it. */

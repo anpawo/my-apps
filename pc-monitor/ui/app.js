@@ -209,7 +209,7 @@ function gauges(s) {
     ['swap', gauge('Swap', `${gb(m.swap_used)} used`, m.swap_used / Math.max(1, m.swap_total), gb(m.swap_total))]];
   if (s.gpu) out.push(['vram', gauge('VRAM', `${gb(s.gpu.used)} used`, s.gpu.used / Math.max(1, s.gpu.total), gb(s.gpu.total))],
     ['gpu', gauge('GPU', `${s.gpu.util} %`, s.gpu.util / 100)]);
-  for (const d of s.disks) out.push(['disk ' + d.mount, gauge(d.mount === '/' ? 'Disk' : d.mount, `${gb(d.free)} free`, (d.total - d.free) / Math.max(1, d.total), gb(d.total))]);
+  for (const d of s.disks) out.push(['disk ' + d.mount, gauge(d.mount === '/' ? 'Disk' : d.mount, `${gb(d.total - d.free)} used`, (d.total - d.free) / Math.max(1, d.total), gb(d.total))]);
   return out;
 }
 
