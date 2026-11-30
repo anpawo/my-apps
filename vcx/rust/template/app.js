@@ -36,7 +36,7 @@
   // Where the transcript ends, from the rows' own box: its scrollHeight also counts a bubble still gliding in from the
   // composer (composer.js), whose transform reaches below the rows, and scrolling there flung the bubble off the top.
   const endTop = () => {
-    const box = $('rows').getBoundingClientRect(), view = transcript.getBoundingClientRect();
+    const box = list.getBoundingClientRect(), view = transcript.getBoundingClientRect();
     return Math.max(0, box.bottom - view.top + transcript.scrollTop + parseFloat(getComputedStyle(transcript).paddingBottom) - transcript.clientHeight);
   };
   // Whether the transcript follows its end: true until the reader scrolls away from it, whatever the page measures in
@@ -62,26 +62,40 @@
   }
 
   // A fold remembers that the reader opened it, so a redraw of its row does not close it. `opened` is where it is
-  // going: a fold shutting stays open until its glide ends.
+  // going: a fold shutting stays open until its glide ends. One shared listener per event, its key read from here.
+  const foldKeys = new WeakMap();
+
+  function rememberFold(event) {
+    const details = event.currentTarget;
+    const key = foldKeys.get(details);
+    if (!details.classList.contains('gliding')) details.classList.toggle('opened', details.open);
+    if (details.classList.contains('opened')) unfolded.add(key);
+    else unfolded.delete(key);
+  }
+
+  function clickFold(event) {
+    const details = event.currentTarget.parentElement;
+    event.preventDefault();
+    // Opened by the hover, a click keeps the work block open instead of shutting it.
+    if (details.dataset.hovered === 'true') return void delete details.dataset.hovered;
+    glide(details, !details.classList.contains('opened'));
+  }
+
+  function bindFold(details, key, className) {
+    details.open = unfolded.has(key) || (detailsOn && DETAILED.test(className));
+    if (details.open) details.classList.add('opened');
+    foldKeys.set(details, key);
+    details.addEventListener('toggle', rememberFold);
+    details.firstElementChild.addEventListener('click', clickFold);
+    return details;
+  }
+
   function fold(key, className, ...title) {
     const details = make('details', className);
-    details.open = unfolded.has(key) || (detailsOn && DETAILED.test(className));
-    details.classList.toggle('opened', details.open);
-    details.addEventListener('toggle', () => {
-      if (!details.classList.contains('gliding')) details.classList.toggle('opened', details.open);
-      if (details.classList.contains('opened')) unfolded.add(key);
-      else unfolded.delete(key);
-    });
     const summary = make('summary');
     summary.append(...title);
     details.append(summary);
-    summary.addEventListener('click', event => {
-      event.preventDefault();
-      // Opened by the hover, a click keeps the work block open instead of shutting it.
-      if (details.dataset.hovered === 'true') return void delete details.dataset.hovered;
-      glide(details, !details.classList.contains('opened'));
-    });
-    return details;
+    return bindFold(details, key, className);
   }
 
   // Opens or shuts a fold smoothly, its height and its content's opacity on one clock, as Swift's `.smooth`.
@@ -140,6 +154,43 @@
   let ids = [];
   let clockTimer = 0;
 
+  const unfoldButton = make('button', 'unfold');
+  unfoldButton.type = 'button';
+  unfoldButton.innerHTML = CHEVRON;
+  unfoldButton.setAttribute('aria-label', 'Show the whole message');
+
+  function needsQuestionMeasurement(text) {
+    if (text.length > SHORT_QUESTION_CHARACTERS) return true;
+    let newline = -1;
+    for (let count = 0; count < Math.floor(FOLDED_QUESTION_LINES); count++) {
+      newline = text.indexOf('\n', newline + 1);
+      if (newline === -1) return false;
+    }
+    return true;
+  }
+
+  // A patch redraws every row it names: a short question whose text did not change keeps its node as it is.
+  function canKeepShortQuestion(node, row) {
+    if (row.items.length !== 1) return false;
+    const item = row.items[0];
+    const parts = item.content;
+    if (item.from || item.queued ||
+        (parts && (parts.length !== 1 || parts[0].type === 'pictures'))) return false;
+
+    const text = parts ? parts[0].text : item.text || '';
+    if (typeof text !== 'string' || needsQuestionMeasurement(text)) return false;
+
+    const column = node.firstChild;
+    const bubble = column?.firstChild;
+    const message = bubble?.firstChild;
+    const leaf = message?.firstChild;
+    return column?.className === 'question' && column === node.lastChild &&
+      bubble?.className === 'bubble' && bubble === column.lastChild &&
+      !bubble.hasAttribute('data-measure') &&
+      message?.className === 'message' && message.dataset.find === String(item.id) &&
+      leaf?.nodeType === Node.TEXT_NODE && leaf === message.lastChild && leaf.data === text;
+  }
+
   function userItem(item) {
     const bubble = make('div', item.from ? 'bubble from-agent' : 'bubble');
     if (item.queued) bubble.classList.add('queued');
@@ -150,13 +201,8 @@
       message.append(part.type === 'pictures' ? pictures(part.pictures) : part.text);
     }
     bubble.append(message);
-    const text = message.textContent;
-    if (text.length > SHORT_QUESTION_CHARACTERS || text.split('\n').length > FOLDED_QUESTION_LINES) bubble.dataset.measure = 'true';
-    const arrow = make('button', 'unfold');
-    arrow.type = 'button';
-    arrow.innerHTML = CHEVRON;
-    arrow.setAttribute('aria-label', 'Show the whole message');
-    bubble.append(arrow);
+    if (needsQuestionMeasurement(message.textContent)) bubble.dataset.measure = 'true';
+    bubble.append(unfoldButton.cloneNode(true));
     const column = make('div', 'question');
     column.append(bubble);
     if (item.queued) column.append(queuedHint());
@@ -233,7 +279,10 @@
 
   // A streamed answer is redrawn in place: its unchanged blocks stay, so a chart frame in it is not loaded again.
   function answerItem(item) {
-    const kept = drawing && [...drawing.children].find(child => child.classList.contains('answer-item') && child.dataset.item === item.id);
+    let kept = drawing?.firstElementChild;
+    while (kept && !(kept.classList.contains('answer-item') && kept.dataset.item === item.id)) {
+      kept = kept.nextElementSibling;
+    }
     const block = kept || make('div', 'answer-item');
     const label = item.provider || meta.providerLabel || 'Assistant';
     if (!kept) {
@@ -257,15 +306,25 @@
     sources.set(prose, html);
     const fresh = document.createElement('template');
     fresh.innerHTML = html;
+    if (!prose.firstChild) {
+      for (const node of fresh.content.children) sources.set(node, node.outerHTML);
+      prose.append(fresh.content);
+      return;
+    }
     const old = [...prose.childNodes];
-    const next = [...fresh.content.childNodes].map((node, index) => {
+    const next = Array.from(fresh.content.childNodes, (node, index) => {
       const was = old[index];
-      const same = was && was.nodeType === node.nodeType && (node.nodeType === Node.ELEMENT_NODE ? sources.get(was) === node.outerHTML : was.data === node.data);
-      if (!same && node.nodeType === Node.ELEMENT_NODE) sources.set(node, node.outerHTML);
-      return same ? was : node;
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const source = node.outerHTML;
+        if (was && was.nodeType === node.nodeType && sources.get(was) === source) return was;
+        sources.set(node, source);
+        return node;
+      }
+      return was && was.nodeType === node.nodeType && was.data === node.data ? was : node;
     });
-    const keep = new Set(next);
-    for (const node of old) if (!keep.has(node)) node.remove();
+    for (let index = 0; index < old.length; index++) {
+      if (old[index] !== next[index]) old[index].remove();
+    }
     let cursor = prose.firstChild;
     for (const node of next) {
       if (node === cursor) cursor = cursor.nextSibling;
@@ -290,8 +349,16 @@
     }
   }
 
+  const actionTemplate = make('details', 'action');
+  const actionSummary = make('summary');
+  actionSummary.append(make('span', 'icon'), make('span', 'title'));
+  actionTemplate.append(actionSummary);
+
   function actionItem(item) {
-    const action = fold(item.id, item.failed ? 'action failed' : 'action', make('span', 'icon'), make('span', 'title', item.title || item.type));
+    const action = actionTemplate.cloneNode(true);
+    if (item.failed) action.className = 'action failed';
+    action.firstElementChild.lastElementChild.textContent = item.title || item.type;
+    bindFold(action, item.id, action.className);
     if (item.startedAt) {
       const clock = make('span', 'clock', minutes(Date.now() / CLOCK_MS - item.startedAt));
       clock.dataset.since = item.startedAt;
@@ -360,7 +427,51 @@
     return peer;
   }
 
-  function content(row) {
+  // A closed action whose item did not change keeps its node: a streamed update redraws its whole row.
+  function canKeepAction(action, old, item) {
+    return action && old && item.type !== 'agentMessage' &&
+      item.type === old.type && item.id === old.id &&
+      !item.startedAt && !old.startedAt && !unfolded.has(item.id) &&
+      item.failed === old.failed && item.title === old.title &&
+      item.seconds === old.seconds && item.command === old.command &&
+      item.output === old.output &&
+      !action.open && !action.classList.contains('gliding') &&
+      !action.classList.contains('opened');
+  }
+
+  function actionContent(items, oldItems) {
+    if (!oldItems) {
+      return items.map(item => item.type === 'agentMessage' ? answerItem(item) : actionItem(item));
+    }
+
+    let cursor = drawing.firstElementChild;
+    let children;
+    for (let index = 0; index < items.length; index++) {
+      const item = items[index];
+      const next = cursor?.nextElementSibling ?? null;
+      const child = item.type === 'agentMessage' ? answerItem(item) :
+        canKeepAction(cursor, oldItems[index], item) ? cursor : actionItem(item);
+
+      if (!children && child !== cursor) {
+        children = [];
+        for (let kept = drawing.firstElementChild; kept !== cursor; kept = kept.nextElementSibling) {
+          children.push(kept);
+        }
+      }
+      if (children) children.push(child);
+      cursor = next;
+    }
+
+    if (children) return children;
+    while (cursor) {
+      const next = cursor.nextElementSibling;
+      cursor.remove();
+      cursor = next;
+    }
+    return null;
+  }
+
+  function content(row, previous) {
     const items = row.items;
     switch (row.kind) {
       case 'user': return items.map(userItem);
@@ -368,21 +479,25 @@
       case 'debate': return items.slice(0, 1).map(debateItem);
       case 'notice': return items.map(noticeItem);
       case 'peer': return items.map(peerItem);
-      default: return items.map(item => (item.type === 'agentMessage' ? answerItem(item) : actionItem(item)));
+      default: return actionContent(items, detailsOn ? undefined : previous?.items);
     }
   }
 
   function draw(row) {
     let node = rows.get(row.id);
+    const previous = data.get(row.id);
+    data.set(row.id, row);
     if (!node) {
       node = make('div', 'row enter');
       node.dataset.row = row.id;
       rows.set(row.id, node);
     }
-    data.set(row.id, row);
-    node.dataset.kind = row.kind;
+    const sameKind = previous?.kind === row.kind;
+    if (sameKind && row.kind === 'user' && canKeepShortQuestion(node, row)) return node;
+    if (!sameKind) node.dataset.kind = row.kind;
     drawing = node;
-    place(node, content(row));
+    const children = content(row, sameKind ? previous : undefined);
+    if (children !== null) place(node, children);
     drawing = null;
     return node;
   }
@@ -410,17 +525,24 @@
 
   // The Swift `sectionParts`: the last assistant message answers, earlier ones are notes, tool activity folds into one block.
   function parts(sectionRows) {
-    let last = -1;
-    sectionRows.forEach((row, index) => { if (row.kind === 'assistant') last = index; });
-    const part = { trail: [], debates: [], notes: [], last: last >= 0 ? sectionRows[last] : null, sent: [], notices: [] };
-    sectionRows.forEach((row, index) => {
-      if (index === last) return;
-      if (row.kind === 'assistant') part.notes.push(row);
-      else if (row.kind === 'debate') part.debates.push(row);
-      else if (row.kind === 'peer') part.sent.push(row);
-      else if (row.kind === 'notice') part.notices.push(row);
-      else part.trail.push(row);
-    });
+    const part = {
+      trail: [], debates: [], notes: [], last: null, sent: [], notices: [],
+      workedAfter: false
+    };
+    for (const row of sectionRows) {
+      switch (row.kind) {
+        case 'assistant':
+          if (part.last) part.notes.push(part.last);
+          part.last = row;
+          part.workedAfter = false;
+          continue;
+        case 'peer': part.sent.push(row); continue;
+        case 'notice': part.notices.push(row); continue;
+        case 'debate': part.debates.push(row); break;
+        default: part.trail.push(row);
+      }
+      part.workedAfter = true;
+    }
     return part;
   }
 
@@ -497,7 +619,16 @@
   // Moves only the nodes out of place: a patch that adds one row moves one node, not the thread.
   function place(parent, children) {
     let cursor = parent.firstElementChild;
+    let wanted;
     for (const child of children) {
+      if (cursor && child !== cursor) {
+        wanted ??= new Set(children);
+        while (cursor && !wanted.has(cursor)) {
+          const obsolete = cursor;
+          cursor = cursor.nextElementSibling;
+          obsolete.remove();
+        }
+      }
       if (child === cursor) cursor = cursor.nextElementSibling;
       else parent.insertBefore(child, cursor);
     }
@@ -524,13 +655,14 @@
     }
     children.push(...part.debates.map(row => rows.get(row.id)));
     // A last message that tool work or thinking follows is not the answer yet: "Checking those now." then a command.
-    const workedAfter = working && part.last && section.rows.slice(section.rows.indexOf(part.last) + 1).some(row => part.trail.includes(row) || part.debates.includes(row));
+    const workedAfter = working && part.workedAfter;
     // A thought (a note, or a last message work follows) stays out of the chat: the status bar shows its first line.
     const spoken = (part.last ? [...part.notes, part.last] : part.notes)
       .filter(row => ended(row) || (row === part.last && !workedAfter));
     // Answers to the same question, with nothing from him in between, read as one: the newest one's Next or Done
     // line stands for all of them, so an earlier one's is dropped (29/11: "they should merge").
-    const lastEnds = Boolean(part.last && spoken.includes(part.last) && rows.get(part.last.id).querySelector(ENDING));
+    const lastEnds = spoken.length > 1 && spoken[spoken.length - 1] === part.last &&
+      Boolean(rows.get(part.last.id).querySelector(ENDING));
     spoken.forEach((row, at) => {
       const node = rows.get(row.id);
       const final = row === part.last;
@@ -566,7 +698,7 @@
   function order(next) {
     ids = next;
     const known = new Set(next);
-    for (const id of [...rows.keys()]) {
+    for (const id of rows.keys()) {
       if (known.has(id)) continue;
       rows.delete(id);
       data.delete(id);
@@ -588,10 +720,18 @@
       order(message.rows.map(row => row.id));
       arrange();
     } else if (message.type === 'patch') {
-      const fresh = (message.rows || []).filter(row => !rows.has(row.id)).map(row => row.id);
+      const changed = message.rows || [];
+      let next = message.order;
+      if (!next) {
+        const fresh = [];
+        for (const row of changed) {
+          if (!rows.has(row.id)) fresh.push(row.id);
+        }
+        if (fresh.length) next = ids.concat(fresh);
+      }
       const label = meta.modelLabel;
-      for (const row of message.rows || []) draw(row);
-      order(message.order || ids.concat(fresh));
+      for (const row of changed) draw(row);
+      if (next) order(next);
       if (message.meta) describe(message.meta);
       // A debate names this session's own turns after its model.
       if (meta.modelLabel !== label) for (const row of data.values()) if (row.kind === 'debate') draw(row);
@@ -607,14 +747,17 @@
     const before = rows.size;
     apply(message);
     if (rows.size > before) sent = false;
-    $('empty').hidden = rows.size > 0;
+    const empty = $('empty');
+    const hasRows = rows.size > 0;
+    if (empty.hidden !== hasRows) empty.hidden = hasRows;
     if (window.vcxFind) vcxFind.refresh();
     if (window.vcxQuestions) vcxQuestions.receive(message, meta);
     for (const card of list.querySelectorAll('.prose .table:not([data-fitted])')) fitTable(card);
     measureQuestions();
     if (pinned) transcript.scrollTop = endTop();
-    reachedEnd();
-    $('latest').hidden = atEnd;
+    if (!atEnd) reachedEnd();
+    const latest = $('latest');
+    if (latest.hidden !== atEnd) latest.hidden = atEnd;
     liftPinned();
     post({ type: 'rendered', serial: message.serial });
   }
@@ -646,14 +789,20 @@
     });
   }
 
-  // Read every height first, then fold: one layout for a whole thread.
+  // Read every height first, then fold: one layout for a whole thread, none when no question waits.
   function measureQuestions() {
-    const waiting = [...list.querySelectorAll('.bubble[data-measure]')];
-    const line = parseFloat(getComputedStyle(transcript).lineHeight);
-    const tall = waiting.map(bubble => bubble.querySelector('.message').scrollHeight > FOLDED_QUESTION_LINES * line);
+    const waiting = list.querySelectorAll('.bubble[data-measure]');
+    if (!waiting.length) return;
+
+    // Clear bookkeeping attributes before the first layout read.
+    for (const bubble of waiting) delete bubble.dataset.measure;
+
+    const limit = FOLDED_QUESTION_LINES * parseFloat(getComputedStyle(transcript).lineHeight);
+    const tall = Array.from(waiting, bubble => bubble.querySelector('.message').scrollHeight > limit);
     waiting.forEach((bubble, index) => {
-      delete bubble.dataset.measure;
-      bubble.classList.toggle('long', tall[index]);
+      if (bubble.classList.contains('long') !== tall[index]) {
+        bubble.classList.toggle('long', tall[index]);
+      }
     });
   }
 
