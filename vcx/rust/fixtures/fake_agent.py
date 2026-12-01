@@ -69,6 +69,7 @@ EDIT = re.compile(r'fixture:edit:(\S+)')
 CD = re.compile(r'fixture:cd:(\S+)')
 ECHO = 'fixture:echo'
 ROUTE = re.compile(r'fixture:route:(\S+)')
+ROUTE_STARTED = re.compile(r'fixture:route-started:(\S+)')
 MEBIBYTE = 1024 * 1024
 OPENED = 'fixture:opened'
 ROUTING_TIMEOUT_FLAG = 'routing-timeout'
@@ -364,7 +365,11 @@ def respond_once_present(path, message):
 
 
 if '--route' in sys.argv:
-    folder = ROUTE.search(sys.argv[sys.argv.index('-p') + 1])
+    question = sys.argv[sys.argv.index('-p') + 1]
+    folder = ROUTE.search(question)
+    started = ROUTE_STARTED.search(question)
+    if started:
+        open(started.group(1), 'a').close()
     print(folder.group(1) if folder else 'none')
     sys.exit(0)
 
