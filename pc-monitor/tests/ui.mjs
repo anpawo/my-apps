@@ -152,7 +152,7 @@ check(logic.steps === 'true,true,false', 'NixOS rebuilds and agents\' one-off un
 check(logic.forever === 'forever.py' && logic.hours === '3 h 05 min' && logic.days === '1 d 1 h' && logic.mb === '300 MB', 'names and durations');
 check(logic.rate?.perSecond === 20 && logic.rate?.left === 35, 'rate and time left from two readings');
 
-// The page drawn from that reading: the queue in the side bar, the gauges' column, then Models and History.
+// The page drawn from that reading: the queue in the side bar, the gauges across, then Models and History.
 await page.waitForTimeout(1200);
 const seen = await page.evaluate(() => ({
   queue: [...document.querySelectorAll('#queue .row')].map(r => r.dataset.key),
@@ -187,13 +187,13 @@ check(seen.warns.join() === 'Jobs run outside the one queue', `an alert over the
 check(/^mr-pc up 2 h 30 min · load 0.42 on 16 CPUs/.test(seen.pill), `the status line says the PC is up, how long and its load (${seen.pill})`);
 check(seen.gauges === 5 && !seen.overflow, `five gauges, nothing wider than the window (${seen.gauges})`);
 const board = await page.evaluate(() => {
-  const box = el => el.getBoundingClientRect(), side = box(document.querySelector('.side-panel')), g = box(document.querySelector('#gauges'));
-  const cols = [...document.querySelectorAll('#gauges, #page > .panel')];
-  return { order: side.right < g.left && cols.slice(1).every(c => g.right < box(c).left), narrow: g.width < box(cols[1]).width,
+  const box = el => el.getBoundingClientRect(), g = box(document.querySelector('#gauges'));
+  const cols = [...document.querySelectorAll('#page > .panel')];
+  return { order: cols.every(c => g.bottom < box(c).top) && box(cols[0]).right < box(cols[1]).left,
     scrollers: cols.map(c => `${getComputedStyle(c).overflowY}/${c.offsetWidth - c.clientWidth - 2}`).join(), lifted: cols.every(c => getComputedStyle(c).boxShadow !== 'none') };
 });
-check(board.order && board.narrow && board.lifted && board.scrollers === 'auto/0,auto/0,auto/0',
-  `the gauges a narrow lifted column between the side panel and Models and History, each scrolling on its own with no scrollbar drawn (${JSON.stringify(board)})`);
+check(board.order && board.lifted && board.scrollers === 'auto/0,auto/0',
+  `the gauges across the top, Models and History lifted columns side by side under them, each scrolling on its own with no scrollbar drawn (${JSON.stringify(board)})`);
 await page.screenshot({ path: join(out, 'page.png') });
 
 // The passive task at work clicked: what it is, its hour, and why its model, figures in bold.
