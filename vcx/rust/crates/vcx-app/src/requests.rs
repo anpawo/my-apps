@@ -100,6 +100,9 @@ fn open(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, open: &Value) -
     if !Path::new(cwd).is_dir() {
         return Err(format!("{cwd} is not a folder."));
     }
+    if let Some(id) = open["resume"].as_str().and_then(|session| app.show(target, session)) {
+        return Ok(json!({"sessionId": id}));
+    }
     let request = Open { cwd: cwd.to_owned(), prompt: open["prompt"].as_str().unwrap_or_default().to_owned(), resume: open["resume"].as_str().map(str::to_owned), focus: open["focus"].as_bool().unwrap_or(false) };
     Ok(json!({"sessionId": app.new_session(target, request)}))
 }

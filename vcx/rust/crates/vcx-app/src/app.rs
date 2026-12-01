@@ -377,6 +377,7 @@ impl App {
         // A successor opens only the windows handed to it until the old app is gone.
         let first = if self.predecessor.is_some() { None } else { self.restore(target); self.first.take() };
         match first {
+            Some(open) if open.resume.as_deref().and_then(|session| self.show(target, session)).is_some() => {}
             Some(open) => drop(self.new_session(target, open)),
             // A launch while Swift windows wait to be taken over (the switch starts the app before it asks) opens none.
             None if self.predecessor.is_none() && self.windows.is_empty() && !self.windowless && !takeover::waiting(&takeover::default_folder(&vcx_config::homes::home_directory())) => {
@@ -1099,17 +1100,7 @@ impl App {
     /// A chart's `vcx.open`: the window already showing `session`, else the terminal running it, else a new window
     /// resuming it in `cwd`, so a second click finds the window the first one opened.
     fn reopen(&mut self, target: &EventLoopWindowTarget<AppEvent>, from: u64, session: &str, cwd: &str) {
-        let shown = self.windows.values().find(|win| {
-            let summary = win.summary.as_ref();
-            shows_session(session, &win.session_id, summary.and_then(|summary| summary.thread_id.as_deref()), [win.record_id.as_deref(), summary.and_then(|summary| summary.record_id.as_deref())])
-        });
-        if let Some(id) = shown.map(|win| win.session_id.clone()) {
-            return self.bring(&id, None);
-        }
-        if let Some(id) = self.detached.iter().find(|entry| shows_session(session, &entry.session_id, None, [entry.record_id.as_deref(), None])).map(|entry| entry.session_id.clone()) {
-            return self.attach(target, &id);
-        }
-        if self.windowless || vcx_shell::bridge::focus_terminal_session(session) {
+        if self.show(target, session).is_some() || self.windowless || vcx_shell::bridge::focus_terminal_session(session) {
             return;
         }
         if !Path::new(cwd).is_dir() {
@@ -1119,6 +1110,27 @@ impl App {
             return;
         }
         drop(self.new_session(target, Open { cwd: cwd.to_owned(), resume: Some(session.to_owned()), focus: true, ..Open::default() }));
+    }
+
+    /// Brings up the window already showing `session`, or attaches the detached one, and names it. A `native:<record>`
+    /// also finds the window holding the record's thread: a Watcher follow-up names a record of its own, and a second
+    /// window on that thread only says it is open elsewhere.
+    pub(crate) fn show(&mut self, target: &EventLoopWindowTarget<AppEvent>, session: &str) -> Option<String> {
+        let mut states = vec![self.homes.worker_state()];
+        states.extend(self.windows.values().filter_map(|win| win.summary.as_ref()?.state_directory.as_deref().map(PathBuf::from)));
+        let held = record_thread(session, &states);
+        let shown = self.windows.values().find(|win| {
+            let summary = win.summary.as_ref();
+            let thread = summary.and_then(|summary| summary.thread_id.as_deref());
+            shows_session(session, &win.session_id, thread, [win.record_id.as_deref(), summary.and_then(|summary| summary.record_id.as_deref())]) || (held.is_some() && thread == held.as_deref())
+        });
+        if let Some(id) = shown.map(|win| win.session_id.clone()) {
+            self.bring(&id, None);
+            return Some(id);
+        }
+        let id = self.detached.iter().find(|entry| shows_session(session, &entry.session_id, None, [entry.record_id.as_deref(), None])).map(|entry| entry.session_id.clone())?;
+        self.attach(target, &id);
+        Some(id)
     }
 
     /// Takes a window away, its session left to the frontend that took it.
@@ -1315,6 +1327,13 @@ fn shows_session(session: &str, window: &str, thread: Option<&str>, records: [Op
     window.eq_ignore_ascii_case(session) || thread.is_some_and(|thread| thread == session || thread.split_once(':').is_some_and(|(_, id)| id == session)) || (record.is_some() && records.contains(&record))
 }
 
+/// The thread the saved record of `native:<record>` holds, read from its snapshot in a worker state folder of `states`.
+fn record_thread(session: &str, states: &[PathBuf]) -> Option<String> {
+    let record = session.strip_prefix("native:").filter(|record| !record.is_empty() && record.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))?;
+    let folders = states.iter().flat_map(|state| std::fs::read_dir(state.join("native")).into_iter().flatten().flatten());
+    folders.filter_map(|folder| std::fs::read(folder.path().join(format!("{record}.json"))).ok()).find_map(|data| serde_json::from_slice::<Value>(&data).ok()?["threadId"].as_str().map(str::to_owned))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1326,6 +1345,20 @@ mod tests {
         let found = ["ab12", "c-1", "claude:c-1", "native:R9", "R9", "c-2", "native:R8"].map(window);
 
         assert_eq!(found, [true, true, true, true, false, false, false]);
+    }
+
+    #[test]
+    fn reads_the_thread_a_native_record_holds_from_any_state_folder() {
+        let state = std::env::temp_dir().join(format!("vcx-record-thread-{}", std::process::id()));
+        let folder = state.join("native").join("abc");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("0CB1-D55B.json"), r#"{"threadId":"claude:c-1","rows":[]}"#).unwrap();
+        let states = [PathBuf::from("/nowhere"), state.clone()];
+
+        let found = ["native:0CB1-D55B", "native:FFFF", "0CB1-D55B", "native:../abc/0CB1-D55B"].map(|session| record_thread(session, &states));
+
+        std::fs::remove_dir_all(&state).unwrap();
+        assert_eq!(found, [Some("claude:c-1".into()), None, None, None]);
     }
     use worker::Running;
 
