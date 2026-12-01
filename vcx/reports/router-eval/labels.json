@@ -1,0 +1,21 @@
+{
+  "_": "Hand review of build_cases.py's labels, by session id: a folder replaces the label, null means none, \"drop\" leaves the case out (its prompt alone does not name a folder).",
+  "e8ebfe19": "drop", "01992640": "drop", "9ea9b4fa": "drop", "3dd1da32": "drop", "2010a891": "temp/maike-hero", "8add1a08": "drop",
+  "fe9ccf86": "my-setup",
+  "7a676178": "drop", "b26a52bb": "drop", "d8faeeb4": "drop", "e2f04ca3": "drop", "51b89e7b": null,
+  "73da82cd": "my-apps/fleet", "cacb2ada": "drop", "355fb140": "reels",
+  "1278a300": "socials", "f44b6bc7": null, "ecf866d7": "drop",
+  "c1ed9db9": "my-setup", "ab705b8e": "drop",
+  "1002fc74": "drop", "e8ed9e57": null, "0122692b": "drop",
+  "bf9fe714": "my-apps/vcx",
+  "e1b6a6b6": "drop", "94a1251a": "drop", "930a3e25": "drop",
+  "d9862e45": null, "f3136a17": "drop", "b144ca04": "drop",
+  "0f5d8394": "drop",
+  "3a9f3033": null,
+  "3936bcbf": "drop", "992c1039": null, "710c10c4": null, "dc0a79c5": null, "6cd8b8e2": "drop", "292765e5": "drop",
+  "c943d650": null, "ef3b1e20": null, "b2366715": null, "f8c8fba5": "drop", "c40c3d29": "drop",
+  "d40dc134": "drop", "517179f1": "drop",
+  "41e63bf4": "drop", "fd98776d": "drop", "db3fc7b8": "my-apps/vcx", "88750ea4": "my-apps/fleet",
+  "e8303bf0": "my-apps/vcx",
+  "7fd543fe": "webstone", "53bcff06": "temp/wa-pfp", "0d6df0d1": "me/parents"
+}
