@@ -21,6 +21,7 @@ const FIRST_PROMPT_CHARS: usize = 4000;
 const LATER_PROMPT_CHARS: usize = 1000;
 const LATER_PROMPTS: usize = 5;
 const SKILL_DESCRIPTION_CHARS: usize = 160;
+const PROJECT_DESCRIPTION_CHARS: usize = 200;
 const DESCRIPTION: &str = "description:";
 const ANSWER_TRIM: &str = "`'\"/.";
 /// Fleet would take a `claude` carrying it for the window's own shell; the Fleet files are never passed.
@@ -115,18 +116,52 @@ fn prefix(text: &str, count: usize) -> String {
     text.chars().take(count).collect()
 }
 
-/// What Haiku is asked: the self-map's table, the apps inside my-apps, his skills, then the prompts, the first weighing most.
+/// The first line of a project's README (else its CLAUDE.md) that says what it is: no heading, tag, image or list.
+fn project_description(folder: &Path) -> String {
+    let described = |name: &str| {
+        let text = std::fs::read_to_string(folder.join(name)).ok()?;
+        let line = text.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with(['#', '<', '!', '|', '-', '`', '>']))?;
+        Some(line.replace("**", "").chars().take(PROJECT_DESCRIPTION_CHARS).collect::<String>())
+    };
+    described("README.md").or_else(|| described("CLAUDE.md")).unwrap_or_default()
+}
+
+fn sorted_folders(folder: &Path) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+    folders.sort();
+    folders
+}
+
+/// The projects with a Fleet card of their own (the lines of a `.fleet` in a folder of `~/self` or one level below;
+/// an empty one names its own folder), each with what its README says it is: the self-map lists few of them, and an
+/// app's bare name (one-text, desks) or a client's (cer) told Haiku nothing, so it sent their prompts elsewhere.
+fn fleet_projects(root: &Path) -> Vec<String> {
+    let folders = sorted_folders(root).into_iter().flat_map(|top| std::iter::once(top.clone()).chain(sorted_folders(&top)));
+    let mut projects = Vec::new();
+    for folder in folders {
+        let Ok(fleet) = std::fs::read_to_string(folder.join(".fleet")) else { continue };
+        let subs: Vec<&str> = fleet.split(['\n', '\r']).map(str::trim).filter(|line| !line.is_empty()).collect();
+        let paths: Vec<PathBuf> = if subs.is_empty() { vec![folder.clone()] } else { subs.iter().map(|sub| folder.join(sub)).collect() };
+        for path in paths.into_iter().filter(|path| path.is_dir()) {
+            let Ok(relative) = path.strip_prefix(root) else { continue };
+            projects.push(format!("{}: {}", relative.to_string_lossy(), project_description(&path)));
+        }
+    }
+    projects
+}
+
+/// What Haiku is asked: the self-map's table, the projects with a Fleet card, his skills, then the prompts, the first
+/// weighing most.
 fn question(prompts: &[String], home: &Path) -> String {
     let map = std::fs::read_to_string(home.join(".claude/skills/self-map/SKILL.md")).unwrap_or_default();
     let rows: Vec<&str> = map.split('\n').filter(|line| line.starts_with("| ") && !line.starts_with("| Folder")).collect();
-    let fleet = std::fs::read_to_string(home.join(SELF_FOLDER).join("my-apps/.fleet")).unwrap_or_default();
-    let apps: Vec<String> = fleet.split(['\n', '\r']).filter(|line| !line.is_empty()).map(|app| format!("my-apps/{app}")).collect();
+    let projects = fleet_projects(&home.join(SELF_FOLDER));
     let later = prompts.iter().skip(1).rev().take(LATER_PROMPTS).rev().map(|prompt| format!("\n<later>{}</later>", prefix(prompt, LATER_PROMPT_CHARS))).collect::<String>();
     let first = prompts.first().map_or_else(String::new, |prompt| prefix(prompt, FIRST_PROMPT_CHARS));
     format!(
-        "{RULES}{}\nApps inside my-apps, each its own folder: {}\nHis skills, whose descriptions say which work belongs where:\n{}\n<request>{first}</request>{later}",
+        "{RULES}{}\nProjects with a folder and a Fleet card of their own, with what each is:\n{}\nHis skills, whose descriptions say which work belongs where:\n{}\n<request>{first}</request>{later}",
         rows.join("\n"),
-        apps.join(", "),
+        projects.join("\n"),
         skills(home)
     )
 }
@@ -220,6 +255,24 @@ mod tests {
 
         assert_eq!(inline.as_deref(), Some("sm: Summarize an answer."));
         assert_eq!(folded.as_deref(), Some("recon: S14 trade reconciliation."));
+    }
+
+    #[test]
+    fn every_fleet_project_is_listed_with_what_its_readme_says_it_is() {
+        let root = folder("fleet");
+        for path in ["apps/note", "company/clients/acme", "solo", "plain"] {
+            std::fs::create_dir_all(root.join(path)).unwrap();
+        }
+        std::fs::write(root.join("apps/.fleet"), "note\nmissing\n").unwrap();
+        std::fs::write(root.join("apps/note/README.md"), "# Note\n\n![logo](logo.png)\n**Quick** notes on a hotkey.\n").unwrap();
+        std::fs::write(root.join("company/.fleet"), "clients/acme\n").unwrap();
+        std::fs::write(root.join("company/clients/acme/CLAUDE.md"), "Acme driving school app.\n").unwrap();
+        std::fs::write(root.join("solo/.fleet"), "").unwrap();
+
+        let projects = fleet_projects(&root);
+
+        assert_eq!(projects, ["apps/note: Quick notes on a hotkey.", "company/clients/acme: Acme driving school app.", "solo: "]);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
