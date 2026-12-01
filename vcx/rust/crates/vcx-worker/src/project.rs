@@ -31,7 +31,7 @@ const RULES: &str = "Pick the project folder under ~/self that this chat is abou
 Reply with the folder's path relative to ~/self and nothing else (e.g. s14/stele, my-apps/vcx, epitech), or none. When a sub-folder row fits, reply the sub-folder, not its parent.
 A message, mail or call about a project's work (someone's message about the ledger, a reply on a recon break) belongs to that project.
 Reply none when the request is general (a question, an errand, mail, money, papers, the Mac itself), spans several folders, or when you are unsure: a wrong folder is worse than none.
-The chat window is VCX (my-apps/vcx). Fleet (my-apps/fleet) is the separate board that shows every session as a card, in groups, beside his mail, todos and crons: a request about those cards, groups or that board is my-apps/fleet.
+VCX (my-apps/vcx) is the window this message is typed in, so a screenshot or a change to some button, page or layout does not make a request VCX: pick my-apps/vcx only when it names VCX or its own parts (its chat, input, sessions, commands), and reply none when nothing says which app, site or project the screen belongs to. Fleet (my-apps/fleet) is the separate board that shows every session as a card, in groups, beside his mail, todos and crons: a request about those cards, groups or that board is my-apps/fleet.
 Folders, one per row:
 ";
 
