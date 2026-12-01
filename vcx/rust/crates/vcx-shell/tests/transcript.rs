@@ -616,11 +616,11 @@ fn opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leave
 fn hands_each_link_to_the_core_which_opens_only_what_is_safe(page: &Page) -> Result<(), String> {
     let notes = page.file("notes.md", b"notes");
     let script = page.file("run.command", b"#!/bin/sh");
-    let text = format!("[web](https://example.com/a) [notes]({}) [script]({}) [relative](docs/a.md) [bad](javascript:alert(1)) see https://example.com/bare.", notes.display(), script.display());
+    let text = format!("[web](https://example.com/a) [notes]({0}) [script]({1}) [relative](docs/a.md) [bad](javascript:alert(1)) see https://example.com/bare. [line two]({0}:2)", notes.display(), script.display());
     page.show(json!({"rows": [user("R1", "links"), assistant("R2", &text, true)]}))?;
 
     let mut targets = Vec::new();
-    for index in 1..=6 {
+    for index in 1..=7 {
         page.posts.lock().unwrap().clear();
         page.click(&format!(".prose a:nth-of-type({index})"))?;
         let FromPage::Open { href } = page.heard("open")? else { return Err("a link click posted another message".into()) };
@@ -629,10 +629,11 @@ fn hands_each_link_to_the_core_which_opens_only_what_is_safe(page: &Page) -> Res
     let still = page.eval("location.href")?;
 
     check(targets[0] == Some(Target::Web("https://example.com/a".into())), format!("the web link opens {:?}", targets[0]))?;
-    check(targets[1] == Some(Target::File(notes)), format!("the notes open {:?}", targets[1]))?;
+    check(targets[1] == Some(Target::File(notes.clone())), format!("the notes open {:?}", targets[1]))?;
     check(targets[2] == Some(Target::Reveal(script)), format!("the script is {:?}", targets[2]))?;
     check(targets[3].is_none() && targets[4].is_none(), format!("a relative path and javascript: open {:?} and {:?}", targets[3], targets[4]))?;
     check(targets[5] == Some(Target::Web("https://example.com/bare".into())), format!("the bare address opens {:?}", targets[5]))?;
+    check(targets[6] == Some(Target::FileAtLine(notes, 2.try_into().unwrap())), format!("the line link opens {:?}", targets[6]))?;
     check(still == template::HOME, format!("the page stayed on {still}"))
 }
 

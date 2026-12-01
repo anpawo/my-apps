@@ -5,7 +5,9 @@ use objc2::AnyThread;
 use objc2_app_kit::{NSImage, NSPasteboard, NSPasteboardTypeTIFF};
 use objc2_foundation::NSString;
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 use std::io::Write;
+use std::num::NonZeroU32;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -14,6 +16,7 @@ const TEMPLATE_ORIGIN: &str = "vcx://template/";
 const EXTERNAL_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
 const FILE_SCHEME: &str = "file://";
 const OPEN: &str = "/usr/bin/open";
+const VIEWER_BUNDLE: &str = "com.mr.viewer";
 const PBCOPY: &str = "/usr/bin/pbcopy";
 /// Under the home folder: Fleet raises any session's window or terminal tab by its Claude process.
 const FLEET: &str = "Applications/Fleet.app/Contents/MacOS/Fleet";
@@ -70,6 +73,7 @@ pub enum Target {
     Web(String),
     /// A document or a folder, opened with its app.
     File(PathBuf),
+    FileAtLine(PathBuf, NonZeroU32),
     /// An app or a script: shown in the Finder, never run.
     Reveal(PathBuf),
 }
@@ -140,8 +144,26 @@ pub fn target(href: &str, home: Option<&Path>) -> Option<Target> {
         None if href.starts_with('/') => PathBuf::from(href),
         None => home?.join(href.strip_prefix("~/")?),
     };
-    // A path written with a line anchor (`main.rs#L12`) names the file before it.
-    let path = if path.exists() { path } else { PathBuf::from(path.to_str()?.split('#').next()?) };
+    let path = if path.exists() {
+        path
+    } else {
+        let text = path.to_str()?;
+        if let Some((file, line)) = text.rsplit_once(':')
+            && let Ok(line) = line.parse::<NonZeroU32>()
+        {
+            let file = PathBuf::from(file);
+            if file.is_absolute() && file.is_file() {
+                return Some(Target::FileAtLine(file, line));
+            }
+            if !href.starts_with(FILE_SCHEME)
+                && let Some(file) = decoded(file.to_str()?).map(PathBuf::from)
+                && file.is_absolute() && file.is_file()
+            {
+                return Some(Target::FileAtLine(file, line));
+            }
+        }
+        PathBuf::from(text.split('#').next()?)
+    };
     let meta = path.metadata().ok()?;
     let runnable = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| RUNNABLE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()));
     let executable = meta.is_file() && meta.permissions().mode() & EXECUTABLE_BITS != 0;
@@ -163,11 +185,25 @@ fn decoded(text: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+fn viewer_line_url(path: &Path, line: NonZeroU32) -> String {
+    let mut url = String::from("mr-viewer://open");
+    for &byte in path.as_os_str().as_encoded_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+            url.push(char::from(byte));
+        } else {
+            write!(url, "%{byte:02X}").unwrap();
+        }
+    }
+    write!(url, "#{line}").unwrap();
+    url
+}
+
 pub fn open(target: &Target) {
     let mut command = Command::new(OPEN);
     match target {
         Target::Web(url) => command.arg(url),
         Target::File(path) => command.arg(path),
+        Target::FileAtLine(path, line) => command.args(["-b", VIEWER_BUNDLE]).arg(viewer_line_url(path, *line)),
         Target::Reveal(path) => command.arg("-R").arg(path),
     };
     if let Err(error) = command.spawn() {
@@ -408,6 +444,24 @@ mod tests {
 
         assert_eq!(refused, [None, None, None, None, None, None]);
         assert_eq!(target("https://example.com/a", None), Some(Target::Web("https://example.com/a".into())));
+    }
+
+    #[test]
+    fn opens_escaped_paths_at_a_line_and_prefers_literal_filenames() {
+        let folder = folder("line");
+        let file = folder.0.join("café #%.md");
+        std::fs::write(&file, "first\nsecond").unwrap();
+        let escaped = file.to_str().unwrap().replace("é #%","%C3%A9%20%23%25");
+        let line = NonZeroU32::new(2).unwrap();
+        let literal = folder.0.join("notes file.md:2");
+        std::fs::write(&literal, "literal").unwrap();
+
+        assert_eq!(target(&format!("{}:2", file.display()), None), Some(Target::FileAtLine(file.clone(), line)));
+        assert_eq!(target(&format!("{escaped}:2"), None), Some(Target::FileAtLine(file.clone(), line)));
+        assert_eq!(target(&format!("file://{escaped}:2"), None), Some(Target::FileAtLine(file.clone(), line)));
+        assert_eq!(target(&format!("{escaped}:0"), None), None);
+        assert_eq!(target(literal.to_str().unwrap(), None), Some(Target::File(literal)));
+        assert!(viewer_line_url(&file, line).ends_with("/caf%C3%A9%20%23%25.md#2"));
     }
 
     #[test]

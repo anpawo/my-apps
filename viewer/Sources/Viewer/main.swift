@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard render == nil else { return }
-        controller.add(urls)
+        controller.open(urls)
         controller.window.makeKeyAndOrderFront(nil)
     }
 

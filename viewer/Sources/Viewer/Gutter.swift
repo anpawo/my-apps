@@ -35,6 +35,8 @@ final class Gutter: NSRulerView {
 
     @objc func redraw() { needsDisplay = true }
 
+    func start(ofLine number: Int) -> Int { lines[min(number, lines.count) - 1] }
+
     private var digitWidth: CGFloat { ("8" as NSString).size(withAttributes: [.font: Self.numberFont]).width }
 
     private var lines: [Int] {

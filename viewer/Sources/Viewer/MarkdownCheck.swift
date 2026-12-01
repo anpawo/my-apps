@@ -50,6 +50,7 @@ import AppKit
             try await settle(preview)
             var passed = try await checkDOM(preview)
             passed = try checkSwitching(file) && passed
+            passed = try checkLineLink(in: directory) && passed
             if let document { passed = try await checkDocument(document) && passed }
             return passed
         } catch {
@@ -95,6 +96,32 @@ import AppKit
         let passed = showsPreview && !media.previewsMarkdown && doc.storage.string == edited && doc.dirty
             && saved == source
         print("\(passed ? "ok" : "FAIL"): switching modes preserves unsaved edits and the original file")
+        return passed
+    }
+
+    private static func checkLineLink(in directory: URL) throws -> Bool {
+        let file = directory.appendingPathComponent("café #%.md")
+        let preceding = String(repeating: "first 👋\r\n", count: 79)
+        try (preceding + "target\r\n").write(to: file, atomically: true, encoding: .utf8)
+        var link = URLComponents()
+        link.scheme = "mr-viewer"
+        link.host = "open"
+        link.path = file.path
+        link.fragment = "80"
+        let controller = Controller()
+
+        controller.open([link.url!])
+        let text = controller.window.firstResponder as? CodeView
+        let target = NSRange(location: preceding.utf16.count, length: 0)
+        let jumped = text?.selectedRange() == target && (text?.visibleRect.minY ?? 0) > 0
+        controller.perform(.markdownPreview)
+        link.fragment = "2"
+        controller.open([link.url!])
+
+        let reopened = controller.window.firstResponder === text
+            && text?.selectedRange() == NSRange(location: "first 👋\r\n".utf16.count, length: 0)
+        let passed = jumped && reopened
+        print("\(passed ? "ok" : "FAIL"): opens a line address in the editor and jumps from preview to source")
         return passed
     }
 

@@ -117,6 +117,23 @@ final class Controller: NSObject {
         }
     }
 
+    func open(_ urls: [URL]) {
+        add(urls.filter(\.isFileURL))
+        for url in urls where url.scheme == "mr-viewer" && url.host == "open" {
+            let path = url.path(percentEncoded: false)
+            guard path.hasPrefix("/"), let fragment = url.fragment, let line = Int(fragment), line > 0 else { continue }
+            let file = URL(fileURLWithPath: path).standardizedFileURL
+            let resolved = file.resolvingSymlinksInPath()
+            guard (try? resolved.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+                  Kind(url: file) == .text else { continue }
+            add([file])
+            guard let text = media as? TextMedia, text.doc.url == file else { continue }
+            window.contentView?.layoutSubtreeIfNeeded()
+            text.go(toLine: line)
+            updateToolbar()
+        }
+    }
+
     func add(_ urls: [URL]) {
         let entries = mediaFiles(in: urls).compactMap { url -> Entry? in
             guard let kind = Kind(url: url), kind != .text || openDocument(url.standardizedFileURL) else { return nil }
