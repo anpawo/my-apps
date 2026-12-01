@@ -4,6 +4,7 @@ import SwiftUI
 struct FleetPages<Main: View>: View {
     @ObservedObject var controller: AppController
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var roadmapAtStart = true
     private var roadmaps: RoadmapStore { controller.roadmaps }
     var previewReduceMotion: Bool? = nil
     @ViewBuilder var main: () -> Main
@@ -22,7 +23,7 @@ struct FleetPages<Main: View>: View {
                     .opacity(reduceMotion && controller.roadmapVisible ? 0 : 1)
                     .allowsHitTesting(!controller.roadmapVisible)
                     .accessibilityHidden(controller.roadmapVisible)
-                RoadmapDashboard(store: roadmaps, sessions: controller.sessions, back: { select(false) })
+                RoadmapDashboard(store: roadmaps, sessions: controller.sessions, back: { select(false) }, atStart: $roadmapAtStart)
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .clipped()
                     .offset(x: reduceMotion ? 0 : controller.roadmapVisible ? 0 : geometry.size.width)
@@ -31,7 +32,7 @@ struct FleetPages<Main: View>: View {
                     .accessibilityHidden(!controller.roadmapVisible)
             }
             .clipped()
-            .background(RoadmapSwipeCapture { select($0) })
+            .background(RoadmapSwipeCapture(roadmapVisible: controller.roadmapVisible, roadmapAtStart: roadmapAtStart) { select($0) })
             .task(id: readingRoadmaps) {
                 guard readingRoadmaps else { return }
                 if CommandLine.arguments.contains("--fake") || CommandLine.arguments.contains("--check-roadmaps") {
@@ -78,14 +79,23 @@ struct RoadmapSwipe {
 }
 
 struct RoadmapSwipeCapture: NSViewRepresentable {
+    var roadmapVisible = false
+    var roadmapAtStart = true
     var select: (Bool) -> Void
     func makeNSView(context: Context) -> Capture { Capture(select: select) }
-    func updateNSView(_ view: Capture, context: Context) { view.select = select }
+    func updateNSView(_ view: Capture, context: Context) {
+        view.select = select
+        view.roadmapVisible = roadmapVisible
+        view.roadmapAtStart = roadmapAtStart
+    }
 
     final class Capture: NSView {
         var select: (Bool) -> Void
+        var roadmapVisible = false
+        var roadmapAtStart = true
         private var monitor: Any?
         private var gesture = RoadmapSwipe()
+        private var pageGesture: Bool?
 
         init(select: @escaping (Bool) -> Void) {
             self.select = select
@@ -108,14 +118,25 @@ struct RoadmapSwipeCapture: NSViewRepresentable {
         func handle(_ event: NSEvent) -> NSEvent? {
             if event.type == .swipe {
                 guard abs(event.deltaX) > abs(event.deltaY), event.deltaX != 0 else { return event }
-                select(event.deltaX > 0)
+                let page = event.deltaX > 0
+                guard !roadmapVisible || (roadmapAtStart && !page) else { return event }
+                select(page)
                 return nil
             }
             guard event.hasPreciseScrollingDeltas else { return event }
-            if event.phase.contains(.began) || event.phase.contains(.mayBegin) { gesture.reset() }
-            if !event.momentumPhase.isEmpty { return gesture.axis == .horizontal ? nil : event }
+            if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+                gesture.reset()
+                pageGesture = nil
+            }
             let direction: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
-            if let page = gesture.move(x: event.scrollingDeltaX * direction, y: event.scrollingDeltaY) { select(page) }
+            let dx = event.scrollingDeltaX * direction
+            if pageGesture == nil && event.momentumPhase.isEmpty && dx != 0 {
+                // A gesture that scrolls the columns keeps its route even if it reaches the edge.
+                pageGesture = !roadmapVisible || (roadmapAtStart && dx > 0)
+            }
+            guard pageGesture != false else { return event }
+            if !event.momentumPhase.isEmpty { return gesture.axis == .horizontal ? nil : event }
+            if let page = gesture.move(x: dx, y: event.scrollingDeltaY) { select(page) }
             let consumed = gesture.axis == .horizontal
             if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
                 // Keep the axis through momentum; the next physical gesture resets it.

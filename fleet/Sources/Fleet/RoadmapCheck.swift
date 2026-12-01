@@ -82,7 +82,8 @@ enum RoadmapCheck {
         let first = URL(fileURLWithPath: "/fixture/channel-one/PLAN.md")
         let second = URL(fileURLWithPath: "/fixture/channel-two/PLAN.md")
         let steps = RoadmapParser.steps(text, source: first, kind: .publication) + RoadmapParser.steps(text, source: second, kind: .publication)
-        let groups = RoadmapGrouping.groups(RoadmapSnapshot(project: RoadmapProject.projects()[3], steps: steps))
+        let project = RoadmapProject.projects().first { $0.name == "Socials" }!
+        let groups = RoadmapGrouping.groups(RoadmapSnapshot(project: project, steps: steps))
         expect(groups.count == 4 && groups[0].steps.count == 2 && groups[0].doneCount == 1,
                "groups publication batches without counting rendered clips as published")
         expect(groups[0].id != groups[2].id, "keeps identically named batches from different source plans separate")
@@ -110,7 +111,7 @@ enum RoadmapCheck {
         expect(steps[2].status == "Partial; acceptance unverified" && steps[1].status == "Status unverified",
                "partial work does not imply phase acceptance or live activity")
         expect(steps[2].detail.contains("Preserve records"), "reads the goal from the matching step section")
-        let log = "- Done (Monday): Validate imports\n- Next: Repair storage\n- Blocked: Await review"
+        let log = "Done (Monday): Validate imports\nNext: Repair storage\n- Blocked: Await review"
         let progress = RoadmapParser.steps(log, source: source, kind: .progress)
         expect(progress.map(\.status) == ["Done (source)", "Next (source)", "Blocked (source)"], "keeps explicit progress log statuses separate")
         let plan = "| Time | Task | Output |\n|---|---|---|\n| Morning | Validate a source | Evidence note |"
@@ -207,15 +208,21 @@ enum RoadmapCheck {
     private static func scrolling() {
         let store = RoadmapStore()
         store.snapshots = demo()
-        let view = RoadmapDashboard(store: store, sessions: demoSessions(), back: {})
+        var atStart = true
+        let leadingEdge = Binding(get: { atStart }, set: { atStart = $0 })
+        let view = RoadmapDashboard(store: store, sessions: demoSessions(), back: {}, atStart: leadingEdge)
         let host = NSHostingView(rootView: view.frame(width: 1280, height: 800))
         host.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         settle()
-        let columns = scrollViews(host).filter { $0.documentView != nil }
-        expect(columns.count == 4, "creates four independently scrollable project columns")
-        guard columns.count == 4 else { return }
+        let names = store.snapshots.map(\.project.name)
+        expect(names.suffix(2).elementsEqual(["Webstone", "Socials"]), "places Webstone immediately left of Socials")
+        let scrollers = scrollViews(host).filter { $0.documentView != nil }
+        guard let row = scrollers.first else { expect(false, "creates a horizontal project scroller"); return }
+        let columns = Array(scrollers.dropFirst())
+        expect(columns.count == names.count, "creates an independent vertical scroller for each project")
+        guard columns.count == names.count else { return }
         let before = columns.map { $0.contentView.bounds.origin }
         let scrollDistance: CGFloat = 180
         columns[0].contentView.scroll(to: NSPoint(x: before[0].x, y: before[0].y + scrollDistance))
@@ -223,11 +230,21 @@ enum RoadmapCheck {
         settle()
         let after = columns.map { $0.contentView.bounds.origin }
         expect(after[0] != before[0] && Array(after.dropFirst()) == Array(before.dropFirst()),
-               "scrolling one project preserves the other three positions")
+               "scrolling one project preserves the other positions")
+        let start = row.contentView.bounds.origin
+        let end = NSPoint(x: row.documentView!.frame.width - row.contentSize.width, y: start.y)
+        row.contentView.scroll(to: end)
+        row.reflectScrolledClipView(row.contentView)
+        settle()
+        expect(row.contentView.bounds.origin.x > start.x && !atStart, "can scroll horizontally to Socials")
+        row.contentView.scroll(to: start)
+        row.reflectScrolledClipView(row.contentView)
+        settle()
+        expect(row.contentView.bounds.origin.x == start.x && atStart, "can scroll horizontally back to the first project")
     }
 
     private static func scrollViews(_ view: NSView) -> [NSScrollView] {
-        (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
     }
 
     private static func settle() {
