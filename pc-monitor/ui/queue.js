@@ -7,7 +7,7 @@ function queueItems(s, list) {
   for (const job of s.jobs) {
     const c = byId.get(job.unit);
     if (c?.state === 'queued') continue;
-    out.push({ key: 'job ' + job.unit, name: job.title ?? job.unit, sub: phaseText(job.phase, s) ?? 'starting', fig: duration(s.now - (job.since ?? s.now)), tone: 'green', live: true, theme: jobTheme(job), tag: jobTag(job) });
+    out.push({ key: 'job ' + job.unit, name: job.title ?? job.unit, sub: phaseText(job.phase, s) ?? 'starting', fig: duration(s.now - (job.since ?? s.now)), tone: 'green', live: true, theme: jobTheme(job), shared: !!job?.shareable });
   }
   for (const l of s.loose) out.push({ key: 'loose ' + l.pid, name: looseName(l), sub: 'outside the queue', fig: duration(s.now - l.since), tone: 'orange', live: true, theme: theme(l.args) });
   for (const c of s.ssh) out.push({ key: 'ssh ' + c.pid, name: commandName(c.args), sub: 'over ssh', fig: duration(s.now - c.since), tone: 'blue', live: true, theme: theme(c.args) });
@@ -21,8 +21,8 @@ function queueItems(s, list) {
   queuedInOrder(s, list).forEach((c, i, all) => {
     const fits = fitsNow(s, list, c), job = s.jobs.find(j => j.unit === c.id), tone = fits ? 'grey' : 'red', th = job ? jobTheme(job) : theme(c.id), name = job?.title ?? c.id;
     // one waiting its turn is a line of the priority list, its place said by its number
-    if (job?.place) out.push({ key: 'job ' + c.id, name, sub: '', fig: fits ? '' : 'will not fit', tone, compact: true, theme: th, drag: true, unit: c.id, remove: 'job:' + c.id, tag: jobTag(job) });
-    else out.push({ key: 'job ' + c.id, name, sub: `after ${c.waits.join(', ')}${fits ? '' : ', will not fit'}`, fig: `#${i + 1}`, tone, theme: th, tag: jobTag(job) });
+    if (job?.place) out.push({ key: 'job ' + c.id, name, sub: '', fig: fits ? '' : 'will not fit', tone, compact: true, theme: th, drag: true, unit: c.id, remove: 'job:' + c.id, shared: !!job?.shareable });
+    else out.push({ key: 'job ' + c.id, name, sub: `after ${c.waits.join(', ')}${fits ? '' : ', will not fit'}`, fig: `#${i + 1}`, tone, theme: th, shared: !!job?.shareable });
   });
   return out;
 }
@@ -50,10 +50,6 @@ function rankGroup(items, on, lead) {
   return `<div class="rank">${lead ? place(lead, 0) : ''}${items.map((x, i) => place(x, i + 1)).join('')}</div>`;
 }
 
-// A job's queue tag (turn --shareable marks it); every rotation task works through the local Qwen, so it is a monolith.
-const SHAREABLE = ['Shareable', 'green'], MONOLITH = ['Monolith', 'grey'];
-const jobTag = job => job?.shareable ? SHAREABLE : MONOLITH;
-
 const jobTheme = job => theme(job.unit, job.script, job.description, job.about, ...job.models.map(m => m.name));
 
 // A download a job or loose process already shows as its step.
@@ -69,12 +65,12 @@ function passiveItems(s) {
   if (mine) rest.sort((a, b) => (mine.indexOf(a.name) + 1 || Infinity) - (mine.indexOf(b.name) + 1 || Infinity));
   return [current, ...rest].map((t, i) => {
     // a queue job moved here waits as job:<unit>, its page the job's
-    if (t.job) return { key: 'job ' + t.job, name: t.title, sub: '', fig: '', tone: 'grey', compact: true, theme: theme(t.job, t.title, t.about), drag: true, unit: t.name, remove: t.name, tag: jobTag(s.jobs.find(j => j.unit === t.job)) };
-    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name, remove: t.name, tag: MONOLITH };
+    if (t.job) return { key: 'job ' + t.job, name: t.title, sub: '', fig: '', tone: 'grey', compact: true, theme: theme(t.job, t.title, t.about), drag: true, unit: t.name, remove: t.name, shared: !!s.jobs.find(j => j.unit === t.job)?.shareable };
+    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name, remove: t.name };
     const st = passiveState(r, s.now);
     const mins = r.working && r.deadline;
     // the minutes left on the right say it all: no line under the name
-    return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working, theme: theme(t.name, t.title, t.about), tag: MONOLITH };
+    return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working, theme: theme(t.name, t.title, t.about) };
   });
 }
 
@@ -84,8 +80,8 @@ function ideaItems(ideas) {
 
 function navRow(x, on) {
   const fig = x.ord || (x.drag && !x.fig) ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`;
-  return `<button class="row${x.compact ? ' compact' : ''}${x.drag ? ' item' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}" data-key="${esc(x.key)}"${x.drag ? ` data-unit="${esc(x.unit)}"` : ''}${x.remove ? ` data-remove="${esc(x.remove)}"` : ''}>${x.drag ? GRIP : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
-    ${fig}${x.tag ? `<span class="tag">${pill(...x.tag)}</span>` : ''}${x.theme ? `<span class="theme">${pill(x.theme.word, x.theme.fill)}</span>` : ''}</button>`;
+  return `<button class="row${x.shared ? ' shared' : ''}${x.compact ? ' compact' : ''}${x.drag ? ' item' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}${x.shared ? ' (shareable: runs beside other jobs)' : ''}" data-key="${esc(x.key)}"${x.drag ? ` data-unit="${esc(x.unit)}"` : ''}${x.remove ? ` data-remove="${esc(x.remove)}"` : ''}>${x.drag ? GRIP : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
+    ${fig}${x.theme ? `<span class="theme">${pill(x.theme.word, x.theme.fill)}</span>` : ''}</button>`;
 }
 
 // ---- The page of one queue item.

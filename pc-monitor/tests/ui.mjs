@@ -214,9 +214,11 @@ const tagOf = async key => {
 const tags = [await tagOf('job heretic'), await tagOf('job np2')];
 check(/^shareable/.test(tags[0] ?? '') && /^monolith/.test(tags[1] ?? ''), `shows a shareable job and a monolith with their tags (${tags})`);
 const rowTags = await page.evaluate(() => [...document.querySelectorAll('#queue [data-key^="job "], #passive [data-key^="task "]')]
-  .map(r => `${r.dataset.key}:${r.querySelector('.tag')?.textContent ?? 'none'}`));
-check(rowTags.includes('job heretic:Shareable') && rowTags.filter(t => t.startsWith('task ')).every(t => t.endsWith(':Monolith')),
-  `each job and passive task row carries its tag pill, the rotation's tasks monoliths (${rowTags})`);
+  .map(r => `${r.dataset.key}:${r.classList.contains('shared') ? 'shared' : 'alone'}:${r.querySelectorAll('.pill').length}:${getComputedStyle(r).borderTopColor}`));
+const edge = t => t.split(':').pop();
+check(rowTags.filter(t => t.includes(':shared:')).map(t => t.split(':')[0]).join() === 'job heretic' && rowTags.every(t => !/:[2-9]:/.test(t))
+  && edge(rowTags.find(t => t.startsWith('job heretic'))) !== edge(rowTags.find(t => t.startsWith('task '))),
+  `no Monolith pill, only the shareable job has its own border color (${rowTags})`);
 
 // Back to the column (the chosen row clicked again), then the history: each row opens its page with the details
 // kept on the PC.
