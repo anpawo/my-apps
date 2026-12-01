@@ -211,9 +211,14 @@ final class Controller: NSObject {
     // MARK: Keys
 
     /// True when the key was ours and must not reach the focused view (AVPlayerView eats arrows).
-    private func handle(_ event: NSEvent) -> Bool {
+    func handle(_ event: NSEvent) -> Bool {
         guard event.window === window else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if Int(event.keyCode) == kVK_ANSI_V, modifiers == [.command, .shift],
+           let text = media as? TextMedia, text.doc.language == .markdown {
+            if !event.isARepeat { perform(text.previewsMarkdown ? .markdownText : .markdownPreview) }
+            return true
+        }
         guard let binding = inAppKeys.first(where: { $0.key == Int(event.keyCode) && $0.modifiers == modifiers })
         else { return false }
         // The editor keeps its keys (arrows move the cursor, Delete deletes) but ⌃Tab, which walks the files.
