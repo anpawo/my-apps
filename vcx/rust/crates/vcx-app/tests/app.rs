@@ -676,6 +676,37 @@ fn lists_its_windows_and_publishes_them_to_fleet_under_its_own_folder() {
     assert!(line.contains(&id[..8]) && line.contains("list me please") && line.contains(folder.to_str().unwrap()), "{line}");
 }
 
+#[test]
+fn brings_up_the_window_holding_a_conversation_when_another_record_of_it_is_resumed() {
+    let Some(worker) = rust_worker() else {
+        return eprintln!("skipped: no Rust worker; build it with cargo build -p vcx-worker");
+    };
+    let mut run = Run::on("resumed", &worker);
+    let folder = run.folder("resumed");
+    run.start(&["--cwd", folder.to_str().unwrap(), "hold this conversation"]);
+    let report = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
+    let id = windows(&report)[0]["sessionId"].as_str().unwrap().to_owned();
+    let presence = run.root.join(format!("state/fleet/{}.json", report["pid"]));
+    let deadline = Instant::now() + WAIT;
+    let mut thread_id = None;
+    while thread_id.is_none() {
+        assert!(Instant::now() < deadline, "no thread in {}", presence.display());
+        thread::sleep(POLL);
+        let record = fs::read_to_string(&presence).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        thread_id = record.and_then(|record| record["threadId"].as_str().map(str::to_owned));
+    }
+    // A Watcher follow-up's own record of the same thread, as its headless run leaves it in the worker's state.
+    let follow_up = "0CB1D55B-CCE0-4F04-94A8-79DCA7253FE1";
+    let records = run.root.join("state/worker/native/elsewhere");
+    fs::create_dir_all(&records).unwrap();
+    fs::write(records.join(format!("{follow_up}.json")), json!({"threadId": thread_id, "rows": []}).to_string()).unwrap();
+
+    let answer = run.ask(&json!({"open": {"cwd": folder, "resume": format!("native:{follow_up}"), "focus": true}})).unwrap();
+
+    assert_eq!(answer["sessionId"], json!(id), "{answer}");
+    assert_eq!(windows(&run.report().unwrap()).len(), 1, "no second window on the conversation");
+}
+
 /// The run panel's heading and output, read in the page.
 const RUN_PANEL: &str = "[document.querySelector('#run .bar p')?.textContent, document.querySelector('#run pre.output')?.textContent].join('|')";
 
