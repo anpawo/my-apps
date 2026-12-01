@@ -36,7 +36,8 @@ extendedKeyUsage=critical,codeSigning
 EOF
 
 echo "==> Generating a code-signing certificate"
-openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+# named_curve: LibreSSL's default explicit EC parameters make SecKeychainItemImport reject the key.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -sha256 -days 3650 -nodes \
     -keyout key.pem -out cert.pem -subj "/CN=$IDENTITY" \
     -extensions ext -config ext.cnf 2>/dev/null
 
