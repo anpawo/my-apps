@@ -415,6 +415,42 @@ fn folds_a_sections_actions_into_one_block_with_each_actions_detail(page: &Page)
     check(order == json!(["user", "work", "assistant"]), format!("the section reads {order}, its note out of the chat"))
 }
 
+fn previews_actions_on_command_hover_and_keeps_them_open_after_a_click(page: &Page) -> Result<(), String> {
+    let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
+    page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", true)]}))?;
+
+    let previews = page.eval(r#"(() => {
+      const block = document.querySelector('.work'), header = block.firstElementChild;
+      const open = () => block.classList.contains('opened');
+      const enter = metaKey => {
+        header.dispatchEvent(new PointerEvent('pointerenter', {metaKey}));
+        header.firstElementChild.dispatchEvent(new PointerEvent('pointerenter', {metaKey}));
+      };
+      window.__leaveActions = () => {
+        header.dispatchEvent(new PointerEvent('pointerleave'));
+        block.dispatchEvent(new PointerEvent('pointerleave'));
+      };
+      const command = () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Meta', metaKey: true}));
+      enter(false);
+      const plain = open();
+      window.__leaveActions();
+      command();
+      const away = open();
+      enter(true);
+      const commandFirst = open();
+      window.__leaveActions();
+      const afterLeave = open();
+      enter(false);
+      command();
+      return {plain, away, commandFirst, afterLeave, hoverFirst: open()};
+    })()"#)?;
+    check(previews == json!({"plain": false, "away": false, "commandFirst": true, "afterLeave": false, "hoverFirst": true}), format!("Actions previews: {previews}"))?;
+
+    page.click(".work > summary")?;
+    let pinned = page.eval("(window.__leaveActions(), document.querySelector('.work').classList.contains('opened'))")?;
+    check(pinned == true, "clicking the preview keeps Actions open after the pointer leaves")
+}
+
 fn shows_no_tooltip_anywhere_in_the_conversation(page: &Page) -> Result<(), String> {
     let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
     let answer = "See [the docs](https://example.com \"Docs\") and `sudo ls`.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\nls\n```";
@@ -442,7 +478,9 @@ fn draws_a_notice_with_its_log_and_messages_between_sessions(page: &Page) -> Res
     check(drawn["notice"] == "The worker restarted." && drawn["link"] == "~/Library/Logs/vcx.log", format!("the notice reads {drawn}"))?;
     check(drawn["sent"] == "1 message sent" && drawn["peers"] == json!(["sent Sent to Rust app · rebuilt", "received Message from Rust report · thanks"]), format!("the messages read {drawn}"))?;
     check(drawn["sections"] == 2, "a message from another session opens its own section")?;
-    check(opened == FromPage::Open { href: format!("{home}/Library/Logs/vcx.log") }, format!("the log link asks for {opened:?}"))
+    check(opened == FromPage::Open { href: format!("{home}/Library/Logs/vcx.log") }, format!("the log link asks for {opened:?}"))?;
+    let preview = page.eval("(() => { const block = document.querySelector('.work.sent'); block.querySelector('.chevron').dispatchEvent(new PointerEvent('pointerenter')); return block.classList.contains('opened'); })()")?;
+    check(preview == true, "sent messages still preview on plain hover")
 }
 
 fn closes_the_picture_preview_with_its_close_button(page: &Page) -> Result<(), String> {
@@ -757,7 +795,7 @@ fn keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer(p
     page.show(json!({"rows": [user("R1", "first"), assistant("R2", &long, true), user("R3", "second"), {"id": "R4", "kind": "activity", "items": actions}, assistant("R5", "Starting.", false)]}))?;
     // A hidden window gets no mouse moves: the page is handed the events WebKit makes up at a resting pointer after
     // each scroll, an enter when the header sweeps across it and a leave when the block has gone past it.
-    page.eval(&format!("(() => {{ {FINISH_MOTION}; const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight; t.dispatchEvent(new Event('scroll')); const title = document.querySelector('.work > summary').firstElementChild, box = title.getBoundingClientRect(); const at = {{clientX: box.x + 5, clientY: box.y - {POINTER_ABOVE_BLOCK_PX}}}; window.__opened = false; new MutationObserver(() => {{ if (document.querySelector('.work.opened')) window.__opened = true; }}).observe(document.getElementById('rows'), {{subtree: true, attributes: true, attributeFilter: ['class']}}); document.dispatchEvent(new PointerEvent('pointermove', at)); window.__replay = before => {{ const block = document.querySelector('.work'), now = title.getBoundingClientRect(); if (now.top <= at.clientY && before.bottom >= at.clientY) title.dispatchEvent(new PointerEvent('pointerenter', at)); if (block.getBoundingClientRect().bottom < at.clientY && block.dataset.hovered === 'true') block.dispatchEvent(new PointerEvent('pointerleave', at)); }}; return 0; }})()"))?;
+    page.eval(&format!("(() => {{ {FINISH_MOTION}; const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight; t.dispatchEvent(new Event('scroll')); const title = document.querySelector('.work > summary'), box = title.getBoundingClientRect(); const at = {{clientX: box.x + 5, clientY: box.y - {POINTER_ABOVE_BLOCK_PX}, metaKey: true}}; window.__opened = false; new MutationObserver(() => {{ if (document.querySelector('.work.opened')) window.__opened = true; }}).observe(document.getElementById('rows'), {{subtree: true, attributes: true, attributeFilter: ['class']}}); document.dispatchEvent(new PointerEvent('pointermove', at)); window.__replay = before => {{ const block = document.querySelector('.work'), now = title.getBoundingClientRect(); if (now.top <= at.clientY && before.bottom >= at.clientY) title.dispatchEvent(new PointerEvent('pointerenter', at)); if (block.getBoundingClientRect().bottom < at.clientY && block.dataset.hovered === 'true') block.dispatchEvent(new PointerEvent('pointerleave', at)); }}; return 0; }})()"))?;
 
     let mut text = String::from("Starting.");
     for step in 0..STREAM_STEPS {
@@ -766,7 +804,7 @@ fn keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer(p
         }
         let row = full(json!({"rows": [assistant("R5", &text, false)]}))["rows"][0].clone();
         let patch = json!({"type": "patch", "serial": step + 2, "rows": [row]});
-        page.eval("(window.__before = document.querySelector('.work > summary').firstElementChild.getBoundingClientRect().toJSON(), 0)")?;
+        page.eval("(window.__before = document.querySelector('.work > summary').getBoundingClientRect().toJSON(), 0)")?;
         page.webview.evaluate_script(&bridge::deliver(&patch)).map_err(|error| error.to_string())?;
         page.until("the streamed line", "document.querySelector('[data-row=R5]').textContent", |drawn| drawn.as_str().is_some_and(|drawn| drawn.contains(&format!("Streamed line {step}."))))?;
         page.eval(&format!("(() => {{ window.__replay(window.__before); {FINISH_MOTION}; document.getElementById('transcript').dispatchEvent(new Event('scroll')); return 0; }})()"))?;
@@ -932,7 +970,7 @@ fn pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to(page:
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 37] = [
+const TESTS: [(&str, Test); 38] = [
     ("pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to", pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
@@ -949,6 +987,7 @@ const TESTS: [(&str, Test); 37] = [
     ("merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line", merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line),
     ("draws_a_debate_round_with_each_model_in_its_colour", draws_a_debate_round_with_each_model_in_its_colour),
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
+    ("previews_actions_on_command_hover_and_keeps_them_open_after_a_click", previews_actions_on_command_hover_and_keeps_them_open_after_a_click),
     ("draws_a_notice_with_its_log_and_messages_between_sessions", draws_a_notice_with_its_log_and_messages_between_sessions),
     ("asks_for_the_window_of_the_session_a_message_came_from", asks_for_the_window_of_the_session_a_message_came_from),
     ("closes_the_picture_preview_with_its_close_button", closes_the_picture_preview_with_its_close_button),
