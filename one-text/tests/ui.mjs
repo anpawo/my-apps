@@ -821,8 +821,8 @@ const senders = await page.$$eval('#thread .msg[data-id="gn"] .from, #thread .ms
   const av = f.querySelector('.av').getBoundingClientRect(), name = f.querySelector('span').getBoundingClientRect();
   return [f.firstElementChild.className, av.width, av.right <= name.left, f.querySelector('span').textContent];
 }));
-check(senders.length === 2 && senders.every(s => s[0] === 'av' && s[1] === 20 && s[2]) && senders[0][3] === 'climber' && senders[1][3] === 'lea',
-  `a group message shows its sender's 20 px picture left of their name (${JSON.stringify(senders)})`);
+check(senders.length === 2 && senders.every(s => s[0] === 'av' && s[1] === 30 && s[2]) && senders[0][3] === 'climber' && senders[1][3] === 'lea',
+  `a group message shows its sender's 30 px picture left of their name (${JSON.stringify(senders)})`);
 const ninaAv = await page.$eval('#thread .msg[data-id="gn"] .from .av', a => a.textContent);
 check(ninaAv === 'N', `a sender who is nobody's conversation gets the member list's name and picture once it comes (${ninaAv})`);
 await page.evaluate(() => __msgs['grp-1'].splice(-2));
