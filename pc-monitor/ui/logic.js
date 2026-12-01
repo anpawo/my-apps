@@ -191,10 +191,10 @@ const passiveModels = (r, t) => t.runner === 'script' ? t.models : [r.worker_mod
 // The server that serves a model, by its alias or its file.
 const serverOf = (s, model) => s.services.find(svc => svc.alias === model || svc.models.some(m => m.name === model));
 
-// What kind of work an item is, read off its names and brief, first match wins: the speed-up tasks (named *-opti-*)
+// What kind of work an item is, read off its names and brief, first match wins: the speed-up tasks (named *opti-*)
 // first, then crypto before trading, since both speak of backtests and symbols; a job without a known word is Other.
 const THEMES = [
-  ['Opti', 'teal', /-opti-|gateguard|mcp-launch/i],
+  ['Opti', 'teal', /\bopti-|gateguard|mcp-launch/i],
   ['Crypto', 'yellow', /crypto|\bbtc\b|bitcoin|\beth\b|ethereum|binance/i],
   ['Trading', 'blue', /trading|fischer|\bqqq\b|\bspy\b|tqqq|ticker|intraday|backtest|momentum|\betf\b|\batsa\b|--symbols|stock/i],
   ['Models', 'violet', /model|gguf|llama|gemma|qwen|\bmtp\b|heretic|bonsai|\bptq\b|quant|drafter|tok\/s/i],
