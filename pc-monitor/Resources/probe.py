@@ -17,12 +17,16 @@ SERVICES = ["llama-cpp", "llama-gemma4", "ollama", "idle-rotation", "claude-sess
 MODEL_DIRS = ["/srv/models"]
 ROTATION = "/srv/idle"
 IDLE_USER = "idle"
-# Rotation log lines read for its last day of hours (about 10 a hour), the journal lines searched for a server's
-# last speed, and the characters of a task brief's first paragraph sent.
-ROTATION_LOG_LINES = 600
+# The journal lines searched for a server's last speed, and the characters of a task brief's first paragraph sent.
 SPEED_LINES = 400
 ABOUT_CHARS = 420
-HISTORY_SINCE = "-24h"
+# The History tab: finished jobs and passive hours of this many days (the journal read takes 0.35 s for 30 days on
+# 01/12), each passive hour with its last review's verdict cut to this many characters.
+HISTORY_DAYS = 30
+HISTORY_SINCE = f"-{HISTORY_DAYS}d"
+VERDICT_CHARS = 240
+# The last review of an hour lands about 30 s after it ends.
+REVIEW_AFTER_S = 300
 LOG_TAIL_LINES = 3
 SSH_COMMAND_MIN_AGE_S = 30
 SHELLS = {"bash", "sh", "sleep", "sudo", "nohup", "setsid", "timeout", "env", "tail", "tee", "flock"}
@@ -486,32 +490,55 @@ def task_info(path):
 
 
 def rotation_log(now):
-    """The rotation's last 24 h of hours (task, start, end, how it ended) and what it waits for now, from its log."""
+    """The rotation's hours of the last HISTORY_DAYS (task, start, end, how it ended, its review's verdict) and what
+    it waits for now, from its log."""
     text = read(f"{ROTATION}/rotation.log") or ""
-    hours, open_, waits, deadline = [], {}, None, None
-    for line in text.splitlines()[-ROTATION_LOG_LINES:]:
+    hours, open_, stamps, waits, deadline = [], {}, {}, None, None
+    for line in text.splitlines():
         m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.*)", line)
         if not m:
             continue
         at, msg = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")), m.group(2)
-        if r := re.match(r"task (\S+) runs until (\d\d:\d\d:\d\d)", msg):
+        if r := re.match(r"task (\S+) runs until (\d\d:\d\d:\d\d)(?: \(stamp (\S+),)?", msg):
             open_[r.group(1)] = at
+            stamps[r.group(1)] = r.group(3)
             deadline = time.mktime(time.strptime(f"{m.group(1)[:10]} {r.group(2)}", "%Y-%m-%d %H:%M:%S"))
             deadline += 86400 if deadline < at else 0
             waits = None
         elif r := re.match(r"(?:busy|yielded to): (.+?)(?: \((\S+), .*)?$", msg):
             waits = r.group(1)
             if r.group(2) in open_:
-                hours.append({"task": r.group(2), "start": open_.pop(r.group(2)), "end": at, "result": "yielded", "why": waits})
+                hours.append({"task": r.group(2), "start": open_.pop(r.group(2)), "end": at, "result": "yielded", "why": waits,
+                              "stamp": stamps.get(r.group(2))})
         elif msg.startswith("free since"):
             waits = None
         elif r := re.match(r"worker of (\S+) ended early", msg):
             if r.group(1) in open_:
-                hours.append({"task": r.group(1), "start": open_.pop(r.group(1)), "end": at, "result": "early"})
+                hours.append({"task": r.group(1), "start": open_.pop(r.group(1)), "end": at, "result": "early",
+                              "stamp": stamps.get(r.group(1))})
         elif r := re.match(r"task (\S+) done for this hour", msg):
             if r.group(1) in open_:
-                hours.append({"task": r.group(1), "start": open_.pop(r.group(1)), "end": at, "result": "done"})
-    return [h for h in hours if now - h["end"] <= 86400], waits, deadline
+                hours.append({"task": r.group(1), "start": open_.pop(r.group(1)), "end": at, "result": "done",
+                              "stamp": stamps.get(r.group(1))})
+    hours = [h for h in hours if now - h["end"] <= HISTORY_DAYS * 86400]
+    for h in hours:
+        h["verdict"] = verdict(h["task"], h.pop("stamp"), h["end"])
+    return hours, waits, deadline
+
+
+def verdict(task, stamp, end):
+    """The first bold line of the last review written for this stretch of the task's hour (review.sh names each
+    <stamp>-<HHMM>.review.md and writes its last one just after the hour ends)."""
+    if not stamp:
+        return None
+    reviews = [(os.path.getmtime(f), f) for f in glob.glob(f"{ROTATION}/tasks/{task}/results/{stamp}-*.review.md")]
+    reviews = [r for r in reviews if r[0] <= end + REVIEW_AFTER_S]
+    if not reviews:
+        return None
+    last = max(reviews)[1]
+    line = next((l for l in (read(last) or "").splitlines() if l.startswith("**")), None)
+    text = re.sub(r"^Verdict:\s*", "", " ".join(line.replace("**", "").split())) if line else None
+    return {"text": text[:VERDICT_CHARS] if text else None, "path": last}
 
 
 def rotation(procs, now, jobs):
@@ -563,6 +590,10 @@ def rotation(procs, now, jobs):
 def history():
     out = run(["sudo", "-n", "journalctl", "_PID=1", "--since", HISTORY_SINCE, "-o", "json",
                "--output-fields=MESSAGE,UNIT"], timeout=20)
+    # A job started with --description logs "Started <description>." like any service: a job is a unit with no unit
+    # file (systemd-run's are transient), a template's instance counts as its template's.
+    files = {l.split()[0] for l in run(["systemctl", "list-unit-files", "--type=service", "--no-legend"]).splitlines() if l.strip()}
+    transient = lambda u: u not in files and re.sub(r"@.*\.service$", "@.service", u) not in files
     # A unit name comes back when a job is started again: each end closes the run started last under that name.
     started, runs = {}, []
     for line in out.splitlines():
@@ -571,22 +602,29 @@ def history():
         except ValueError:
             continue
         msg, unit, ts = d.get("MESSAGE"), d.get("UNIT"), int(d.get("__REALTIME_TIMESTAMP", 0)) / 1e6
-        if not isinstance(msg, str) or not unit:
+        if not isinstance(msg, str) or not unit or not unit.endswith(".service"):
             continue
-        if msg.startswith("Started [systemd-run]"):
-            started[unit] = (ts, msg.removeprefix("Started [systemd-run] ").rstrip("."))
+        if msg.startswith("Started ") and transient(unit):
+            started[unit] = (ts, msg.removeprefix("Started ").rstrip("."))
         elif unit in started and ("Deactivated successfully" in msg or "Failed with result" in msg):
             result = "ok" if "Deactivated" in msg else re.sub(r".*result '([^']*)'.*", r"\1", msg)
             runs.append((unit, started.pop(unit), (ts, result)))
     out = []
     for u, (start, what), (end, result) in runs:
+        what = what.removeprefix("[systemd-run] ")
+        # Runs of one job started again and again (a backfill every 9 min) fold into one line with their count.
+        if out and out[-1]["description"] == what and re.sub(r"-\d+$", "", out[-1]["unit"]) == re.sub(r"-\d+\.service$", "", u):
+            prev = out[-1]
+            prev.update(end=end, result=result, count=prev["count"] + 1, failed=prev["failed"] + (result != "ok"),
+                        unit=re.sub(r"-\d+$", "", prev["unit"]))
+            continue
         script = what.split()[0]
         # The log's last line belongs to this run only if nothing wrote it since.
         log = tail(os.path.splitext(script)[0] + ".log", 1) if script.endswith(".sh") else None
         if log and log["mtime"] > end + 5:
             log = None
         out.append({"unit": u.removesuffix(".service"), "description": what, "start": start, "end": end,
-                    "result": result, "log": log})
+                    "result": result, "log": log, "count": 1, "failed": int(result != "ok")})
     return out
 
 

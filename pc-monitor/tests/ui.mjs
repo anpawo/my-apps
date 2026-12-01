@@ -41,11 +41,12 @@ const pc = {
     list: [{ name: '01-features', title: 'Features', about: 'Finds features.', runner: 'agent', models: [], review_minutes: 60 },
       { name: '02-net', title: 'Net money', about: 'Scores rules on money.', runner: 'agent', models: [], review_minutes: 30 },
       { name: '03-noise', title: 'Noise', about: 'Noise-area variants.', runner: 'script', models: ['gemma-4-26b-a4b'], review_minutes: 60 }],
-    hours: [{ task: '01-features', start: now - 4200, end: now - 1200, result: 'done' }, { task: '03-noise', start: now - 8000, end: now - 7000, result: 'yielded', why: 'job unit heretic' }] },
-  history: [{ unit: 'mtp-np2', description: '[systemd-run] /srv/bench/mtp-np2.sh', start: now - 1800, end: now - 1560, result: 'ok', log: { lines: ['done: 41.2 tok/s'] } },
-    { unit: 'gemma4-heretic', description: '[systemd-run] /srv/bench/gemma4-heretic.sh', start: now - 9000, end: now - 1700, result: 'exit-code', log: { lines: ['00:41 download failed'] } },
-    { unit: 'run-p2596570-i6790487', description: '/run/wfv-low.sh', start: now - 900, end: now - 899, result: 'exit-code', log: null },
-    { unit: 'nixos-rebuild-switch-to-configuration', description: 'switch', start: now - 800, end: now - 798, result: 'ok', log: null }],
+    hours: [{ task: '01-features', start: now - 4200, end: now - 1200, result: 'done', verdict: { text: 'Verdict: no progress.', path: '/x/r.review.md' } }, { task: '03-noise', start: now - 8000, end: now - 7000, result: 'yielded', why: 'job unit heretic' }] },
+  history: [{ unit: 'mtp-np2', description: '/srv/bench/mtp-np2.sh', start: now - 1800, end: now - 1560, result: 'ok', log: { lines: ['done: 41.2 tok/s'] }, count: 1, failed: 0 },
+    { unit: 'massive-backfill', description: 'Massive backfill: SPY 1-minute bars', start: now - 20000, end: now - 3000, result: 'ok', log: null, count: 25, failed: 0 },
+    { unit: 'gemma4-heretic', description: '[systemd-run] /srv/bench/gemma4-heretic.sh', start: now - 9000, end: now - 1700, result: 'exit-code', log: { lines: ['00:41 download failed'] }, count: 1, failed: 1 },
+    { unit: 'run-p2596570-i6790487', description: '/run/wfv-low.sh', start: now - 900, end: now - 899, result: 'exit-code', log: null, count: 1, failed: 1 },
+    { unit: 'nixos-rebuild-switch-to-configuration', description: 'switch', start: now - 800, end: now - 798, result: 'ok', log: null, count: 1, failed: 0 }],
   space: { at: now - 120, mounts: { '/': [{ path: '/', size: 100 * G }, { path: '/srv', size: 80 * G }, { path: '/srv/models', size: 80 * G }, { path: '/nix', size: 9 * G }, { path: '/nix/store', size: 9 * G }, { path: '/home/u', size: 0.5 * G }] },
     models: [{ path: '/srv/models/old.gguf', size: 6 * G }, { path: '/srv/models/gemma-4-26B-A4B-it-Q4_K_M.gguf', size: 16 * G }] },
   gpu: { name: 'RTX', total: 6 * G, used: 236e6, util: 0, procs: [{ pid: 1, bytes: 113e6 }] },
@@ -189,7 +190,7 @@ check(Math.abs(gear.top - gear.right) < 1, `the gear stands as far from the pane
 check(seen.queue.join() === 'job heretic,loose 20,loose 21,job np2', `the queue: the job, both loose processes, then the queued job; downloads a step shows are not repeated (${seen.queue})`);
 check(seen.passive.join() === 'task 02-net:41 min,task 03-noise:03,task 01-features:01', `passive tasks from the current one, its minutes left and no line under it, then in turn (${seen.passive})`);
 check(seen.chosen === 'job heretic' && seen.head === 'heretic', `with nothing chosen, the first running job's page is open (${seen.chosen} / ${seen.head})`);
-check(seen.tabs.join() === 'Models3,Tests ran4,Memory19%,Disks84%,This Mac2', `the tabs and their counts (${seen.tabs})`);
+check(seen.tabs.join() === 'Models3,History5,Memory19%,Disks84%,This Mac2', `the tabs and their counts (${seen.tabs})`);
 check(seen.warns.join() === 'Jobs run outside the one queue', `an alert over the queue when more than one job works (${seen.warns})`);
 check(/^mr-pc up 2 h 30 min · load 0.42 on 16 CPUs/.test(seen.pill), `the status line says the PC is up, how long and its load (${seen.pill})`);
 check(seen.gauges === 5 && !seen.overflow, `five gauges, nothing wider than the window (${seen.gauges})`);
@@ -242,8 +243,11 @@ await page.click('#tabs .tab[data-key="tests"]');
 await page.waitForTimeout(400);
 const tests = await page.evaluate(() => ({
   pills: [...document.querySelectorAll('#s-tests .item .pill')].map(p => p.textContent), more: document.querySelector('#s-tests .empty.small')?.textContent,
+  text: document.querySelector('#s-tests')?.textContent,
 }));
-check(tests.pills.join() === 'Done,Failed,Done,Gave way', `jobs, then the passive hours, each newest first (${tests.pills})`);
+check(tests.pills.join() === 'Done,Gave way,Done,Failed,Done', `the passive hours, then the jobs, each newest first (${tests.pills})`);
+check(/25 runs/.test(tests.text) && /Massive backfill: SPY/.test(tests.text), `a job run again and again is one row with its count and description (${tests.text})`);
+check(/review: Verdict: no progress\./.test(tests.text), `a passive hour shows its review's verdict (${tests.text})`);
 check(/2 system steps/.test(tests.more ?? ''), `system steps are counted, not listed (${tests.more})`);
 await page.click('#tabs .tab[data-key="models"]');
 await page.waitForTimeout(400);

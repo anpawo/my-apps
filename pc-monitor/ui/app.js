@@ -17,7 +17,7 @@ const MODEL_FILES_SHOWN = 4;
 // The probe measures the folders this often (SPACE_TTL_S in probe.py).
 const SPACE_EVERY_S = 600;
 // Finished jobs listed before the rest is counted in one line.
-const HISTORY_SHOWN = 8;
+const HISTORY_SHOWN = 40;
 // The colours of a split bar's parts, in order of size.
 const PARTS = ['#4c8dff', '#34d399', '#fbbf24', '#c084fc', '#f472b6', '#22d3ee', '#fb923c', '#a3e635'];
 const FILL = { green: '#88cb9e', yellow: '#e3be3b', orange: '#e28e4f', red: '#e2828a', blue: '#86b3de', grey: '#afb2b7', slate: '#a4b3c7', teal: '#7fc9c0', violet: '#b9a7e0' };
@@ -179,24 +179,29 @@ function serversSection(s, list) {
 }
 
 const HOUR_ENDS = { done: ['Done', 'green'], early: ['Ended early', 'orange'], yielded: ['Gave way', 'grey'] };
+// The History tab covers HISTORY_DAYS in probe.py; it turns red only for a job that failed this recently.
+const HISTORY_NOTE = 'last 30 days';
+const FAILED_RED_S = 86400;
 
 function testsSection(s) {
   const done = [...s.history].sort((a, b) => b.end - a.end), mine = done.filter(p => !systemStep(p.unit)), steps = done.length - mine.length;
-  const rows = [['h-jobs', '<h4 class="sub-head">Jobs from the queue</h4>']];
-  rows.push(...mine.slice(0, HISTORY_SHOWN).map(p => [`run ${p.unit} ${p.start}`, row({ pill: p.result === 'ok' ? ['Done', 'green'] : ['Failed', 'red'], name: p.unit,
-    detail: `${clock(p.start, s.now)} to ${clock(p.end, s.now)} · ${duration(p.end - p.start)}`,
-    lines: [p.log?.lines.at(-1) ? `last log line: ${p.log.lines.at(-1)}` : p.result !== 'ok' && `ended with ${p.result}`] })]));
-  if (!mine.length) rows.push(['none', '<p class="empty">No job finished in the last 24 h</p>']);
+  const hours = [...(s.rotation?.hours ?? [])].sort((a, b) => b.end - a.end), titles = new Map((s.rotation?.list ?? []).map(t => [t.name, t.title]));
+  const rows = [['h-passive', '<h4 class="sub-head">Passive tasks</h4>']];
+  rows.push(...hours.map(h => [`hour ${h.task} ${h.start}`, row({ pill: HOUR_ENDS[h.result], name: titles.get(h.task) ?? h.task,
+    detail: `${clock(h.start, s.now)} to ${clock(h.end, s.now)} · ${duration(h.end - h.start)}`,
+    lines: [h.result === 'yielded' && `gave way to ${h.why}`, h.verdict?.text && `review: ${h.verdict.text}`] })]));
+  if (!hours.length) rows.push(['none-p', `<p class="empty">No passive hour in the ${HISTORY_NOTE}</p>`]);
+  rows.push(['h-jobs', '<h4 class="sub-head">Jobs from the queue</h4>']);
+  rows.push(...mine.slice(0, HISTORY_SHOWN).map(p => [`run ${p.unit} ${p.start}`, row({ pill: p.failed ? ['Failed', 'red'] : ['Done', 'green'],
+    name: p.unit, detail: `${clock(p.start, s.now)} to ${clock(p.end, s.now)} · ${duration(p.end - p.start)}`,
+    lines: [p.count > 1 && `${p.count} runs${p.failed ? `, ${p.failed} failed` : ''}`, !p.description.startsWith('/') && p.description,
+      p.log?.lines.at(-1) ? `last log line: ${p.log.lines.at(-1)}` : p.result !== 'ok' && `ended with ${p.result}`] })]));
+  if (!mine.length) rows.push(['none', `<p class="empty">No job finished in the ${HISTORY_NOTE}</p>`]);
   const more = mine.length - HISTORY_SHOWN;
   const tail = [more > 0 && `${more} older ${more > 1 ? 'jobs' : 'job'}`, steps && `${steps} system ${steps > 1 ? 'steps' : 'step'} (NixOS rebuilds, agents' quick checks)`].filter(Boolean);
   if (tail.length) rows.push(['more', `<p class="empty small">Not shown: ${esc(tail.join(', '))}</p>`]);
-  const hours = [...(s.rotation?.hours ?? [])].sort((a, b) => b.end - a.end), titles = new Map((s.rotation?.list ?? []).map(t => [t.name, t.title]));
-  rows.push(['h-passive', '<h4 class="sub-head">Passive tasks</h4>']);
-  rows.push(...hours.map(h => [`hour ${h.task} ${h.start}`, row({ pill: HOUR_ENDS[h.result], name: titles.get(h.task) ?? h.task,
-    detail: `${clock(h.start, s.now)} to ${clock(h.end, s.now)} · ${duration(h.end - h.start)}`, lines: [h.result === 'yielded' && `gave way to ${h.why}`] })]));
-  if (!hours.length) rows.push(['none-p', '<p class="empty">No passive hour in the last 24 h</p>']);
-  const failed = mine.filter(p => p.result !== 'ok').length;
-  return { note: 'last 24 h', rows, count: mine.length + hours.length, color: failed ? 'red' : mine.length + hours.length ? 'green' : 'grey' };
+  const failed = mine.filter(p => p.failed && s.now - p.end < FAILED_RED_S).length;
+  return { note: HISTORY_NOTE, rows, count: mine.length + hours.length, color: failed ? 'red' : mine.length + hours.length ? 'green' : 'grey' };
 }
 
 function macSection(mac) {
@@ -207,7 +212,7 @@ function macSection(mac) {
 
 const TABS = [
   { id: 'models', title: 'Models', make: (s, l) => serversSection(s, l) },
-  { id: 'tests', title: 'Tests ran', make: s => testsSection(s) },
+  { id: 'tests', title: 'History', make: s => testsSection(s) },
   { id: 'memory', title: 'Memory', make: (s, l) => memorySection(s, l) },
   { id: 'disks', title: 'Disks', make: s => diskSection(s) },
   { id: 'mac', title: 'This Mac', make: () => macSection(state.mac), always: true },
