@@ -80,7 +80,7 @@ impl SessionBackend {
         *self.guess_delay.borrow_mut() = Some(delay);
     }
 
-    /// The Swift `projectRoute`: a guess from three quarters of the prompt stands, its last words rarely change the project.
+    /// Reuse a folder guessed from at least three quarters of the prompt, or ask with the full prompt.
     async fn project_route(&self, prompt: &str, earlier: &[String]) -> Option<String> {
         if let Some(delay) = self.guess_delay.borrow_mut().take() {
             delay.abort();
@@ -89,8 +89,10 @@ impl SessionBackend {
         let text = prompt.trim();
         let fits = |guess: &Guess| text.starts_with(&guess.text) && guess.text.chars().count() * 4 >= text.chars().count() * 3;
         if let Some(mut route) = guess.filter(fits).map(|guess| guess.route) {
-            if let Ok(answer) = route.wait_for(Option::is_some).await {
-                return (*answer).clone().flatten();
+            if let Ok(answer) = route.wait_for(Option::is_some).await
+                && let Some(project) = (*answer).clone().flatten()
+            {
+                return Some(project);
             }
         }
         self.ask_router(earlier.iter().cloned().chain(std::iter::once(text.to_owned())).collect()).await

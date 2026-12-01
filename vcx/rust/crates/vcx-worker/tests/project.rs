@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use vcx_conformance::Target;
 use vcx_conformance::peer::{Held, Peer, answered, prompt, request_for, user_rows};
 use vcx_model::SessionState;
@@ -12,6 +13,8 @@ use vcx_proto::AttachRequest;
 use vcx_testkit::RustWorker;
 
 const CD_THERE: &str = ": cd there before working on it.";
+const ROUTER_WAIT: Duration = Duration::from_secs(5);
+const ROUTER_POLL: Duration = Duration::from_millis(10);
 
 fn target(worker: &RustWorker) -> Target {
     Target { socket: worker.socket.clone(), directory: worker.directory.clone(), pid: worker.pid() }
@@ -119,6 +122,28 @@ fn the_first_prompt_of_a_window_at_home_starts_in_the_project_chosen_for_it_its_
     assert_eq!(echo.len(), 1);
     assert_eq!(echo[0]["cwd"], json!(text(&atlas)));
     assert!(!echo[0]["input"].as_str().unwrap().contains(CD_THERE));
+}
+
+#[test]
+fn sending_retries_with_the_full_message_when_the_draft_found_no_project() {
+    let worker = with_home("project-route-retry");
+    let home = worker.directory.join("home");
+    let atlas = folder(home.join("self/atlas"));
+    let started = worker.directory.join("router-started");
+    let mut held = open_in(&worker, &home);
+    let draft = format!("fixture:echo fixture:route-started:{} fix the fixture for this project", text(&started));
+    held.lease.perform(&held.peer.client, "checkpoint", json!({"draft": [{"type": "text", "text": &draft}], "generation": 1})).unwrap();
+    let deadline = Instant::now() + ROUTER_WAIT;
+    while !started.exists() {
+        assert!(Instant::now() < deadline, "the draft never reached the router");
+        std::thread::sleep(ROUTER_POLL);
+    }
+
+    turn(&mut held, &format!("{draft} fixture:route:atlas please"), 1);
+
+    let state = held.replica.state().unwrap();
+    assert_eq!(meta(state, "cwd"), text(&atlas));
+    assert_eq!(echoed(state)[0]["cwd"], text(&atlas));
 }
 
 #[test]
