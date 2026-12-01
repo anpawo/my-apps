@@ -40,7 +40,7 @@ const pc = {
     waits: null, worker_model: 'qwen3.6-35b-a3b', sessions: 2, next_review: now + 900,
     list: [{ name: '01-features', title: 'Features', about: 'Finds features.', runner: 'agent', models: [], review_minutes: 60 },
       { name: '02-net', title: 'Net money', about: 'Scores rules on money.', runner: 'agent', models: [], review_minutes: 30 },
-      { name: '03-noise', title: 'Noise', about: 'Noise-area variants.', runner: 'script', models: ['gemma-4-26b-a4b'], review_minutes: 60 }],
+      { name: '03-noise', title: 'Noise', about: 'Noise-area variants.', runner: 'script', models: ['gemma-4-26b-a4b'], review_minutes: 60, minutes: 90 }],
     hours: [{ kind: 'hour', id: 'hour-01-features-1', task: '01-features', title: 'Features', start: now - 4200, end: now - 1200, result: 'done', verdict: 'no progress.' },
       { kind: 'hour', id: 'hour-01-old-name-1', task: '01-features', was: '01-old-name', title: '01-old-name', start: now - 90000, end: now - 86400, result: 'done', verdict: 'first steps.' },
       { kind: 'hour', id: 'hour-03-noise-1', task: '03-noise', title: 'Noise', start: now - 8000, end: now - 7000, result: 'yielded', why: 'job unit heretic', verdict: null }] },
@@ -59,7 +59,7 @@ page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => m.type() === 'error' && errors.push(m.text()));
 await page.addInitScript(({ pc }) => {
   window.__reply = { host: 'mr-pc', pc, ideas: '# Ideas\n\nformat line\n- 30/11 Qwen heretic on the test: compare with 64/74\n- try ngram drafts\n' };
-  window.__reorders = [], window.__passiveOrders = [], window.__moves = [], window.__details = [];
+  window.__reorders = [], window.__passiveOrders = [], window.__moves = [], window.__details = [], window.__minutes = [];
   window.__TAURI__ = { core: { invoke: async (cmd, args) => {
     if (cmd === 'reorder_queue') {
       // the PC's reorder: the waiting jobs take the places sent
@@ -102,6 +102,13 @@ await page.addInitScript(({ pc }) => {
       if (args.name.startsWith('job:')) pc.jobs = pc.jobs.filter(x => x.unit !== args.name.slice(4));
       r.list = r.list.filter(x => x.name !== args.name);
       place(pc.jobs.filter(x => x.place).sort((a, b) => a.place - b.place).map(x => x.unit));
+      return { ok: true, order: [] };
+    }
+    if (cmd === 'set_minutes') {
+      window.__minutes.push(args);
+      const pc = window.__reply.pc, t = pc.rotation.list.find(x => x.name === args.name), j = pc.jobs.find(x => x.unit === args.name);
+      if (args.kind === 'task' && t) t.minutes = args.minutes || 60;
+      if (args.kind === 'job' && j) j.minutes = args.minutes || null;
       return { ok: true, order: [] };
     }
     if (cmd === 'history_detail') {
@@ -157,7 +164,7 @@ check(logic.rate?.perSecond === 20 && logic.rate?.left === 35, 'rate and time le
 await page.waitForTimeout(1200);
 const seen = await page.evaluate(() => ({
   running: [...document.querySelectorAll('#running .row')].map(r => r.dataset.key), queue: [...document.querySelectorAll('#queue .row')].map(r => r.dataset.key),
-  passive: [...document.querySelectorAll('#passive .row')].map(r => `${r.dataset.key}:${r.querySelector('.name').textContent}${r.querySelector('.fig, .sub') ? '+more' : ''}`),
+  passive: [...document.querySelectorAll('#passive .row')].map(r => `${r.dataset.key}:${r.querySelector('.name').textContent}:${r.querySelector('.len')?.textContent}${r.querySelector('.fig > :not(.len), .sub') ? '+more' : ''}`),
   chosen: document.querySelector('.blocks .row.on')?.dataset.key,
   head: document.querySelector('#page .detail h3')?.textContent,
   column: [...document.querySelectorAll('#page > .panel h3')].map(h => h.textContent), tabs: document.querySelectorAll('#tabs, .tab').length,
@@ -183,7 +190,7 @@ check(ring >= 4, `the running dot's 4 px pulse ring fits inside its name's clip 
 check(Math.abs(gear.top - gear.right) < 1, `the gear stands as far from the panel's right edge as from its top (${JSON.stringify(gear)})`);
 check(seen.running.join() === 'job heretic,loose 20,loose 21,task 02-net' && seen.queue.join() === 'job np2',
   `Running: the job, both loose processes and the passive task at work; Priority: the queued job; downloads a step shows are not repeated (${seen.running} / ${seen.queue})`);
-check(seen.passive.join() === 'task 03-noise:Noise,task 01-features:Features', `Passive: the tasks waiting their hour, in turn, each its name alone (${seen.passive})`);
+check(seen.passive.join() === 'task 03-noise:Noise:90 min,task 01-features:Features:60 min', `Passive: the tasks waiting their hour, in turn, each its name and its length alone (${seen.passive})`);
 const idle = await page.evaluate(() => runningItems({ jobs: [], loose: [], ssh: [], services: [], clients: [], downloads: [], rotation: null, now: 0 }, []).map(x => `${x.key}:${x.name}`).join());
 check(idle === 'idle:Nothing runs', `Running is never empty: with nothing at work it says the PC is idle (${idle})`);
 check(!seen.chosen && !seen.head && seen.column.join() === 'Models,History' && !seen.tabs, `with nothing chosen, the column under the gauges: Models, then History, no tabs (${seen.chosen} / ${seen.column} / ${seen.tabs})`);
@@ -219,7 +226,7 @@ await page.screenshot({ path: join(out, 'task.png') });
 
 // A job's page says its queue tag: shareable when turn --shareable marked it, monolith otherwise.
 const tagOf = async key => {
-  await page.click(`.blocks [data-key="${key}"]`);
+  await page.click(`.blocks [data-key="${key}"] .name`);
   await page.waitForTimeout(300);
   return page.evaluate(() => [...document.querySelectorAll('#page .facts dt')].find(d => d.textContent === 'Tag')?.nextElementSibling?.textContent);
 };
@@ -310,8 +317,41 @@ await page.waitForTimeout(700);
 const rank = () => page.evaluate(() => [...document.querySelectorAll('#queue .rank .place')].map(p => `${p.querySelector('.num').textContent}:${p.querySelector('.item').dataset.unit}`).join());
 const ranked = await rank();
 check(ranked === '1:q-one,2:q-two,3:q-three', `waiting jobs are drawn as the priority list in their queue order (${ranked})`);
-const lines = await page.evaluate(() => [...document.querySelectorAll('#queue .rank .item')].map(e => `${e.querySelector('.name').textContent}${e.querySelector('.sub') ? '+sub' : ''}${e.querySelector('.fig')?.textContent ?? ''}`).join());
+const lines = await page.evaluate(() => [...document.querySelectorAll('#queue .rank .item')].map(e => `${e.querySelector('.name').textContent}${e.querySelector('.sub') ? '+sub' : ''}${[...e.querySelectorAll('.fig > :not(.len)')].map(x => x.textContent).join('')}`).join());
 check(lines === 'q-one,Second bench,q-three', `each waiting job is one line named by its --description, and one loading no model always fits (${lines})`);
+
+// Each row's length: a chip that opens the setter, which sends the minutes to the PC (/srv/queue/set-minutes).
+const chips = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.blocks .row')].filter(r => r.querySelector('.len')).map(r => [r.dataset.key, r.querySelector('.len').textContent])));
+check(chips['task 02-net'] === '41 of 60 min' && chips['job heretic'] === 'until done' && chips['job q-one'] === 'until done' && chips['task 03-noise'] === '90 min',
+  `each row shows how long it runs: minutes left of its length at work, its length waiting, until done for a plain job (${JSON.stringify(chips)})`);
+const viewBefore = await page.evaluate(() => document.querySelector('#page').innerHTML.length);
+await page.click('#passive [data-key="task 03-noise"] .len');
+await page.waitForTimeout(250);
+const setter = await page.evaluate(() => ({ shown: !document.querySelector('#len-set').hidden, text: document.querySelector('#len-set p').textContent,
+  presets: [...document.querySelectorAll('#len-set .presets button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')).join(), value: document.querySelector('#len-set input').value,
+  focused: document.activeElement === document.querySelector('#len-set input'), page: document.querySelector('#page').innerHTML.length }));
+check(setter.shown && setter.text === 'Run Noise for' && setter.presets === '30 min,1 h,2 h,4 h' && setter.value === '90' && setter.focused && setter.page === viewBefore,
+  `a length chip clicked opens the setter for its row, not the row's page (${JSON.stringify(setter)})`);
+await page.click('#len-set .presets button[data-m="120"]');
+await page.waitForTimeout(700);
+const afterSet = await page.evaluate(() => ({ sent: JSON.stringify(window.__minutes), chip: document.querySelector('#passive [data-key="task 03-noise"] .len').textContent, shown: !document.querySelector('#len-set').hidden }));
+check(afterSet.sent === '[{"kind":"task","name":"03-noise","minutes":120}]' && afterSet.chip === '120 min' && !afterSet.shown,
+  `a preset sets the task's minutes on the PC and the row shows the new length (${JSON.stringify(afterSet)})`);
+await page.click('#queue [data-key="job q-one"] .len');
+await page.waitForTimeout(250);
+const jobPresets = await page.evaluate(() => [...document.querySelectorAll('#len-set .presets button')].map(b => b.textContent).join());
+await page.fill('#len-set input', '45');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(700);
+const typed = await page.evaluate(() => ({ sent: JSON.stringify(window.__minutes.at(-1)), chip: document.querySelector('#queue [data-key="job q-one"] .len').textContent }));
+check(jobPresets === '30 min,1 h,2 h,4 h,until done' && typed.sent === '{"kind":"job","name":"q-one","minutes":45}' && typed.chip === '45 min',
+  `a job's setter offers until done, and minutes typed then Enter set its limit (${jobPresets} / ${JSON.stringify(typed)})`);
+await page.click('#queue [data-key="job q-one"] .len');
+await page.waitForTimeout(250);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(250);
+const closed = await page.evaluate(() => document.querySelector('#len-set').hidden && window.__minutes.length === 2);
+check(closed, 'Esc closes the setter and sends nothing');
 const chosenBefore = await page.evaluate(() => document.querySelector('.blocks .row.on')?.dataset.key);
 const box = await page.locator('#queue .rank .item[data-unit="q-three"]').boundingBox();
 const pitch = await page.evaluate(() => { const p = [...document.querySelectorAll('#queue .rank .item')].map(e => e.getBoundingClientRect().top); return p[1] - p[0]; });

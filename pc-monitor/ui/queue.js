@@ -8,7 +8,7 @@ function runningItems(s, list) {
   for (const job of s.jobs) {
     const c = byId.get(job.unit);
     if (c?.state === 'queued') continue;
-    out.push({ key: 'job ' + job.unit, name: job.title ?? job.unit, sub: phaseText(job.phase, s) ?? 'starting', fig: duration(s.now - (job.since ?? s.now)), tone: 'green', live: true, theme: jobTheme(job), shared: !!job?.shareable });
+    out.push({ key: 'job ' + job.unit, name: job.title ?? job.unit, sub: phaseText(job.phase, s) ?? 'starting', fig: duration(s.now - (job.since ?? s.now)), tone: 'green', live: true, theme: jobTheme(job), shared: !!job?.shareable, len: jobLen(job, s.now) });
   }
   for (const l of s.loose) out.push({ key: 'loose ' + l.pid, name: looseName(l), sub: 'outside the queue', fig: duration(s.now - l.since), tone: 'orange', live: true, theme: theme(l.args) });
   for (const c of s.ssh) out.push({ key: 'ssh ' + c.pid, name: commandName(c.args), sub: 'over ssh', fig: duration(s.now - c.since), tone: 'blue', live: true, theme: theme(c.args) });
@@ -31,8 +31,9 @@ function queueItems(s, list) {
   queuedInOrder(s, list).forEach((c, i, all) => {
     const fits = fitsNow(s, list, c), job = s.jobs.find(j => j.unit === c.id), tone = fits ? 'grey' : 'red', th = job ? jobTheme(job) : theme(c.id), name = job?.title ?? c.id;
     // one waiting its turn is a line of the priority list, its place said by its number
-    if (job?.place) out.push({ key: 'job ' + c.id, name, sub: '', fig: fits ? '' : 'will not fit', tone, compact: true, theme: th, drag: true, unit: c.id, remove: 'job:' + c.id, shared: !!job?.shareable });
-    else out.push({ key: 'job ' + c.id, name, sub: `after ${c.waits.join(', ')}${fits ? '' : ', will not fit'}`, fig: `#${i + 1}`, tone, theme: th, shared: !!job?.shareable });
+    const len = job && jobLen(job, s.now);
+    if (job?.place) out.push({ key: 'job ' + c.id, name, sub: '', fig: fits ? '' : 'will not fit', tone, compact: true, theme: th, drag: true, unit: c.id, remove: 'job:' + c.id, shared: !!job?.shareable, len });
+    else out.push({ key: 'job ' + c.id, name, sub: `after ${c.waits.join(', ')}${fits ? '' : ', will not fit'}`, fig: `#${i + 1}`, tone, theme: th, shared: !!job?.shareable, len });
   });
   return out;
 }
@@ -59,6 +60,16 @@ function rankGroup(items, on) {
   return `<div class="rank">${items.map((x, i) => place(x, i + 1)).join('')}</div>`;
 }
 
+// How long a row runs, its chip opening the length setter (/srv/queue/set-minutes): an idle task its minutes, an hour
+// unless set, run in the rotation or as a job; a plain job until done unless given a limit, counted from its turn.
+const TASK_MINUTES = 60;
+function lenOf(kind, id, total, end, now) {
+  const text = !total ? 'until done' : end ? `${Math.max(0, Math.floor((end - now) / 60))} of ${total} min` : `${total} min`;
+  return { kind, id, total: total ?? 0, text, left: !!(total && end) };
+}
+const jobLen = (job, now) => job.task ? lenOf('task', job.task, job.minutes ?? TASK_MINUTES, job.until, now)
+  : lenOf('job', job.unit, job.minutes, job.minutes && job.turn ? job.turn + job.minutes * 60 : null, now);
+
 const jobTheme = job => theme(job.unit, job.script, job.description, job.about, ...job.models.map(m => m.name));
 
 // A download a job or loose process already shows as its step.
@@ -71,8 +82,9 @@ function currentTask(s) {
   const r = s.rotation, t = r?.list?.length && passiveOrder(r)[0];
   if (!t) return null;
   const st = passiveState(r, s.now), mins = r.working && r.deadline;
-  // the minutes left on the right say it all: no line under the name
-  return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working, theme: theme(t.name, t.title, t.about) };
+  // the minutes left of its length say it all: no line under the name
+  return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? '' : st.word, tone: st.tone, live: r.working, theme: theme(t.name, t.title, t.about),
+    len: lenOf('task', t.name, t.minutes ?? TASK_MINUTES, mins && r.deadline, s.now) };
 }
 
 // The passive tasks waiting their hour, after the one at work.
@@ -84,8 +96,12 @@ function passiveItems(s) {
   if (mine) rest.sort((a, b) => (mine.indexOf(a.name) + 1 || Infinity) - (mine.indexOf(b.name) + 1 || Infinity));
   return rest.map(t => {
     // a queue job moved here waits as job:<unit>, its page the job's
-    if (t.job) return { key: 'job ' + t.job, name: t.title, sub: '', fig: '', tone: 'grey', compact: true, theme: theme(t.job, t.title, t.about), drag: true, unit: t.name, remove: t.name, shared: !!s.jobs.find(j => j.unit === t.job)?.shareable };
-    return { key: 'task ' + t.name, name: t.title, sub: '', fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name, remove: t.name };
+    if (t.job) {
+      const job = s.jobs.find(j => j.unit === t.job);
+      return { key: 'job ' + t.job, name: t.title, sub: '', fig: '', tone: 'grey', compact: true, theme: theme(t.job, t.title, t.about), drag: true, unit: t.name, remove: t.name, shared: !!job?.shareable, len: job && jobLen(job, s.now) };
+    }
+    return { key: 'task ' + t.name, name: t.title, sub: '', fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name, remove: t.name,
+      len: lenOf('task', t.name, t.minutes ?? TASK_MINUTES, null, s.now) };
   });
 }
 
@@ -94,7 +110,8 @@ function ideaItems(ideas) {
 }
 
 function navRow(x, on) {
-  const fig = x.drag && !x.fig ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`;
+  const l = x.len, chip = l ? `<span class="len${l.left ? ' left' : ''}" role="button" tabindex="-1" title="${l.left ? 'Minutes left of its length' : 'How long it runs'}: click to set" data-kind="${l.kind}" data-id="${esc(l.id)}" data-total="${l.total}">${esc(l.text)}</span>` : '';
+  const fig = x.drag && !x.fig && !chip ? '' : `<span class="fig ${x.tone}">${chip}${x.fig ? `<span>${esc(x.fig)}</span>` : ''}</span>`;
   return `<button class="row${x.shared ? ' shared' : ''}${x.compact ? ' compact' : ''}${x.drag ? ' item' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}${x.shared ? ' (shareable: runs beside other jobs)' : ''}" data-key="${esc(x.key)}"${x.drag ? ` data-unit="${esc(x.unit)}"` : ''}${x.remove ? ` data-remove="${esc(x.remove)}"` : ''}>${x.drag ? GRIP : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${esc(x.name)}</span>
     ${fig}${x.theme ? `<span class="theme">${pill(x.theme.word, x.theme.fill)}</span>` : ''}</button>`;
 }
@@ -213,7 +230,7 @@ function rankDrag(roots, { reorder, move }) {
   for (const root of roots) {
     root.addEventListener('pointerdown', e => {
       const item = e.target.closest('.rank .item');
-      if (!item || e.button) return;
+      if (!item || e.button || e.target.closest('.len')) return; // its length chip is clicked, not dragged
       const all = items(root), i = all.indexOf(item), gap = parseFloat(getComputedStyle(item.closest('.rank')).rowGap) || 0;
       held = { root, item, all, i, y: e.clientY, to: i, dy: 0, moved: false, over: root, at: 0, pitch: item.offsetHeight + gap };
     });
