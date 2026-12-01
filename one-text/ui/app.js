@@ -967,7 +967,9 @@ function msgNodes(m, prev) {
   row.dataset.net = m.net;
   const showFrom = state.cur.kind === 'group' && !m.isSender && (!prev || prev.senderID !== m.senderID || prev.isSender);
   const revealed = deletedShown.has(`${m.chatID}/${m.id}`), concealed = m.isDeleted && !revealed;
-  row.innerHTML = `<div class="col">${showFrom ? `<div class="from">${esc(m.senderName)}</div>` : ''}${concealed ? '' : quoteHTML(m)}${bubbleHTML(m, revealed)}${m.isDeleted && !concealed ? '<div class="gone">Deleted</div>' : ''}</div>`;
+  row.innerHTML = `<div class="col">${showFrom ? `<div class="from">${senderAvatar(m)}<span>${esc(m.senderName)}</span></div>` : ''}${concealed ? '' : quoteHTML(m)}${bubbleHTML(m, revealed)}${m.isDeleted && !concealed ? '<div class="gone">Deleted</div>' : ''}</div>`;
+  if (showFrom && !personOf(m.senderID) && !chatMembers[m.chatID]?.done)
+    membersOf(m.chatID).then(full => { const av = full && row.querySelector('.from .av'); if (av) av.outerHTML = senderAvatar(m); });
   row.querySelector('.reveal-deleted')?.addEventListener('click', () => {
     const height = row.offsetHeight, box = $('#msgs');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 2;
@@ -1237,6 +1239,17 @@ $('#thread').addEventListener('click', e => {
 // A reaction's tooltip names who sent it: the senders of the loaded messages first, then the chat's members, asked
 // once per chat for those who wrote nothing loaded.
 const chatMembers = {};
+// A group message's sender's picture: their own conversation's, else the chat's member list, asked once per chat.
+function senderAvatar(m) {
+  const known = personOf(m.senderID);
+  if (known) return avatar(known);
+  const p = chatMembers[m.chatID]?.done?.participants?.items?.find(p => p.id === m.senderID);
+  return avatar({ name: p?.fullName || m.senderName, imgs: p?.imgURL ? [p.imgURL] : [] });
+}
+function membersOf(chatID) {
+  const ask = chatMembers[chatID] ||= api('GET', `/v1/chats/${enc(chatID)}`).catch(() => void delete chatMembers[chatID]);
+  return ask.then(full => { if (full) ask.done = full; return full; });
+}
 $('#thread').addEventListener('mouseover', async e => {
   const b = e.target.closest('.reacts button');
   const m = b && state.msgs.find(x => x.id === b.closest('.reacts').dataset.of);

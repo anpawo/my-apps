@@ -809,6 +809,23 @@ await page.evaluate(() => {
 await page.waitForFunction(() => /Nina/.test(document.querySelector('#thread .receipt')?.textContent || ''), null, { timeout: 2000 }).catch(() => {});
 const groupSeen = await page.evaluate(() => [document.querySelector('#thread .receipt')?.textContent, personOf('p-wa-lea')?.name]);
 check(groupSeen[0] === `Seen by ${groupSeen[1]}, Nina`, `a group message says who saw it (${groupSeen[0]})`);
+// In a group each sender's name has their picture on its left: a known person's own, a member's from the chat's member list once it comes.
+await page.evaluate(() => {
+  const t = new Date().toISOString(), m = (id, senderID, senderName, k) => ({ id, chatID: 'grp-1', text: id, timestamp: t, sortKey: String(1e9 + k), type: 'TEXT', isSender: false, senderID, senderName });
+  __msgs['grp-1'].push(m('gn', 'p-nina', 'climber', 2), m('gl', 'p-wa-lea', 'lea', 3));
+  delete chatMembers['grp-1'];
+  return refreshList().then(() => select('grp-1'));
+});
+await page.waitForFunction(() => document.querySelector('#thread .msg[data-id="gn"] .from .av')?.textContent === 'N', null, { timeout: 2000 }).catch(() => {});
+const senders = await page.$$eval('#thread .msg[data-id="gn"] .from, #thread .msg[data-id="gl"] .from', fs => fs.map(f => {
+  const av = f.querySelector('.av').getBoundingClientRect(), name = f.querySelector('span').getBoundingClientRect();
+  return [f.firstElementChild.className, av.width, av.right <= name.left, f.querySelector('span').textContent];
+}));
+check(senders.length === 2 && senders.every(s => s[0] === 'av' && s[1] === 20 && s[2]) && senders[0][3] === 'climber' && senders[1][3] === 'lea',
+  `a group message shows its sender's 20 px picture left of their name (${JSON.stringify(senders)})`);
+const ninaAv = await page.$eval('#thread .msg[data-id="gn"] .from .av', a => a.textContent);
+check(ninaAv === 'N', `a sender who is nobody's conversation gets the member list's name and picture once it comes (${ninaAv})`);
+await page.evaluate(() => __msgs['grp-1'].splice(-2));
 await page.evaluate(() => { __msgs['grp-1'].pop(); return refreshList().then(() => select([...state.byId.values()].find(i => i.chats.some(c => c.id === 'li-hugo')).id)); });
 await page.waitForSelector('#thread .msg[data-id="h1"]');
 
