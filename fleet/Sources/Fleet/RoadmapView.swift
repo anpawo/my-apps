@@ -33,7 +33,7 @@ struct RoadmapDashboard: View {
                         }
                     }
                 }
-                .scrollIndicators(.visible)
+                .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
                 .onScrollGeometryChange(for: Bool.self) { scroll in
                     scroll.contentOffset.x + scroll.contentInsets.leading <= Self.leadingEdgeTolerance
@@ -91,7 +91,7 @@ struct RoadmapColumn: View {
                 }
                 .padding(2)
             }
-            .scrollIndicators(.visible)
+            .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .accessibilityLabel(snapshot.project.name + " roadmap steps")
         }
