@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 use tao::window::Window;
 use vcx_model::view::CONTRACT_VERSION;
-use wry::{BackgroundThrottlingPolicy, DragDropEvent, WebView, WebViewBuilder};
+use wry::{BackgroundThrottlingPolicy, DragDropEvent, WebView, WebViewBuilder, WebViewBuilderExtDarwin};
 
 /// How long a freshly loaded page has to report ready before the last template that worked comes back.
 const READY_WAIT: Duration = Duration::from_secs(3);
@@ -37,6 +37,8 @@ pub enum PaneEvent {
     Script(String),
     /// Time to read the progress file again.
     ProgressTick,
+    /// WebKit killed the page's process (memory, or its GPU process hung): the window shows white until it loads again.
+    PageCrashed,
 }
 
 /// What the owner hears of a pane.
@@ -180,6 +182,10 @@ impl Pane {
             PaneEvent::ProgressTick => {
                 self.read_progress();
                 Vec::new()
+            }
+            PaneEvent::PageCrashed => {
+                eprintln!("vcx: the page's web process ended; loading it again.");
+                self.reload()
             }
         }
     }
@@ -446,6 +452,7 @@ fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit) -> Result<WebView,
     let files = store.clone();
     let from_page = emit.clone();
     let dropped = emit.clone();
+    let crashed = emit.clone();
     // Files dragged over the window are the composer's: WebKit would put their URL in the text or open them.
     let carrying_files = Cell::new(false);
     WebViewBuilder::new()
@@ -471,6 +478,7 @@ fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit) -> Result<WebView,
         .with_navigation_handler(|url| bridge::may_load(&url))
         // A window that is covered or on another desktop keeps following its session at full speed.
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
+        .with_on_web_content_process_terminate_handler(move || crashed(PaneEvent::PageCrashed))
         .with_url(template::HOME)
         .build(window)
         .map_err(|error| error.to_string())

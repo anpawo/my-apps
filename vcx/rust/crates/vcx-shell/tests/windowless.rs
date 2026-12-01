@@ -195,3 +195,40 @@ fn applies_template_edits_to_the_open_page_and_survives_a_broken_one() {
     assert_eq!((script_edited(&broken), kinds(&broken).len()), (true, 5), "the broken edit gave way to the page before it");
     assert!(broken["notice"].as_str().unwrap().contains("did not start"), "{}", broken["notice"]);
 }
+
+/// The WebContent processes launchd runs for `host`, read from its XPC service list.
+fn web_content_pids(host: u32) -> Vec<String> {
+    let output = Command::new("/bin/launchctl").arg("print").arg(format!("pid/{host}")).output().unwrap();
+    let listing = String::from_utf8_lossy(&output.stdout);
+    let pids = listing.lines().filter(|line| line.contains("com.apple.WebKit.WebContent.")).filter_map(|line| line.split_whitespace().next());
+    pids.filter(|pid| pid.parse::<u32>().is_ok_and(|pid| pid != 0)).map(str::to_owned).collect()
+}
+
+#[test]
+fn loads_the_page_again_when_its_web_process_is_killed() {
+    const RESTYLED: &str = "rgb(4, 5, 6)";
+    let scratch = Scratch::new("crash");
+    let folder = scratch.0.join("template");
+    copy_template(&folder);
+    let report = scratch.0.join("report.json");
+    let demo = source("fixtures/demo_state.json");
+    let arguments = ["--demo", demo.to_str().unwrap(), "--template", folder.to_str().unwrap(), "--check", report.to_str().unwrap(), "--check-after-edits", "1", "--check-timeout", CHECK_TIMEOUT_SECONDS];
+    let mut shell = Shell(Command::new(env!("CARGO_BIN_EXE_vcx-shell")).args(arguments).spawn().unwrap());
+    let opened = report_after(&report, 0);
+    let pids = web_content_pids(shell.0.id());
+    assert_eq!(pids.len(), 1, "one page process: {pids:?}");
+
+    let killed = Command::new("/bin/kill").args(["-KILL", &pids[0]]).status().unwrap();
+    assert!(killed.success());
+    let deadline = Instant::now() + REPORT_WAIT;
+    while web_content_pids(shell.0.id()).iter().all(|pid| *pid == pids[0]) && Instant::now() < deadline {
+        thread::sleep(REPORT_POLL);
+    }
+    append(&folder.join("style.css"), &format!("\nbody {{ background: {RESTYLED}; }}\n"));
+    let after = report_after(&report, 1);
+    let status = shell.0.wait().unwrap();
+
+    assert!(status.success(), "the shell ended with {status}");
+    assert_eq!((&after["background"], &after["reloads"]), (&json!(RESTYLED), &json!(1)), "the killed page was loaded once more");
+    assert_eq!(kinds(&after).len(), kinds(&opened).len(), "the page loaded again shows the session again");
+}
