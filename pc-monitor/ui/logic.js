@@ -1,4 +1,4 @@
-// What the PC's reading means: who holds memory, whether two of them fit together, and the Mac's side. No DOM here.
+// What the PC's reading means: who holds memory and whether two of them fit together. No DOM here.
 const GiB = 1073741824;
 // Memory the OS, the desktop-less NixOS services and the page cache's floor keep for themselves.
 const SYSTEM_RESERVE = 2 * GiB;
@@ -6,10 +6,6 @@ const SYSTEM_RESERVE = 2 * GiB;
 const LOADED_FLOOR = 2 * GiB;
 // aria2 writes its progress file about once a minute: a speed is read over at least this long.
 const RATE_WINDOW_S = 90;
-// An ssh to the PC younger than this is an agent's one-off command, not something running on the PC's behalf.
-const SSH_MIN_S = 60;
-const PC_HOSTS = ['mr-pc', 'marius-pc', 'jarvis-pc'];
-const MAC_JOBS = ['forever.py'];
 
 const sum = xs => xs.reduce((a, b) => a + b, 0);
 const max0 = xs => xs.length ? Math.max(...xs) : 0;
@@ -154,35 +150,6 @@ function rate(previous, previousAt, current, at) {
   const r = (current.done - previous.done) / (at - previousAt);
   if (r <= 0) return { perSecond: 0, left: null };
   return { perSecond: r, left: current.total != null ? (current.total - current.done) / r : null };
-}
-
-// ps's etime, [[dd-]hh:]mm:ss, in seconds.
-function elapsedSeconds(etime) {
-  const [days, clockPart] = etime.includes('-') ? etime.split('-') : ['0', etime];
-  return Number(days) * 86400 + clockPart.split(':').map(Number).reduce((a, b) => a * 60 + b, 0);
-}
-
-// The Mac's processes that work with the PC, from `ps -axo pid=,etime=,comm=,args=`: ssh tunnels to it, ssh
-// sessions older than a one-off command, and forever.py. `own` marks this app's own ssh, left out.
-function macProcesses(ps, own) {
-  const out = [];
-  for (const line of ps.split('\n')) {
-    const m = line.trim().match(/^(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/);
-    if (!m) continue;
-    const [, pid, etime, path, args] = m, comm = base(path);
-    if (args.includes(own)) continue;
-    const words = args.split(' ').filter(Boolean);
-    const host = words.find(w => PC_HOSTS.includes(w));
-    if (comm === 'ssh' && host) {
-      const forwards = words.slice(0, -1).flatMap((w, i) => ['-L', '-R'].includes(w) ? [`${w} ${words[i + 1]}`] : []);
-      if (!forwards.length && elapsedSeconds(etime) < SSH_MIN_S) continue;
-      out.push({ pid: Number(pid), elapsed: etime, what: forwards.length ? `ssh tunnel ${forwards.join(', ')}` : `ssh ${host}` });
-    } else if (/^python/i.test(comm)) {
-      const script = words.find(w => MAC_JOBS.some(j => w.endsWith(j)));
-      if (script) out.push({ pid: Number(pid), elapsed: etime, what: base(script) });
-    }
-  }
-  return out;
 }
 
 // Why each served model was picked: the measures written beside its unit in ~/self/my-setup/linux/nixos/mr-pc.nix

@@ -41,31 +41,24 @@ const pc = {
     list: [{ name: '01-features', title: 'Features', about: 'Finds features.', runner: 'agent', models: [], review_minutes: 60 },
       { name: '02-net', title: 'Net money', about: 'Scores rules on money.', runner: 'agent', models: [], review_minutes: 30 },
       { name: '03-noise', title: 'Noise', about: 'Noise-area variants.', runner: 'script', models: ['gemma-4-26b-a4b'], review_minutes: 60 }],
-    hours: [{ task: '01-features', start: now - 4200, end: now - 1200, result: 'done', verdict: { text: 'Verdict: no progress.', path: '/x/r.review.md' } }, { task: '03-noise', start: now - 8000, end: now - 7000, result: 'yielded', why: 'job unit heretic' }] },
-  history: [{ unit: 'mtp-np2', description: '/srv/bench/mtp-np2.sh', start: now - 1800, end: now - 1560, result: 'ok', log: { lines: ['done: 41.2 tok/s'] }, count: 1, failed: 0 },
-    { unit: 'massive-backfill', description: 'Massive backfill: SPY 1-minute bars', start: now - 20000, end: now - 3000, result: 'ok', log: null, count: 25, failed: 0 },
-    { unit: 'gemma4-heretic', description: '[systemd-run] /srv/bench/gemma4-heretic.sh', start: now - 9000, end: now - 1700, result: 'exit-code', log: { lines: ['00:41 download failed'] }, count: 1, failed: 1 },
-    { unit: 'run-p2596570-i6790487', description: '/run/wfv-low.sh', start: now - 900, end: now - 899, result: 'exit-code', log: null, count: 1, failed: 1 },
-    { unit: 'nixos-rebuild-switch-to-configuration', description: 'switch', start: now - 800, end: now - 798, result: 'ok', log: null, count: 1, failed: 0 }],
-  space: { at: now - 120, mounts: { '/': [{ path: '/', size: 100 * G }, { path: '/srv', size: 80 * G }, { path: '/srv/models', size: 80 * G }, { path: '/nix', size: 9 * G }, { path: '/nix/store', size: 9 * G }, { path: '/home/u', size: 0.5 * G }] },
-    models: [{ path: '/srv/models/old.gguf', size: 6 * G }, { path: '/srv/models/gemma-4-26B-A4B-it-Q4_K_M.gguf', size: 16 * G }] },
+    hours: [{ kind: 'hour', id: 'hour-01-features-1', task: '01-features', title: 'Features', start: now - 4200, end: now - 1200, result: 'done', verdict: 'no progress.' },
+      { kind: 'hour', id: 'hour-03-noise-1', task: '03-noise', title: 'Noise', start: now - 8000, end: now - 7000, result: 'yielded', why: 'job unit heretic', verdict: null }] },
+  kept: '/mnt/d/pc-history',
+  history: [{ kind: 'job', id: 'job-mtp-np2-1', unit: 'mtp-np2', description: '/srv/bench/mtp-np2.sh', start: now - 1800, end: now - 1560, result: 'ok', log: 'done: 41.2 tok/s', count: 1, failed: 0 },
+    { kind: 'job', id: 'job-massive-backfill-9-9', unit: 'massive-backfill', description: 'Massive backfill: SPY 1-minute bars', start: now - 20000, end: now - 3000, result: 'ok', log: null, count: 25, failed: 0 },
+    { kind: 'job', id: 'job-gemma4-heretic-1', unit: 'gemma4-heretic', description: '/srv/bench/gemma4-heretic.sh', start: now - 9000, end: now - 1700, result: 'exit-code', log: '00:41 download failed', count: 1, failed: 1 },
+    { kind: 'job', id: 'job-run-p2596570-i6790487-1', unit: 'run-p2596570-i6790487', description: '/run/wfv-low.sh', start: now - 900, end: now - 899, result: 'exit-code', log: null, count: 1, failed: 1 },
+    { kind: 'job', id: 'job-nixos-rebuild-switch-to-configuration-1', unit: 'nixos-rebuild-switch-to-configuration', description: 'switch', start: now - 800, end: now - 798, result: 'ok', log: null, count: 1, failed: 0 }],
   gpu: { name: 'RTX', total: 6 * G, used: 236e6, util: 0, procs: [{ pid: 1, bytes: 113e6 }] },
 };
-const ps = [
-  '  101 01:49 /usr/bin/ssh ssh -N -o ExitOnForwardFailure=yes -R 8765:127.0.0.1:8765 mr-pc',
-  '  102 05:00 /usr/bin/ssh ssh -o ControlPath=/tmp/pcmonitor-%C mr-pc python3 -',
-  '  103 2-01:00:00 /opt/python3.12 /opt/python3.12 -u /x/fischer-entry/forever.py',
-  '  104 00:01 /bin/zsh zsh -c echo forever.py',
-  '  105 00:10 /usr/bin/ssh ssh -o BatchMode=yes mr-pc uptime'].join('\n');
-
 const browser = await webkit.launch();
 const page = await browser.newPage({ viewport: { width: 1080, height: 780 }, deviceScaleFactor: 2 });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => m.type() === 'error' && errors.push(m.text()));
-await page.addInitScript(({ pc, ps }) => {
-  window.__reply = { host: 'mr-pc', pc, ps, marker: 'pcmonitor', ideas: '# Ideas\n\nformat line\n- 30/11 Qwen heretic on the test: compare with 64/74\n- try ngram drafts\n' };
-  window.__reorders = [], window.__passiveOrders = [], window.__moves = [];
+await page.addInitScript(({ pc }) => {
+  window.__reply = { host: 'mr-pc', pc, ideas: '# Ideas\n\nformat line\n- 30/11 Qwen heretic on the test: compare with 64/74\n- try ngram drafts\n' };
+  window.__reorders = [], window.__passiveOrders = [], window.__moves = [], window.__details = [];
   window.__TAURI__ = { core: { invoke: async (cmd, args) => {
     if (cmd === 'reorder_queue') {
       // the PC's reorder: the waiting jobs take the places sent
@@ -110,10 +103,14 @@ await page.addInitScript(({ pc, ps }) => {
       place(pc.jobs.filter(x => x.place).sort((a, b) => a.place - b.place).map(x => x.unit));
       return { ok: true, order: [] };
     }
+    if (cmd === 'history_detail') {
+      window.__details.push(args.id);
+      return { ok: true, text: `# Review\n\n**Verdict: no progress.**\n\ndetails of ${args.id}` };
+    }
     if (cmd !== 'read_pc') throw new Error(`unknown command ${cmd}`);
     return structuredClone(window.__reply);
   } } };
-}, { pc, ps });
+}, { pc });
 await page.route('http://pcmon.test/**', r => {
   const file = new URL(r.request().url()).pathname.slice(1) || 'index.html';
   const type = { html: 'text/html', css: 'text/css', js: 'text/javascript' }[file.split('.').pop()];
@@ -139,7 +136,6 @@ const logic = await page.evaluate(() => {
     roomNp2: roomFor(s, list, by.np2) / GiB, steps: ['run-p2596570-i6790487', 'nixos-rebuild-switch-to-configuration', 'gemma4-sweep'].map(systemStep).join(),
     forever: commandName('/usr/bin/python3 -u /a/b/forever.py --x'), hours: duration(3 * 3600 + 5 * 60), days: duration(90000),
     rate: rate({ done: 100, total: 1000 }, 0, { done: 300, total: 1000 }, 10), mb: gb(300 * 1048576),
-    mac: macProcesses(window.__reply.ps, 'pcmonitor'), etime: [elapsedSeconds('2-01:00:05'), elapsedSeconds('01:49')],
   };
 });
 check(logic.queued === 'queued' && logic.heretic === 'working', 'a job waiting on an active job and doing nothing is queued, a downloading one works');
@@ -155,18 +151,15 @@ check(Math.abs(logic.roomNp2 - (36 - (21e6 + 286e6) / G)) < 1e-9, `a queued job 
 check(logic.steps === 'true,true,false', 'NixOS rebuilds and agents\' one-off units are system steps, a named job is not');
 check(logic.forever === 'forever.py' && logic.hours === '3 h 05 min' && logic.days === '1 d 1 h' && logic.mb === '300 MB', 'names and durations');
 check(logic.rate?.perSecond === 20 && logic.rate?.left === 35, 'rate and time left from two readings');
-check(JSON.stringify(logic.mac.map(m => m.pid)) === '[101,103]' && logic.mac[0].what === 'ssh tunnel -R 8765:127.0.0.1:8765',
-  'the Mac side lists tunnels and forever.py, not this app\'s ssh, a shell or a one-off ssh');
-check(logic.etime.join() === '176405,109', 'ps elapsed time in seconds');
 
-// The page drawn from that reading: the queue in the side bar, the first job's page open.
+// The page drawn from that reading: the queue in the side bar, the gauges, then the column: models and history.
 await page.waitForTimeout(1200);
 const seen = await page.evaluate(() => ({
   queue: [...document.querySelectorAll('#queue .row')].map(r => r.dataset.key),
   passive: [...document.querySelectorAll('#passive .row')].map(r => `${r.dataset.key}:${(r.querySelector('.fig') ?? r.querySelector('.ord')).textContent}${r.querySelector('.sub') ? '+sub' : ''}`),
   chosen: document.querySelector('#queue .row.on, #passive .row.on')?.dataset.key,
   head: document.querySelector('#page .detail h3')?.textContent,
-  tabs: [...document.querySelectorAll('#tabs .tab')].map(t => t.textContent),
+  column: [...document.querySelectorAll('#page > .panel h3')].map(h => h.textContent), tabs: document.querySelectorAll('#tabs, .tab').length,
   warns: [...document.querySelectorAll('#alerts [role=alert]')].map(e => e.textContent),
   pill: document.querySelector('#status').textContent,
   gauges: document.querySelectorAll('#gauges .gauge').length,
@@ -189,8 +182,7 @@ check(ring >= 4, `the running dot's 4 px pulse ring fits inside its name's clip 
 check(Math.abs(gear.top - gear.right) < 1, `the gear stands as far from the panel's right edge as from its top (${JSON.stringify(gear)})`);
 check(seen.queue.join() === 'job heretic,loose 20,loose 21,job np2', `the queue: the job, both loose processes, then the queued job; downloads a step shows are not repeated (${seen.queue})`);
 check(seen.passive.join() === 'task 02-net:41 min,task 03-noise:03,task 01-features:01', `passive tasks from the current one, its minutes left and no line under it, then in turn (${seen.passive})`);
-check(seen.chosen === 'job heretic' && seen.head === 'heretic', `with nothing chosen, the first running job's page is open (${seen.chosen} / ${seen.head})`);
-check(seen.tabs.join() === 'Models3,History5,Memory19%,Disks84%,This Mac2', `the tabs and their counts (${seen.tabs})`);
+check(!seen.chosen && !seen.head && seen.column.join() === 'Models,History' && !seen.tabs, `with nothing chosen, the column under the gauges: Models, then History, no tabs (${seen.chosen} / ${seen.column} / ${seen.tabs})`);
 check(seen.warns.join() === 'Jobs run outside the one queue', `an alert over the queue when more than one job works (${seen.warns})`);
 check(/^mr-pc up 2 h 30 min · load 0.42 on 16 CPUs/.test(seen.pill), `the status line says the PC is up, how long and its load (${seen.pill})`);
 check(seen.gauges === 5 && !seen.overflow, `five gauges, nothing wider than the window (${seen.gauges})`);
@@ -226,33 +218,33 @@ const rowTags = await page.evaluate(() => [...document.querySelectorAll('#queue 
 check(rowTags.includes('job heretic:Shareable') && rowTags.filter(t => t.startsWith('task ')).every(t => t.endsWith(':Monolith')),
   `each job and passive task row carries its tag pill, the rotation's tasks monoliths (${rowTags})`);
 
-// The tabs: each its own page, by click or ⌘ and its number.
-await page.click('#tabs .tab[data-key="memory"]');
-await page.keyboard.press('Meta+4');
-await page.waitForTimeout(400);
-const disks = await page.evaluate(() => ({
-  on: document.querySelector('#tabs .tab.on')?.dataset.key, chosen: !!document.querySelector('#queue .row.on, #passive .row.on'),
-  panels: [...document.querySelectorAll('#page .panel h3')].map(h => h.textContent),
-  folders: [...document.querySelectorAll('#s-disks .stack:first-child li .who')].map(b => b.textContent),
-  files: [...document.querySelectorAll('#s-disks .files li .what')].map(b => b.textContent),
-}));
-check(disks.on === 'disks' && !disks.chosen && disks.panels.join() === 'Disks', `⌘4 opens Disks alone, no queue item chosen (${JSON.stringify(disks)})`);
-check(disks.folders.join() === '/srv/models,/nix/store,Everything else', `the SSD's biggest folders, small ones folded (${disks.folders})`);
-check(disks.files.join() === 'SSD · loaded by gemma :8090,SSD · no server or job loads it', `each model file says where it is and who uses it (${disks.files})`);
-await page.click('#tabs .tab[data-key="tests"]');
-await page.waitForTimeout(400);
+// Back to the column (the chosen row clicked again), then the history: each row opens its page with the details
+// kept on the PC.
+await page.click('#queue [data-key="job np2"]');
+await page.waitForTimeout(300);
 const tests = await page.evaluate(() => ({
-  pills: [...document.querySelectorAll('#s-tests .item .pill')].map(p => p.textContent), more: document.querySelector('#s-tests .empty.small')?.textContent,
-  text: document.querySelector('#s-tests')?.textContent,
+  pills: [...document.querySelectorAll('#s-history .item .pill')].map(p => p.textContent), more: document.querySelector('#s-history .empty.small')?.textContent,
+  text: document.querySelector('#s-history')?.textContent, note: document.querySelector('#s-history .note')?.textContent,
 }));
 check(tests.pills.join() === 'Done,Gave way,Done,Failed,Done', `the passive hours, then the jobs, each newest first (${tests.pills})`);
 check(/25 runs/.test(tests.text) && /Massive backfill: SPY/.test(tests.text), `a job run again and again is one row with its count and description (${tests.text})`);
-check(/review: Verdict: no progress\./.test(tests.text), `a passive hour shows its review's verdict (${tests.text})`);
+check(/review: no progress\./.test(tests.text) && /kept in \/mnt\/d\/pc-history/.test(tests.note ?? ''), `a passive hour shows its review's verdict, the note where all is kept (${tests.note})`);
 check(/2 system steps/.test(tests.more ?? ''), `system steps are counted, not listed (${tests.more})`);
-await page.click('#tabs .tab[data-key="models"]');
-await page.waitForTimeout(400);
 const models = await page.evaluate(() => ({ lead: document.querySelector('#s-models .lead')?.textContent, why: [...document.querySelectorAll('#s-models .item p')].some(p => p.textContent.startsWith('why: Mixture')) }));
 check(/^Room for one more model of up to/.test(models.lead ?? '') && models.why, `Models: the room left, then each server with why its model (${JSON.stringify(models)})`);
+await page.click('#s-history [data-key="hist hour-01-features-1"]');
+await page.waitForTimeout(400);
+const hist = await page.evaluate(() => ({
+  head: document.querySelector('#page .detail h3')?.textContent, about: document.querySelector('#page .detail .about')?.textContent,
+  log: document.querySelector('#page .detail pre.log')?.textContent, asked: window.__details.join(), back: !document.querySelector('#back').hidden,
+}));
+check(hist.head === 'Features' && hist.about === 'no progress.' && /details of hour-01-features-1/.test(hist.log ?? '') && hist.asked === 'hour-01-features-1' && hist.back,
+  `a history row clicked opens its page with the details read once from the PC, and Back shows (${JSON.stringify(hist)})`);
+await page.screenshot({ path: join(out, 'history.png') });
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
+const back = await page.evaluate(() => [[...document.querySelectorAll('#page > .panel h3')].map(h => h.textContent).join(), document.querySelector('#back').hidden].join('|'));
+check(back === 'Models,History|true', `Escape gives the column back (${back})`);
 await page.click('#ideas .row[data-key="idea 0"]');
 await page.waitForTimeout(400);
 const ideas = await page.evaluate(() => ({
@@ -262,12 +254,9 @@ const ideas = await page.evaluate(() => ({
 }));
 check(ideas.rows.join() === 'Qwen heretic on the test||30/11,try ngram drafts||', `the Ideas block: title and date from each list line, no line under the title, prose skipped (${ideas.rows})`);
 check(ideas.counts === '4,3,2' && ideas.page === 'Qwen heretic on the test|compare with 64/74', `three blocks with their counts; an idea clicked opens its page (${ideas.counts} / ${ideas.page})`);
-await page.click('#tabs .tab[data-key="memory"]');
-await page.waitForTimeout(400);
-const stacks = await page.evaluate(() => [...document.querySelectorAll('#s-memory .stack-head b')].map(b => b.textContent));
-check(stacks.join() === 'RAM,VRAM (RTX)', `Memory: RAM and VRAM split bars (${stacks})`);
-
-// ↓ from a tab chooses the first queue item; a second reading with a loose job gone drops its row, without an error.
+await page.click('#ideas .row[data-key="idea 0"]');
+await page.waitForTimeout(300);
+// ↓ from the column chooses the first queue item; a second reading with a loose job gone drops its row, without an error.
 await page.keyboard.press('ArrowDown');
 await page.evaluate(() => { window.__reply.pc.loose.pop(); window.__reply.pc.downloads[0].done += GiB; window.__reply.pc.now += 10; });
 await page.keyboard.press('Meta+r');
@@ -410,8 +399,8 @@ const removed = [await places('queue'), await places('passive'), await page.eval
 check(/out of the rotation\? Its folder stays\.$/.test(asked2[1]) && removed[0] === '1:q-three,2:idle-task-03-noise' && removed[1] === '1:job:q-two' && removed[2] === '[["remove_row",{"name":"job:q-one"}],["remove_row",{"name":"01-features"}]]',
   `a passive task leaves the rotation the same way, each delete sent once and kept on the next reading (${asked2[1]} / ${removed.join(' / ')})`);
 
-// The PC not answering: the status says so, the reason shows, the Mac section stays.
-await page.evaluate(() => { window.__reply = { host: 'mr-pc', pc: null, unreachable: { reason: 'ssh: connect to host mr-pc port 22: Operation timed out', pc: ['tailnet: mr-pc offline, last seen 12 min ago'] }, ps: '', marker: 'pcmonitor' }; });
+// The PC not answering: the status says so and the reason shows.
+await page.evaluate(() => { window.__reply = { host: 'mr-pc', pc: null, unreachable: { reason: 'ssh: connect to host mr-pc port 22: Operation timed out', pc: ['tailnet: mr-pc offline, last seen 12 min ago'] } }; });
 await page.keyboard.press('Meta+r');
 await page.waitForTimeout(700);
 const down = await page.evaluate(() => [document.querySelector('#status').className, document.querySelector('.down .why')?.textContent, [...document.querySelectorAll('#alerts [role=alert]')].map(e => e.textContent).join()]);
