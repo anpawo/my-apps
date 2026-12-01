@@ -9,7 +9,8 @@
   --gray-0: #1c1c1e; --gray-50: #323234; --gray-100: #3a3a3c; --gray-450: #48484a; --float-bg: #28282a; --float-line: rgb(255 255 255 / .14);
   --float-shadow: 0 1px 2px rgb(0 0 0 / .4), 0 6px 18px -4px rgb(0 0 0 / .55);
   --green: #34d399; --orange: #fbbf24; --red: #f87171; --blue: #60a5fa;
-  --radius: 10px; --side-open: 608px; --float: 8px; --theme-w: 72px; --col-min: 280px; --col-max: 440px;
+  --radius: 10px; --side-open: 500px; --float: 8px; --theme-w: 72px; --col-min: 250px; --col-max: 440px; --gauge-col: 168px;
+  --lift: 0 1px 2px rgb(0 0 0 / .4), 0 10px 24px -6px rgb(0 0 0 / .7);
   --ease: cubic-bezier(.2, .8, .2, 1); --dur: 260ms;
   font: 13px/1.4 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--text);
@@ -27,7 +28,7 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 
 /* The side panel: the name beside the window's buttons, the sections as rows, the keys. */
 /* --side-open fits the longest passive task title whole as the running row, with its theme pill, dot and minutes
-   (measured on the 30/11 list of 12 tasks, each drawn as the running one), plus the tag pill's column. */
+   (measured on the 30/11 list of 12 tasks, each drawn as the running one). */
 .side { position: relative; z-index: 40; flex: none; width: calc(var(--side-open) + var(--float)); }
 .side-panel { position: absolute; inset: var(--float) 0 var(--float) var(--float); display: flex; flex-direction: column; gap: 10px; padding: 0 10px 14px; overflow: hidden;
   background: var(--float-bg); border: 1px solid var(--float-line); border-radius: 12px; box-shadow: var(--float-shadow); }
@@ -90,7 +91,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .tbtn.spin .ico { animation: spin 900ms linear infinite; }
 @keyframes spin { to { rotate: 360deg; } }
 
-#page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 2px 2px 16px; }
+#page { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 2px 2px 16px; }
 /* A section: a black panel with a hairline, its heading inside. */
 .panel { flex: none; min-width: 0; padding: 14px 14px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 6px; }
@@ -110,7 +111,14 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .empty { padding: 6px 0 10px; color: var(--muted); }
 
 /* The figures: memory and disks, each a block a touch lighter than the page with One Text's light edge. */
-.gauges { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; }
+/* Under the bar: the gauges as a narrow column, then the page; each column a lifted block like the side panel, each
+   scrolling on its own with no scrollbar drawn. */
+.board { flex: 1; min-height: 0; display: flex; gap: 12px; padding-bottom: var(--float); }
+.gauges { flex: none; width: var(--gauge-col); display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--float-bg); border: 1px solid var(--float-line); border-radius: 12px; box-shadow: var(--lift); }
+.gauges > .gauge { flex: none; }
+:is(.gauges, #page, #page.cols > .panel) { scrollbar-width: none; }
+:is(.gauges, #page, #page.cols > .panel)::-webkit-scrollbar { display: none; }
 .gauge { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 10px 12px; border: 1px solid var(--float-line); border-radius: 12px; background: #0b0b0c;
   box-shadow: 0 18px 40px -12px rgb(0 0 0 / .9), 0 2px 6px rgb(0 0 0 / .6); }
 .gauge .label { display: flex; justify-content: space-between; gap: 6px; overflow: hidden; white-space: nowrap; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
@@ -150,7 +158,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .nav .row:not(:has(.sub)) :is(.fig, .theme, .grip) { grid-row: 1; }
 .nav .row:not(:has(.sub)) .name { align-self: center; }
 .nav .row.compact.on .name { color: var(--text); }
-.nav .name .ord { margin-right: 10px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.nav .name .ord { margin-right: 6px; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .nav .name .dot { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: currentColor; vertical-align: middle; }
 .nav .name .dot.green { animation: live 1.6s ease-in-out infinite; }
 /* Room inside the name's clip for the dot's 4 px pulse ring (@keyframes live), the text left where it was. */
@@ -162,7 +170,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
    stay: they are the places. */
 .rank { display: flex; flex-direction: column; gap: 6px; }
 .rank .place { display: flex; gap: 6px; }
-.rank .num { display: grid; place-items: center; flex: none; width: 36px; border: 1px solid rgb(255 255 255 / .08); border-radius: var(--radius);
+.rank .num { display: grid; place-items: center; flex: none; width: 26px; border: 1px solid rgb(255 255 255 / .08); border-radius: var(--radius);
   background: rgb(255 255 255 / .03); color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .rank .item { flex: 1; min-width: 0; grid-template-columns: 14px minmax(0, 1fr) auto var(--theme-w); cursor: grab; touch-action: none;
   transition: background-color 150ms cubic-bezier(.4, 0, .2, 1), box-shadow 150ms cubic-bezier(.4, 0, .2, 1); }
@@ -180,8 +188,9 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 #page > .panel:only-child, #page > .panel + .panel { margin-top: 0; }
 /* With nothing chosen, Models and History are columns side by side, each scrolling on its own; a column added to
    COLUMN takes its place beside them, and the page scrolls sideways once they no longer fit. */
-#page.cols { flex-direction: row; align-items: stretch; overflow: auto hidden; }
-#page.cols > .panel { flex: 1 0 var(--col-min); max-width: var(--col-max); overflow-y: auto; overscroll-behavior: contain; }
+#page.cols { flex-direction: row; align-items: stretch; overflow: auto hidden; margin: 0 -12px -14px; padding: 0 12px 14px; }
+#page.cols > .panel { flex: 1 0 var(--col-min); max-width: var(--col-max); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--float-bg); border-color: var(--float-line); box-shadow: var(--lift); }
 #page.cols .item { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 #page.cols .item > .pill { justify-self: start; }
 #page.cols .item > span:empty { display: none; }
