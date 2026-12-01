@@ -40,6 +40,9 @@ SHELLS = {"bash", "sh", "sleep", "sudo", "nohup", "setsid", "timeout", "env", "t
 # The one queue's order (~/self/ai-research/pc-big-models/queue): jobs that call its `turn` wait there.
 QUEUE_DIR = "/srv/queue"
 TASK_JOB_PREFIX = "idle-task-"
+ROTATION_UNIT = "idle-rotation.service"
+# an idle task runs an hour unless its minutes file says otherwise (rotation.sh, task-job.sh)
+TASK_MINUTES = 60
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 BOOT = time.time() - float(open("/proc/uptime").read().split()[0])
 
@@ -283,9 +286,13 @@ def jobs(procs, g):
         # an idle task moved into Priority (/srv/queue/move priority) runs as unit idle-task-<task>
         task = name.removeprefix(TASK_JOB_PREFIX) if name.startswith(TASK_JOB_PREFIX) else None
         task = task if task and os.path.isdir(f"{ROTATION}/tasks/{task}") else None
+        info = task_info(f"{ROTATION}/tasks/{task}") if task else None
         out.append({
             "unit": name, "description": props.get("Description", ""), "script": script, "task": task,
-            "title": title_of(props), "about": task_info(f"{ROTATION}/tasks/{task}")["about"] if task else header_of(text),
+            "title": info["title"] if info else title_of(props), "about": info["about"] if info else header_of(text),
+            # its length: a task's minutes and when task-job.sh ends it, or a plain job's limit (/srv/queue/set-minutes)
+            "minutes": info["minutes"] if info else whole(read(os.path.join(QUEUE_DIR, "limits", name))),
+            "until": whole(read(f"{ROTATION}/job-until/{task}")) if task else None,
             "since": stamp(props.get("ActiveEnterTimestamp")), "pid": int(props.get("MainPID") or 0),
             "rss": sum(p["rss"] for p in members), "gpu": gpu_of(members, g), "waits": waits, "stops": stops,
             "models": model_files(text or ""), "ports": ports(text or ""), "phase": phase(members),
@@ -312,6 +319,9 @@ def queued_in_order(out):
     for j in out:
         j["passive"] = j["unit"] in passive and j["unit"] not in started
         j["shareable"] = j["unit"] in shareable
+        mark = os.path.join(QUEUE_DIR, "started", j["unit"])
+        if j["unit"] in started and os.path.exists(mark):
+            j["turn"] = os.path.getmtime(mark)
         if j["unit"] in waiting:
             i = order.index(j["unit"])
             j["waits"] = sorted(set(j["waits"]) | set(order[:i]))
@@ -438,7 +448,14 @@ def task_info(path):
     minutes = re.search(r"^review_minutes: *(\d+)", brief, re.M)
     return {"name": os.path.basename(path), "title": title.group(1).strip() if title else os.path.basename(path),
             "about": " ".join(about.split())[:ABOUT_CHARS], "runner": "script" if script else "agent",
-            "models": aliases_in(script), "review_minutes": int(minutes.group(1)) if minutes else None}
+            "models": aliases_in(script), "review_minutes": int(minutes.group(1)) if minutes else None,
+            "minutes": whole(read(f"{path}/minutes")) or TASK_MINUTES}
+
+
+def whole(text):
+    """A positive whole number written in a file, else None."""
+    text = (text or "").strip()
+    return int(text) if text.isdigit() and int(text) > 0 else None
 
 
 def rotation_log(now):
@@ -451,7 +468,11 @@ def rotation_log(now):
         if not m:
             continue
         at, msg = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")), m.group(2)
-        if r := re.match(r"task (\S+) runs until (\d\d:\d\d:\d\d)(?: \(stamp (\S+),)?", msg):
+        if r := re.match(r"task \S+ now ends at (\d\d:\d\d:\d\d)", msg):
+            # its length set from PC Monitor while it runs (/srv/queue/set-minutes)
+            deadline = time.mktime(time.strptime(f"{m.group(1)[:10]} {r.group(1)}", "%Y-%m-%d %H:%M:%S"))
+            deadline += 86400 if deadline < at else 0
+        elif r := re.match(r"task (\S+) runs until (\d\d:\d\d:\d\d)(?: \(stamp (\S+),)?", msg):
             open_[r.group(1)] = at
             stamps[r.group(1)] = r.group(3)
             deadline = time.mktime(time.strptime(f"{m.group(1)[:10]} {r.group(2)}", "%Y-%m-%d %H:%M:%S"))
@@ -538,7 +559,8 @@ def rotation(procs, now, jobs):
         uid = pwd.getpwnam(IDLE_USER).pw_uid
     except KeyError:
         uid = None
-    worker = [p for p in procs.values() if p["uid"] == uid]
+    # its own worker only: a task job's or a night job's workers are the idle user too, in their own units
+    worker = [p for p in unit_procs(procs, ROTATION_UNIT) if p["uid"] == uid]
     hours, waits, deadline = rotation_log(now)
     titles = {}
     for h in hours:

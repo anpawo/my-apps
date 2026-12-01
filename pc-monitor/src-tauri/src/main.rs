@@ -24,6 +24,8 @@ const QUEUE_REORDER: &str = "/srv/queue/reorder";
 const PASSIVE_REORDER: &str = "/srv/idle/bin/next-order";
 /// Moves a row between the two queues, or takes it out (queue/move).
 const QUEUE_MOVE: &str = "/srv/queue/move";
+/// Sets how long a row runs: an idle task's minutes or a queue job's limit (queue/set-minutes).
+const SET_MINUTES: &str = "/srv/queue/set-minutes";
 const POLL: Duration = Duration::from_millis(50);
 /// The front is served from this folder while it exists, so an edit shows without restarting the app.
 const UI_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui");
@@ -179,6 +181,14 @@ async fn remove_row(name: String) -> Value {
     reorder_on_pc(QUEUE_MOVE, vec!["remove".into(), name]).await
 }
 
+#[tauri::command]
+async fn set_minutes(kind: String, name: String, minutes: u32) -> Value {
+    if kind != "task" && kind != "job" {
+        return json!({ "ok": false, "error": "bad kind" });
+    }
+    reorder_on_pc(SET_MINUTES, vec![kind, name, minutes.to_string()]).await
+}
+
 /// A history row's details, read from the PC when it is clicked.
 #[tauri::command]
 async fn history_detail(id: String) -> Value {
@@ -259,7 +269,7 @@ fn main() {
         context.set_assets(Box::new(LiveUi { dir: dir.clone(), built }));
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![read_pc, reorder_queue, reorder_passive, move_to_priority, move_to_passive, remove_row, history_detail])
+        .invoke_handler(tauri::generate_handler![read_pc, reorder_queue, reorder_passive, move_to_priority, move_to_passive, remove_row, set_minutes, history_detail])
         .setup(move |app| {
             if let Some(dir) = live {
                 let handle = app.handle().clone();

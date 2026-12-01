@@ -6,6 +6,9 @@ const TICK_MS = 1000;
 const REORDER_ALERT_MS = 8000;
 // A row's delete button deletes on a second click within this time.
 const ASK_POP_MS = 100;
+// The length setter's presets in minutes, and the longest length it sends (a day).
+const LEN_PRESETS = [30, 60, 120, 240];
+const LEN_MAX = 1440;
 // Share of a gauge above which it turns orange, then red.
 const GAUGE_WARN = .75, GAUGE_FULL = .9;
 // A server, job or process holding less RAM or VRAM than this shows none.
@@ -224,7 +227,9 @@ function drawGauges(s) {
 function sidePanel(s, list) {
   const alerts = [];
   if (state.unreachable) alerts.push(['red', `${state.host} does not answer`]);
-  if (s && working(list).length > 1) alerts.push(['orange', 'Jobs run outside the one queue']);
+  // shareable jobs (turn --shareable) may run together; anything else at work beside another breaks the one queue
+  const busy = s ? working(list) : [], shared = new Set(s?.jobs.filter(j => j.shareable).map(j => j.unit));
+  if (busy.length > 1 && !busy.every(c => shared.has(c.id))) alerts.push(['orange', 'Jobs run outside the one queue']);
   const ssd = s?.disks.find(d => d.mount === '/');
   if (ssd && 1 - ssd.free / Math.max(1, ssd.total) >= GAUGE_FULL) alerts.push(['red', `System SSD almost full: ${gb(ssd.free)} free`]);
   if (state.reorderError && Date.now() - state.reorderError.at < REORDER_ALERT_MS) alerts.push(['red', `${state.reorderError.what}: ${state.reorderError.why}`]);
@@ -352,7 +357,12 @@ async function refresh() {
 
 $('#refresh').addEventListener('click', refresh);
 // A chosen row clicked again, Back or Escape gives the column back.
-for (const box of ['#running', '#queue', '#passive', '#ideas']) $(box).addEventListener('click', e => { const row = e.target.closest('.row'); if (row) show(state.view.item === row.dataset.key ? {} : { item: row.dataset.key }); });
+for (const box of ['#running', '#queue', '#passive', '#ideas']) $(box).addEventListener('click', e => {
+  const chip = e.target.closest('.len');
+  if (chip) { openLen(chip); return; }
+  const row = e.target.closest('.row');
+  if (row) show(state.view.item === row.dataset.key ? {} : { item: row.dataset.key });
+});
 // A history row opened from an item's page goes back to that page.
 $('#page').addEventListener('click', e => { const row = e.target.closest('.rows > [data-key^="hist "]'); if (row) show({ item: row.dataset.key, from: state.view.item }); });
 const back = () => show(state.view.from ? { item: state.view.from } : {});
@@ -407,14 +417,49 @@ rankDrag([$('#queue'), $('#passive')], {
     else sendToPc('move_to_passive', { unit: name, names }, 'Not moved', undo);
   },
 });
+// A popover under a row (above it near the bottom), and its close with a fade.
+function popAt(box, row) {
+  box.hidden = false;
+  box.turn = (box.turn ?? 0) + 1;
+  box.getAnimations().forEach(a => a.cancel());
+  const r = row.getBoundingClientRect(), h = box.offsetHeight, below = r.bottom + 4 + h <= innerHeight;
+  box.style.left = Math.min(r.left, innerWidth - box.offsetWidth - 8) + 'px';
+  box.style.top = (below ? r.bottom + 4 : r.top - 4 - h) + 'px';
+  box.style.transformOrigin = below ? 'top left' : 'bottom left';
+  if (!still()) box.animate({ opacity: [0, 1], scale: [0.95, 1], translate: [below ? '0 -8px' : '0 8px', '0 0'] }, { duration: ASK_POP_MS, easing: 'ease-out' });
+}
+function popClose(box) {
+  if (box.hidden) return;
+  const turn = box.turn = (box.turn ?? 0) + 1; // a reopening during the fade keeps it shown
+  box.animate({ opacity: [1, 0], scale: [1, 0.95] }, { duration: still() ? 0 : ASK_POP_MS, easing: 'ease-out', fill: 'forwards' })
+    .finished.then(a => { if (box.turn === turn) box.hidden = true; a.cancel(); }, () => {});
+}
+
+// A row's length chip opens the setter: a preset or any number of minutes; 0 gives the default back (an hour for a
+// task, until done for a job).
+const lenBox = $('#len-set'), lenInput = lenBox.querySelector('input');
+const lenWord = m => m % 60 ? `${m} min` : `${m / 60} h`;
+function openLen(chip) {
+  const { kind, id } = chip.dataset, total = +chip.dataset.total, name = chip.closest('.row').querySelector('.name').textContent.trim();
+  lenBox.querySelector('p').textContent = `Run ${name} for`;
+  lenBox.querySelector('.presets').innerHTML = [...LEN_PRESETS, ...(kind === 'job' ? [0] : [])]
+    .map(m => `<button class="ub outline${m === total ? ' on' : ''}" type="button" data-m="${m}">${m ? lenWord(m) : 'until done'}</button>`).join('');
+  lenInput.value = total || '';
+  const set = m => { popClose(lenBox); sendToPc('set_minutes', { kind, name: id, minutes: m }, 'Length not set', () => {}); };
+  lenBox.querySelectorAll('.presets button').forEach(b => { b.onclick = () => set(+b.dataset.m); });
+  lenBox.querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    const m = Math.round(+lenInput.value);
+    if (lenInput.value !== '' && m >= 0 && m <= LEN_MAX) set(m);
+  };
+  popAt(lenBox, chip.closest('.row'));
+  lenInput.focus();
+  lenInput.select();
+}
+
 // A right click on a row asks before it takes it out (the templates' pill-remove-confirm, Keep or Delete).
 const ask = $('#ask');
-const askClose = () => {
-  if (ask.hidden) return;
-  const turn = ask.turn = (ask.turn ?? 0) + 1; // a reopening during the fade keeps it shown
-  ask.animate({ opacity: [1, 0], scale: [1, 0.95] }, { duration: still() ? 0 : ASK_POP_MS, easing: 'ease-out', fill: 'forwards' })
-    .finished.then(a => { if (ask.turn === turn) ask.hidden = true; a.cancel(); }, () => {});
-};
+const askClose = () => popClose(ask);
 for (const box of ['#queue', '#passive']) $(box).addEventListener('contextmenu', e => {
   const row = e.target.closest('.rank .item[data-remove]');
   if (!row) return;
@@ -422,14 +467,7 @@ for (const box of ['#queue', '#passive']) $(box).addEventListener('contextmenu',
   const name = row.dataset.remove, unit = row.dataset.unit;
   const label = row.querySelector('.name').textContent.trim();
   ask.querySelector('p').textContent = name.startsWith('job:') ? `Cancel the waiting job ${label}?` : `Take ${label} out of the rotation? Its folder stays.`;
-  ask.hidden = false;
-  ask.turn = (ask.turn ?? 0) + 1;
-  ask.getAnimations().forEach(a => a.cancel());
-  const r = row.getBoundingClientRect(), h = ask.offsetHeight, below = r.bottom + 4 + h <= innerHeight;
-  ask.style.left = Math.min(r.left, innerWidth - ask.offsetWidth - 8) + 'px';
-  ask.style.top = (below ? r.bottom + 4 : r.top - 4 - h) + 'px';
-  ask.style.transformOrigin = below ? 'top left' : 'bottom left';
-  if (!still()) ask.animate({ opacity: [0, 1], scale: [0.95, 1], translate: [below ? '0 -8px' : '0 8px', '0 0'] }, { duration: ASK_POP_MS, easing: 'ease-out' });
+  popAt(ask, row);
   ask.querySelector('.keep').onclick = askClose;
   ask.querySelector('.drop').onclick = () => {
     askClose();
@@ -439,15 +477,15 @@ for (const box of ['#queue', '#passive']) $(box).addEventListener('contextmenu',
   };
   ask.querySelector('.keep').focus();
 });
-document.addEventListener('pointerdown', e => { if (!ask.hidden && !ask.contains(e.target)) askClose(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') askClose(); });
+document.addEventListener('pointerdown', e => { for (const box of [ask, lenBox]) if (!box.hidden && !box.contains(e.target)) popClose(box); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { askClose(); popClose(lenBox); } });
 const settings = open => { $('#settings').hidden = !open; $('#gear').setAttribute('aria-expanded', open); };
 $('#gear').addEventListener('click', () => settings($('#settings').hidden));
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#settings, #gear')) settings(false); });
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#settings').hidden) { settings(false); return; }
   if (e.metaKey && e.key === 'r') { e.preventDefault(); refresh(); return; }
-  if (e.key === 'Escape' && ask.hidden && state.view.item) { back(); return; }
+  if (e.key === 'Escape' && ask.hidden && lenBox.hidden && state.view.item) { back(); return; }
   if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
   const rows = [...document.querySelectorAll('.blocks .row')], i = rows.findIndex(r => r.classList.contains('on'));
   const next = rows[i < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))];
