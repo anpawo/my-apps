@@ -41,7 +41,8 @@ import Carbon.HIToolbox
             let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8,
                                           samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                           colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-            try bitmap.representation(using: .png, properties: [:])!.write(to: directory.appendingPathComponent("picture.png"))
+            let picture = directory.appendingPathComponent("picture.png")
+            try bitmap.representation(using: .png, properties: [:])!.write(to: picture)
             let preview = MarkdownPreview(directory: directory)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
                                   styleMask: .borderless, backing: .buffered, defer: false)
@@ -53,6 +54,7 @@ import Carbon.HIToolbox
             passed = try checkSwitching(file) && passed
             passed = try checkPreviewShortcut(file) && passed
             passed = try checkLineLink(in: directory) && passed
+            passed = checkSidebarDefaults(file, picture) && passed
             if let document { passed = try await checkDocument(document) && passed }
             return passed
         } catch {
@@ -144,6 +146,28 @@ import Carbon.HIToolbox
             && text?.selectedRange() == NSRange(location: "first 👋\r\n".utf16.count, length: 0)
         let passed = jumped && reopened
         print("\(passed ? "ok" : "FAIL"): opens a line address in the editor and jumps from preview to source")
+        return passed
+    }
+
+    private static func checkSidebarDefaults(_ file: URL, _ picture: URL) -> Bool {
+        let single = Controller()
+        let batch = Controller()
+        func sidebar(_ controller: Controller) -> NSSplitViewItem? {
+            (controller.window.contentViewController as? NSSplitViewController)?.splitViewItems.first
+        }
+
+        single.open([file, file])
+        let collapsedForOne = sidebar(single)?.isCollapsed == true
+        single.open([picture])
+        let expandedOnSecond = sidebar(single)?.isCollapsed == false
+        batch.open([picture, file])
+        let expandedForBatch = sidebar(batch)?.isCollapsed == false
+        batch.toggleSidebar()
+        batch.open([file])
+        let stayedCollapsed = sidebar(batch)?.isCollapsed == true
+
+        let passed = collapsedForOne && expandedOnSecond && expandedForBatch && stayedCollapsed
+        print("\(passed ? "ok" : "FAIL"): opens the sidebar for multiple files and preserves manual collapse")
         return passed
     }
 
