@@ -1,8 +1,9 @@
 // The side bar's queue (what runs, what is queued, the passive tasks after them) and the page a queue item opens:
 // what it is, its figures, and why it uses its model.
 
-// A queue item: its key, name, line under it, figure on the right and tone.
-function queueItems(s, list) {
+// What works on the PC now, for the Running block: the jobs at work, processes outside the queue, a server answering
+// a client, downloads, then the passive task at work or paused. It always holds a row: the PC idle says so.
+function runningItems(s, list) {
   const byId = new Map(list.map(c => [c.id, c])), out = [];
   for (const job of s.jobs) {
     const c = byId.get(job.unit);
@@ -18,6 +19,15 @@ function queueItems(s, list) {
   for (const d of s.downloads.filter(x => !hiddenDownload(s, x))) {
     out.push({ key: 'dl ' + d.name, name: d.name, sub: d.active === false ? 'download stopped' : 'downloading', fig: d.total ? `${Math.round(d.done / d.total * 100)}%` : '', tone: d.active === false ? 'orange' : 'blue', live: d.active !== false, theme: theme(d.name) });
   }
+  const task = currentTask(s);
+  if (task) out.push(task);
+  if (!out.length) out.push({ key: 'idle', name: 'Nothing runs', sub: 'the PC is idle: no job, no passive task', fig: '', tone: 'grey' });
+  return out;
+}
+
+// A queue item: its key, name, line under it, figure on the right and tone.
+function queueItems(s, list) {
+  const out = [];
   queuedInOrder(s, list).forEach((c, i, all) => {
     const fits = fitsNow(s, list, c), job = s.jobs.find(j => j.unit === c.id), tone = fits ? 'grey' : 'red', th = job ? jobTheme(job) : theme(c.id), name = job?.title ?? c.id;
     // one waiting its turn is a line of the priority list, its place said by its number
@@ -44,10 +54,9 @@ const GRIP = '<svg class="grip" viewBox="0 0 24 24" aria-hidden="true"><circle c
 // The jobs waiting their turn as the template's priority list (rank-drag): each place's number in a block of its
 // own, the job in a block with a grip on its left; a drag reorders them on the PC or moves them to the other list,
 // and a right click asks before it takes one out.
-// `lead`, the passive task at work or paused, stands first as place 0 and does not move.
-function rankGroup(items, on, lead) {
+function rankGroup(items, on) {
   const place = (x, n) => `<div class="place"><span class="num">${n}</span>${navRow(x, x.key === on)}</div>`;
-  return `<div class="rank">${lead ? place(lead, 0) : ''}${items.map((x, i) => place(x, i + 1)).join('')}</div>`;
+  return `<div class="rank">${items.map((x, i) => place(x, i + 1)).join('')}</div>`;
 }
 
 const jobTheme = job => theme(job.unit, job.script, job.description, job.about, ...job.models.map(m => m.name));
@@ -57,20 +66,26 @@ function hiddenDownload(s, d) {
   return [...s.jobs.map(j => j.phase), ...s.loose.map(l => l.phase)].some(p => p?.kind === 'download' && p.what.replace('.part', '') === d.name);
 }
 
+// The passive task at work or paused, first of the rotation's order: it shows in Running.
+function currentTask(s) {
+  const r = s.rotation, t = r?.list?.length && passiveOrder(r)[0];
+  if (!t) return null;
+  const st = passiveState(r, s.now), mins = r.working && r.deadline;
+  // the minutes left on the right say it all: no line under the name
+  return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working, theme: theme(t.name, t.title, t.about) };
+}
+
+// The passive tasks waiting their hour, after the one at work.
 function passiveItems(s) {
   const r = s.rotation;
   if (!r?.list?.length) return [];
-  const [current, ...rest] = passiveOrder(r), mine = state.draggedTasks;
+  const [, ...rest] = passiveOrder(r), mine = state.draggedTasks;
   // the order just dragged, while the PC has not been read since
   if (mine) rest.sort((a, b) => (mine.indexOf(a.name) + 1 || Infinity) - (mine.indexOf(b.name) + 1 || Infinity));
-  return [current, ...rest].map((t, i) => {
+  return rest.map(t => {
     // a queue job moved here waits as job:<unit>, its page the job's
     if (t.job) return { key: 'job ' + t.job, name: t.title, sub: '', fig: '', tone: 'grey', compact: true, theme: theme(t.job, t.title, t.about), drag: true, unit: t.name, remove: t.name, shared: !!s.jobs.find(j => j.unit === t.job)?.shareable };
-    if (i) return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name, remove: t.name };
-    const st = passiveState(r, s.now);
-    const mins = r.working && r.deadline;
-    // the minutes left on the right say it all: no line under the name
-    return { key: 'task ' + t.name, name: t.title, sub: mins ? '' : st.text, fig: mins ? `${Math.max(0, Math.floor((r.deadline - s.now) / 60))} min` : st.word, tone: st.tone, live: r.working, theme: theme(t.name, t.title, t.about) };
+    return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name, remove: t.name };
   });
 }
 
@@ -126,7 +141,7 @@ function jobDetail(s, list, job) {
     ['Stops', esc(job.stops.join(', '))], ['Processes', num(String(job.processes ?? ''))]]));
   const files = part('Models its script names', models.length ? `<ul class="files">${job.models.map(m => `<li><span class="who">${esc(m.name)}</span><b>${m.size ? gb(m.size) : '?'}</b></li>`).join('')}</ul>` : '<p class="empty">None.</p>');
   return card(queued ? (fitsNow(s, list, c) ? ['Queued', 'grey'] : ['Will not fit', 'red']) : ['Runs', 'green'], job.title ?? job.unit, since(job.since, s.now), job.about ?? (job.script ? '' : 'No description: started with an inline command and no --description.'),
-    [body, files, ...modelBlocks(s, list, models.filter(m => serverOf(s, m))), logBlock(job.log)]);
+    [body, files, ...modelBlocks(s, list, models.filter(m => serverOf(s, m))), logBlock(job.log), pastPart(s, 'job', job.unit)]);
 }
 
 function taskDetail(s, list, name) {
@@ -142,7 +157,7 @@ function taskDetail(s, list, name) {
     ['Review', t.review_minutes ? num(`Claude reads its results every ${t.review_minutes} min${current && r.next_review ? `, next at ${clock(r.next_review, s.now)}` : ''}`) : ''],
     ['Last hour', last ? num(`${clock(last.start, s.now)} to ${clock(last.end, s.now)} (${duration(last.end - last.start)}), ${last.result === 'yielded' ? `gave way to ${last.why}` : last.result === 'early' ? 'its worker ended early' : 'done'}`) : ''],
     ['Holds', current && r.working ? num(`${gb(r.rss)} RAM for the worker`) : '']]));
-  return card(current ? [st.word, st.tone] : ['Passive', 'slate'], t.title, `task ${t.name.slice(0, 2)} of ${r.tasks}`, t.about, [body, ...modelBlocks(s, list, passiveModels(r, t))]);
+  return card(current ? [st.word, st.tone] : ['Passive', 'slate'], t.title, `task ${t.name.slice(0, 2)} of ${r.tasks}`, t.about, [body, ...modelBlocks(s, list, passiveModels(r, t)), pastPart(s, 'task', name)]);
 }
 
 function itemDetail(s, list, key) {

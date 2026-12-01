@@ -155,9 +155,9 @@ check(logic.rate?.perSecond === 20 && logic.rate?.left === 35, 'rate and time le
 // The page drawn from that reading: the queue in the side bar, the gauges across, then Models and History.
 await page.waitForTimeout(1200);
 const seen = await page.evaluate(() => ({
-  queue: [...document.querySelectorAll('#queue .row')].map(r => r.dataset.key),
+  running: [...document.querySelectorAll('#running .row')].map(r => r.dataset.key), queue: [...document.querySelectorAll('#queue .row')].map(r => r.dataset.key),
   passive: [...document.querySelectorAll('#passive .row')].map(r => `${r.dataset.key}:${(r.querySelector('.fig') ?? r.querySelector('.ord')).textContent}${r.querySelector('.sub') ? '+sub' : ''}`),
-  chosen: document.querySelector('#queue .row.on, #passive .row.on')?.dataset.key,
+  chosen: document.querySelector('.blocks .row.on')?.dataset.key,
   head: document.querySelector('#page .detail h3')?.textContent,
   column: [...document.querySelectorAll('#page > .panel h3')].map(h => h.textContent), tabs: document.querySelectorAll('#tabs, .tab').length,
   warns: [...document.querySelectorAll('#alerts [role=alert]')].map(e => e.textContent),
@@ -172,16 +172,19 @@ const gear = await page.evaluate(() => {
 const themes = await page.evaluate(() => [
   ['Robustness critic', 'Challenge every rule result in work/fischer-copy/findings.md'], ['Crypto strategies: local evolve, forward tests', 'Backtest BTC rules'],
   ['10-opti-apps', "Evolve his apps' hot functions"], ['07-opti-backtests', 'Speed up the backtests'], ['Better local models for this PC', ''], ['gemma4-sweep', '/srv/bench/gemma4-sweep.sh'], ['nixos-rebuild', ''],
-].map(t => theme(...t).word).join() + '|' + [...document.querySelectorAll('#passive .row .theme')].length);
+].map(t => theme(...t).word).join() + '|' + [...document.querySelectorAll('#running [data-key^="task "] .theme, #passive .row .theme')].length);
 check(themes === 'Trading,Crypto,Opti,Opti,Models,Models,Other|3', `each item's pill names its kind of work, opti tasks first, crypto before trading, and every passive row has one (${themes})`);
 const ring = await page.evaluate(() => {
-  const n = document.querySelector('#passive .row .name').getBoundingClientRect(), d = document.querySelector('#passive .row .dot').getBoundingClientRect();
+  const n = document.querySelector('#running [data-key="task 02-net"] .name').getBoundingClientRect(), d = document.querySelector('#running [data-key="task 02-net"] .dot').getBoundingClientRect();
   return Math.min(d.left - n.left, d.top - n.top, n.bottom - d.bottom);
 });
 check(ring >= 4, `the running dot's 4 px pulse ring fits inside its name's clip (${ring.toFixed(1)} px)`);
 check(Math.abs(gear.top - gear.right) < 1, `the gear stands as far from the panel's right edge as from its top (${JSON.stringify(gear)})`);
-check(seen.queue.join() === 'job heretic,loose 20,loose 21,job np2', `the queue: the job, both loose processes, then the queued job; downloads a step shows are not repeated (${seen.queue})`);
-check(seen.passive.join() === 'task 02-net:41 min,task 03-noise:03,task 01-features:01', `passive tasks from the current one, its minutes left and no line under it, then in turn (${seen.passive})`);
+check(seen.running.join() === 'job heretic,loose 20,loose 21,task 02-net' && seen.queue.join() === 'job np2',
+  `Running: the job, both loose processes and the passive task at work; Priority: the queued job; downloads a step shows are not repeated (${seen.running} / ${seen.queue})`);
+check(seen.passive.join() === 'task 03-noise:03,task 01-features:01', `Passive: the tasks waiting their hour, in turn (${seen.passive})`);
+const idle = await page.evaluate(() => runningItems({ jobs: [], loose: [], ssh: [], services: [], clients: [], downloads: [], rotation: null, now: 0 }, []).map(x => `${x.key}:${x.name}`).join());
+check(idle === 'idle:Nothing runs', `Running is never empty: with nothing at work it says the PC is idle (${idle})`);
 check(!seen.chosen && !seen.head && seen.column.join() === 'Models,History' && !seen.tabs, `with nothing chosen, the column under the gauges: Models, then History, no tabs (${seen.chosen} / ${seen.column} / ${seen.tabs})`);
 check(seen.warns.join() === 'Jobs run outside the one queue', `an alert over the queue when more than one job works (${seen.warns})`);
 check(/^mr-pc up 2 h 30 min · load 0.42 on 16 CPUs/.test(seen.pill), `the status line says the PC is up, how long and its load (${seen.pill})`);
@@ -197,7 +200,7 @@ check(board.order && board.lifted && board.scrollers === 'auto/0,auto/0',
 await page.screenshot({ path: join(out, 'page.png') });
 
 // The passive task at work clicked: what it is, its hour, and why its model, figures in bold.
-await page.click('#passive .row[data-key="task 02-net"]');
+await page.click('#running .row[data-key="task 02-net"]');
 await page.waitForTimeout(400);
 const task = await page.evaluate(() => ({
   head: document.querySelector('#page .detail h3')?.textContent, pill: document.querySelector('#page .detail .pill')?.textContent,
@@ -215,13 +218,13 @@ await page.screenshot({ path: join(out, 'task.png') });
 
 // A job's page says its queue tag: shareable when turn --shareable marked it, monolith otherwise.
 const tagOf = async key => {
-  await page.click(`#queue [data-key="${key}"]`);
+  await page.click(`.blocks [data-key="${key}"]`);
   await page.waitForTimeout(300);
   return page.evaluate(() => [...document.querySelectorAll('#page .facts dt')].find(d => d.textContent === 'Tag')?.nextElementSibling?.textContent);
 };
 const tags = [await tagOf('job heretic'), await tagOf('job np2')];
 check(/^shareable/.test(tags[0] ?? '') && /^monolith/.test(tags[1] ?? ''), `shows a shareable job and a monolith with their tags (${tags})`);
-const rowTags = await page.evaluate(() => [...document.querySelectorAll('#queue [data-key^="job "], #passive [data-key^="task "]')]
+const rowTags = await page.evaluate(() => [...document.querySelectorAll('#running [data-key^="job "], #queue [data-key^="job "], #passive [data-key^="task "]')]
   .map(r => `${r.dataset.key}:${r.classList.contains('shared') ? 'shared' : 'alone'}:${r.querySelectorAll('.pill').length}:${getComputedStyle(r).borderTopColor}`));
 const edge = t => t.split(':').pop();
 check(rowTags.filter(t => t.includes(':shared:')).map(t => t.split(':')[0]).join() === 'job heretic' && rowTags.every(t => !/:[2-9]:/.test(t))
@@ -255,15 +258,33 @@ await page.keyboard.press('Escape');
 await page.waitForTimeout(300);
 const back = await page.evaluate(() => [[...document.querySelectorAll('#page > .panel h3')].map(h => h.textContent).join(), document.querySelector('#back').hidden].join('|'));
 check(back === 'Models,History|true', `Escape gives the column back (${back})`);
+const blocks = await page.evaluate(() => ['#s-models', '#s-history'].map(id => [...document.querySelectorAll(`${id} .rows > .item`)]
+  .every(e => getComputedStyle(e).borderLeftWidth === '1px' && parseFloat(getComputedStyle(e).borderTopLeftRadius) > 0)).join());
+check(blocks === 'true,true', `each server and each run is a block of its own in its column (${blocks})`);
+
+// A task's page ends on its own past hours; one opened goes back to the task on Escape.
+await page.click('#passive .row[data-key="task 01-features"]');
+await page.waitForTimeout(300);
+const past = await page.evaluate(() => [...document.querySelectorAll('#page .detail .runs > [data-key]')].map(e => e.dataset.key).join());
+check(past === 'hist hour-01-features-1', `a task's page lists its own past hours (${past})`);
+await page.click('#page .detail .runs > [data-key="hist hour-01-features-1"]');
+await page.waitForTimeout(300);
+const pastOpen = await page.evaluate(() => document.querySelector('#page .detail h3')?.textContent + '|' + document.querySelector('#page .detail .note')?.textContent);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
+const backToTask = await page.evaluate(() => document.querySelector('#page .detail h3')?.textContent + '|' + document.querySelector('.blocks .row.on')?.dataset.key);
+check(/^Features\|/.test(pastOpen) && !/^task/.test(pastOpen.split('|')[1]) && backToTask === 'Features|task 01-features', `the hour opens its page, Escape goes back to the task (${pastOpen} / ${backToTask})`);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
 await page.click('#ideas .row[data-key="idea 0"]');
 await page.waitForTimeout(400);
 const ideas = await page.evaluate(() => ({
   rows: [...document.querySelectorAll('#ideas .row')].map(r => [r.querySelector('.name').textContent, r.querySelector('.sub') ? '+sub' : '', r.querySelector('.fig').textContent].join('|')),
-  counts: ['queue', 'passive', 'ideas'].map(id => document.getElementById('n-' + id).textContent).join(),
+  counts: ['running', 'queue', 'passive', 'ideas'].map(id => document.getElementById('n-' + id).textContent).join(),
   page: [document.querySelector('#page .detail h3')?.textContent, document.querySelector('#page .detail .about')?.textContent].join('|'),
 }));
 check(ideas.rows.join() === 'Qwen heretic on the test||30/11,try ngram drafts||', `the Ideas block: title and date from each list line, no line under the title, prose skipped (${ideas.rows})`);
-check(ideas.counts === '4,3,2' && ideas.page === 'Qwen heretic on the test|compare with 64/74', `three blocks with their counts; an idea clicked opens its page (${ideas.counts} / ${ideas.page})`);
+check(ideas.counts === '4,1,2,2' && ideas.page === 'Qwen heretic on the test|compare with 64/74', `four blocks with their counts; an idea clicked opens its page (${ideas.counts} / ${ideas.page})`);
 await page.click('#ideas .row[data-key="idea 0"]');
 await page.waitForTimeout(300);
 // ↓ from the column chooses the first queue item; a second reading with a loose job gone drops its row, without an error.
@@ -271,8 +292,8 @@ await page.keyboard.press('ArrowDown');
 await page.evaluate(() => { window.__reply.pc.loose.pop(); window.__reply.pc.downloads[0].done += GiB; window.__reply.pc.now += 10; });
 await page.keyboard.press('Meta+r');
 await page.waitForTimeout(600);
-const after = await page.evaluate(() => [document.querySelectorAll('#queue .row').length, document.querySelector('#queue .row.on')?.dataset.key]);
-check(after[0] === 3 && after[1] === 'job heretic', `⌘R reads again: the gone job leaves the queue, the chosen item stays (${after})`);
+const after = await page.evaluate(() => [document.querySelectorAll('#running .row').length, document.querySelector('#running .row.on')?.dataset.key]);
+check(after[0] === 3 && after[1] === 'job heretic', `⌘R reads again: the gone job leaves Running, the chosen item stays (${after})`);
 
 // Jobs waiting their turn in /srv/queue/order: a drag lifts one, the others slide out of its way, the drop sends the
 // new order to the PC and the row glides into its place; a plain click still opens the job's page.
@@ -341,8 +362,8 @@ await page.mouse.up();
 await page.waitForTimeout(700);
 const after2 = await tasks(), sentTasks = await page.evaluate(() => window.__passiveOrders);
 check(after2 === '1:01-features,2:03-noise' && JSON.stringify(sentTasks) === '[["01-features","03-noise"]]', `a drop sends the new order once and the next reading keeps it (${after2} / ${JSON.stringify(sentTasks)})`);
-const runningStill = await page.evaluate(() => { const p = document.querySelector('#passive .rank .place'), r = p?.querySelector('.row'); return `${p?.querySelector('.num').textContent}:${r?.dataset.key}:${r?.classList.contains('item')}`; });
-check(runningStill === '0:task 02-net:false', `the running task stays on top as place 0, not draggable (${runningStill})`);
+const runningStill = await page.evaluate(() => { const r = document.querySelector('#running [data-key="task 02-net"]'); return `${r?.classList.contains('item')}:${document.querySelector('#passive .rank .num')?.textContent}`; });
+check(runningStill === 'false:1', `the running task stays in Running, not draggable, the waiting ones numbered from 1 (${runningStill})`);
 await page.screenshot({ path: join(out, 'passive-drag.png'), clip: { x: 0, y: 0, width: 540, height: 780 } });
 
 // Rows move between the lists both ways: a passive task dropped into Priority runs as a job at that place, a waiting
@@ -367,7 +388,7 @@ await page.waitForTimeout(700);
 const kept = [await places('queue'), await places('passive')], moves1 = await page.evaluate(() => JSON.stringify(window.__moves));
 check(kept.join(' / ') === drawn.join(' / ') && moves1 === '[["move_to_priority",{"name":"03-noise","names":["q-three","idle-task-03-noise","q-one","q-two"]}]]', `the PC gets the move once and the next reading keeps it (${kept.join(' / ')} / ${moves1})`);
 a = await centre('#queue .rank .item', 3);
-const p1 = await centre('#passive .rank .place', 1);
+const p1 = await centre('#passive .rank .place', 0);
 await dragTo(a, p1.y - 10);
 await page.mouse.up();
 const drawn2 = [await places('queue'), await places('passive')];
