@@ -33,6 +33,7 @@ struct RoadmapProject: Identifiable {
             project("Recon", "s14/recon-v3-mr", ["PROGRESS.md"], .progress),
             project("Stele", "s14/stele", ["docs/roadmap/stele-roadmap-paper.md"], .roadmap),
             project("CER", "m3-labs/clients/cer", ["roadmap/drive-planner-roadmap.md"], .roadmap),
+            project("Webstone", "webstone", ["PROGRESS.md"], .progress),
             project("Socials", "socials", ["thebestminute/PLAN.md", "pastmidnight/PLAN.md", "hypecheck/posting/PLAN.md"], .publication),
         ]
     }
@@ -149,12 +150,13 @@ enum RoadmapParser {
     private static func progress(_ text: String, source: URL) -> [RoadmapStep] {
         // A log is not a sequence of phases: retain its own order and explicit status labels.
         text.components(separatedBy: .newlines).enumerated().compactMap { index, line in
-            guard line.hasPrefix("- "), let split = line.firstIndex(of: ":") else { return nil }
+            guard let split = line.firstIndex(of: ":") else { return nil }
             let prefix = String(line[..<split]).lowercased()
+            let label = prefix.hasPrefix("- ") ? prefix.dropFirst(2) : prefix[...]
             let status: String
-            if prefix.hasPrefix("- done") || prefix.hasPrefix("- fait") { status = "Done (source)" }
-            else if prefix.hasPrefix("- next") || prefix.hasPrefix("- suite") || prefix.hasPrefix("- à faire") { status = "Next (source)" }
-            else if prefix.hasPrefix("- bloqué") || prefix.hasPrefix("- blocked") { status = "Blocked (source)" }
+            if label.hasPrefix("done") || label.hasPrefix("fait") { status = "Done (source)" }
+            else if label.hasPrefix("next") || label.hasPrefix("suite") || label.hasPrefix("à faire") { status = "Next (source)" }
+            else if label.hasPrefix("bloqué") || label.hasPrefix("blocked") { status = "Blocked (source)" }
             else { return nil }
             let body = clean(String(line[line.index(after: split)...]))
             guard !body.isEmpty else { return nil }

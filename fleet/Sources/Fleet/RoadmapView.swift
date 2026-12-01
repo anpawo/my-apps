@@ -4,24 +4,41 @@ struct RoadmapDashboard: View {
     @ObservedObject var store: RoadmapStore
     var sessions: [Session]
     var back: () -> Void
+    @Binding var atStart: Bool
     private static let pageInset: CGFloat = 32
     private static let gap: CGFloat = 16
+    private static let visibleColumns: CGFloat = 4
+    private static let minimumColumnWidth: CGFloat = 272
+    private static let leadingEdgeTolerance: CGFloat = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .firstTextBaseline) {
                 Button(action: back) { Label("Fleet", systemImage: "chevron.left") }
                     .buttonStyle(.plain)
-                    .help("Return to Fleet, or swipe right")
+                    .help("Return to Fleet, or swipe right from the start")
                 Spacer()
                 Text("ROADMAPS").font(.system(size: 13, weight: .bold, design: .monospaced)).tracking(3)
                 Spacer()
-                Text("Swipe right to return").font(.system(size: 12)).foregroundStyle(.white.opacity(0.85))
+                Text("Swipe right from the start to return").font(.system(size: 12)).foregroundStyle(.white.opacity(0.85))
             }
-            HStack(alignment: .top, spacing: Self.gap) {
-                ForEach(store.snapshots, id: \.project.id) { snapshot in
-                    RoadmapColumn(snapshot: snapshot, sessions: sessions)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { geometry in
+                let gaps = Self.gap * (Self.visibleColumns - 1)
+                let width = max(Self.minimumColumnWidth, (geometry.size.width - gaps) / Self.visibleColumns)
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: Self.gap) {
+                        ForEach(store.snapshots, id: \.project.id) { snapshot in
+                            RoadmapColumn(snapshot: snapshot, sessions: sessions)
+                                .frame(width: width, height: geometry.size.height)
+                        }
+                    }
+                }
+                .scrollIndicators(.visible)
+                .scrollBounceBehavior(.basedOnSize)
+                .onScrollGeometryChange(for: Bool.self) { scroll in
+                    scroll.contentOffset.x + scroll.contentInsets.leading <= Self.leadingEdgeTolerance
+                } action: { _, leading in
+                    atStart = leading
                 }
             }
             Text("Dots show live work. Ticks show source-confirmed completion. Expand a group to see its individual steps.")
@@ -45,6 +62,7 @@ struct RoadmapColumn: View {
         case "Recon": return Color(red: 0.45, green: 0.90, blue: 0.85)
         case "Stele": return Color(red: 0.78, green: 0.68, blue: 1)
         case "CER": return Color(red: 1, green: 0.78, blue: 0.40)
+        case "Webstone": return Color(red: 0.56, green: 0.76, blue: 1)
         default: return Color(red: 1, green: 0.62, blue: 0.82)
         }
     }

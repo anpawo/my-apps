@@ -48,14 +48,20 @@ enum RoadmapVisualCheck {
 
     private static func preciseEvents(_ capture: RoadmapSwipeCapture.Capture, controller: AppController,
                                       _ expect: (Bool, String) -> Void) {
-        func event(_ x: Int32, _ y: Int32) -> NSEvent {
+        func event(_ x: Int32, _ y: Int32, phase: Int64 = 1) -> NSEvent {
             let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: y, wheel2: x, wheel3: 0)!
             cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: 1)
+            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
             return NSEvent(cgEvent: cg)!
         }
         expect(capture.handle(event(0, 120)) != nil && !controller.roadmapVisible, "passes vertical trackpad input to the column")
         expect(capture.handle(event(120, 0)) == nil && controller.roadmapVisible, "the native precise-scroll adapter reveals roadmaps")
+        settle()
+        expect(capture.handle(event(120, 0)) != nil && controller.roadmapVisible, "passes forward trackpad movement to the project row")
+        capture.roadmapAtStart = false
+        expect(capture.handle(event(-120, 0)) != nil && controller.roadmapVisible, "passes reverse movement to the row away from its start")
+        capture.roadmapAtStart = true
+        expect(capture.handle(event(-120, 0, phase: 2)) != nil && controller.roadmapVisible, "a scroll reaching the start stays in the row")
         expect(capture.handle(event(-120, 0)) == nil && !controller.roadmapVisible, "the native precise-scroll adapter returns to Fleet")
     }
 
