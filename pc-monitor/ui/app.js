@@ -29,8 +29,8 @@ function elapsed(ms) {
 
 const pill = (word, fill) => `<span class="pill" style="--fill: ${FILL[fill]}"><span>${esc(word)}</span></span>`;
 
-function row({ pill: p, name, detail = '', lines = [], mono = '', bar = null }) {
-  return `<div class="item">${p ? pill(...p) : '<span></span>'}<div class="what">
+function row({ pill: p, name, detail = '', lines = [], mono = '', bar = null, key = '' }) {
+  return `<div class="item"${key ? ` data-key="${esc(key)}"` : ''}>${p ? pill(...p) : '<span></span>'}<div class="what">
     <div class="top"><b>${esc(name)}</b><span class="detail">${esc(detail)}</span></div>
     ${lines.filter(Boolean).map(l => `<p>${esc(l)}</p>`).join('')}
     ${bar != null ? `<div class="meter"><i style="width: ${(Math.min(1, bar) * 100).toFixed(1)}%"></i></div>` : ''}
@@ -106,25 +106,37 @@ const HOUR_WHY = { done: 'its hour was up', early: 'its worker stopped early' };
 // The column shows HISTORY_DAYS of probe.py; the PC keeps every run on its data disk (HISTORY_DIR there).
 const HISTORY_NOTE = 'last 30 days';
 
+const span = (x, s) => `${clock(x.start, s.now)} to ${clock(x.end, s.now)} · ${duration(x.end - x.start)}`;
+const hourRow = (h, s, key) => row({ key, pill: HOUR_ENDS[h.result], name: h.title ?? (s.rotation?.list ?? []).find(t => t.name === h.task)?.title ?? h.task,
+  detail: span(h, s), lines: [h.result === 'yielded' && `gave way to ${h.why}`, h.verdict && `review: ${h.verdict}`] });
+const runRow = (p, s, key) => row({ key, pill: p.failed ? ['Failed', 'red'] : ['Done', 'green'], name: p.unit, detail: span(p, s),
+  lines: [p.count > 1 && `${p.count} runs${p.failed ? `, ${p.failed} failed` : ''}`, !p.description.startsWith('/') && p.description,
+    p.log ? `last log line: ${p.log}` : p.result !== 'ok' && `ended with ${p.result}`] });
+const newestFirst = xs => [...xs].sort((a, b) => b.end - a.end);
+// A unit run again and again ends in -<digits>, one number per run.
+const unitBase = u => u.replace(/-\d+$/, '');
+
 // Each row opens its page, with the details the PC kept for it.
 function historySection(s) {
-  const done = [...s.history].sort((a, b) => b.end - a.end), mine = done.filter(p => !systemStep(p.unit)), steps = done.length - mine.length;
-  const hours = [...(s.rotation?.hours ?? [])].sort((a, b) => b.end - a.end), titles = new Map((s.rotation?.list ?? []).map(t => [t.name, t.title]));
+  const done = newestFirst(s.history), mine = done.filter(p => !systemStep(p.unit)), steps = done.length - mine.length;
+  const hours = newestFirst(s.rotation?.hours ?? []);
   const rows = [['h-passive', '<h4 class="sub-head">Passive tasks</h4>']];
-  rows.push(...hours.map(h => [`hist ${h.id}`, row({ pill: HOUR_ENDS[h.result], name: h.title ?? titles.get(h.task) ?? h.task,
-    detail: `${clock(h.start, s.now)} to ${clock(h.end, s.now)} · ${duration(h.end - h.start)}`,
-    lines: [h.result === 'yielded' && `gave way to ${h.why}`, h.verdict && `review: ${h.verdict}`] })]));
+  rows.push(...hours.map(h => [`hist ${h.id}`, hourRow(h, s)]));
   if (!hours.length) rows.push(['none-p', `<p class="empty">No passive hour in the ${HISTORY_NOTE}</p>`]);
   rows.push(['h-jobs', '<h4 class="sub-head">Jobs from the queue</h4>']);
-  rows.push(...mine.slice(0, HISTORY_SHOWN).map(p => [`hist ${p.id}`, row({ pill: p.failed ? ['Failed', 'red'] : ['Done', 'green'],
-    name: p.unit, detail: `${clock(p.start, s.now)} to ${clock(p.end, s.now)} · ${duration(p.end - p.start)}`,
-    lines: [p.count > 1 && `${p.count} runs${p.failed ? `, ${p.failed} failed` : ''}`, !p.description.startsWith('/') && p.description,
-      p.log ? `last log line: ${p.log}` : p.result !== 'ok' && `ended with ${p.result}`] })]));
+  rows.push(...mine.slice(0, HISTORY_SHOWN).map(p => [`hist ${p.id}`, runRow(p, s)]));
   if (!mine.length) rows.push(['none', `<p class="empty">No job finished in the ${HISTORY_NOTE}</p>`]);
   const more = mine.length - HISTORY_SHOWN;
   const tail = [more > 0 && `${more} older ${more > 1 ? 'jobs' : 'job'}`, steps && `${steps} system ${steps > 1 ? 'steps' : 'step'} (NixOS rebuilds, agents' quick checks)`].filter(Boolean);
   if (tail.length) rows.push(['more', `<p class="empty small">Not shown: ${esc(tail.join(', '))}</p>`]);
   return { note: s.kept ? `${HISTORY_NOTE} · all kept in ${s.kept}` : `${HISTORY_NOTE} · the PC's data disk is not mounted: nothing kept`, rows };
+}
+
+// A task's or job's page ends on its own past: the task's hours, or the job's runs, each opening its page.
+function pastPart(s, kind, id) {
+  const rows = kind === 'task' ? newestFirst((s.rotation?.hours ?? []).filter(h => h.task === id)).map(h => hourRow(h, s, `hist ${h.id}`))
+    : newestFirst(s.history.filter(p => unitBase(p.unit) === unitBase(id))).map(p => runRow(p, s, `hist ${p.id}`));
+  return part(`History <span>${HISTORY_NOTE}</span>`, rows.length ? `<div class="rows runs">${rows.join('')}</div>` : `<p class="empty">Nothing ended in the ${HISTORY_NOTE}.</p>`, true);
 }
 
 // A history row's page: what it was, then the details kept on the PC (a review, or the job's journal lines), read
@@ -220,8 +232,9 @@ function sidePanel(s, list) {
   if (state.reorderError && Date.now() - state.reorderError.at < REORDER_ALERT_MS) alerts.push(['red', `${state.reorderError.what}: ${state.reorderError.why}`]);
   patch($('#alerts'), alerts.map(([tone, text]) => [text, `<div class="alert ${tone}" role="alert">${esc(text)}</div>`]), true);
   const on = state.view.item, blocks = {
+    running: [s ? runningItems(s, list) : [], 'Not read'],
     queue: [s ? queueItems(s, list) : [], s ? 'Empty: the PC is free for the passive tasks' : 'Not read'],
-    passive: [s ? passiveItems(s) : [], s ? 'No idle rotation on the PC' : 'Not read'],
+    passive: [s ? passiveItems(s) : [], !s ? 'Not read' : s.rotation?.list?.length ? 'No other task waiting' : 'No idle rotation on the PC'],
     ideas: [ideaItems(state.ideas), 'No idea waiting'],
   };
   for (const [id, [shown, empty]] of Object.entries(blocks)) {
@@ -229,11 +242,10 @@ function sidePanel(s, list) {
     $('#n-' + id).textContent = items.length || '';
     // a row held by a drag stays as it is until it is let go
     if (state.holding?.includes(id)) continue;
-    const rows = [], waiting = items.filter(x => x.drag), lead = id === 'passive' && waiting.length ? items.find(x => !x.drag) : null;
+    const rows = [], waiting = items.filter(x => x.drag);
     for (const x of items) {
-      if (x === lead) continue;
       if (!x.drag) rows.push([x.key, navRow(x, x.key === on)]);
-      else if (x === waiting[0]) rows.push(['rank', rankGroup(waiting, on, lead)]);
+      else if (x === waiting[0]) rows.push(['rank', rankGroup(waiting, on)]);
     }
     patch($('#' + id), rows.length ? rows : [['none', `<p class="nav-empty">${esc(empty)}</p>`]], true);
   }
@@ -342,9 +354,11 @@ async function refresh() {
 
 $('#refresh').addEventListener('click', refresh);
 // A chosen row clicked again, Back or Escape gives the column back.
-for (const box of ['#queue', '#passive', '#ideas']) $(box).addEventListener('click', e => { const row = e.target.closest('.row'); if (row) show(state.view.item === row.dataset.key ? {} : { item: row.dataset.key }); });
-$('#page').addEventListener('click', e => { const row = e.target.closest('#s-history .rows > [data-key^="hist "]'); if (row) show({ item: row.dataset.key }); });
-$('#back').addEventListener('click', () => show({}));
+for (const box of ['#running', '#queue', '#passive', '#ideas']) $(box).addEventListener('click', e => { const row = e.target.closest('.row'); if (row) show(state.view.item === row.dataset.key ? {} : { item: row.dataset.key }); });
+// A history row opened from an item's page goes back to that page.
+$('#page').addEventListener('click', e => { const row = e.target.closest('.rows > [data-key^="hist "]'); if (row) show({ item: row.dataset.key, from: state.view.item }); });
+const back = () => show(state.view.from ? { item: state.view.from } : {});
+$('#back').addEventListener('click', back);
 // A row dragged to another place, moved to the other list or deleted: drawn so at once, then sent to the PC; a
 // reading taken after the PC answered replaces what was drawn. `undo()` puts the drawing back if the PC refuses.
 async function sendToPc(command, args, what, undo) {
@@ -435,7 +449,7 @@ document.addEventListener('pointerdown', e => { if (!e.target.closest('#settings
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#settings').hidden) { settings(false); return; }
   if (e.metaKey && e.key === 'r') { e.preventDefault(); refresh(); return; }
-  if (e.key === 'Escape' && ask.hidden && state.view.item) { show({}); return; }
+  if (e.key === 'Escape' && ask.hidden && state.view.item) { back(); return; }
   if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
   const rows = [...document.querySelectorAll('.blocks .row')], i = rows.findIndex(r => r.classList.contains('on'));
   const next = rows[i < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))];

@@ -179,9 +179,13 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .rank .item.held { z-index: 10; cursor: grabbing; background: #1e2433; box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1); }
 /* ---- End of effect ---- */
 
+/* In the columns and an item's history, each thing (a server, a run) is a block of its own like the side panel's rows. */
+:is(#page.cols .rows, .detail .runs) { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; }
+:is(#page.cols .rows, .detail .runs) > .item { padding: 10px 12px; border: 1px solid rgb(255 255 255 / .08); border-radius: var(--radius); background: rgb(255 255 255 / .03); }
+:is(#page.cols .rows, .detail .runs) > * + * { border-top: 0; }
 /* A history row opens its page. */
-#s-history .rows > [data-key^="hist "] { border-radius: 6px; transition: background var(--dur) var(--ease); }
-#s-history .rows > [data-key^="hist "]:hover { background: rgb(255 255 255 / .04); }
+.rows > [data-key^="hist "] { transition: background var(--dur) var(--ease); }
+.rows > [data-key^="hist "]:hover { background: rgb(255 255 255 / .07); }
 #page > .panel:only-child, #page > .panel + .panel { margin-top: 0; }
 /* With nothing chosen, Models and History are columns side by side, each scrolling on its own; a column added to
    COLUMN takes its place beside them, and the page scrolls sideways once they no longer fit. */
