@@ -12,12 +12,13 @@ use std::{
 
 /// Runs on the PC through `ssh <host> python3 -` and prints what it reads there as one JSON object.
 const PROBE: &str = include_str!("../../Resources/probe.py");
-/// This app's ssh connections share one master through this socket, and its name keeps them out of the Mac list.
+/// This app's ssh connections share one master through this socket.
 const CONTROL_MARKER: &str = "pcmonitor";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(40);
 const PC_SKILL_TIMEOUT: Duration = Duration::from_secs(20);
-const PS_TIMEOUT: Duration = Duration::from_secs(10);
 const REORDER_TIMEOUT: Duration = Duration::from_secs(20);
+/// Where probe.py keeps each finished run's details on the PC (its HISTORY_DIR), one `<id>.txt` each.
+const HISTORY_DETAILS: &str = "/mnt/d/pc-history/details";
 /// The queue's waiting jobs (~/self/ai-research/pc-big-models/queue) and the idle tasks to run next (idle/bin).
 const QUEUE_REORDER: &str = "/srv/queue/reorder";
 const PASSIVE_REORDER: &str = "/srv/idle/bin/next-order";
@@ -82,8 +83,7 @@ fn host() -> String {
     std::env::var("PC_MONITOR_HOST").unwrap_or_else(|_| "mr-pc".into())
 }
 
-/// One reading: the PC's JSON, or why ssh failed and the `pc` skill's layer-by-layer verdict; and this Mac's
-/// processes, which the page sorts itself.
+/// One reading: the PC's JSON, or why ssh failed and the `pc` skill's layer-by-layer verdict.
 fn read() -> Value {
     let host = host();
     let control = format!("ControlPath=/tmp/{CONTROL_MARKER}-%C");
@@ -92,10 +92,9 @@ fn read() -> Value {
         "-o", "ControlPersist=120", &host, "python3", "-",
     ];
     let r = run("/usr/bin/ssh", &ssh, Some(PROBE), PROBE_TIMEOUT);
-    let ps = run("/bin/ps", &["-axo", "pid=,etime=,comm=,args="], None, PS_TIMEOUT).out;
     let pc: Option<Value> = if r.status == Some(0) { serde_json::from_str(&r.out).ok() } else { None };
     if let Some(pc) = pc {
-        return json!({ "host": host, "pc": pc, "ps": ps, "marker": CONTROL_MARKER, "ideas": ideas() });
+        return json!({ "host": host, "pc": pc, "ideas": ideas() });
     }
     let why = r.err.trim();
     let reason = if why.is_empty() {
@@ -110,7 +109,7 @@ fn read() -> Value {
     } else {
         vec![]
     };
-    json!({ "host": host, "pc": null, "unreachable": { "reason": reason, "pc": verdict }, "ps": ps, "marker": CONTROL_MARKER, "ideas": ideas() })
+    json!({ "host": host, "pc": null, "unreachable": { "reason": reason, "pc": verdict }, "ideas": ideas() })
 }
 
 fn ideas() -> Option<String> {
@@ -124,7 +123,7 @@ fn ideas() -> Option<String> {
 async fn read_pc() -> Value {
     tauri::async_runtime::spawn_blocking(read)
         .await
-        .unwrap_or_else(|e| json!({ "host": host(), "pc": null, "unreachable": { "reason": e.to_string(), "pc": [] }, "ps": "" }))
+        .unwrap_or_else(|e| json!({ "host": host(), "pc": null, "unreachable": { "reason": e.to_string(), "pc": [] } }))
 }
 
 /// Runs `command` on the PC with these names (a new order after a drag) and returns the lines it prints. The names go
@@ -178,6 +177,30 @@ async fn move_to_passive(unit: String, names: Vec<String>) -> Value {
 #[tauri::command]
 async fn remove_row(name: String) -> Value {
     reorder_on_pc(QUEUE_MOVE, vec!["remove".into(), name]).await
+}
+
+/// A history row's details, read from the PC when it is clicked.
+#[tauri::command]
+async fn history_detail(id: String) -> Value {
+    tauri::async_runtime::spawn_blocking(move || {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || "@._-".contains(c)) {
+            return json!({ "ok": false, "error": "bad id" });
+        }
+        let (host, path) = (host(), format!("{HISTORY_DETAILS}/{id}.txt"));
+        let control = format!("ControlPath=/tmp/{CONTROL_MARKER}-%C");
+        let args = [
+            "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ControlMaster=auto", "-o", &control,
+            "-o", "ControlPersist=120", &host, "cat", &path,
+        ];
+        let r = run("/usr/bin/ssh", &args, None, REORDER_TIMEOUT);
+        if r.status == Some(0) {
+            json!({ "ok": true, "text": r.out })
+        } else {
+            json!({ "ok": false, "error": r.err.trim() })
+        }
+    })
+    .await
+    .unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }))
 }
 
 /// The files of `ui/` on disk, the copy built into the app for any it lacks.
@@ -236,7 +259,7 @@ fn main() {
         context.set_assets(Box::new(LiveUi { dir: dir.clone(), built }));
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![read_pc, reorder_queue, reorder_passive, move_to_priority, move_to_passive, remove_row])
+        .invoke_handler(tauri::generate_handler![read_pc, reorder_queue, reorder_passive, move_to_priority, move_to_passive, remove_row, history_detail])
         .setup(move |app| {
             if let Some(dir) = live {
                 let handle = app.handle().clone();

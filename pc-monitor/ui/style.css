@@ -142,23 +142,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
   .status i, .tbtn.spin .ico, .loading .block { animation: none; }
 }
 
-/* What holds the memory or fills a disk: a bar split between them, then each with its size. */
-.stack { padding: 6px 0 12px; }
-.stack + .stack, .rows > .stack + * { border-top: 1px solid rgb(255 255 255 / .08); padding-top: 12px; }
-.stack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.stack-head span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.stack-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: rgb(255 255 255 / .08); }
-.stack-bar i { display: block; height: 100%; flex: none; }
-.stack-bar i + i { box-shadow: -1px 0 0 #000; }
-.stack ul { list-style: none; margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
-.stack li { display: grid; grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr) auto; align-items: baseline; gap: 8px; font-size: 12.5px; }
-.stack .files li { grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto; }
-.stack .dot { width: 8px; height: 8px; border-radius: 2px; align-self: center; }
-.stack .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stack .what { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stack li b { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .empty.small { font-size: 12px; padding: 8px 0; }
-.stack .who.muted { color: var(--muted); }
 
 /* Queue rows: running ones carry a live dot, the passive tasks after the current one are one line each. */
 .nav .row.compact { padding: 10px 12px; }
@@ -195,14 +179,9 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .rank .item.held { z-index: 10; cursor: grabbing; background: #1e2433; box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1); }
 /* ---- End of effect ---- */
 
-/* The tab bar under the gauges. */
-.tabs { flex: none; display: flex; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line); overflow-x: auto; }
-.tab { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 8px; color: var(--muted); font-weight: 500; white-space: nowrap;
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
-.tab:hover:not(.on):not(:disabled) { background: rgb(255 255 255 / .05); color: var(--text); }
-.tab.on { background: rgb(255 255 255 / .1); color: var(--text); }
-.tab:disabled { opacity: .4; }
-.tab span { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* A history row opens its page. */
+#s-history .rows > [data-key^="hist "] { border-radius: 6px; transition: background var(--dur) var(--ease); }
+#s-history .rows > [data-key^="hist "]:hover { background: rgb(255 255 255 / .04); }
 #page > .panel:only-child, #page > .panel + .panel { margin-top: 0; }
 
 /* A queue item's page: its figures as label and value, then its model and why. */

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Runs on the PC (ssh mr-pc python3 - < probe.py) and prints one JSON snapshot: memory, GPU, disks, the long-lived
 services, the jobs started with systemd-run, the processes left running outside any unit, downloads in progress and
-the jobs that ended in the last day. Read-only."""
+the jobs that ended and the passive hours. It changes nothing on the PC but its history on the data disk
+(HISTORY_DIR), where each finished run is kept once."""
+import fcntl
 import glob
 import itertools
 import json
@@ -25,8 +27,13 @@ ABOUT_CHARS = 420
 HISTORY_DAYS = 30
 HISTORY_SINCE = f"-{HISTORY_DAYS}d"
 VERDICT_CHARS = 240
-# The last review of an hour lands about 30 s after it ends.
+# The last review of an hour lands about 30 s after it ends: an hour is kept only once this has passed.
 REVIEW_AFTER_S = 300
+# Where every finished run is kept, on the data disk (D:, NTFS through ntfs-3g: no ':' in names, and its locks are
+# not relied on): one JSON line per job run or passive hour, its details (journal lines, review) in details/<id>.txt.
+HISTORY_DIR = "/mnt/d/pc-history"
+HISTORY_LOCK = "/tmp/pcmonitor-history.lock"
+DETAIL_LINES = 80
 LOG_TAIL_LINES = 3
 SSH_COMMAND_MIN_AGE_S = 30
 SHELLS = {"bash", "sh", "sleep", "sudo", "nohup", "setsid", "timeout", "env", "tail", "tee", "flock"}
@@ -34,40 +41,6 @@ SHELLS = {"bash", "sh", "sleep", "sudo", "nohup", "setsid", "timeout", "env", "t
 QUEUE_DIR = "/srv/queue"
 TASK_JOB_PREFIX = "idle-task-"
 CLK_TCK = os.sysconf("SC_CLK_TCK")
-# What fills each disk is measured in the background (du over 100 GB takes too long for a 10 s reading) and kept here.
-SPACE_ROOTS = ["/", "/mnt/d"]
-SPACE_CACHE = "/tmp/pcmonitor-space.json"
-SPACE_LOCK = "/tmp/pcmonitor-space.lock"
-SPACE_TTL_S = 600
-# A measure still running after this is taken for dead and started again.
-SPACE_LOCK_S = 1800
-MODEL_SEARCH_DEPTH = 4
-SPACE_SCRIPT = r"""
-import json, os, subprocess, sys
-roots, out, depth, lock = json.loads(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4]
-mounts, models = {}, []
-for r in roots:
-    try:
-        text = subprocess.run(["du", "-x", "-B1", "-d2", r], capture_output=True, text=True, timeout=900).stdout
-    except Exception:
-        continue
-    mounts[r] = [{"path": p, "size": int(n)} for n, p in (l.split("\t", 1) for l in text.splitlines() if "\t" in l)]
-    dev, top = os.stat(r).st_dev, r.rstrip("/").count("/")
-    for d, subs, files in os.walk(r):
-        subs[:] = [x for x in subs if not x.startswith(".") and d.count("/") - top < depth
-                   and os.path.join(d, x) not in ("/nix", "/proc", "/sys", "/dev", "/run")
-                   and os.lstat(os.path.join(d, x)).st_dev == dev]
-        models += [{"path": os.path.join(d, f), "size": os.path.getsize(os.path.join(d, f))} for f in files
-                   if f.endswith(".gguf") and not os.path.islink(os.path.join(d, f))]
-with open(out + ".new", "w") as f:
-    json.dump({"mounts": mounts, "models": models}, f)
-os.chmod(out + ".new", 0o644)
-os.replace(out + ".new", out)
-try:
-    os.remove(lock)
-except OSError:
-    pass
-"""
 BOOT = time.time() - float(open("/proc/uptime").read().split()[0])
 
 
@@ -135,25 +108,6 @@ def disks():
             continue
         out.append({"mount": mount, "total": s.f_blocks * s.f_frsize, "free": s.f_bavail * s.f_frsize})
     return out
-
-
-def space(now):
-    """The biggest folders on each disk and every model file, from the last background measure; starts the next one
-    when that is older than SPACE_TTL_S."""
-    try:
-        at = os.path.getmtime(SPACE_CACHE)
-        with open(SPACE_CACHE) as f:
-            cached = dict(json.load(f), at=at)
-    except (OSError, ValueError):
-        cached = None
-    lock_age = now - os.path.getmtime(SPACE_LOCK) if os.path.exists(SPACE_LOCK) else None
-    if (cached is None or now - cached["at"] > SPACE_TTL_S) and (lock_age is None or lock_age > SPACE_LOCK_S):
-        open(SPACE_LOCK, "w").close()
-        args = ["-c", SPACE_SCRIPT, json.dumps(SPACE_ROOTS), SPACE_CACHE, str(MODEL_SEARCH_DEPTH), SPACE_LOCK]
-        root = subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0
-        subprocess.Popen((["sudo", "-n"] if root else []) + [sys.executable] + args, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    return cached
 
 
 def show(unit):
@@ -387,8 +341,7 @@ def loose(procs, g, own_scope):
             continue
         members = tree(procs, [p["pid"]])
         work = phase(members)
-        # This probe's own background disk measure (space()) is not a job.
-        if work is None or any(SPACE_CACHE in m["args"] for m in members):
+        if work is None:
             continue
         top = max(members, key=lambda m: len(m["args"]))
         out.append({"pid": p["pid"], "since": p["start"], "args": top["args"][:300], "tree": [m["pid"] for m in members],
@@ -403,8 +356,7 @@ def over_ssh(procs, own_scope, now, skip):
     """Commands another live ssh session is running right now (an agent's long command)."""
     out = []
     for p in procs.values():
-        if "/session-" not in p["cgroup"] or p["cgroup"] == own_scope or p["comm"] in SHELLS or p["pid"] in skip \
-                or SPACE_CACHE in p["args"]:
+        if "/session-" not in p["cgroup"] or p["cgroup"] == own_scope or p["comm"] in SHELLS or p["pid"] in skip:
             continue
         parent = procs.get(p["ppid"])
         if not parent or parent["comm"] not in SHELLS | {"sshd", "sshd-session"} or now - p["start"] < SSH_COMMAND_MIN_AGE_S:
@@ -522,7 +474,8 @@ def rotation_log(now):
                               "stamp": stamps.get(r.group(1))})
     hours = [h for h in hours if now - h["end"] <= HISTORY_DAYS * 86400]
     for h in hours:
-        h["verdict"] = verdict(h["task"], h.pop("stamp"), h["end"])
+        v = verdict(h["task"], h["stamp"], h["end"])
+        h.update(kind="hour", id=f"hour-{h['task']}-{int(h['start'])}", verdict=v and v["text"], review=v and v["path"])
     return hours, waits, deadline
 
 
@@ -575,6 +528,9 @@ def rotation(procs, now, jobs):
         uid = None
     worker = [p for p in procs.values() if p["uid"] == uid]
     hours, waits, deadline = rotation_log(now)
+    titles = {}
+    for h in hours:
+        h["title"] = titles.get(h["task"]) or titles.setdefault(h["task"], task_info(f"{ROTATION}/tasks/{h['task']}")["title"])
     model = re.search(r"^MODEL=(\S+)", read(f"{ROTATION}/worker.sh") or "", re.M)
     stamp = values.get("stamp") or ""
     current = schedule[i] if schedule else None
@@ -612,19 +568,68 @@ def history():
     out = []
     for u, (start, what), (end, result) in runs:
         what = what.removeprefix("[systemd-run] ")
-        # Runs of one job started again and again (a backfill every 9 min) fold into one line with their count.
-        if out and out[-1]["description"] == what and re.sub(r"-\d+$", "", out[-1]["unit"]) == re.sub(r"-\d+\.service$", "", u):
-            prev = out[-1]
-            prev.update(end=end, result=result, count=prev["count"] + 1, failed=prev["failed"] + (result != "ok"),
-                        unit=re.sub(r"-\d+$", "", prev["unit"]))
-            continue
         script = what.split()[0]
         # The log's last line belongs to this run only if nothing wrote it since.
         log = tail(os.path.splitext(script)[0] + ".log", 1) if script.endswith(".sh") else None
         if log and log["mtime"] > end + 5:
             log = None
-        out.append({"unit": u.removesuffix(".service"), "description": what, "start": start, "end": end,
-                    "result": result, "log": log, "count": 1, "failed": int(result != "ok")})
+        unit = u.removesuffix(".service")
+        out.append({"kind": "job", "id": f"job-{unit}-{int(start)}", "unit": unit, "description": what, "start": start,
+                    "end": end, "result": result, "log": log["lines"][-1] if log and log["lines"] else None})
+    return out
+
+
+def job_detail(job):
+    text = run(["sudo", "-n", "journalctl", "-u", job["unit"] + ".service", "--since", f"@{int(job['start'])}",
+                "--until", f"@{int(job['end']) + 1}", "-n", str(DETAIL_LINES), "-o", "short-iso", "--no-pager"])
+    return f"{job['description']}\n\nThe unit's last {DETAIL_LINES} journal lines:\n\n{text.strip() or '(none)'}\n"
+
+
+def hour_detail(hour):
+    review = read(hour["review"]) if hour.get("review") else None
+    files = sorted(os.path.basename(f) for f in glob.glob(f"{ROTATION}/tasks/{hour['task']}/results/{hour['stamp']}*")) if hour.get("stamp") else []
+    return (review or "No review was written for this stretch.\n") + "\n\nFiles of this hour in results/:\n" + "\n".join(files) + "\n"
+
+
+def keep_history(runs, hours, now):
+    """Adds the runs and hours not kept yet to HISTORY_DIR and returns everything kept, or None without the disk."""
+    if not os.path.ismount("/mnt/d"):
+        return None
+    try:
+        os.makedirs(f"{HISTORY_DIR}/details", exist_ok=True)
+        with open(HISTORY_LOCK, "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            kept = []
+            for line in (read(f"{HISTORY_DIR}/runs.jsonl") or "").splitlines():
+                try:
+                    kept.append(json.loads(line))
+                except ValueError:
+                    continue
+            seen = {k["id"] for k in kept}
+            new = [r for r in runs if r["id"] not in seen]
+            new += [h for h in hours if h["id"] not in seen and now - h["end"] > REVIEW_AFTER_S]
+            with open(f"{HISTORY_DIR}/runs.jsonl", "a") as f:
+                for r in new:
+                    with open(f"{HISTORY_DIR}/details/{r['id']}.txt", "w") as d:
+                        d.write(job_detail(r) if r["kind"] == "job" else hour_detail(r))
+                    r = {k: v for k, v in r.items() if k not in ("stamp", "review")}
+                    f.write(json.dumps(r) + "\n")
+                    kept.append(r)
+            return kept
+    except OSError:
+        return None
+
+
+def fold(runs):
+    """Runs of one job started again and again (a backfill every 9 min) fold into one row with their count."""
+    out = []
+    for r in sorted(runs, key=lambda r: r["end"]):
+        prev = out[-1] if out else None
+        if prev and prev["description"] == r["description"] and re.sub(r"-\d+$", "", prev["unit"]) == re.sub(r"-\d+$", "", r["unit"]):
+            prev.update(end=r["end"], result=r["result"], log=r["log"], id=r["id"], count=prev["count"] + 1,
+                        failed=prev["failed"] + (r["result"] != "ok"), unit=re.sub(r"-\d+$", "", prev["unit"]))
+        else:
+            out.append(dict(r, count=1, failed=int(r["result"] != "ok")))
     return out
 
 
@@ -642,8 +647,18 @@ def main():
         "cpus": os.cpu_count(), "memory": memory(), "disks": disks(), "services": services(procs, g),
         "jobs": job_list, "loose": loose_jobs, "ssh": over_ssh(procs, own_scope, now, skip),
         "downloads": downloads(procs), "models": models(), "clients": clients(), "ollama": ollama(),
-        "rotation": rotation(procs, now, job_list), "history": history(), "space": space(now),
+        "rotation": rotation(procs, now, job_list),
     }
+    runs, hours = history(), (snap["rotation"] or {}).get("hours", [])
+    kept = keep_history(runs, hours, now)
+    shown = lambda r: now - r["end"] <= HISTORY_DAYS * 86400
+    snap["kept"] = HISTORY_DIR if kept is not None else None
+    snap["history"] = fold([r for r in (kept if kept is not None else runs) if r["kind"] == "job" and shown(r)])
+    if snap["rotation"]:
+        live = {h["id"] for h in hours}
+        snap["rotation"]["hours"] = hours + [h for h in (kept or []) if h["kind"] == "hour" and h["id"] not in live and shown(h)]
+        for h in snap["rotation"]["hours"]:
+            h.pop("stamp", None), h.pop("review", None)
     if g:
         g["procs"] = [{"pid": p, "bytes": b} for p, b in g["procs"].items()]
     snap["gpu"] = g
