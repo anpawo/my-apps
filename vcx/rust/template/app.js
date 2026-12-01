@@ -643,7 +643,7 @@
     return count ? `${count} ${count === 1 ? one : many}` : '';
   }
 
-  // The Swift `WorkBlock`: one fold for a section's actions, opened by hovering its arrow and kept open by a click.
+  // One fold for a section's actions or sent messages.
   function workBlock(key, blockRows, className) {
     const actions = blockRows.filter(row => row.kind !== 'peer').reduce((sum, row) => sum + row.items.length, 0);
     const sent = blockRows.filter(row => row.kind === 'peer').length;
@@ -672,12 +672,30 @@
   document.addEventListener('pointermove', event => { pointer = [event.clientX, event.clientY]; }, true);
   const resting = event => pointer !== null && pointer[0] === event.clientX && pointer[1] === event.clientY;
 
+  let hoveredWork = null;
+  function previewWork(block) {
+    if (block.classList.contains('opened')) return;
+    block.dataset.hovered = 'true';
+    glide(block, true);
+  }
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Meta' && !event.repeat && hoveredWork?.isConnected) previewWork(hoveredWork);
+  }, true);
+
   function hoverOpens(block) {
     const summary = block.firstElementChild;
-    summary.firstElementChild.addEventListener('pointerenter', event => {
-      if (block.classList.contains('opened') || (atEnd && resting(event))) return;
-      block.dataset.hovered = 'true';
-      glide(block, true);
+    const commandHover = block.classList.contains('trail');
+    const trigger = commandHover ? summary : summary.firstElementChild;
+    trigger.addEventListener('pointerenter', event => {
+      if (commandHover) {
+        hoveredWork = block;
+        if (!event.metaKey) return;
+      }
+      if (!(atEnd && resting(event))) previewWork(block);
+    });
+    trigger.addEventListener('pointerleave', () => {
+      if (hoveredWork === block) hoveredWork = null;
     });
     block.addEventListener('pointerleave', event => {
       if (block.dataset.hovered !== 'true') return;
