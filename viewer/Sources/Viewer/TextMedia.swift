@@ -75,6 +75,14 @@ import TextCore
     /// Typing goes to the text once it is on screen.
     func focus() { container.window?.makeFirstResponder(previewsMarkdown ? preview : textView) }
 
+    func go(toLine number: Int) {
+        if previewsMarkdown { showMarkdownPreview(false) }
+        let range = NSRange(location: gutter.start(ofLine: number), length: 0)
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
+        focus()
+    }
+
     func showMarkdownPreview(_ show: Bool) {
         guard doc.language == .markdown else { return }
         if show {
