@@ -148,9 +148,6 @@
   const QUESTION_CLOSE_MS = 80;
   // Open and taller than this share of the transcript, the question scrolls inside its bubble.
   const QUESTION_CAP = 0.6;
-  // Pinned at the top, the question takes at most this share of the transcript and scrolls inside past it.
-  const PINNED_CAP = 0.2;
-  const PINNED_MIN_PX = 20;
   // Swift's thumbnail trims a screenshot's shadow: the picture is cut to its pixels at least this opaque.
   const OPAQUE_ALPHA = 230;
   const THUMBNAIL_PX = 360;
@@ -1085,6 +1082,14 @@
     message.animate({ height: [`${from}px`, `${to}px`] }, { duration: QUESTION_GLIDE_MS, easing: GLIDE_EASING });
   }
 
+  // A pinned question whose first line holds all of it has nothing to open.
+  function togglePinned(bubble) {
+    const open = bubble.classList.contains('open');
+    const message = bubble.querySelector('.message');
+    if (!open && message.scrollHeight <= message.clientHeight + 1) return;
+    openQuestion(bubble, !open);
+  }
+
   // The stuck question (its section scrolled under it) casts a shadow that sets it above the transcript.
   let lifted = null;
   function liftPinned() {
@@ -1095,15 +1100,15 @@
     const stuck = heading && section.getBoundingClientRect().top < view.top - 1 ? heading : null;
     if (stuck === lifted) return;
     if (lifted) {
+      const bubble = lifted.querySelector('.bubble.open');
+      if (bubble) openQuestion(bubble, false);
       lifted.classList.remove('stuck');
-      lifted.style.removeProperty('min-height');
-      lifted.style.removeProperty('--pin-cap');
+      lifted.style.removeProperty('height');
     }
     if (stuck) {
-      // The row keeps its height while its bubble shrinks: shrinking it would lift the exchange under the reader.
-      const bubble = stuck.querySelector('.bubble'), message = stuck.querySelector('.bubble .message');
-      stuck.style.minHeight = `${stuck.offsetHeight}px`;
-      if (bubble && message) stuck.style.setProperty('--pin-cap', `${Math.max(PINNED_MIN_PX, transcript.clientHeight * PINNED_CAP - (bubble.offsetHeight - message.offsetHeight))}px`);
+      // The row keeps its height while its bubble shrinks or opens: changing it would move the exchange under the
+      // reader, so the opened bubble lies over it instead.
+      stuck.style.height = `${stuck.offsetHeight}px`;
       stuck.classList.add('stuck');
     }
     lifted = stuck;
@@ -1190,6 +1195,7 @@
     const copy = head && head.querySelector('button.copy');
     const picture = event.target.closest('button.picture[data-src]');
     const shown = event.target.closest('.prose img[src^="vcx://image/"]');
+    const pinned = event.target.closest('.row.heading.stuck .bubble');
     if (link) {
       event.preventDefault();
       post({ type: 'open', href: link.getAttribute('href') });
@@ -1199,6 +1205,8 @@
       preview(picture.dataset.src);
     } else if (shown) {
       preview(shown.getAttribute('src'));
+    } else if (pinned && !String(getSelection())) {
+      togglePinned(pinned);
     } else if (event.target.closest('#preview')) {
       closePreview();
     } else if (event.target.closest('#latest')) {
@@ -1244,7 +1252,7 @@
   });
   list.addEventListener('pointerout', event => {
     const bubble = event.target.closest('.bubble.long.open');
-    if (!bubble || bubble.contains(event.relatedTarget)) return;
+    if (!bubble || bubble.contains(event.relatedTarget) || bubble.closest('.stuck')) return;
     clearTimeout(bubble.closing);
     bubble.closing = setTimeout(() => openQuestion(bubble, false), QUESTION_CLOSE_MS);
   });
