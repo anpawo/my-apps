@@ -94,9 +94,7 @@ function serversSection(s, list) {
     return ['svc ' + svc.unit, row({ pill: p, name: svc.models.length ? serverName(svc) : svc.unit, detail: since(svc.since, s.now), lines })];
   });
   const left = room(s, list);
-  rows.unshift(['room', left > 0
-    ? `<p class="lead green">Room for one more model of up to ${gb(left)} beside what is loaded and running now</p>`
-    : `<p class="lead orange">No room for another model: what is loaded and running needs ${gb(-left)} more than the PC has</p>`]);
+  if (left > 0) rows.unshift(['room', `<p class="lead green">Room for one more model of up to ${gb(left)} beside what is loaded and running now</p>`]);
   const hurt = s.services.some(x => x.active === 'failed');
   return { note: `RAM + VRAM ${gb(capacity(s))}, ${gb(SYSTEM_RESERVE)} kept for the system`, rows, count: s.services.length, color: hurt ? 'red' : 'green' };
 }
