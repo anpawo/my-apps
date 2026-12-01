@@ -59,10 +59,13 @@ final class Notifier: NSObject {
     }
 
     private func announce(_ item: InboxItem) {
-        post(title: item.kind == "needs" ? "Needs you: \(item.subject)" : item.subject, body: item.line, line: item.id)
+        post(title: item.kind == "needs" ? "Needs you: \(item.subject)" : item.subject, body: item.line, line: item.id, group: Store.kind(item))
     }
 
-    private func post(title: String, body: String, line: String?) {
+    /// The banner shown for each kind of line: a newer line of one conversation replaces it instead of stacking.
+    private var shown: [String: String] = [:]
+
+    private func post(title: String, body: String, line: String?, group: String? = nil) {
         guard authorized else { return NSLog("%@", "watcher: notifications not allowed, no banner for \(title)") }
         let content = UNMutableNotificationContent()
         content.title = title
@@ -70,6 +73,12 @@ final class Notifier: NSObject {
         content.sound = .default
         if let line { content.userInfo = ["line": line] }
         let id = "watcher.\(UUID().uuidString)"
+        if let group {
+            content.threadIdentifier = group
+            if let older = shown.updateValue(id, forKey: group) {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [older])
+            }
+        }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
             if let error { return NSLog("%@", "watcher: could not post a banner — \(error)") }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.shownFor) {
