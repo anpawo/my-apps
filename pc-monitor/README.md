@@ -11,7 +11,7 @@ Every 10 s it runs `Resources/probe.py` on the PC over `ssh mr-pc` (one shared c
 - **Top line**: a live dot, the PC's uptime and load and when it was last read; **Read now** (⌘R) reads it at once. Under it, RAM, swap, VRAM, GPU and the disks, each as used of its total.
 - **Tabs** under the gauges, each its own page:
   - **Models**: the room left for one more model, then each server (loaded, asleep, stopped while a job runs, restarts) with its last speed and why its model; Ollama; the idle rotation.
-  - **Tests ran**: the jobs that ended in the last 24 h with their last log line (NixOS rebuilds and agents' quick checks only counted), then the passive hours: done, ended early, or gave way to a job.
+  - **History**: the last 30 days. First the passive hours: done, ended early, or gave way to a job, each with its review's verdict. Then the jobs that ended, with their description or last log line; a job run again and again (a backfill every 9 min) is one row with its count. NixOS rebuilds and agents' quick checks are only counted.
   - **Memory**: RAM and VRAM each as a bar split between the servers, jobs and processes holding them, then everything else.
   - **Disks**: each disk split between its biggest folders (`du`, measured in the background every 10 min), then every model file, where it is and which server or job uses it.
   - **This Mac**: the ssh tunnels to the PC and `forever.py`.
