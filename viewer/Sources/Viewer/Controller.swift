@@ -99,7 +99,6 @@ final class Controller: NSObject {
         let side = NSSplitViewItem(sidebarWithViewController: list)
         side.minimumThickness = Self.listWidth.min
         side.maximumThickness = Self.listWidth.max
-        // Hidden until asked for, as in Preview; the toolbar's sidebar button shows it.
         side.isCollapsed = true
         let content = NSSplitViewItem(viewController: viewer)
         content.minimumThickness = Self.viewerMinWidth
@@ -141,7 +140,9 @@ final class Controller: NSObject {
             return Entry(url: url, kind: kind, modified: modified ?? Date())
         }
         guard !entries.isEmpty else { return }
+        let hadMultipleFiles = library.entries.count > 1
         library.add(entries)
+        if !hadMultipleFiles, library.entries.count > 1 { showSidebar() }
         if library.query.isEmpty { toolbar.clearSearch() }
         refresh()
     }
