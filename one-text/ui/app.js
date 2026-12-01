@@ -283,12 +283,15 @@ function drawFavs(box, items, tab) {
     box.style.overflow = 'hidden';
     anim(box, { height: [h0 + 'px', box.offsetHeight + 'px'] }, 260).finished.then(() => (box.style.overflow = ''), () => {});
   }
-  box.querySelectorAll('.fav').forEach(b => {
+  const bs = [...box.querySelectorAll('.fav')];
+  // Every new rect is read before the first animation starts: an animate() in the loop would force a style pass per row.
+  const nows = bs.map(b => was.has(b.dataset.id) ? b.getBoundingClientRect() : null);
+  bs.forEach((b, k) => {
     b.onclick = () => b._dragged || select(b.dataset.id);
     dragFrom(b);
     b.oncontextmenu = e => { e.preventDefault(); select(b.dataset.id); openMore(b); };
     if (had.size && !had.has(b.dataset.id)) anim(b, { scale: [0.5, 1], opacity: [0, 1] }, 260);
-    const old = was.get(b.dataset.id), now = b.getBoundingClientRect();
+    const old = was.get(b.dataset.id), now = nows[k];
     if (old && (old.left !== now.left || old.top !== now.top)) anim(b, { translate: [`${old.left - now.left}px ${old.top - now.top}px`, '0 0'] }, 260);
   });
   if (opening) collapse(box, false);
