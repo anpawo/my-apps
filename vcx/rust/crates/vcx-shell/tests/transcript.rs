@@ -65,6 +65,8 @@ const STREAM_STEP_LINES: usize = 3;
 const STREAM_STEPS: usize = 12;
 /// The resting pointer sits this far above the work block's header when the answer starts streaming.
 const POINTER_ABOVE_BLOCK_PX: f64 = 60.0;
+/// Longer than the 80 ms a long question waits before it shuts once the pointer has left it.
+const POINTER_GONE: Duration = Duration::from_millis(250);
 
 struct Page {
     webview: WebView,
@@ -717,6 +719,38 @@ fn keeps_the_question_on_top_of_its_exchange_and_offers_the_way_back(page: &Page
     check(back.as_f64().is_some_and(|gap| gap < 2.0), "Back to latest goes to the end")
 }
 
+fn shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks(page: &Page) -> Result<(), String> {
+    let long = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("Paragraph {line} of a long answer.")).collect::<Vec<_>>().join("\n\n");
+    let second = (0..PINNED_QUESTION_LINES).map(|line| format!("second, line {line}")).collect::<Vec<_>>().join("\n");
+    page.show(json!({"rows": [user("R1", "first"), assistant("R2", "short", true), user("R3", &second), assistant("R4", &long, true)]}))?;
+    page.eval(&format!("(() => {{ {FINISH_MOTION}; const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight; t.dispatchEvent(new WheelEvent('wheel', {{deltaY: -1}})); t.scrollTop = t.scrollHeight - t.clientHeight * 3; t.dispatchEvent(new Event('scroll')); return 0; }})()"))?;
+    page.until("the question to pin", "Boolean(document.querySelector('[data-row=R3].stuck'))", |stuck| *stuck == true)?;
+    let state = "(() => { const bubble = document.querySelector('[data-row=R3] .bubble'), message = bubble.querySelector('.message'), box = bubble.getBoundingClientRect(); return {open: bubble.classList.contains('open'), lines: Math.round(message.clientHeight / parseFloat(getComputedStyle(message).lineHeight)), arrow: getComputedStyle(bubble.querySelector('.unfold')).display, x: box.x + box.width / 2, y: box.y + box.height / 2}; })()";
+    let pinned = page.eval(state)?;
+    let click = |at: &Value| input::click_with(&page.webview, at["x"].as_f64().unwrap_or_default(), at["y"].as_f64().unwrap_or_default(), NONE, 1);
+
+    click(&pinned)?;
+    page.until("a click to open the question", state, |now| now["open"] == true)?;
+    page.eval(FINISH_MOTION)?;
+    let opened = page.eval(state)?;
+    page.eval("document.querySelector('[data-row=R3] .bubble').dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: document.getElementById('transcript')}))")?;
+    let leave = Instant::now() + POINTER_GONE;
+    while Instant::now() < leave {
+        spin();
+    }
+    let kept = page.eval(state)?;
+    click(&page.eval(state)?)?;
+    page.until("a second click to shut the question", state, |now| now["open"] == false)?;
+    page.eval(FINISH_MOTION)?;
+    let shut = page.eval(state)?;
+
+    check(pinned["lines"] == 1, format!("the pinned question shows {} lines", pinned["lines"]))?;
+    check(pinned["arrow"] == "none", format!("the pinned question shows its arrow: {}", pinned["arrow"]))?;
+    check(kept["open"] == true, "the opened pinned question shut as the pointer left it")?;
+    check(opened["lines"].as_i64().is_some_and(|lines| lines > 1), format!("the opened question shows {} lines", opened["lines"]))?;
+    check(shut["lines"] == 1, format!("the shut question shows {} lines", shut["lines"]))
+}
+
 fn keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer(page: &Page) -> Result<(), String> {
     let long = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("Paragraph {line} of an earlier answer.")).collect::<Vec<_>>().join("\n\n");
     let actions = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "aggregatedOutput": "a\nb\nc\nd\ne\nf", "exitCode": 0, "status": "completed"}]);
@@ -898,7 +932,7 @@ fn pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to(page:
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 36] = [
+const TESTS: [(&str, Test); 37] = [
     ("pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to", pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
@@ -930,6 +964,7 @@ const TESTS: [(&str, Test); 36] = [
     ("scrolls_a_wide_table_sideways_keeping_its_short_columns_whole", scrolls_a_wide_table_sideways_keeping_its_short_columns_whole),
     ("keeps_a_chart_frame_in_place_while_its_answer_streams", keeps_a_chart_frame_in_place_while_its_answer_streams),
     ("keeps_the_question_on_top_of_its_exchange_and_offers_the_way_back", keeps_the_question_on_top_of_its_exchange_and_offers_the_way_back),
+    ("shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks", shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks),
     ("keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer", keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer),
     ("follows_new_rows_after_the_transcript_grew_in_a_window_drawing_no_frames", follows_new_rows_after_the_transcript_grew_in_a_window_drawing_no_frames),
     ("stays_where_the_reader_scrolled_up_as_new_rows_arrive", stays_where_the_reader_scrolled_up_as_new_rows_arrive),
