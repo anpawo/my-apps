@@ -42,6 +42,7 @@ const pc = {
       { name: '02-net', title: 'Net money', about: 'Scores rules on money.', runner: 'agent', models: [], review_minutes: 30 },
       { name: '03-noise', title: 'Noise', about: 'Noise-area variants.', runner: 'script', models: ['gemma-4-26b-a4b'], review_minutes: 60 }],
     hours: [{ kind: 'hour', id: 'hour-01-features-1', task: '01-features', title: 'Features', start: now - 4200, end: now - 1200, result: 'done', verdict: 'no progress.' },
+      { kind: 'hour', id: 'hour-01-old-name-1', task: '01-features', was: '01-old-name', title: '01-old-name', start: now - 90000, end: now - 86400, result: 'done', verdict: 'first steps.' },
       { kind: 'hour', id: 'hour-03-noise-1', task: '03-noise', title: 'Noise', start: now - 8000, end: now - 7000, result: 'yielded', why: 'job unit heretic', verdict: null }] },
   kept: '/mnt/d/pc-history',
   history: [{ kind: 'job', id: 'job-mtp-np2-1', unit: 'mtp-np2', description: '/srv/bench/mtp-np2.sh', start: now - 1800, end: now - 1560, result: 'ok', log: 'done: 41.2 tok/s', count: 1, failed: 0 },
@@ -156,7 +157,7 @@ check(logic.rate?.perSecond === 20 && logic.rate?.left === 35, 'rate and time le
 await page.waitForTimeout(1200);
 const seen = await page.evaluate(() => ({
   running: [...document.querySelectorAll('#running .row')].map(r => r.dataset.key), queue: [...document.querySelectorAll('#queue .row')].map(r => r.dataset.key),
-  passive: [...document.querySelectorAll('#passive .row')].map(r => `${r.dataset.key}:${(r.querySelector('.fig') ?? r.querySelector('.ord')).textContent}${r.querySelector('.sub') ? '+sub' : ''}`),
+  passive: [...document.querySelectorAll('#passive .row')].map(r => `${r.dataset.key}:${r.querySelector('.name').textContent}${r.querySelector('.fig, .sub') ? '+more' : ''}`),
   chosen: document.querySelector('.blocks .row.on')?.dataset.key,
   head: document.querySelector('#page .detail h3')?.textContent,
   column: [...document.querySelectorAll('#page > .panel h3')].map(h => h.textContent), tabs: document.querySelectorAll('#tabs, .tab').length,
@@ -182,7 +183,7 @@ check(ring >= 4, `the running dot's 4 px pulse ring fits inside its name's clip 
 check(Math.abs(gear.top - gear.right) < 1, `the gear stands as far from the panel's right edge as from its top (${JSON.stringify(gear)})`);
 check(seen.running.join() === 'job heretic,loose 20,loose 21,task 02-net' && seen.queue.join() === 'job np2',
   `Running: the job, both loose processes and the passive task at work; Priority: the queued job; downloads a step shows are not repeated (${seen.running} / ${seen.queue})`);
-check(seen.passive.join() === 'task 03-noise:03,task 01-features:01', `Passive: the tasks waiting their hour, in turn (${seen.passive})`);
+check(seen.passive.join() === 'task 03-noise:Noise,task 01-features:Features', `Passive: the tasks waiting their hour, in turn, each its name alone (${seen.passive})`);
 const idle = await page.evaluate(() => runningItems({ jobs: [], loose: [], ssh: [], services: [], clients: [], downloads: [], rotation: null, now: 0 }, []).map(x => `${x.key}:${x.name}`).join());
 check(idle === 'idle:Nothing runs', `Running is never empty: with nothing at work it says the PC is idle (${idle})`);
 check(!seen.chosen && !seen.head && seen.column.join() === 'Models,History' && !seen.tabs, `with nothing chosen, the column under the gauges: Models, then History, no tabs (${seen.chosen} / ${seen.column} / ${seen.tabs})`);
@@ -239,7 +240,7 @@ const tests = await page.evaluate(() => ({
   pills: [...document.querySelectorAll('#s-history .item .pill')].map(p => p.textContent), more: document.querySelector('#s-history .empty.small')?.textContent,
   text: document.querySelector('#s-history')?.textContent, note: document.querySelector('#s-history .note')?.textContent,
 }));
-check(tests.pills.join() === 'Done,Gave way,Done,Failed,Done', `the passive hours, then the jobs, each newest first (${tests.pills})`);
+check(tests.pills.join() === 'Done,Gave way,Done,Done,Failed,Done', `the passive hours, then the jobs, each newest first (${tests.pills})`);
 check(/25 runs/.test(tests.text) && /Massive backfill: SPY/.test(tests.text), `a job run again and again is one row with its count and description (${tests.text})`);
 check(/review: no progress\./.test(tests.text) && /kept in \/mnt\/d\/pc-history/.test(tests.note ?? ''), `a passive hour shows its review's verdict, the note where all is kept (${tests.note})`);
 check(/2 system steps/.test(tests.more ?? ''), `system steps are counted, not listed (${tests.more})`);
@@ -266,7 +267,8 @@ check(blocks === 'true,true', `each server and each run is a block of its own in
 await page.click('#passive .row[data-key="task 01-features"]');
 await page.waitForTimeout(300);
 const past = await page.evaluate(() => [...document.querySelectorAll('#page .detail .runs > [data-key]')].map(e => e.dataset.key).join());
-check(past === 'hist hour-01-features-1', `a task's page lists its own past hours (${past})`);
+const pastNames = await page.evaluate(() => [...document.querySelectorAll('#page .detail .runs > [data-key] b')].map(b => b.textContent).join());
+check(past === 'hist hour-01-features-1,hist hour-01-old-name-1' && pastNames === 'Features,Features', `a task's page lists its own past hours, those under its old name too, with its name now (${past} / ${pastNames})`);
 await page.click('#page .detail .runs > [data-key="hist hour-01-features-1"]');
 await page.waitForTimeout(300);
 const pastOpen = await page.evaluate(() => document.querySelector('#page .detail h3')?.textContent + '|' + document.querySelector('#page .detail .note')?.textContent);
