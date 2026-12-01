@@ -9,7 +9,7 @@
   --gray-0: #1c1c1e; --gray-50: #323234; --gray-100: #3a3a3c; --gray-450: #48484a; --float-bg: #28282a; --float-line: rgb(255 255 255 / .14);
   --float-shadow: 0 1px 2px rgb(0 0 0 / .4), 0 6px 18px -4px rgb(0 0 0 / .55);
   --green: #34d399; --orange: #fbbf24; --red: #f87171; --blue: #60a5fa;
-  --radius: 10px; --side-open: 608px; --float: 8px; --theme-w: 72px; --tag-w: 84px;
+  --radius: 10px; --side-open: 608px; --float: 8px; --theme-w: 72px; --col-min: 280px; --col-max: 440px;
   --ease: cubic-bezier(.2, .8, .2, 1); --dur: 260ms;
   font: 13px/1.4 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--text);
@@ -64,11 +64,9 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
   border: 1px solid rgb(255 255 255 / .08); background: rgb(255 255 255 / .03); text-align: left; transition: background var(--dur) var(--ease); }
 .nav .row:hover:not(.on) { background: rgb(255 255 255 / .07); }
 .nav .row.on { background: var(--gray-450); }
+/* A job that turn --shareable marked runs beside others: its block has a green edge; every other one is a monolith. */
+.nav .row.shared { border-color: color-mix(in srgb, var(--green) 55%, transparent); }
 .nav .theme { grid-row: 1 / span 2; grid-column: 3; align-self: center; display: flex; justify-content: flex-end; }
-/* A job's or task's queue tag sits left of the theme pill, so theme pills stay in one column across rows. */
-.nav .row:has(.tag) { grid-template-columns: minmax(0, 1fr) auto var(--tag-w) var(--theme-w); }
-.nav .row:has(.tag) .theme { grid-column: 4; }
-.nav .tag { grid-row: 1 / span 2; grid-column: 3; align-self: center; display: flex; justify-content: flex-end; }
 .nav .name { grid-column: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav .sub { grid-column: 1; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav .fig { grid-row: 1 / span 2; grid-column: 2; align-self: center; text-align: right; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -147,9 +145,9 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 /* Queue rows: running ones carry a live dot, the passive tasks after the current one are one line each. */
 .nav .row.compact { padding: 10px 12px; }
 .nav .row.compact .name { font-weight: 500; color: #e5e5ea; }
-.nav .row.compact :is(.fig, .theme, .tag) { grid-row: 1; }
+.nav .row.compact :is(.fig, .theme) { grid-row: 1; }
 .nav .row.compact .fig { font-size: 12px; font-weight: 500; }
-.nav .row:not(:has(.sub)) :is(.fig, .theme, .tag, .grip) { grid-row: 1; }
+.nav .row:not(:has(.sub)) :is(.fig, .theme, .grip) { grid-row: 1; }
 .nav .row:not(:has(.sub)) .name { align-self: center; }
 .nav .row.compact.on .name { color: var(--text); }
 .nav .name .ord { margin-right: 10px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -171,9 +169,6 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .rank .item :is(.name, .sub) { grid-column: 2; }
 .rank .item .fig { grid-column: 3; }
 .rank .item .theme { grid-column: 4; }
-.rank .item:has(.tag) { grid-template-columns: 14px minmax(0, 1fr) auto var(--tag-w) var(--theme-w); }
-.rank .item:has(.tag) .tag { grid-column: 4; }
-.rank .item:has(.tag) .theme { grid-column: 5; }
 .rank .place > .row:not(.item) { flex: 1; min-width: 0; }
 .rank .item .grip { grid-row: 1 / span 2; align-self: center; width: 14px; height: 14px; fill: rgb(246 247 249 / .3); }
 .rank .item.held { z-index: 10; cursor: grabbing; background: #1e2433; box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1); }
@@ -183,6 +178,15 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 #s-history .rows > [data-key^="hist "] { border-radius: 6px; transition: background var(--dur) var(--ease); }
 #s-history .rows > [data-key^="hist "]:hover { background: rgb(255 255 255 / .04); }
 #page > .panel:only-child, #page > .panel + .panel { margin-top: 0; }
+/* With nothing chosen, Models and History are columns side by side, each scrolling on its own; a column added to
+   COLUMN takes its place beside them, and the page scrolls sideways once they no longer fit. */
+#page.cols { flex-direction: row; align-items: stretch; overflow: auto hidden; }
+#page.cols > .panel { flex: 1 0 var(--col-min); max-width: var(--col-max); overflow-y: auto; overscroll-behavior: contain; }
+#page.cols .item { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+#page.cols .item > .pill { justify-self: start; }
+#page.cols .item > span:empty { display: none; }
+#page.cols .item .top { flex-wrap: wrap; row-gap: 0; }
+#page.cols .item .top .detail { margin-left: 0; max-width: 100%; }
 
 /* A queue item's page: its figures as label and value, then its model and why. */
 /* An item's page: its head block across, then its parts as blocks side by side, each a black block with a light edge

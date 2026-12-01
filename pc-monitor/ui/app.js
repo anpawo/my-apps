@@ -285,6 +285,7 @@ function draw() {
   $('#gauges').hidden = !s;
   if (s) drawGauges(s);
   $('#back').hidden = !state.view.item;
+  $('#page').classList.toggle('cols', !!s && !state.view.item);
   patch($('#page'), items, true);
   for (const c of s && !state.view.item ? COLUMN : []) {
     const r = c.make(s, list), el = document.getElementById('s-' + c.id);
