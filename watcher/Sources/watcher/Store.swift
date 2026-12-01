@@ -29,6 +29,23 @@ enum Store {
             .sorted { $0.at < $1.at }
     }
 
+    /// Where VCX Rust and VCX keep their saved records (`native/<folder>/<record>.json`). Moved aside in the selftest.
+    nonisolated(unsafe) static var nativeRecords = [".local/state/vcx-rust/worker/native", ".local/state/vcx/native"]
+        .map { URL(fileURLWithPath: NSHomeDirectory()).appending(path: $0) }
+
+    /// The Claude conversation a line resumes: a `native:<record>` by the thread its record holds, each follow-up of
+    /// one conversation naming a record of its own.
+    static func conversation(of session: String) -> String {
+        var thread = session
+        if session.hasPrefix("native:") {
+            let record = "\(session.dropFirst(7)).json"
+            let folders = nativeRecords.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+            thread = folders.lazy.compactMap { (try? Data(contentsOf: $0.appending(path: record)))
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["threadId"] as? String }.first ?? session
+        }
+        return thread.hasPrefix("claude:") ? String(thread.dropFirst(7)) : thread
+    }
+
     /// Lines of one kind as one, the newest: an hourly alarm (mac-recon) left the same line five times.
     static func fused(_ lines: [InboxItem]) -> [InboxItem] {
         var newest: [String: InboxItem] = [:]
@@ -48,6 +65,8 @@ enum Store {
            tail.lowerBound > line.id.startIndex {
             return "tool " + line.id[..<tail.lowerBound]
         }
+        // 01/12: four lines of one recon conversation under four subjects stayed four items, each a VCX window on it.
+        if line.kind != "guard", line.entries?.isEmpty == false, let session = line.session { return "conversation " + conversation(of: session) }
         return line.subject.replacingOccurrences(of: #"\s*\b\d{1,2}[:h]\d{2}\b"#, with: "", options: .regularExpression)
     }
 

@@ -195,6 +195,23 @@ enum SelfCheck {
                 .map(Store.kind) ==
                ["tool recon-mac", "tool recon-mac", "tool plan", "tool plan", "Task 2 slot", "Task 2 slot", "Restart worker", "BofA notices",
                 "mac-guard", "mac-guard: other"], true, "inbox: one kind, one line: a tool's by its id, a follow-up's without its clock time")
+        do {
+            let records = FileManager.default.temporaryDirectory.appending(path: "watcher-native-\(getpid())")
+            let saved = Store.nativeRecords
+            defer { Store.nativeRecords = saved; try? FileManager.default.removeItem(at: records) }
+            try? FileManager.default.createDirectory(at: records.appending(path: "f"), withIntermediateDirectories: true)
+            for record in ["R1", "R2"] {
+                try? Data(#"{"threadId":"claude:t-1","rows":[]}"#.utf8).write(to: records.appending(path: "f/\(record).json"))
+            }
+            Store.nativeRecords = [records]
+            func resuming(_ id: String, _ subject: String, _ session: String) -> InboxItem {
+                InboxItem(id: id, at: 0, kind: "needs", subject: subject, line: "", dir: "/", options: ["--resume", session], prompt: nil, entries: ["e"])
+            }
+            let kinds = [resuming("aaaaaa", "Recon breaks", "native:R1"), resuming("bbbbbb", "Ask Bas", "native:R2"),
+                         resuming("cccccc", "Recon rerun", "claude:t-1"), resuming("dddddd", "Other", "native:R9")].map(Store.kind)
+            expect(kinds == ["conversation t-1", "conversation t-1", "conversation t-1", "conversation native:R9"], true,
+                   "inbox: follow-ups of one conversation are one line, whatever their subject and record")
+        }
         let state = FileManager.default.temporaryDirectory.appending(path: "watcher-checks-\(getpid())")
         try? FileManager.default.createDirectory(at: state.appending(path: "fired"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: state) }
