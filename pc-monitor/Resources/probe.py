@@ -474,9 +474,21 @@ def rotation_log(now):
                               "stamp": stamps.get(r.group(1))})
     hours = [h for h in hours if now - h["end"] <= HISTORY_DAYS * 86400]
     for h in hours:
+        h.update(kind="hour", id=f"hour-{h['task']}-{int(h['start'])}")
+        follow_rename(h)
         v = verdict(h["task"], h["stamp"], h["end"])
-        h.update(kind="hour", id=f"hour-{h['task']}-{int(h['start'])}", verdict=v and v["text"], review=v and v["path"])
+        h.update(verdict=v and v["text"], review=v and v["path"])
     return hours, waits, deadline
+
+
+def follow_rename(h):
+    """An hour of a task whose folder was renamed since: its stamp's files moved with the folder, so the folder
+    holding them is the task now; the old name stays as `was`."""
+    if not h.get("stamp") or os.path.isdir(f"{ROTATION}/tasks/{h['task']}"):
+        return
+    found = glob.glob(f"{ROTATION}/tasks/*/results/{h['stamp']}[-.]*")
+    if found:
+        h.update(was=h.get("was") or h["task"], task=found[0].split("/")[-3])
 
 
 def verdict(task, stamp, end):
@@ -605,6 +617,18 @@ def keep_history(runs, hours, now):
                     kept.append(json.loads(line))
                 except ValueError:
                     continue
+            # an hour kept under a task's old name takes its new one, its details written again
+            live = {h["id"]: h for h in hours}
+            moved = [i for i, k in enumerate(kept) if k["kind"] == "hour" and k["id"] in live and live[k["id"]]["task"] != k["task"]]
+            for i in moved:
+                h = live[kept[i]["id"]]
+                with open(f"{HISTORY_DIR}/details/{h['id']}.txt", "w") as d:
+                    d.write(hour_detail(h))
+                kept[i] = {k: v for k, v in h.items() if k != "review"}
+            if moved:
+                with open(f"{HISTORY_DIR}/runs.jsonl.new", "w") as f:
+                    f.writelines(json.dumps(k) + "\n" for k in kept)
+                os.replace(f"{HISTORY_DIR}/runs.jsonl.new", f"{HISTORY_DIR}/runs.jsonl")
             seen = {k["id"] for k in kept}
             new = [r for r in runs if r["id"] not in seen]
             new += [h for h in hours if h["id"] not in seen and now - h["end"] > REVIEW_AFTER_S]
@@ -612,7 +636,7 @@ def keep_history(runs, hours, now):
                 for r in new:
                     with open(f"{HISTORY_DIR}/details/{r['id']}.txt", "w") as d:
                         d.write(job_detail(r) if r["kind"] == "job" else hour_detail(r))
-                    r = {k: v for k, v in r.items() if k not in ("stamp", "review")}
+                    r = {k: v for k, v in r.items() if k != "review"}
                     f.write(json.dumps(r) + "\n")
                     kept.append(r)
             return kept
@@ -658,6 +682,7 @@ def main():
         live = {h["id"] for h in hours}
         snap["rotation"]["hours"] = hours + [h for h in (kept or []) if h["kind"] == "hour" and h["id"] not in live and shown(h)]
         for h in snap["rotation"]["hours"]:
+            follow_rename(h)
             h.pop("stamp", None), h.pop("review", None)
     if g:
         g["procs"] = [{"pid": p, "bytes": b} for p, b in g["procs"].items()]

@@ -107,7 +107,7 @@ const HOUR_WHY = { done: 'its hour was up', early: 'its worker stopped early' };
 const HISTORY_NOTE = 'last 30 days';
 
 const span = (x, s) => `${clock(x.start, s.now)} to ${clock(x.end, s.now)} · ${duration(x.end - x.start)}`;
-const hourRow = (h, s, key) => row({ key, pill: HOUR_ENDS[h.result], name: h.title ?? (s.rotation?.list ?? []).find(t => t.name === h.task)?.title ?? h.task,
+const hourRow = (h, s, key) => row({ key, pill: HOUR_ENDS[h.result], name: (s.rotation?.list ?? []).find(t => t.name === h.task)?.title ?? h.title ?? h.task,
   detail: span(h, s), lines: [h.result === 'yielded' && `gave way to ${h.why}`, h.verdict && `review: ${h.verdict}`] });
 const runRow = (p, s, key) => row({ key, pill: p.failed ? ['Failed', 'red'] : ['Done', 'green'], name: p.unit, detail: span(p, s),
   lines: [p.count > 1 && `${p.count} runs${p.failed ? `, ${p.failed} failed` : ''}`, !p.description.startsWith('/') && p.description,
@@ -149,7 +149,7 @@ function historyDetail(s, id) {
   const when = x => `${clock(x.start, s.now)} to ${clock(x.end, s.now)} · ${duration(x.end - x.start)}`;
   const kept = part(`Details <span>${esc(s.kept ? `${s.kept}/details/${id}.txt` : '')}</span>`, `<pre class="log">${esc(text)}</pre>`, true);
   if (h) return card(HOUR_ENDS[h.result], h.title ?? h.task, when(h), h.verdict ?? '',
-    [part('This hour', facts([['Task', `<code>${esc(h.task)}</code>`], ['Ended', esc(h.result === 'yielded' ? `gave way to ${h.why}` : HOUR_WHY[h.result])]])), kept]);
+    [part('This hour', facts([['Task', `<code>${esc(h.task)}</code>${h.was ? ` (named <code>${esc(h.was)}</code> then)` : ''}`], ['Ended', esc(h.result === 'yielded' ? `gave way to ${h.why}` : HOUR_WHY[h.result])]])), kept]);
   return card(j.failed ? ['Failed', 'red'] : ['Done', 'green'], j.unit, when(j), j.description,
     [part('This job', facts([['Runs', num(String(j.count))], ['Failed', num(String(j.failed))], ['Last ended', esc(j.result === 'ok' ? 'ok' : `with ${j.result}`)],
       ['Last log line', esc(j.log ?? '')], j.count > 1 && ['Details of', 'its last run']])), kept]);
@@ -402,7 +402,7 @@ rankDrag([$('#queue'), $('#passive')], {
     const unit = toQueue ? (name.startsWith('job:') ? name.slice(4) : TASK_JOB + name) : task ?? 'job:' + name;
     const l = LISTS[to.id], names = (state[l.key] ?? l.shown()).filter(n => n !== unit);
     names.splice(at, 0, unit);
-    state.pending = { from: from.id, unit: name, to: to.id, names, item: { ...item, unit, remove: toQueue ? 'job:' + unit : unit, ord: !toQueue && !unit.startsWith('job:') ? unit.slice(0, 2) : '' } };
+    state.pending = { from: from.id, unit: name, to: to.id, names, item: { ...item, unit, remove: toQueue ? 'job:' + unit : unit } };
     draw();
     const undo = () => { state.pending = null; };
     if (toQueue) sendToPc('move_to_priority', { name, names }, 'Not moved', undo);
@@ -422,7 +422,7 @@ for (const box of ['#queue', '#passive']) $(box).addEventListener('contextmenu',
   if (!row) return;
   e.preventDefault();
   const name = row.dataset.remove, unit = row.dataset.unit;
-  const label = [...row.querySelector('.name').childNodes].filter(n => !n.classList?.contains('ord')).map(n => n.textContent).join('').trim();
+  const label = row.querySelector('.name').textContent.trim();
   ask.querySelector('p').textContent = name.startsWith('job:') ? `Cancel the waiting job ${label}?` : `Take ${label} out of the rotation? Its folder stays.`;
   ask.hidden = false;
   ask.turn = (ask.turn ?? 0) + 1;

@@ -85,7 +85,7 @@ function passiveItems(s) {
   return rest.map(t => {
     // a queue job moved here waits as job:<unit>, its page the job's
     if (t.job) return { key: 'job ' + t.job, name: t.title, sub: '', fig: '', tone: 'grey', compact: true, theme: theme(t.job, t.title, t.about), drag: true, unit: t.name, remove: t.name, shared: !!s.jobs.find(j => j.unit === t.job)?.shareable };
-    return { key: 'task ' + t.name, name: t.title, sub: '', ord: t.name.slice(0, 2), fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name, remove: t.name };
+    return { key: 'task ' + t.name, name: t.title, sub: '', fig: '', tone: 'grey', compact: true, theme: theme(t.name, t.title, t.about), drag: true, unit: t.name, remove: t.name };
   });
 }
 
@@ -94,8 +94,8 @@ function ideaItems(ideas) {
 }
 
 function navRow(x, on) {
-  const fig = x.ord || (x.drag && !x.fig) ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`;
-  return `<button class="row${x.shared ? ' shared' : ''}${x.compact ? ' compact' : ''}${x.drag ? ' item' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}${x.shared ? ' (shareable: runs beside other jobs)' : ''}" data-key="${esc(x.key)}"${x.drag ? ` data-unit="${esc(x.unit)}"` : ''}${x.remove ? ` data-remove="${esc(x.remove)}"` : ''}>${x.drag ? GRIP : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${x.ord ? `<span class="ord">${esc(x.ord)}</span>` : ''}${esc(x.name)}</span>
+  const fig = x.drag && !x.fig ? '' : `<span class="fig ${x.tone}">${esc(x.fig)}</span>`;
+  return `<button class="row${x.shared ? ' shared' : ''}${x.compact ? ' compact' : ''}${x.drag ? ' item' : ''}${on ? ' on' : ''}" type="button" title="${esc(x.name)}${x.shared ? ' (shareable: runs beside other jobs)' : ''}" data-key="${esc(x.key)}"${x.drag ? ` data-unit="${esc(x.unit)}"` : ''}${x.remove ? ` data-remove="${esc(x.remove)}"` : ''}>${x.drag ? GRIP : ''}<span class="name">${x.live ? `<i class="dot ${x.tone}"></i>` : ''}${esc(x.name)}</span>
     ${fig}${x.theme ? `<span class="theme">${pill(x.theme.word, x.theme.fill)}</span>` : ''}</button>`;
 }
 

@@ -156,7 +156,6 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; 
 .nav .row:not(:has(.sub)) :is(.fig, .theme, .grip) { grid-row: 1; }
 .nav .row:not(:has(.sub)) .name { align-self: center; }
 .nav .row.compact.on .name { color: var(--text); }
-.nav .name .ord { margin-right: 6px; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .nav .name .dot { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: currentColor; vertical-align: middle; }
 .nav .name .dot.green { animation: live 1.6s ease-in-out infinite; }
 /* Room inside the name's clip for the dot's 4 px pulse ring (@keyframes live), the text left where it was. */
