@@ -117,10 +117,6 @@ enum Money {
         var spent: [Kind: Double] = [:]
         /// What somebody pays back of the month's debits, by who: see `Rule`.
         var back: [String: Double] = [:]
-        /// What came back into the account: the credits the bank files as refunds, its code
-        /// 1209 (read off a card refund and a health insurer's; a transfer from a person, his
-        /// parents' or his own included, is 1214).
-        var refunds: Double = 0
         /// What came in that is his: his salary, and what a sender of `income.json` sent.
         var earned: Double = 0
         /// Whether the month's salary is in.
@@ -130,7 +126,7 @@ enum Money {
         var total: Double { spent.values.reduce(0, +) }
         var expected: Double { back.values.reduce(0, +) }
         /// What is left of the month his own once all of that is in.
-        var yours: Double { max(0, total - back.values.reduce(0, +) - refunds) }
+        var yours: Double { max(0, total - expected) }
 
         /// Each kind's part of what was spent, in whole percent that add up to 100: rounded
         /// one by one they can come to 99 or 101. The points left over go to the kinds that
@@ -227,7 +223,7 @@ enum Money {
                        own: [String] = [], returned: [String] = []) -> (months: [Month], latest: String?) {
         var months: [String: Month] = [:]
         var covers: [String: [Kind: Double]] = [:]
-        var refunds: [String: Double] = [:], earned: [String: Double] = [:], salaried: Set<String> = []
+        var earned: [String: Double] = [:], salaried: Set<String> = []
         var repaid: [String: Double] = [:]
         var latest: String?
         for line in csv.split(whereSeparator: \.isNewline).dropFirst() {
@@ -254,11 +250,6 @@ enum Money {
                 }
                 let cover = row[2].localizedCaseInsensitiveContains("cover")
                 let payer = row.count > 3 && payers.contains(row[3])
-                // A payer's transfer the bank files as a refund (1209) is a payback, not money
-                // back on a purchase: it comes in as `repaid` below, never off the month's spend.
-                if row.count > 6, row[6] == "1209", !salary, !payer, !income.contains(row[3]) {
-                    refunds[id, default: 0] += amount
-                }
                 if !salary, !cover, payer { repaid[id, default: 0] += amount }
                 guard cover else { continue }
                 covers[id, default: [:]][kind, default: 0] += amount
@@ -276,7 +267,6 @@ enum Money {
         }
         let newest = months.keys.max()
         for id in months.keys {
-            months[id]?.refunds = refunds[id] ?? 0
             months[id]?.earned = max(0, earned[id] ?? 0)
             months[id]?.salaried = salaried.contains(id)
             months[id]?.repaid = repaid[id] ?? 0
@@ -504,12 +494,11 @@ struct MoneyColumn: View {
         store.balances.filter { $0.invested == true }.reduce(0) { $0 + $1.amount.rounded() }
     }
 
-    /// What left this month; what comes back, its refunds and last month's paybacks, ~ until the
-    /// paybacks are all in; what came in, ~ and last month's until the salary is in.
+    /// What left this month, last month's expected paybacks, and what came in.
     private func flows(_ month: Money.Month) -> [(String, Text)] {
         let last = store.months.dropFirst().first
         let awaited = last?.expected ?? 0
-        let back = (month.repaid >= awaited ? "✓" : "~") + Money.euros(month.refunds + awaited)
+        let back = (month.repaid >= awaited ? "✓" : "~") + Money.euros(awaited)
         let earned = month.salaried ? "+\(Money.euros(month.earned))" : "~\(Money.euros(last?.earned ?? 0))"
         return [("Spent", Text("-\(Money.euros(month.total))").foregroundStyle(SessionState.running.tint)),
                 ("Back", Text(back).foregroundStyle(.orange)),
@@ -837,9 +826,8 @@ private struct MoneyMonth: View {
                     }
                     .padding(.top, over - radius)
             }
-            if !month.back.isEmpty || month.refunds > 0 {
-                line("arrow.uturn.backward", "Back", month.back.sorted { $0.value > $1.value }
-                     + (month.refunds > 0 ? [("Refunds", month.refunds)] : []))
+            if !month.back.isEmpty {
+                line("arrow.uturn.backward", "Back", month.back.sorted { $0.value > $1.value })
                 line("equal", "Yours", [("", month.yours)], "once it is all back")
             }
         }
