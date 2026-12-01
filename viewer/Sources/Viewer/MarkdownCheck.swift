@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 @MainActor enum MarkdownCheck {
     private static let previewTimeout = 15.0
@@ -50,6 +51,7 @@ import AppKit
             try await settle(preview)
             var passed = try await checkDOM(preview)
             passed = try checkSwitching(file) && passed
+            passed = try checkPreviewShortcut(file) && passed
             passed = try checkLineLink(in: directory) && passed
             if let document { passed = try await checkDocument(document) && passed }
             return passed
@@ -96,6 +98,26 @@ import AppKit
         let passed = showsPreview && !media.previewsMarkdown && doc.storage.string == edited && doc.dirty
             && saved == source
         print("\(passed ? "ok" : "FAIL"): switching modes preserves unsaved edits and the original file")
+        return passed
+    }
+
+    private static func checkPreviewShortcut(_ file: URL) throws -> Bool {
+        let controller = Controller()
+        let plain = file.deletingPathExtension().appendingPathExtension("txt")
+        try source.write(to: plain, atomically: true, encoding: .utf8)
+        controller.add([file])
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+                                     timestamp: 0, windowNumber: controller.window.windowNumber, context: nil,
+                                     characters: "V", charactersIgnoringModifiers: "V",
+                                     isARepeat: false, keyCode: UInt16(kVK_ANSI_V))!
+
+        let opened = controller.handle(event) && controller.window.firstResponder is MarkdownPreview
+        let closed = controller.handle(event) && controller.window.firstResponder is CodeView
+        controller.add([plain])
+        let skipped = !controller.handle(event) && controller.window.firstResponder is CodeView
+
+        let passed = opened && closed && skipped
+        print("\(passed ? "ok" : "FAIL"): Command-Shift-V toggles Markdown preview and leaves plain text alone")
         return passed
     }
 
