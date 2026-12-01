@@ -8,6 +8,7 @@ struct RoadmapDashboard: View {
     private static let pageInset: CGFloat = 32
     private static let gap: CGFloat = 16
     private static let visibleColumns: CGFloat = 4
+    private static let nextColumnPeek: CGFloat = 16
     private static let minimumColumnWidth: CGFloat = 272
     private static let leadingEdgeTolerance: CGFloat = 1
 
@@ -23,8 +24,8 @@ struct RoadmapDashboard: View {
                 Text("Swipe right from the start to return").font(.system(size: 12)).foregroundStyle(.white.opacity(0.85))
             }
             GeometryReader { geometry in
-                let gaps = Self.gap * (Self.visibleColumns - 1)
-                let width = max(Self.minimumColumnWidth, (geometry.size.width - gaps) / Self.visibleColumns)
+                let gaps = Self.gap * Self.visibleColumns
+                let width = max(Self.minimumColumnWidth, (geometry.size.width - gaps - Self.nextColumnPeek) / Self.visibleColumns)
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: Self.gap) {
                         ForEach(store.snapshots, id: \.project.id) { snapshot in
