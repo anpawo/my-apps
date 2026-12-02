@@ -27,7 +27,7 @@ fn main() {
                 let _slot = slots.acquire().await.unwrap();
                 let prompts: Vec<String> = case["prompts"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
                 let started = Instant::now();
-                let route = project::route(&router, &prompts, &account, &home).await;
+                let route = project::route(&router, &prompts, &account, &home).await.ok().flatten();
                 println!("{}", json!({"id": case["id"], "route": route, "ms": started.elapsed().as_millis()}));
             }));
         }

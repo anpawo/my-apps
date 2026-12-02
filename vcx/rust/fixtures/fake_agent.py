@@ -70,6 +70,7 @@ CD = re.compile(r'fixture:cd:(\S+)')
 ECHO = 'fixture:echo'
 ROUTE = re.compile(r'fixture:route:(\S+)')
 ROUTE_STARTED = re.compile(r'fixture:route-started:(\S+)')
+CLAUDE_ROUTE_STARTED = re.compile(r'fixture:claude-route-started:(\S+)')
 MEBIBYTE = 1024 * 1024
 OPENED = 'fixture:opened'
 ROUTING_TIMEOUT_FLAG = 'routing-timeout'
@@ -365,7 +366,20 @@ def respond_once_present(path, message):
 
 
 if '--route' in sys.argv:
-    question = sys.argv[sys.argv.index('-p') + 1]
+    if '-p' in sys.argv:
+        question = sys.argv[sys.argv.index('-p') + 1]
+        claude_started = CLAUDE_ROUTE_STARTED.search(question)
+        if claude_started:
+            open(claude_started.group(1), 'a').close()
+        if 'fixture:claude-route-fails' in question:
+            print('none')
+            sys.exit(1)
+        if 'fixture:claude-route-none' in question:
+            print('none')
+            sys.exit(0)
+    else:
+        assert sys.argv[sys.argv.index('--model') + 1] == 'gpt-6.2-sol'
+        question = sys.argv[sys.argv.index('--') + 1]
     folder = ROUTE.search(question)
     started = ROUTE_STARTED.search(question)
     if started:

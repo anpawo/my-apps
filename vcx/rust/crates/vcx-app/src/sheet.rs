@@ -11,10 +11,8 @@ pub const RATE_LIMIT_RETRIES: [f64; 3] = [10.0, 30.0, 60.0];
 pub fn message(settings: &Settings, account: Option<&Value>, home: &str, now: f64) -> Value {
     let field = |key: &str| account.and_then(|account| account[key].as_str());
     let provider = field("provider").map_or_else(|| settings.default_provider(), str::to_owned);
-    let route = match field("provider") {
-        Some("claude") => field("name").map(str::to_owned),
-        _ => settings.accounts().into_iter().find(|account| account.provider == "claude" && account.enabled).map(|account| account.name),
-    };
+    let (claude, codex) = settings.project_routing_accounts(field("id"), now);
+    let route = claude.or(codex).map(|account| account.name);
     let fallbacks: Vec<String> = settings.available(&provider, now).into_iter().filter(|candidate| Some(candidate.id.as_str()) != field("id")).map(|candidate| candidate.name).collect();
     let mut page = settings.page(now);
     page["home"] = json!(home);
@@ -48,16 +46,27 @@ mod tests {
         assert_eq!(sent["type"], "settings");
         assert_eq!((&sent["home"], &sent["account"], &sent["routeAccount"]), (&json!("/Users/demo"), &json!("Work Claude"), &json!("Work Claude")));
         assert_eq!(sent["rateLimitRetries"], json!([10.0, 30.0, 60.0]));
-        assert_eq!(sent["fallbacks"], json!(["Codex", "Qwen", "Antigravity"]));
+        assert_eq!(sent["fallbacks"], json!(["Codex"]));
         assert_eq!(sent["accounts"][1]["availableAfter"], json!(2000.0));
     }
 
     #[test]
-    fn routes_through_the_first_enabled_claude_account_for_another_provider() {
+    fn routes_through_the_first_available_claude_account_for_another_provider() {
         let account = json!({"id": "codex", "name": "Codex", "provider": "codex"});
 
         let sent = message(&settings(), Some(&account), "/Users/demo", NOW);
 
         assert_eq!((&sent["account"], &sent["routeAccount"]), (&json!("Codex"), &json!("Work Claude")));
+    }
+
+    #[test]
+    fn names_codex_as_the_router_when_claude_is_unavailable() {
+        let mut settings = settings();
+        assert!(settings.set_account_enabled("work", false));
+        let account = json!({"id": "work", "name": "Work Claude", "provider": "claude"});
+
+        let sent = message(&settings, Some(&account), "/Users/demo", NOW);
+
+        assert_eq!(sent["routeAccount"], "Codex");
     }
 }

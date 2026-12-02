@@ -319,6 +319,13 @@ impl Settings {
     pub fn available(&self, provider: &str, now: f64) -> Vec<Account> {
         self.candidates(provider).into_iter().filter(|account| self.limit(&account.id).is_none_or(|reset| reset <= now)).collect()
     }
+
+    pub fn project_routing_accounts(&self, current: Option<&str>, now: f64) -> (Option<Account>, Option<Account>) {
+        let available = self.available("auto", now);
+        let pick = |provider: &str| available.iter().filter(|account| account.provider == provider)
+            .min_by_key(|account| Some(account.id.as_str()) != current).cloned();
+        (pick("claude"), pick("codex"))
+    }
 }
 
 /// The file, its folder and its lock.

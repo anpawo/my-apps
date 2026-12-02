@@ -9,7 +9,6 @@ use serde_json::json;
 use std::rc::Rc;
 use std::time::Duration;
 use tokio::sync::watch;
-use vcx_config::Account;
 
 /// The router takes 2 to 3 s; started this long after the draft last changed, Enter rarely waits on it.
 const GUESS_DELAY: Duration = Duration::from_millis(500);
@@ -28,18 +27,18 @@ fn home() -> String {
 }
 
 impl SessionBackend {
-    /// The session's Claude account, else his first enabled one, else the default Claude login.
-    fn route_account(&self) -> Account {
-        let current = self.current_account();
-        if current.provider == "claude" {
-            return current;
-        }
-        self.settings().accounts().into_iter().find(|account| account.provider == "claude" && account.enabled).unwrap_or_else(|| crate::provider::built_in("claude"))
-    }
-
     async fn ask_router(&self, prompts: Vec<String>) -> Option<String> {
-        let (router, account) = (self.config.router.clone(), self.route_account());
-        project::route(&router, &prompts, &account, &vcx_config::homes::home_directory()).await
+        let home = vcx_config::homes::home_directory();
+        let (claude, codex) = self.settings().project_routing_accounts(Some(&self.current_account().id), crate::fallback::now());
+        if let Some(claude) = claude
+            && let Ok(route) = project::route(&self.config.router, &prompts, &claude, &home).await
+        {
+            return route;
+        }
+        let codex = codex?;
+        let command = project::CODEX_ROUTER.map(str::to_owned);
+        let router = if self.config.fixture.is_some() { self.config.router.as_slice() } else { &command };
+        project::route(router, &prompts, &codex, &home).await.ok().flatten()
     }
 
     /// The prompts sent before `text` when sending it asks the router.
@@ -70,10 +69,9 @@ impl SessionBackend {
             prompts.push(text.clone());
             let (sender, route) = watch::channel(None);
             *backend.project_guess.borrow_mut() = Some(Guess { text, route });
-            let (router, account) = (backend.config.router.clone(), backend.route_account());
             // Not under the delay's handle: a later keystroke cancels the wait, never a route already asked.
             tokio::task::spawn_local(async move {
-                let route = project::route(&router, &prompts, &account, &vcx_config::homes::home_directory()).await;
+                let route = backend.ask_router(prompts).await;
                 let _ = sender.send(Some(route));
             });
         });
