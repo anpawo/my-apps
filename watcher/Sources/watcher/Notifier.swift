@@ -2,7 +2,7 @@ import AppKit
 import UserNotifications
 
 /// A macOS banner when a check arrives and when its follow-up leaves a line: the menu bar count alone went unseen
-/// (25/11: Codex came back at 15:10 and nothing popped up). A click opens the panel on what it announced.
+/// (25/11: Codex came back at 15:10 and nothing popped up). A click opens the session it announced.
 @MainActor
 final class Notifier: NSObject {
     /// macOS keeps a banner about 5 s; an Alert stays until this removes it.
@@ -53,25 +53,24 @@ final class Notifier: NSObject {
             let how = (json["fired"] as? [String: Any])?["how"] as? String
             let body = how == "resumed" ? "A follow-up session is on it."
                 : how?.hasPrefix("opened") == true ? "A session opened in VCX on it." : json["what"] as? String ?? ""
-            post(title: "Arrived: \(name)", body: body,
-                 line: nil)
+            post(title: "Arrived: \(name)", body: body, target: ["check": file.deletingPathExtension().lastPathComponent])
         }
     }
 
     private func announce(_ item: InboxItem) {
-        post(title: item.kind == "needs" ? "Needs you: \(item.subject)" : item.subject, body: item.line, line: item.id, group: Store.kind(item))
+        post(title: item.kind == "needs" ? "Needs you: \(item.subject)" : item.subject, body: item.line, target: ["line": item.id], group: Store.kind(item))
     }
 
     /// The banner shown for each kind of line: a newer line of one conversation replaces it instead of stacking.
     private var shown: [String: String] = [:]
 
-    private func post(title: String, body: String, line: String?, group: String? = nil) {
+    private func post(title: String, body: String, target: [String: String], group: String? = nil) {
         guard authorized else { return NSLog("%@", "watcher: notifications not allowed, no banner for \(title)") }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
-        if let line { content.userInfo = ["line": line] }
+        content.userInfo = target
         let id = "watcher.\(UUID().uuidString)"
         if let group {
             content.threadIdentifier = group
@@ -95,7 +94,11 @@ extension Notifier: UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let line = response.notification.request.content.userInfo["line"] as? String
-        await MainActor.run { inbox.reveal(line) }
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let target = response.notification.request.content.userInfo
+        let line = target["line"] as? String, check = target["check"] as? String
+        await MainActor.run {
+            if !inbox.openNotification(line: line, check: check) { inbox.show() }
+        }
     }
 }
