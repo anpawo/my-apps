@@ -16,6 +16,7 @@ enum Money {
 
         private static let possibleMonsterPrice = 2.90
         private static let smallShoppingPrice = 2.05
+        private static let groceryMealLimit = 20.0
 
         var title: String {
             switch self {
@@ -82,7 +83,10 @@ enum Money {
         init(category: String, bankCode: String, merchant: String, wording: String, amount: Double) {
             let name = category.lowercased(), merchant = merchant.lowercased()
             func has(_ words: String...) -> Bool { words.contains { name.contains($0) } }
-            if ["anthropic", "claude"].contains(where: merchant.contains) { self = .claude }
+            if amount < 0, merchant == "la pizza verte" || merchant == "nguyen thanh" {
+                self = -amount <= Self.groceryMealLimit ? .groceries : .restaurants
+            }
+            else if ["anthropic", "claude"].contains(where: merchant.contains) { self = .claude }
             else if ["openai", "chatgpt", "codex"].contains(where: merchant.contains) { self = .codex }
             else if merchant.contains("uber eats") || merchant.contains("ubereats") { self = .uberEats }
             else if has("loan") { self = .loan }
