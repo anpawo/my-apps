@@ -143,6 +143,24 @@ fn a_send_applies_the_mode_set_in_settings_and_leaves_a_limited_account_for_the_
 }
 
 #[test]
+fn a_send_stays_on_the_fallback_account_once_the_limited_one_resets() {
+    let accounts = json!([{"id": "codex-a", "name": "A", "provider": "codex"}, {"id": "codex-b", "name": "B", "provider": "codex"}]);
+    let worker = codex("send-stays", json!({"accounts": accounts}));
+    let mut held = held(&worker);
+    let settings = worker.directory.join("config/settings.json");
+    std::fs::write(&settings, json!({"accounts": accounts, "limits": {"codex-a": now() + HOUR}}).to_string()).unwrap();
+    held.turn("first");
+    std::fs::write(&settings, json!({"accounts": accounts}).to_string()).unwrap();
+
+    perform(&mut held, "send", prompt("second"));
+    held.follow(|state| user_rows(state) == 2 && answered(state));
+
+    let state = held.replica.state().unwrap();
+    assert_eq!(meta(state, "account")["id"], json!("codex-b"));
+    assert!(!noticed("Connected to Codex: switched to A.")(state), "{:?}", notices(state));
+}
+
+#[test]
 fn a_send_with_every_account_limited_is_refused_and_the_draft_kept() {
     let accounts = json!([{"id": "codex-a", "name": "A", "provider": "codex"}]);
     let worker = codex("send-limited", json!({"accounts": accounts}));
