@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
-use vcx_model::{Applied, Object, Replica, view};
+use vcx_model::{Applied, Object, Replica, SessionState, view};
 use vcx_proto::{AttachRequest, Attachment, Event};
 
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
@@ -87,6 +87,9 @@ pub fn spawn(source: Source, wait_for_answer: bool, emit: impl Fn(Output) + Send
     match source {
         Source::Demo(path) => session.show(&saved_state(&path)?),
         Source::Worker { socket, request } => {
+            if request.resume.is_none() && !request.existing_only && !request.prompt.trim().is_empty() {
+                session.opening_page = Some(opening_page(&request.cwd, &request.prompt));
+            }
             let (link, thread) = link::spawn(socket, request, sender.clone());
             let _ = link.send(Command::Connect);
             session.link = Some(link);
@@ -126,6 +129,7 @@ struct Session<E> {
     /// A connection that closed before its attach was known here.
     dropped: Option<u64>,
     page_ready: bool,
+    opening_page: Option<Value>,
     serial: u64,
     link_state: Option<Value>,
     wait_for_answer: bool,
@@ -136,7 +140,7 @@ struct Session<E> {
 
 impl<E: Fn(Output)> Session<E> {
     fn new(link: Option<Sender<Command>>, wait_for_answer: bool, emit: E) -> Self {
-        Self { emit, replica: Replica::default(), link, connection: 0, attached: false, dropped: None, page_ready: false, serial: 0, link_state: None, wait_for_answer, settled: false, open: false, summary: None }
+        Self { emit, replica: Replica::default(), link, connection: 0, attached: false, dropped: None, page_ready: false, opening_page: None, serial: 0, link_state: None, wait_for_answer, settled: false, open: false, summary: None }
     }
 
     fn show(&mut self, state: &Object) {
@@ -153,6 +157,10 @@ impl<E: Fn(Output)> Session<E> {
             Message::PageGone => {
                 self.page_ready = false;
                 self.open = false;
+            }
+            Message::Act { action: "send", params } if self.opening_page.is_some() => {
+                // Return can reach the bridge while the composer is disabled.
+                self.ask(Command::Perform { action: "checkpoint", params });
             }
             Message::Act { action, params } => match &self.link {
                 Some(link) => drop(link.send(Command::Perform { action, params })),
@@ -186,10 +194,15 @@ impl<E: Fn(Output)> Session<E> {
             Event::Update { revision, patch, .. } => match self.replica.update(revision, patch) {
                 Applied::Changed(changes) => {
                     let arrived = Instant::now();
-                    let state = self.replica.state().expect("a replica that applied a patch holds a state");
-                    let view = view::patch(state, &changes);
-                    if view.as_object().is_some_and(|fields| !fields.is_empty()) {
-                        self.stamped(typed("patch", view), Some(arrived));
+                    let page = if self.opening_page.is_some() {
+                        self.full_page()
+                    } else {
+                        let state = self.replica.state().expect("a replica that applied a patch holds a state");
+                        let view = view::patch(state, &changes);
+                        view.as_object().is_some_and(|fields| !fields.is_empty()).then(|| typed("patch", view))
+                    };
+                    if let Some(page) = page {
+                        self.stamped(page, Some(arrived));
                     }
                     self.summarize();
                     self.settle();
@@ -246,13 +259,28 @@ impl<E: Fn(Output)> Session<E> {
     }
 
     fn full(&mut self) {
-        if let Some(state) = self.replica.state() {
-            self.page(typed("full", view::full(state)));
+        if let Some(page) = self.full_page() {
+            self.page(page);
         }
         if let Some(message) = self.link_state.clone() {
             self.page(message);
         }
         self.settle();
+    }
+
+    fn full_page(&mut self) -> Option<Value> {
+        let Some(state) = self.replica.state() else { return self.opening_page.clone() };
+        let mut page = typed("full", view::full(state));
+        let Some(opening) = &self.opening_page else { return Some(page) };
+        let has_prompt = state.rows.iter().any(|row| row.kind == "user");
+        let pending = state.meta.get("openingPrompt").and_then(Value::as_bool)
+            .unwrap_or_else(|| !has_prompt && state.meta.get("ready") != Some(&Value::Bool(true)) && !summary::of(state).stopped);
+        if !pending {
+            self.opening_page = None;
+        } else if !has_prompt {
+            page["rows"].as_array_mut().expect("a full page has rows").push(opening["rows"][0].clone());
+        }
+        Some(page)
     }
 
     fn page(&mut self, message: Value) {
@@ -285,6 +313,16 @@ impl<E: Fn(Output)> Session<E> {
         self.settled = true;
         (self.emit)(Output::Settled(self.serial));
     }
+}
+
+fn opening_page(cwd: &str, prompt: &str) -> Value {
+    let snapshot = json!({
+        "cwd": cwd, "ready": false, "status": "Connecting…",
+        "rows": [{"id": "opening-prompt", "kind": "user", "items": [{
+            "id": "opening-prompt", "type": "userMessage", "content": [{"type": "text", "text": prompt}],
+        }]}],
+    });
+    typed("full", view::full(&SessionState::from_snapshot(snapshot.as_object().expect("an object literal"))))
 }
 
 fn typed(kind: &str, mut view: Value) -> Value {
@@ -348,6 +386,21 @@ mod tests {
         assert_eq!(sent[0]["type"], "full");
         assert_eq!(sent[0]["serial"], 1);
         assert_eq!(sent[0]["rows"][0]["items"][0]["text"], "hi");
+    }
+
+    #[test]
+    fn shows_the_opening_prompt_before_the_worker_connects() {
+        const PAGE_WAIT: Duration = Duration::from_secs(1);
+        let (output, received) = mpsc::channel();
+        let request = AttachRequest { prompt: "start here".into(), ..AttachRequest::default() };
+        let socket = PathBuf::from(format!("/tmp/vcx-startup-test-{}.sock", std::process::id()));
+        let session = spawn(Source::Worker { socket, request }, false, move |event| drop(output.send(event))).unwrap();
+
+        session.send(Message::PageReady);
+
+        assert!(matches!(received.recv_timeout(PAGE_WAIT), Ok(Output::Page(page))
+            if page["type"] == "full" && page["rows"][0]["items"][0]["text"] == "start here" && page["meta"]["ready"] == false));
+        session.release();
     }
 
     #[test]

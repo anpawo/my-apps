@@ -148,6 +148,9 @@ impl SessionBackend {
         let recovery = params.get("recovery").and_then(Value::as_object).cloned().or(saved);
         let cwd = recovery.as_ref().and_then(|state| text(state, "conversationDirectory")).or_else(|| text(params, "cwd")).unwrap_or("/").to_owned();
         let mut session = Session::new(&cwd, &config.state_directory.to_string_lossy());
+        let prompt = text(params, "prompt").filter(|prompt| !prompt.trim().is_empty()).map(str::to_owned);
+        session.opening_prompt = prompt.is_some();
+        let opening_generation = (recovery.is_none() && text(params, "resume").is_none()).then_some(session.draft_generation);
         session.fleet_context_file = fleet::create();
         session.tracing = true;
         let mut window_state = json!({});
@@ -205,14 +208,16 @@ impl SessionBackend {
             for message in pending {
                 starting.apply(message);
             }
-            starting.started.send_replace(true);
             starting.schedule();
-            if let Some(prompt) = text(&params, "prompt").filter(|prompt| !prompt.is_empty()) {
-                if let Err(error) = Rc::clone(&starting).send(prompt, &[], None, None, false).await {
+            if let Some(prompt) = prompt {
+                let draft = opening_generation.map(|_| vec![json!({"type": "text", "text": prompt})]);
+                if let Err(error) = Rc::clone(&starting).send(&prompt, &[], draft, opening_generation, false).await {
                     starting.session.borrow_mut().notice(&error);
-                    starting.schedule();
                 }
+                starting.session.borrow_mut().opening_prompt = false;
+                starting.schedule();
             }
+            starting.started.send_replace(true);
         });
         Ok(backend)
     }
