@@ -58,6 +58,15 @@ enum Money {
             }
         }
 
+        var splitsByMerchant: Bool {
+            switch self {
+            case .trainBistro, .uberEats, .possibleMonster, .train, .transit, .uber, .claude, .codex, .ebay, .smallShopping:
+                false
+            default:
+                true
+            }
+        }
+
         /// Checked as a set against the block's green: lightness, 3:1 on the ground. Grey for
         /// what has no name of its own.
         var tint: Color {
@@ -136,6 +145,17 @@ enum Money {
         var invested: Bool?
     }
 
+    struct Row: Identifiable, Equatable {
+        let kind: Kind
+        var merchant = ""
+        var amount = 0.0
+        var payers: Set<String> = []
+        var share = 0
+
+        var id: String { "\(kind):\(merchant.lowercased())" }
+        var title: String { merchant.isEmpty ? kind.title : merchant }
+    }
+
     struct Month: Identifiable, Equatable {
         /// `2026-10`.
         let id: String
@@ -143,6 +163,7 @@ enum Money {
         /// loan's instalment and the transfer that covers it are money passing through the
         /// account, not spending (asked 2026-10-12): see `months`.
         var spent: [Kind: Double] = [:]
+        var merchantRows: [Kind: [String: Row]] = [:]
         var backByKind: [Kind: [String: Double]] = [:]
         /// What came in that is his: his salary, and what a sender of `income.json` sent.
         var earned: Double = 0
@@ -164,27 +185,36 @@ enum Money {
         /// What is left of the month his own once all of that is in.
         var yours: Double { max(0, total - expected) }
 
-        /// Each kind's part of what was spent, in whole percent that add up to 100: rounded
-        /// one by one they can come to 99 or 101. The points left over go to the kinds that
-        /// lost the most to the rounding.
-        var shares: [Kind: Int] {
-            let total = total
-            guard total > 0 else { return [:] }
-            let exact = Kind.allCases.map { (kind: $0, share: 100 * (spent[$0] ?? 0) / total) }
-            var shares = Dictionary(uniqueKeysWithValues: exact.map { ($0.kind, Int($0.share)) })
-            let left = 100 - shares.values.reduce(0, +)
-            let lost = exact.sorted { $0.share - $0.share.rounded(.down) > $1.share - $1.share.rounded(.down) }
-            for entry in lost.prefix(max(0, left)) { shares[entry.kind, default: 0] += 1 }
-            return shares
+        mutating func recordMerchant(_ row: Row) {
+            guard row.kind.splitsByMerchant else { return }
+            let key = row.merchant.lowercased()
+            let empty = Row(kind: row.kind, merchant: row.merchant)
+            merchantRows[row.kind, default: [:]][key, default: empty].amount += row.amount
+            merchantRows[row.kind]?[key]?.payers.formUnion(row.payers)
         }
 
-        /// Keep small subcategories visible even when their share rounds to zero.
-        var groups: [(kind: Kind, rows: [Kind])] {
-            let shares = shares
-            let rows = Kind.allCases.filter { (shares[$0] ?? 0) > 0 || ($0.group != $0 && (spent[$0] ?? 0) > 0) }
-                .sorted { (spent[$0] ?? 0) > (spent[$1] ?? 0) }
-            let groups = Dictionary(grouping: rows, by: \.group)
-            let totals = groups.mapValues { $0.reduce(0) { $0 + (spent[$1] ?? 0) } }
+        /// Give the remaining percentage points to the rows with the largest fractional shares.
+        private var rows: [Row] {
+            let total = total
+            guard total > 0 else { return [] }
+            var rows = Kind.allCases.flatMap { kind -> [Row] in
+                guard let amount = spent[kind], amount > 0 else { return [] }
+                if let merchants = merchantRows[kind] { return Array(merchants.values) }
+                let payers = Set((backByKind[kind] ?? [:]).filter { $0.value > 0 }.keys)
+                return [Row(kind: kind, amount: amount, payers: payers)]
+            }.sorted { $0.amount == $1.amount ? $0.id < $1.id : $0.amount > $1.amount }
+            let exact = rows.map { 100 * $0.amount / total }
+            for index in rows.indices { rows[index].share = Int(exact[index]) }
+            let left = 100 - rows.reduce(0) { $0 + $1.share }
+            let fractions = exact.map { $0 - $0.rounded(.down) }
+            let order = rows.indices.sorted { fractions[$0] > fractions[$1] }
+            for index in order.prefix(max(0, left)) { rows[index].share += 1 }
+            return rows
+        }
+
+        var groups: [(kind: Kind, rows: [Row])] {
+            let groups = Dictionary(grouping: rows) { $0.kind.group }
+            let totals = groups.mapValues { $0.reduce(0) { $0 + $1.amount } }
             return Kind.allCases.filter { groups[$0] != nil }
                 .sorted { (totals[$0] ?? 0) > (totals[$1] ?? 0) }
                 .compactMap { kind in groups[kind].map { (kind, $0) } }
@@ -228,9 +258,10 @@ enum Money {
             guard row.count >= 3, row[0].count == 10, let amount = Double(row[1]), amount != 0 else { continue }
             latest = max(latest ?? row[0], row[0])
             let id = String(row[0].prefix(7))
+            let merchant = row.count > 3 ? row[3] : ""
             let wording = row.count > 4 ? row[4] : ""
             let kind = Kind(category: row[2], bankCode: row.count > 6 ? row[6] : "",
-                            merchant: row.count > 3 ? row[3] : "", wording: wording, amount: amount)
+                            merchant: merchant, wording: wording, amount: amount)
             let names = { (words: [String]) in words.contains { wording.localizedCaseInsensitiveContains($0) } }
             let saving = row[2].localizedCaseInsensitiveContains("saving")
                 || row.dropFirst(3).prefix(2).joined(separator: " ").localizedCaseInsensitiveContains("bourse direct")
@@ -255,14 +286,17 @@ enum Money {
                 covers[id, default: [:]][kind, default: 0] += amount
             } else {
                 months[id, default: Month(id: id)].spent[kind, default: 0] -= amount
-                let named = row[2] + " " + (row.count > 3 ? row[3] : "")
+                let named = row[2] + " " + merchant
+                var detail = Row(kind: kind, merchant: merchant.trimmingCharacters(in: .whitespacesAndNewlines), amount: -amount)
                 var left = 1.0
                 for rule in rules where left > 0 && row[0] >= rule.from ?? "" && -amount >= rule.atLeast ?? 0
                     && named.localizedCaseInsensitiveContains(rule.match) {
                     let share = min(rule.share ?? 1, left)
                     months[id]?.backByKind[kind, default: [:]][rule.who, default: 0] -= amount * share
+                    if share > 0 { detail.payers.insert(rule.who) }
                     left -= share
                 }
+                months[id]?.recordMerchant(detail)
             }
         }
         let newest = months.keys.max()
@@ -273,8 +307,11 @@ enum Money {
                 let cover = min(paid, covers[id]?[kind] ?? 0)
                 if cover > 0 {
                     months[id]?.spent[kind] = paid > cover ? paid - cover : nil
+                    // The cover identifies the category, so its net amount has no merchant breakdown.
+                    months[id]?.merchantRows[kind] = nil
                 } else if id == newest, covers.contains(where: { $0.key < id && $0.value[kind] != nil }) {
                     months[id]?.spent[kind] = nil
+                    months[id]?.merchantRows[kind] = nil
                 }
             }
         }
@@ -514,7 +551,7 @@ struct MoneyColumn: View {
     }
 
     private func list(_ months: [Money.Month]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        LazyVStack(alignment: .leading, spacing: 6) {
             ForEach(Array(months.enumerated()), id: \.element.id) { index, month in
                 if index > 0 { rule }
                 MoneyMonth(month: month)
@@ -561,9 +598,8 @@ private struct MoneyMonth: View {
                     .foregroundStyle(.white.opacity(0.55))
             }
             Grid(alignment: .trailing, horizontalSpacing: 4, verticalSpacing: 3) {
-                let shares = month.shares
                 ForEach(month.groups, id: \.kind) { group in
-                    let hasSubcategories = group.rows != [group.kind]
+                    let hasSubcategories = group.rows.count > 1 || group.rows.first?.title != group.kind.title
                     if hasSubcategories {
                         Text(group.kind.title)
                             .font(.system(size: 9, weight: .semibold))
@@ -572,9 +608,9 @@ private struct MoneyMonth: View {
                             .padding(.top, 3)
                             .gridCellUnsizedAxes(.horizontal)
                     }
-                    ForEach(group.rows, id: \.self) { kind in
-                        let title = hasSubcategories && kind == group.kind ? "Other" : kind.title
-                        row(kind, title: title, share: shares[kind] ?? 0)
+                    ForEach(group.rows) { entry in
+                        let title = hasSubcategories && entry.title == group.kind.title ? "Other" : entry.title
+                        row(entry, title: title)
                     }
                 }
             }
@@ -586,20 +622,20 @@ private struct MoneyMonth: View {
         }
     }
 
-    private func row(_ kind: Money.Kind, title: String, share: Int) -> some View {
-        let payers = (month.backByKind[kind] ?? [:]).filter { $0.value > 0 }.keys.sorted()
+    private func row(_ entry: Money.Row, title: String) -> some View {
+        let payers = entry.payers.sorted()
         return GridRow {
-            Text(share == 0 ? "<1%" : "\(share)%")
+            Text(entry.share == 0 ? "<1%" : "\(entry.share)%")
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.black.opacity(0.9))
                 .frame(width: 35)
                 .padding(.vertical, 3)
-                .background(kind.tint, in: RoundedRectangle(cornerRadius: 4))
+                .background(entry.kind.tint, in: RoundedRectangle(cornerRadius: 4))
             HStack(spacing: 5) {
                 Text(title)
                     .foregroundStyle(.white.opacity(0.9))
                 Spacer(minLength: 0)
-                Text(Money.euros(month.spent[kind] ?? 0))
+                Text(Money.euros(entry.amount))
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.65))
             }
@@ -609,7 +645,7 @@ private struct MoneyMonth: View {
             if !payers.isEmpty {
                 HStack(spacing: 4) {
                     ForEach(payers, id: \.self) { payer in
-                        let paid = month.paidBackByKind[kind]?.contains(payer) == true
+                        let paid = month.paidBackByKind[entry.kind]?.contains(payer) == true
                         let tint = paid ? SessionState.ready.tint : SessionState.running.tint
                         let title = payerTitle(payer)
                         Text(title)

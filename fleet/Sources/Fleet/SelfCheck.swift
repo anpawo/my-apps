@@ -619,7 +619,7 @@ enum SelfCheck {
                                  .uber: 15, .smallShopping: 2.05, .ebay: 128.7], true,
                "money: separates delivery, rides, shopping and possible Monster purchases")
         expect(detail?.groups.map(\.kind) == [.food, .shopping, .transport]
-               && detail?.groups.flatMap(\.rows) == [.groceries, .uberEats, .possibleMonster, .ebay, .smallShopping, .uber], true,
+               && detail?.groups.flatMap(\.rows).map(\.kind) == [.groceries, .uberEats, .possibleMonster, .ebay, .smallShopping, .uber], true,
                "money: keeps subcategories together and shows small purchases")
         let groceryMeals = Money.months(csv: """
         date,amount,category,merchant
@@ -639,7 +639,7 @@ enum SelfCheck {
         """).months.first
         expect(bistro?.spent == [.trainBistro: 20, .restaurants: 28, .groceries: 10]
                && bistro?.groups.map(\.kind) == [.restaurants, .food]
-               && bistro?.groups.first?.rows == [.restaurants, .trainBistro], true,
+               && bistro?.groups.first?.rows.map(\.title) == ["Cafe", "Train bistro"], true,
                "money: groups Newrest purchases under Restaurants as Train bistro")
         let broker = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-9.00,Train,C\n2026-11-18,-3000.00,Transfers to people,Me\n", invested: ["Me"])
         expect(broker.months.first?.total == 9, true, "money: a transfer to his own broker is invested, not spent")
@@ -650,13 +650,17 @@ enum SelfCheck {
         expect(earned.months.first?.earned == 130 && earned.months.first?.salaried == true, true,
                "money: earned is the salary and what an income sender sent")
         moneyRepayments(expect)
+        moneyMerchantRows(expect)
         let sport = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-53.00,Leisure & sport,Climb,x,700,705\n2026-11-02,-9.00,Leisure & sport,Bowling,x,700,701\n")
         expect(sport.months.first?.spent == [.sport: 53, .other: 9], true, "money: sport is Leisure's code 705, the rest of it Other")
         expect(read.latest == "2026-10-05", true, "money: the day of the newest line, spent or not")
-        expect(read.months.first?.shares.values.reduce(0, +) == 100, true, "money: a month's shares add up to 100")
-        expect(read.months.last?.shares[.restaurants] == 100, true, "money: one kind alone is the whole month")
-        expect(read.months.first?.groups.flatMap(\.rows) == [.loan, .clothes, .train, .shopping], true,
-               "money: a month's kinds the largest first, one that reads 0% left out")
+        expect(read.months.first?.groups.flatMap(\.rows).map(\.share).reduce(0, +) == 100, true,
+               "money: the displayed shares add up to 100 percent")
+        expect(read.months.last?.groups.first?.rows.first?.share == 100, true,
+               "money: one row alone is the whole month")
+        let rows = read.months.first?.groups.flatMap(\.rows)
+        expect(rows?.map(\.kind) == [.loan, .clothes, .train, .shopping, .health] && rows?.last?.share == 0, true,
+               "money: groups are ordered by spending and purchases below one percent stay visible")
         let passing = Money.months(csv: """
         date,amount,category,merchant
         2026-08-10,-250.00,Loan repayment,A
@@ -669,6 +673,8 @@ enum SelfCheck {
         """).months
         expect(passing.map(\.spent) == [[.train: 5], [.loan: 150], [.train: 30]], true,
                "money: a debit a credit was sent to cover is not spent, past what the credit paid, nor one whose cover is to come")
+        expect(passing[1].groups.first?.rows.first?.amount == 150, true,
+               "money: a partially covered category renders its net amount")
 
         let rules = try? JSONDecoder().decode([Money.Rule].self, from: Data("""
         [{"who": "S14", "match": "anthropic", "from": "2026-09-16"},
@@ -694,6 +700,27 @@ enum SelfCheck {
                true, "money: category reimbursements use each payer's share of its debits")
         expect(back.first?.yours == 130, true,
                "money: one-time credits leave recurring reimbursements and personal spending unchanged")
+    }
+
+    private static func moneyMerchantRows(_ expect: (Bool, Bool, String) -> Void) {
+        let rules = [Money.Rule(who: "S14", match: "Villa Medici", share: nil, atLeast: nil, from: nil)]
+        let month = Money.months(csv: """
+        date,amount,category,merchant
+        2026-11-02,-36.50,Restaurants,Villa Medici
+        2026-11-03,-26.50,Restaurants, VILLA MEDICI
+        2026-11-04,-24.00,Restaurants,Cafe
+        2026-11-05,-19.00,Groceries,Bakery
+        2026-11-06,-8.00,Groceries,Market
+        2026-11-07,-1.00,Groceries,
+        2026-11-08,63.00,Other income,Employer
+        """, rules: rules, payers: ["S14": ["Employer"]]).months.first
+        let restaurants = month?.groups.first(where: { $0.kind == .restaurants })?.rows
+        let food = month?.groups.first(where: { $0.kind == .food })?.rows
+        expect(restaurants?.map(\.title) == ["Villa Medici", "Cafe"] && restaurants?.map(\.amount) == [63, 24]
+               && food?.map(\.title) == ["Bakery", "Market", "Groceries"], true,
+               "money: combines matching merchant names and splits each group into merchant rows")
+        expect(restaurants?.map(\.payers) == [["S14"], []] && month?.paidBackByKind == [.restaurants: ["S14"]], true,
+               "money: shows reimbursement badges on the merchant rows that qualify")
     }
 
     private static func moneyRepayments(_ expect: (Bool, Bool, String) -> Void) {
