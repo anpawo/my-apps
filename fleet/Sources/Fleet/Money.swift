@@ -11,7 +11,7 @@ enum Money {
 
     enum Kind: CaseIterable {
         case food, transport, shopping, clothes, drinks, sport, subscriptions, ai, health, loan, other
-        case groceries, restaurants, foodDelivery, uberEats, possibleMonster
+        case groceries, restaurants, trainBistro, foodDelivery, uberEats, possibleMonster
         case train, transit, uber, claude, codex, ebay, smallShopping
 
         private static let possibleMonsterPrice = 2.90
@@ -33,6 +33,7 @@ enum Money {
             case .other: "Other"
             case .groceries: "Groceries"
             case .restaurants: "Restaurants"
+            case .trainBistro: "Train bistro"
             case .foodDelivery: "Delivery"
             case .uberEats: "Uber Eats"
             case .possibleMonster: "Possible Monster"
@@ -48,7 +49,8 @@ enum Money {
 
         var group: Kind {
             switch self {
-            case .groceries, .restaurants, .foodDelivery, .uberEats, .possibleMonster: .food
+            case .groceries, .foodDelivery, .uberEats, .possibleMonster: .food
+            case .trainBistro: .restaurants
             case .train, .transit, .uber: .transport
             case .claude, .codex: .ai
             case .ebay, .smallShopping: .shopping
@@ -60,7 +62,7 @@ enum Money {
         /// what has no name of its own.
         var tint: Color {
             switch self {
-            case .food, .groceries, .restaurants, .foodDelivery, .uberEats, .possibleMonster:
+            case .food, .groceries, .restaurants, .trainBistro, .foodDelivery, .uberEats, .possibleMonster:
                 Color(red: 0.224, green: 0.529, blue: 0.898)
             case .transport, .train, .transit, .uber: Color(red: 0.851, green: 0.349, blue: 0.149)
             case .shopping, .ebay, .smallShopping: Color(red: 0.098, green: 0.620, blue: 0.439)
@@ -89,6 +91,7 @@ enum Money {
             else if ["anthropic", "claude"].contains(where: merchant.contains) { self = .claude }
             else if ["openai", "chatgpt", "codex"].contains(where: merchant.contains) { self = .codex }
             else if merchant.contains("uber eats") || merchant.contains("ubereats") { self = .uberEats }
+            else if merchant == "newrest" || wording.localizedCaseInsensitiveContains("newrest wagons") { self = .trainBistro }
             else if has("loan") { self = .loan }
             else if has("subscription") { self = .subscriptions }
             else if has("cloth") || bankCode == "104" { self = .clothes }

@@ -630,6 +630,17 @@ enum SelfCheck {
         """).months.first
         expect(groceryMeals?.spent == [.groceries: 40, .restaurants: 40.02], true,
                "money: classifies each Pizza Verte and Nguyen Thanh purchase by the 20 euro limit")
+        let bistro = Money.months(csv: """
+        date,amount,category,merchant,wording
+        2026-11-01,-14.00,Restaurants,Newrest,
+        2026-11-02,-6.00,Restaurants,Card payment,CB NEWREST WAGONS
+        2026-11-03,-28.00,Restaurants,Cafe,
+        2026-11-04,-10.00,Groceries,Bakery,
+        """).months.first
+        expect(bistro?.spent == [.trainBistro: 20, .restaurants: 28, .groceries: 10]
+               && bistro?.groups.map(\.kind) == [.restaurants, .food]
+               && bistro?.groups.first?.rows == [.restaurants, .trainBistro], true,
+               "money: groups Newrest purchases under Restaurants as Train bistro")
         let broker = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-9.00,Train,C\n2026-11-18,-3000.00,Transfers to people,Me\n", invested: ["Me"])
         expect(broker.months.first?.total == 9, true, "money: a transfer to his own broker is invested, not spent")
         let moved = Money.months(csv: "date,amount,category,merchant,wording\n2026-11-01,-9.00,Train,C,x\n2026-11-23,2500.00,Other income,Mme X,x\n2026-11-23,-600.00,Transfers to people,VIR,VIR SEPA EMIS MYSELF\n2026-11-24,-2500.00,Transfers to people,VIR,VIR SEPA EMIS MUM DAD\n", income: ["Mme X"], own: ["myself"], returned: ["mum dad"])
