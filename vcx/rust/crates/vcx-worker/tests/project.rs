@@ -34,9 +34,13 @@ fn start(name: &str) -> RustWorker {
 
 /// A worker whose home is its own `home` folder, so `~` and `~/self` are the test's.
 fn with_home(name: &str) -> RustWorker {
+    with_home_settings(name, &json!({}))
+}
+
+fn with_home_settings(name: &str, settings: &Value) -> RustWorker {
     let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap();
     let command = vec!["/usr/bin/python3".to_owned(), agent.to_string_lossy().into_owned()];
-    RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &command, &json!({}))
+    RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &command, settings)
 }
 
 fn open_in(worker: &RustWorker, cwd: &Path) -> Held {
@@ -122,6 +126,53 @@ fn the_first_prompt_of_a_window_at_home_starts_in_the_project_chosen_for_it_its_
     assert_eq!(echo.len(), 1);
     assert_eq!(echo[0]["cwd"], json!(text(&atlas)));
     assert!(!echo[0]["input"].as_str().unwrap().contains(CD_THERE));
+}
+
+#[test]
+fn codex_sol_routes_the_first_prompt_when_claude_is_disabled_or_limited() {
+    const LIMIT_RESET: u64 = 4_102_444_800;
+    for (name, enabled, limits) in [
+        ("routing-disabled", false, json!({})),
+        ("routing-limited", true, json!({"claude-default": LIMIT_RESET})),
+    ] {
+        let worker = with_home_settings(name, &json!({
+            "accounts": [
+                {"id": "claude-default", "name": "Claude", "provider": "claude", "enabled": enabled},
+                {"id": "codex-default", "name": "Codex", "provider": "codex"},
+            ],
+            "limits": limits,
+        }));
+        let atlas = folder(worker.directory.join("home/self/atlas"));
+        let claude_attempt = worker.directory.join("claude-attempt");
+        let mut held = open_in(&worker, &worker.directory.join("home"));
+
+        turn(&mut held, &format!("fixture:echo fixture:route:atlas fixture:claude-route-started:{} fix the fixture", text(&claude_attempt)), 1);
+
+        assert!(!claude_attempt.exists());
+        assert_eq!(echoed(held.replica.state().unwrap())[0]["cwd"], text(&atlas));
+    }
+}
+
+#[test]
+fn codex_sol_routes_the_first_prompt_when_claude_fails() {
+    let worker = with_home("routing-claude-fails");
+    let atlas = folder(worker.directory.join("home/self/atlas"));
+    let mut held = open_in(&worker, Path::new("/"));
+
+    turn(&mut held, "fixture:echo fixture:route:atlas fixture:claude-route-fails fix the fixture", 1);
+
+    assert_eq!(echoed(held.replica.state().unwrap())[0]["cwd"], text(&atlas));
+}
+
+#[test]
+fn a_successful_none_from_claude_keeps_the_prompt_at_root() {
+    let worker = with_home("routing-claude-none");
+    folder(worker.directory.join("home/self/atlas"));
+    let mut held = open_in(&worker, Path::new("/"));
+
+    turn(&mut held, "fixture:echo fixture:route:atlas fixture:claude-route-none fix the fixture", 1);
+
+    assert_eq!(echoed(held.replica.state().unwrap())[0]["cwd"], "/");
 }
 
 #[test]

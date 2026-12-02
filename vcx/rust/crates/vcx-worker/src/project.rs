@@ -1,6 +1,6 @@
 //! The project a session works in, as the Swift `Session` follows it (Directory.swift, `routeProject`): the project a
 //! turn edited files in, the folders his Claude settings add, and the project the first prompt of a window opened at
-//! `/` or `~` is about, which Haiku picks. A `cd` is read by `vcx_agents::directory`.
+//! `/` or `~` is about, which Haiku or Codex Sol picks. A `cd` is read by `vcx_agents::directory`.
 
 use crate::provider;
 use serde_json::Value;
@@ -15,7 +15,9 @@ use vcx_config::Account;
 /// Haiku through his `claude`, as the Swift router runs it.
 pub const ROUTER: [&str; 2] = ["/usr/bin/env", "claude"];
 const ROUTER_ARGUMENTS: [&str; 11] = ["--model", "haiku", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--tools", "", "--no-session-persistence", "--output-format", "text"];
-/// Haiku answers in 2 to 3 s; one that hangs is stopped and the prompt starts at `/`.
+pub const CODEX_ROUTER: [&str; 3] = ["/usr/bin/env", "codex", "exec"];
+const CODEX_ROUTE_MODEL: &str = "gpt-6.2-sol";
+const CODEX_DISABLED_FEATURES: &[&str] = &["shell_tool", "view_image", "code_mode", "multi_agent", "multi_agent_v2", "plugins", "apps", "hooks", "codex_hooks"];
 const ROUTE_TIMEOUT: Duration = Duration::from_secs(10);
 const FIRST_PROMPT_CHARS: usize = 4000;
 const LATER_PROMPT_CHARS: usize = 1000;
@@ -150,7 +152,7 @@ fn fleet_projects(root: &Path) -> Vec<String> {
     projects
 }
 
-/// What Haiku is asked: the self-map's table, the projects with a Fleet card, his skills, then the prompts, the first
+/// What the router is asked: the self-map's table, the projects with a Fleet card, his skills, then the prompts, the first
 /// weighing most.
 fn question(prompts: &[String], home: &Path) -> String {
     let map = std::fs::read_to_string(home.join(".claude/skills/self-map/SKILL.md")).unwrap_or_default();
@@ -166,25 +168,40 @@ fn question(prompts: &[String], home: &Path) -> String {
     )
 }
 
-/// The folder Haiku named under `root`, when it exists there.
-fn answer(output: &str, root: &str) -> Option<String> {
+fn answer(output: &str, root: &str) -> Result<Option<String>, ()> {
     let answer = output.trim_matches(|character: char| character.is_whitespace() || ANSWER_TRIM.contains(character));
-    if answer.is_empty() || answer.eq_ignore_ascii_case("none") || answer.contains("..") {
-        return None;
+    if answer.eq_ignore_ascii_case("none") {
+        return Ok(None);
     }
-    working_directory(&format!("{root}/{}", answer.replace("~/self/", "")), root)
+    if answer.is_empty() || answer.contains("..") {
+        return Err(());
+    }
+    working_directory(&format!("{root}/{}", answer.replace("~/self/", "")), root).map(Some).ok_or(())
 }
 
-/// The folder under `~/self` the prompts are about; none for none or several. `router` is Haiku's command (a test's
-/// fixture agent in its place), run under `account`'s environment.
-pub async fn route(router: &[String], prompts: &[String], account: &Account, home: &Path) -> Option<String> {
-    let (program, fixed) = router.split_first()?;
+/// A successful "none" is a routing decision. Command failures and invalid output allow another provider to try.
+pub async fn route(router: &[String], prompts: &[String], account: &Account, home: &Path) -> Result<Option<String>, ()> {
+    let (program, fixed) = router.split_first().ok_or(())?;
     let environment = provider::environment(account, home, "").into_iter().filter(|(key, _)| key != FLEET_SHELL);
     let mut command = Command::new(program);
-    command.args(fixed).arg("-p").arg(question(prompts, home)).args(ROUTER_ARGUMENTS).env_clear().envs(environment);
+    let question = question(prompts, home);
+    command.args(fixed).env_clear().envs(environment);
+    if account.provider == "codex" {
+        command.args(["--model", CODEX_ROUTE_MODEL, "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never"])
+            .args(["-c", "approval_policy=\"never\"", "-c", "project_doc_max_bytes=0", "-c", "web_search=\"disabled\"", "--enable", "skip_host_skill_discovery"]);
+        for feature in CODEX_DISABLED_FEATURES {
+            command.args(["--disable", feature]);
+        }
+        command.args(["--", &question]);
+    } else {
+        command.args(["-p", &question]).args(ROUTER_ARGUMENTS);
+    }
     command.current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
-    let child = command.spawn().ok()?;
-    let output = tokio::time::timeout(ROUTE_TIMEOUT, child.wait_with_output()).await.ok()?.ok()?;
+    let child = command.spawn().map_err(|_| ())?;
+    let output = tokio::time::timeout(ROUTE_TIMEOUT, child.wait_with_output()).await.map_err(|_| ())?.map_err(|_| ())?;
+    if !output.status.success() {
+        return Err(());
+    }
     answer(&String::from_utf8_lossy(&output.stdout), &home.join(SELF_FOLDER).to_string_lossy())
 }
 
@@ -240,11 +257,12 @@ mod tests {
 
         let named = answer("`s14/stele/`\n", &root_text);
         let prefixed = answer("~/self/s14", &root_text);
-        let refused = ["none", "None.", "../etc", "missing", ""].map(|output| answer(output, &root_text));
+        let refused = ["../etc", "missing", ""].map(|output| answer(output, &root_text));
 
-        assert_eq!(named, Some(format!("{root_text}/s14/stele")));
-        assert_eq!(prefixed, Some(format!("{root_text}/s14")));
-        assert_eq!(refused, [None, None, None, None, None]);
+        assert_eq!(named, Ok(Some(format!("{root_text}/s14/stele"))));
+        assert_eq!(prefixed, Ok(Some(format!("{root_text}/s14"))));
+        assert_eq!(answer("None.", &root_text), Ok(None));
+        assert!(refused.iter().all(Result::is_err));
         std::fs::remove_dir_all(root).unwrap();
     }
 

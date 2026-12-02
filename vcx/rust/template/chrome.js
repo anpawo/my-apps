@@ -1450,7 +1450,7 @@
     return [
       part('', [make('p', 'about', 'Work VCX starts without a prompt from you. Each one spends tokens on the account named.')]),
       job('Agent background tasks', running ? `${running} running` : 'None running', `Commands and subagents the agent left running keep spending ${account}'s tokens after its reply; when one finishes, Claude starts a turn by itself.`),
-      job('Project routing', routing ? 'Armed in this window' : 'Done for this window', `The first prompt of a window opened in / or ~ goes to Claude Haiku on ${known.routeAccount || 'no Claude account'}, with the ~/self folder map and the skill list, to pick its project. It runs while you type and again on Enter if the prompt grew by more than a quarter.`),
+      job('Project routing', routing ? 'Armed in this window' : 'Done for this window', `Claude Haiku picks a project using the ~/self folder map and skills, with Codex Sol as fallback.${known.routeAccount ? ` Routing starts with ${known.routeAccount}.` : ''} It runs while you type in a window opened in / or ~ and checks again on Enter if the prompt grew by more than a quarter.`),
       job('Rate limit retries', `${retries.length} at most`, `A turn stopped by a rate limit (not the plan's usage limit) is resent as "Keep going" on the same account after ${retries.map(seconds => `${Math.trunc(seconds)} s`).join(', ')}.`),
       job('Network resume', `${NETWORK_RESUMES} at most`, 'A turn a dropped connection killed is resent as "Keep going" once the internet answers again.'),
       job('Usage limit fallback', fallbacks.length ? fallbacks.join(', ') : 'No fallback', 'An account at its usage limit hands the turn to the next enabled one in the Fallback order.'),
