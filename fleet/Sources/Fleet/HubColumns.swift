@@ -385,6 +385,7 @@ struct HubColumn<Content: View>: View {
     /// A verdict in the middle of the heading, for a block folded shut: a green check when
     /// all is well, a red cross when not. Nil draws nothing.
     var healthy: Bool?
+    var contentTransition: AnyTransition = .opacity
     @ViewBuilder let content: Content
 
     /// The figure top right: whatever `badge` says, or the count of rows. Nil when neither.
@@ -433,7 +434,7 @@ struct HubColumn<Content: View>: View {
                 VStack(spacing: 8) { content }
                     .frame(minHeight: MailCard.room(forRows: minRows),
                            maxHeight: fills ? .infinity : nil, alignment: .top)
-                    .transition(.opacity)
+                    .transition(contentTransition)
             }
         }
     }

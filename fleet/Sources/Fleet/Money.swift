@@ -11,6 +11,11 @@ enum Money {
 
     enum Kind: CaseIterable {
         case food, transport, shopping, clothes, drinks, sport, subscriptions, ai, health, loan, other
+        case groceries, restaurants, foodDelivery, uberEats, possibleMonster
+        case train, transit, uber, claude, codex, ebay, smallShopping
+
+        private static let possibleMonsterPrice = 2.90
+        private static let smallShoppingPrice = 2.05
 
         var title: String {
             switch self {
@@ -25,6 +30,28 @@ enum Money {
             case .health: "Health"
             case .loan: "Loan"
             case .other: "Other"
+            case .groceries: "Food · Groceries"
+            case .restaurants: "Food · Restaurants"
+            case .foodDelivery: "Food · Delivery"
+            case .uberEats: "Food · Uber Eats"
+            case .possibleMonster: "Food · Possible Monster"
+            case .train: "Transport · Train"
+            case .transit: "Transport · Bus & metro"
+            case .uber: "Transport · Uber"
+            case .claude: "AI · Claude"
+            case .codex: "AI · Codex"
+            case .ebay: "Shopping · eBay"
+            case .smallShopping: "Shopping · €2.05 charges"
+            }
+        }
+
+        var group: Kind {
+            switch self {
+            case .groceries, .restaurants, .foodDelivery, .uberEats, .possibleMonster: .food
+            case .train, .transit, .uber: .transport
+            case .claude, .codex: .ai
+            case .ebay, .smallShopping: .shopping
+            default: self
             }
         }
 
@@ -32,14 +59,15 @@ enum Money {
         /// what has no name of its own.
         var tint: Color {
             switch self {
-            case .food: Color(red: 0.224, green: 0.529, blue: 0.898)
-            case .transport: Color(red: 0.851, green: 0.349, blue: 0.149)
-            case .shopping: Color(red: 0.098, green: 0.620, blue: 0.439)
+            case .food, .groceries, .restaurants, .foodDelivery, .uberEats, .possibleMonster:
+                Color(red: 0.224, green: 0.529, blue: 0.898)
+            case .transport, .train, .transit, .uber: Color(red: 0.851, green: 0.349, blue: 0.149)
+            case .shopping, .ebay, .smallShopping: Color(red: 0.098, green: 0.620, blue: 0.439)
             case .clothes: Color(red: 0.902, green: 0.404, blue: 0.404)
             case .drinks: Color(red: 0.565, green: 0.522, blue: 0.914)
             case .sport: Color(red: 0.890, green: 0.780, blue: 0.200)
             case .subscriptions: Color(red: 0.788, green: 0.522, blue: 0.0)
-            case .ai: Color(red: 0.180, green: 0.700, blue: 0.800)
+            case .ai, .claude, .codex: Color(red: 0.180, green: 0.700, blue: 0.800)
             case .health: Color(red: 0.110, green: 0.588, blue: 0.110)
             case .loan: Color(red: 0.835, green: 0.318, blue: 0.506)
             case .other: Color(white: 0.45)
@@ -51,16 +79,28 @@ enum Money {
         /// under Shopping, and only the bank's own code for the line (104) tells them apart. AI
         /// too, by its merchant: Claude is filed under Subscriptions, ChatGPT under Other. Sport
         /// is Leisure & sport's code 705; the rest of that category (bowling, the cinema) is Other.
-        init(category: String, bankCode: String = "", merchant: String = "") {
+        init(category: String, bankCode: String, merchant: String, wording: String, amount: Double) {
             let name = category.lowercased(), merchant = merchant.lowercased()
             func has(_ words: String...) -> Bool { words.contains { name.contains($0) } }
-            if ["anthropic", "claude", "openai", "chatgpt"].contains(where: merchant.contains) { self = .ai }
+            if ["anthropic", "claude"].contains(where: merchant.contains) { self = .claude }
+            else if ["openai", "chatgpt", "codex"].contains(where: merchant.contains) { self = .codex }
+            else if merchant.contains("uber eats") || merchant.contains("ubereats") { self = .uberEats }
             else if has("loan") { self = .loan }
             else if has("subscription") { self = .subscriptions }
             else if has("cloth") || bankCode == "104" { self = .clothes }
+            else if merchant.contains("ebay") { self = .ebay }
+            else if bankCode == "106", amount == -Self.smallShoppingPrice { self = .smallShopping }
             else if has("shopping", "tobacco") { self = .shopping }
-            else if has("train", "uber", "taxi", "bus", "metro") { self = .transport }
-            else if has("grocer", "restaurant", "food") { self = .food }
+            else if has("train") { self = .train }
+            else if has("bus", "metro") { self = .transit }
+            else if has("uber") { self = .uber }
+            else if has("taxi") { self = .transport }
+            else if has("food delivery") { self = .foodDelivery }
+            else if has("restaurant") { self = .restaurants }
+            else if has("grocer"), merchant == "casino", amount == -Self.possibleMonsterPrice,
+                    wording.localizedCaseInsensitiveContains("casino shop") { self = .possibleMonster }
+            else if has("grocer") { self = .groceries }
+            else if has("food") { self = .food }
             else if bankCode == "705" { self = .sport }
             else if has("bars") { self = .drinks }
             else if has("health", "vet", "pharmac") { self = .health }
@@ -127,12 +167,16 @@ enum Money {
             return shares
         }
 
-        /// The kinds the month shows, the largest first; one that reads 0% is left out (asked
-        /// 2026-10-11, the day there were nine and a short month had six noughts).
+        /// Keep small subcategories visible even when their share rounds to zero.
         var ranked: [Kind] {
             let shares = shares
-            return Kind.allCases.filter { (shares[$0] ?? 0) > 0 }
+            let rows = Kind.allCases.filter { (shares[$0] ?? 0) > 0 || ($0.group != $0 && (spent[$0] ?? 0) > 0) }
                 .sorted { (spent[$0] ?? 0) > (spent[$1] ?? 0) }
+            let groups = Dictionary(grouping: rows, by: \.group)
+            let totals = groups.mapValues { $0.reduce(0) { $0 + (spent[$1] ?? 0) } }
+            return Kind.allCases.filter { groups[$0] != nil }
+                .sorted { (totals[$0] ?? 0) > (totals[$1] ?? 0) }
+                .flatMap { groups[$0] ?? [] }
         }
 
         var name: String {
@@ -168,8 +212,9 @@ enum Money {
             guard row.count >= 3, row[0].count == 10, let amount = Double(row[1]), amount != 0 else { continue }
             latest = max(latest ?? row[0], row[0])
             let id = String(row[0].prefix(7))
-            let kind = Kind(category: row[2], bankCode: row.count > 6 ? row[6] : "", merchant: row.count > 3 ? row[3] : "")
             let wording = row.count > 4 ? row[4] : ""
+            let kind = Kind(category: row[2], bankCode: row.count > 6 ? row[6] : "",
+                            merchant: row.count > 3 ? row[3] : "", wording: wording, amount: amount)
             let names = { (words: [String]) in words.contains { wording.localizedCaseInsensitiveContains($0) } }
             let saving = row[2].localizedCaseInsensitiveContains("saving")
                 || row.dropFirst(3).prefix(2).joined(separator: " ").localizedCaseInsensitiveContains("bourse direct")
@@ -337,7 +382,8 @@ struct MoneyColumn: View {
                       return (spent + all + invested).font(.system(size: 11, weight: .medium, design: .monospaced))
                   },
                   topInset: 5,
-                  collapsed: months.isEmpty || !open) {
+                  collapsed: months.isEmpty || !open,
+                  contentTransition: .modifier(active: Reveal(shown: 0), identity: Reveal(shown: 1))) {
             if !store.balances.isEmpty {
                 tiles(store.balances.map { ($0.name, Text(Money.euros($0.amount)).foregroundStyle(.white.opacity(0.85))) })
             }
@@ -487,7 +533,7 @@ private struct MoneyMonth: View {
     private func row(_ kind: Money.Kind, share: Int) -> some View {
         let s14 = month.backByKind[kind]?["S14"] ?? 0
         return GridRow {
-            Text("\(share)%")
+            Text(share == 0 ? "<1%" : "\(share)%")
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.black.opacity(0.9))
                 .frame(width: 35)
@@ -505,9 +551,8 @@ private struct MoneyMonth: View {
             .padding(.vertical, 3)
             .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
             if s14 > 0 {
-                Text("S14 \(Money.euros(s14))")
+                Text("S14")
                     .fontWeight(.semibold)
-                    .monospacedDigit()
                     .foregroundStyle(.orange)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
