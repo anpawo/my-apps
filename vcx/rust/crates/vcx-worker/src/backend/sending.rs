@@ -38,11 +38,18 @@ impl SessionBackend {
                 return Prepared::Refused;
             }
         }
-        let Some(next) = self.available(&settings).into_iter().next() else {
+        let available = self.available(&settings);
+        let current = self.session.borrow().account["id"].clone();
+        // An account that comes back after its limit takes over only when he asks (/account, /provider), never a
+        // conversation another account carries on.
+        if available.iter().any(|account| json!(account.id) == current) {
+            return Prepared::Ready;
+        }
+        let Some(next) = available.into_iter().next() else {
             self.session.borrow_mut().notice("All enabled accounts have reached their limits. Check Settings or wait for a reset.");
             return Prepared::Refused;
         };
-        if self.session.borrow().account["id"] == json!(next.id) { Prepared::Ready } else { Prepared::Switch(next) }
+        Prepared::Switch(next)
     }
 
     /// The account `prepare_turn` chose, switched to once the prompt shows in the chat, as Swift does.
