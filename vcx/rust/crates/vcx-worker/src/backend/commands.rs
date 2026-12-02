@@ -282,7 +282,7 @@ impl SessionBackend {
                 let cwd = self.session.borrow().cwd.clone();
                 self.session.borrow_mut().notice(&format!("{cwd}\nUse /dir <folder> to change directory."));
             }
-            "/dir" => self.change_directory(argument).await?,
+            "/dir" => self.change_directory(argument)?,
             "/rename" => self.rename(argument).await?,
             "/plan" => self.plan(argument).await?,
             "/effort" => {
@@ -437,56 +437,21 @@ impl SessionBackend {
         }
     }
 
-    /// A new conversation under a new record in `folder`, on the first available account; the old record is
-    /// archived once it opens, and kept if it fails.
-    async fn new_conversation(self: &Rc<Self>, folder: &str) -> Result<(), String> {
-        self.recover_incomplete_archive().await?;
-        let previous = self.begin_record_transition()?;
-        {
-            let mut session = self.session.borrow_mut();
-            session.cwd = folder.to_owned();
-            session.conversation_directory = folder.to_owned();
+    fn change_directory(self: &Rc<Self>, argument: &str) -> Result<(), String> {
+        let mut session = self.session.borrow_mut();
+        if session.busy || session.changing {
+            return Err("Stop the current turn before changing directory.".into());
         }
-        let opened = match self.available(&self.settings()).into_iter().next() {
-            Some(next) => self.activate_rows(&next, None, None, false).await,
-            None => Err("No enabled account is available.".into()),
-        };
-        match opened {
-            Ok(()) => {
-                self.archive_retired(previous).await;
-                self.refresh_catalog().await;
-                Ok(())
-            }
-            Err(error) if self.closed.get() => {
-                self.discard(previous);
-                Err(error)
-            }
-            Err(error) => {
-                self.rollback(previous);
-                Err(error)
-            }
-        }
-    }
-
-    /// The Swift `changeDirectory`: the conversation starts over in the folder.
-    async fn change_directory(self: &Rc<Self>, argument: &str) -> Result<(), String> {
-        let previous = {
-            let session = self.session.borrow();
-            if session.busy || session.changing {
-                return Err("Stop the current turn before changing directory.".into());
-            }
-            (session.cwd.clone(), session.conversation_directory.clone())
-        };
-        let path = resolved_path(&previous.0, argument);
+        let path = resolved_path(&session.cwd, argument);
         if !path.is_dir() {
             return Err("Directory does not exist.".into());
         }
-        if let Err(error) = self.new_conversation(&path.to_string_lossy()).await {
-            let mut session = self.session.borrow_mut();
-            (session.cwd, session.conversation_directory) = previous;
+        let directory = path.to_string_lossy();
+        if session.cwd != directory || session.conversation_directory != directory {
+            let moved = session.move_directory(&directory);
+            session.conversation_directory = directory.into_owned();
             drop(session);
-            *self.pending_activation.borrow_mut() = None;
-            return Err(error);
+            self.run_effects(vec![moved]);
         }
         Ok(())
     }
