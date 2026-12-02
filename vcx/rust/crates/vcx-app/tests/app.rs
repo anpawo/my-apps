@@ -229,6 +229,52 @@ fn forwards_a_second_launch_to_the_running_app() {
 }
 
 #[test]
+fn shows_the_first_prompt_while_the_agent_starts_and_keeps_follow_ups_after_it() {
+    const GATE_POLL_SECONDS: &str = "0.1";
+    let Some(worker) = rust_worker() else {
+        return eprintln!("skipped: no Rust worker; build it with cargo build -p vcx-worker");
+    };
+    let mut run = Run::on("firstprompt", &worker);
+    let folder = run.folder("opening");
+    let gate = run.root.join("start-agent");
+    let command = run.root.join("command.json");
+    let fixture: Vec<String> = serde_json::from_slice(&fs::read(&command).unwrap()).unwrap();
+    let wait = r#"while [ ! -e "$1" ]; do sleep "$2"; done; shift 2; exec "$@""#;
+    let argv = ["/bin/sh", "-c", wait, "fixture", gate.to_str().unwrap(), GATE_POLL_SECONDS];
+    fs::write(&command, serde_json::to_string(&argv.into_iter().chain(fixture.iter().map(String::as_str)).collect::<Vec<_>>()).unwrap()).unwrap();
+
+    run.start(&[]);
+    let opened = run.cli(&["--cwd", folder.to_str().unwrap(), "--", "first prompt"]);
+    assert!(opened.status.success(), "{}", text(&opened));
+
+    let before = run.wait_for(|report| windows(report).iter().any(|win| win["page"]["rows"][0]["text"].as_str().is_some_and(|text| text.contains("first prompt"))));
+    let window = &windows(&before)[0];
+    assert_eq!(kinds(window), ["user"]);
+    assert!(window["threadId"].is_null());
+    let id = window["sessionId"].as_str().unwrap();
+    let evaluate = |script: &str| run.ask(&json!({"evaluate": {"to": id, "script": script}})).unwrap();
+    let enter = "document.getElementById('input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', cancelable: true}))";
+    evaluate("const input = document.getElementById('input'); input.value = 'follow-up'; input.dispatchEvent(new Event('input'))");
+    evaluate(enter);
+    run.wait_for(|report| windows(report)[0]["draftGeneration"].as_i64().is_some_and(|generation| generation > 0));
+    fs::write(gate, "").unwrap();
+
+    run.wait_for(|report| drew_turns(&windows(report)[0], 1));
+    let draft = evaluate("document.getElementById('input').value");
+    assert_eq!(serde_json::from_str::<String>(draft["result"].as_str().unwrap()).unwrap(), "follow-up");
+    evaluate(enter);
+    let after = run.wait_for(|report| {
+        let window = &windows(report)[0];
+        drew_turns(window, 2) && window["page"]["rows"].as_array().unwrap().iter().any(|row| {
+            row["kind"] == "user" && row["text"].as_str().is_some_and(|text| text.contains("follow-up"))
+        })
+    });
+    let users: Vec<&str> = windows(&after)[0]["page"]["rows"].as_array().unwrap().iter()
+        .filter(|row| row["kind"] == "user").map(|row| row["text"].as_str().unwrap()).collect();
+    assert!(users[0].contains("first prompt") && users[1].contains("follow-up"), "{users:?}");
+}
+
+#[test]
 fn finds_its_sessions_again_after_the_app_is_killed() {
     let Some(mut run) = Run::new("restart") else { return };
     let folder = run.folder("kept");

@@ -99,7 +99,7 @@ impl SessionBackend {
     pub(super) fn frozen(&self) -> Option<Value> {
         let waiting = self.incoming.borrow().as_ref().is_some_and(|incoming| !incoming.borrow().is_empty());
         let moving = self.transferring.get() || self.detached.get() > 0 || self.session.borrow().changing;
-        if self.closed.get() || self.loading.get() || waiting || moving {
+        if self.closed.get() || !*self.started.borrow() || waiting || moving {
             return None;
         }
         let agent = match self.agent.borrow().as_ref() {

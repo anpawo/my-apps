@@ -152,6 +152,7 @@ pub struct Session {
     pub stop_source: Option<String>,
     pub draft: Vec<Value>,
     pub draft_generation: i64,
+    pub opening_prompt: bool,
     /// The prompt of the running turn, guidance included, sent again to a fallback account.
     pub pending_input: Option<(String, Vec<String>)>,
     /// The recent conversation a newly connected agent gets before its first prompt.
@@ -296,7 +297,8 @@ impl Session {
         let permissions: Vec<Value> = self.permissions.iter().map(|p| json!({"id": p.id, "rpcID": p.rpc_id, "method": p.method, "params": p.params})).collect();
         let value = json!({
             "cwd": self.cwd, "conversationDirectory": self.conversation_directory, "stateDirectory": self.state_directory,
-            "model": self.model, "status": self.status, "ready": self.ready, "busy": self.busy, "needsAttention": self.needs_attention,
+            "model": self.model, "status": self.status, "ready": self.ready && !self.opening_prompt, "busy": self.busy, "needsAttention": self.needs_attention,
+            "openingPrompt": self.opening_prompt,
             "backgroundTasks": self.background_tasks, "changing": self.changing, "activeActions": self.active_actions, "context": self.context,
             "usage": self.usage, "usageLoading": self.usage_loading, "tokens": self.tokens, "repository": self.repository, "branch": self.branch,
             "repositoryStatus": self.repository_status, "repositoryChanges": self.repository_changes, "pullRequest": self.pull_request, "pullRequestURL": self.pull_request_url, "hooks": self.capabilities.hooks,
