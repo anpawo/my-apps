@@ -35,8 +35,6 @@ final class Inbox: NSObject, ObservableObject {
     var launch: (InboxItem) -> Bool = Inbox.resume
     /// What opening a session still running does. A stand-in in the selftest, which must not raise one.
     var focus: (Store.Open) -> Void = Inbox.raise
-    /// What a new mac-guard line does: the panel comes up on it. A stand-in in the selftest, which must not show one.
-    var popUp: (Inbox) -> Void = { $0.show() }
     /// What a new line does besides the count: Notifier's banner. Nil in the selftest and the renders.
     var notify: ((InboxItem) -> Void)?
     private let folder: URL
@@ -77,11 +75,6 @@ final class Inbox: NSObject, ObservableObject {
         items = Store.fused(Store.lines(in: folder))
         index = items.firstIndex { $0.id == was } ?? min(index, max(items.count - 1, 0))
         status?.button?.image = Self.badge(items.count)
-        // A process mac-guard stopped does not wait for ⌘⌥K. Not on the first read: those were there before Watcher.
-        if loaded, let i = items.lastIndex(where: { $0.kind == "guard" && !known.contains($0.id) }) {
-            (index, settings, asking) = (i, false, nil)
-            popUp(self)
-        }
         if loaded { items.filter { $0.kind != "guard" && !known.contains($0.id) }.forEach { notify?($0) } }
         loaded = true
     }
