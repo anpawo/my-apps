@@ -163,14 +163,15 @@ enum SelfCheck {
         press(kVK_Return)
         expect(inbox.items.map(\.id) == ["a"] && kept("b"), true, "inbox: only ↵ says yes")
         expect(inbox.key(UInt16(kVK_ANSI_A)), false, "inbox: a letter is left to go on")
-        var popped = 0
-        inbox.popUp = { _ in popped += 1 }
+        var announced: [String] = []
+        inbox.notify = { announced.append($0.id) }
         try? Data(#"{"id":"g","at":5,"kind":"guard","subject":"mac-guard","line":"stopped x","dir":"/","options":[]}"#.utf8)
             .write(to: folder.appending(path: "g.json"))
         inbox.refresh(force: true)
-        inbox.refresh(force: true)
-        expect(popped == 1 && inbox.current?.id == "g", true, "inbox: a new mac-guard line brings the panel up on it, once")
+        expect(inbox.items.map(\.id) == ["a", "g"] && inbox.current?.id == "a" && announced.isEmpty, true,
+               "inbox: a new mac-guard line is added silently and leaves the selection alone")
         starts = true
+        press(kVK_RightArrow)
         press(kVK_Return)
         expect(inbox.items.map(\.id) == ["a"] && kept("g") && opened.last == "g", true, "inbox: ↵ on a mac-guard line opens a session on it and sets it aside")
         for (id, at) in [("r2", 7), ("r1", 6), ("r3", 8)] {
