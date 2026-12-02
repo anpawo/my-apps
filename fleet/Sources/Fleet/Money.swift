@@ -8,6 +8,7 @@ import SwiftUI
 /// today's.
 enum Money {
     static let file = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "self/money/bank/state/payments.csv")
+    private static let smallSpendingLimit = 10
 
     enum Kind: CaseIterable {
         case food, transport, shopping, clothes, drinks, sport, subscriptions, ai, health, loan, other
@@ -101,6 +102,9 @@ enum Money {
             else if ["openai", "chatgpt", "codex"].contains(where: merchant.contains) { self = .codex }
             else if merchant.contains("uber eats") || merchant.contains("ubereats") { self = .uberEats }
             else if merchant == "newrest" || wording.localizedCaseInsensitiveContains("newrest wagons") { self = .trainBistro }
+            else if ["etalon noir", "l etalon noir", "l'etalon noir", "l’etalon noir"].contains(
+                merchant.trimmingCharacters(in: .whitespaces).folding(options: .diacriticInsensitive, locale: nil)
+            ) { self = .drinks }
             else if has("loan") { self = .loan }
             else if has("subscription") { self = .subscriptions }
             else if has("cloth") || bankCode == "104" { self = .clothes }
@@ -150,10 +154,15 @@ enum Money {
         var merchant = ""
         var amount = 0.0
         var payers: Set<String> = []
+        var waitingPayers: Set<String> = []
+        var isSmallSpendingTotal = false
         var share = 0
 
-        var id: String { "\(kind):\(merchant.lowercased())" }
-        var title: String { merchant.isEmpty ? kind.title : merchant }
+        var id: String { isSmallSpendingTotal ? "small:\(kind)" : "\(kind):\(merchant.lowercased())" }
+        var title: String {
+            if isSmallSpendingTotal { return "€\(Money.smallSpendingLimit) and under" }
+            return merchant.isEmpty ? kind.title : merchant
+        }
     }
 
     struct Month: Identifiable, Equatable {
@@ -197,12 +206,21 @@ enum Money {
         private var rows: [Row] {
             let total = total
             guard total > 0 else { return [] }
-            var rows = Kind.allCases.flatMap { kind -> [Row] in
+            let entries = Kind.allCases.flatMap { kind -> [Row] in
                 guard let amount = spent[kind], amount > 0 else { return [] }
                 if let merchants = merchantRows[kind] { return Array(merchants.values) }
                 let payers = Set((backByKind[kind] ?? [:]).filter { $0.value > 0 }.keys)
                 return [Row(kind: kind, amount: amount, payers: payers)]
-            }.sorted { $0.amount == $1.amount ? $0.id < $1.id : $0.amount > $1.amount }
+            }.map { entry in
+                var entry = entry
+                entry.waitingPayers = entry.payers.subtracting(paidBackByKind[entry.kind] ?? [])
+                return entry
+            }
+            let groups = Dictionary(grouping: entries) { $0.kind.group }
+            var rows = Kind.allCases.flatMap { combineSmallRows(groups[$0] ?? [], in: $0) }.sorted {
+                if $0.isSmallSpendingTotal != $1.isSmallSpendingTotal { return $1.isSmallSpendingTotal }
+                return $0.amount == $1.amount ? $0.id < $1.id : $0.amount > $1.amount
+            }
             let exact = rows.map { 100 * $0.amount / total }
             for index in rows.indices { rows[index].share = Int(exact[index]) }
             let left = 100 - rows.reduce(0) { $0 + $1.share }
@@ -210,6 +228,18 @@ enum Money {
             let order = rows.indices.sorted { fractions[$0] > fractions[$1] }
             for index in order.prefix(max(0, left)) { rows[index].share += 1 }
             return rows
+        }
+
+        private func combineSmallRows(_ rows: [Row], in group: Kind) -> [Row] {
+            func isSmall(_ row: Row) -> Bool { (row.amount * 100).rounded() <= Double(Money.smallSpendingLimit * 100) }
+            let small = rows.filter(isSmall)
+            guard small.count > 1 else { return rows }
+            let combined = small.reduce(into: Row(kind: group, isSmallSpendingTotal: true)) { total, row in
+                total.amount += row.amount
+                total.payers.formUnion(row.payers)
+                total.waitingPayers.formUnion(row.waitingPayers)
+            }
+            return rows.filter { !isSmall($0) } + [combined]
         }
 
         var groups: [(kind: Kind, rows: [Row])] {
@@ -645,7 +675,7 @@ private struct MoneyMonth: View {
             if !payers.isEmpty {
                 HStack(spacing: 4) {
                     ForEach(payers, id: \.self) { payer in
-                        let paid = month.paidBackByKind[entry.kind]?.contains(payer) == true
+                        let paid = !entry.waitingPayers.contains(payer)
                         let tint = paid ? SessionState.ready.tint : SessionState.running.tint
                         let title = payerTitle(payer)
                         Text(title)

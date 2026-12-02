@@ -651,6 +651,7 @@ enum SelfCheck {
                "money: earned is the salary and what an income sender sent")
         moneyRepayments(expect)
         moneyMerchantRows(expect)
+        moneySmallRows(expect)
         let sport = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-53.00,Leisure & sport,Climb,x,700,705\n2026-11-02,-9.00,Leisure & sport,Bowling,x,700,701\n")
         expect(sport.months.first?.spent == [.sport: 53, .other: 9], true, "money: sport is Leisure's code 705, the rest of it Other")
         expect(read.latest == "2026-10-05", true, "money: the day of the newest line, spent or not")
@@ -717,10 +718,39 @@ enum SelfCheck {
         let restaurants = month?.groups.first(where: { $0.kind == .restaurants })?.rows
         let food = month?.groups.first(where: { $0.kind == .food })?.rows
         expect(restaurants?.map(\.title) == ["Villa Medici", "Cafe"] && restaurants?.map(\.amount) == [63, 24]
-               && food?.map(\.title) == ["Bakery", "Market", "Groceries"], true,
+               && food?.map(\.title) == ["Bakery", "€10 and under"] && food?.map(\.amount) == [19, 9], true,
                "money: combines matching merchant names and splits each group into merchant rows")
         expect(restaurants?.map(\.payers) == [["S14"], []] && month?.paidBackByKind == [.restaurants: ["S14"]], true,
                "money: shows reimbursement badges on the merchant rows that qualify")
+    }
+
+    private static func moneySmallRows(_ expect: (Bool, Bool, String) -> Void) {
+        let rules = [
+            Money.Rule(who: "S14", match: "City transit", share: 0.5, atLeast: nil, from: nil),
+            Money.Rule(who: "Parents", match: "Bus", share: nil, atLeast: nil, from: nil),
+            Money.Rule(who: "Parents", match: "Train", share: nil, atLeast: nil, from: nil),
+        ]
+        let month = Money.months(csv: """
+        date,amount,category,merchant
+        2026-11-01,-10.00,Restaurants,Cafe
+        2026-11-02,-2.50,Restaurants,Bistro
+        2026-11-03,-10.01,Restaurants,Dinner
+        2026-11-04,-15.80,Restaurants,L Etalon Noir
+        2026-11-05,-5.00,Train,SNCF
+        2026-11-06,-6.00,Bus,City transit
+        2026-11-07,3.00,Other income,Employer
+        2026-11-08,5.00,Other income,Relative
+        """, rules: rules, payers: ["S14": ["Employer"], "Parents": ["Relative"]]).months.first
+        let restaurants = month?.groups.first(where: { $0.kind == .restaurants })?.rows
+        let drinks = month?.groups.first(where: { $0.kind == .drinks })?.rows
+        let transport = month?.groups.first(where: { $0.kind == .transport })?.rows
+        expect(restaurants?.map(\.title) == ["Dinner", "€10 and under"] && restaurants?.map(\.amount) == [10.01, 12.5],
+               true, "money: combines separate rows of ten euros or less within a spending group")
+        expect(drinks?.map(\.title) == ["L Etalon Noir"], true,
+               "money: files Etalon Noir under Drinks when the bank calls it a restaurant")
+        expect(transport?.count == 1 && transport?.first?.amount == 11
+               && transport?.first?.payers == ["S14", "Parents"] && transport?.first?.waitingPayers == ["Parents"], true,
+               "money: a combined row shows a payer waiting if any part is unpaid")
     }
 
     private static func moneyRepayments(_ expect: (Bool, Bool, String) -> Void) {
