@@ -618,7 +618,8 @@ enum SelfCheck {
         expect(detail?.spent == [.groceries: 2502.9, .possibleMonster: 2.9, .uberEats: 20,
                                  .uber: 15, .smallShopping: 2.05, .ebay: 128.7], true,
                "money: separates delivery, rides, shopping and possible Monster purchases")
-        expect(detail?.ranked == [.groceries, .uberEats, .possibleMonster, .ebay, .smallShopping, .uber], true,
+        expect(detail?.groups.map(\.kind) == [.food, .shopping, .transport]
+               && detail?.groups.flatMap(\.rows) == [.groceries, .uberEats, .possibleMonster, .ebay, .smallShopping, .uber], true,
                "money: keeps subcategories together and shows small purchases")
         let broker = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-9.00,Train,C\n2026-11-18,-3000.00,Transfers to people,Me\n", invested: ["Me"])
         expect(broker.months.first?.total == 9, true, "money: a transfer to his own broker is invested, not spent")
@@ -628,17 +629,13 @@ enum SelfCheck {
         let earned = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-1.00,Train,C\n2026-11-02,100.00,Salary,S14\n2026-11-03,30.00,Other income,Mme X\n2026-11-04,5.00,Other income,Y\n", income: ["Mme X"])
         expect(earned.months.first?.earned == 130 && earned.months.first?.salaried == true, true,
                "money: earned is the salary and what an income sender sent")
-        let repaid = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-1.00,Train,C\n2026-11-02,100.00,Salary,P\n2026-11-03,40.00,Other income,P\n2026-11-04,60.00,\"Parents, loan instalment cover\",P\n", payers: ["P"])
-        expect(repaid.months.first?.repaid == 40, true, "money: a payer's transfer is repaid, not its salary nor its cover")
-        let payerRefund = Money.months(csv: "date,amount,category,merchant,wording,bc,sc\n2026-11-01,-80.00,Train,Sncf,x,,\n2026-11-02,500.00,Other income,Mum,x,1200,1209\n2026-11-03,30.00,Other income,Shop,x,1200,1209\n", payers: ["Mum"])
-        expect(payerRefund.months.first?.repaid == 500, true,
-               "money: only transfers from configured payers count towards settling paybacks")
+        moneyRepayments(expect)
         let sport = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-53.00,Leisure & sport,Climb,x,700,705\n2026-11-02,-9.00,Leisure & sport,Bowling,x,700,701\n")
         expect(sport.months.first?.spent == [.sport: 53, .other: 9], true, "money: sport is Leisure's code 705, the rest of it Other")
         expect(read.latest == "2026-10-05", true, "money: the day of the newest line, spent or not")
         expect(read.months.first?.shares.values.reduce(0, +) == 100, true, "money: a month's shares add up to 100")
         expect(read.months.last?.shares[.restaurants] == 100, true, "money: one kind alone is the whole month")
-        expect(read.months.first?.ranked == [.loan, .clothes, .train, .shopping], true,
+        expect(read.months.first?.groups.flatMap(\.rows) == [.loan, .clothes, .train, .shopping], true,
                "money: a month's kinds the largest first, one that reads 0% left out")
         let passing = Money.months(csv: """
         date,amount,category,merchant
@@ -677,6 +674,36 @@ enum SelfCheck {
                true, "money: category reimbursements use each payer's share of its debits")
         expect(back.first?.yours == 130, true,
                "money: one-time credits leave recurring reimbursements and personal spending unchanged")
+    }
+
+    private static func moneyRepayments(_ expect: (Bool, Bool, String) -> Void) {
+        let rules = [
+            Money.Rule(who: "S14", match: "Anthropic", share: nil, atLeast: nil, from: nil),
+            Money.Rule(who: "S14", match: "OpenAI", share: nil, atLeast: nil, from: nil),
+            Money.Rule(who: "Parents", match: "Train", share: nil, atLeast: nil, from: nil),
+        ]
+        let months = Money.months(csv: """
+        date,amount,category,merchant
+        2026-09-10,-100.00,Subscriptions,Anthropic
+        2026-09-11,-15.00,Subscriptions,OpenAI
+        2026-09-12,-80.00,Train,Sncf
+        2026-10-02,100.00,Other income,Employer
+        2026-10-03,15.00,Salary,Employer
+        2026-10-04,15.00,Loan instalment cover,Employer
+        2026-10-05,15.00,Other income,Stranger
+        2026-10-06,500.00,Other income,Relative
+        2026-10-07,80.00,Other income,Relative
+        2026-10-10,-100.00,Subscriptions,Anthropic
+        2026-11-10,-90.00,Subscriptions,Anthropic
+        2026-11-11,-35.00,Subscriptions,OpenAI
+        2026-11-12,125.00,Other income,Employer
+        """, rules: rules, payers: ["S14": ["Employer"], "Parents": ["Relative"]]).months
+        expect(months.last?.paidBackByKind == [.claude: ["S14"], .train: ["Parents"]], true,
+               "money: exact credits settle the right payer and category")
+        expect(months.first(where: { $0.id == "2026-10" })?.paidBack == false, true,
+               "money: a credit cannot settle an identical charge twice")
+        expect(months.first?.paidBackByKind == [.claude: ["S14"], .codex: ["S14"]]
+               && months.first?.paidBack == true, true, "money: a combined reimbursement settles its categories")
     }
 
     // MARK: - Reels
