@@ -30,18 +30,18 @@ enum Money {
             case .health: "Health"
             case .loan: "Loan"
             case .other: "Other"
-            case .groceries: "Food · Groceries"
-            case .restaurants: "Food · Restaurants"
-            case .foodDelivery: "Food · Delivery"
-            case .uberEats: "Food · Uber Eats"
-            case .possibleMonster: "Food · Possible Monster"
-            case .train: "Transport · Train"
-            case .transit: "Transport · Bus & metro"
-            case .uber: "Transport · Uber"
-            case .claude: "AI · Claude"
-            case .codex: "AI · Codex"
-            case .ebay: "Shopping · eBay"
-            case .smallShopping: "Shopping · €2.05 charges"
+            case .groceries: "Groceries"
+            case .restaurants: "Restaurants"
+            case .foodDelivery: "Delivery"
+            case .uberEats: "Uber Eats"
+            case .possibleMonster: "Possible Monster"
+            case .train: "Train"
+            case .transit: "Bus & metro"
+            case .uber: "Uber"
+            case .claude: "Claude"
+            case .codex: "Codex"
+            case .ebay: "eBay"
+            case .smallShopping: "€2.05 charges"
             }
         }
 
@@ -141,8 +141,7 @@ enum Money {
         var earned: Double = 0
         /// Whether the month's salary is in.
         var salaried = false
-        /// What the payers of `payers.json` sent: last month's paybacks coming in.
-        var repaid: Double = 0
+        var paidBackByKind: [Kind: Set<String>] = [:]
         var total: Double { spent.values.reduce(0, +) }
         var back: [String: Double] {
             backByKind.values.reduce(into: [:]) { totals, amounts in
@@ -150,6 +149,11 @@ enum Money {
             }
         }
         var expected: Double { back.values.reduce(0, +) }
+        var paidBack: Bool {
+            backByKind.allSatisfy { kind, payers in
+                payers.allSatisfy { payer, amount in amount <= 0 || paidBackByKind[kind]?.contains(payer) == true }
+            }
+        }
         /// What is left of the month his own once all of that is in.
         var yours: Double { max(0, total - expected) }
 
@@ -168,7 +172,7 @@ enum Money {
         }
 
         /// Keep small subcategories visible even when their share rounds to zero.
-        var ranked: [Kind] {
+        var groups: [(kind: Kind, rows: [Kind])] {
             let shares = shares
             let rows = Kind.allCases.filter { (shares[$0] ?? 0) > 0 || ($0.group != $0 && (spent[$0] ?? 0) > 0) }
                 .sorted { (spent[$0] ?? 0) > (spent[$1] ?? 0) }
@@ -176,7 +180,7 @@ enum Money {
             let totals = groups.mapValues { $0.reduce(0) { $0 + (spent[$1] ?? 0) } }
             return Kind.allCases.filter { groups[$0] != nil }
                 .sorted { (totals[$0] ?? 0) > (totals[$1] ?? 0) }
-                .flatMap { groups[$0] ?? [] }
+                .compactMap { kind in groups[kind].map { (kind, $0) } }
         }
 
         var name: String {
@@ -184,6 +188,11 @@ enum Money {
             guard let month = Int(id.suffix(2)), names.indices.contains(month - 1) else { return id }
             return names[month - 1]
         }
+    }
+
+    private struct Repayment {
+        let day: String
+        let amount: Double
     }
 
     /// The months of an export, newest first, and the day of its newest line. Only a debit is
@@ -200,12 +209,12 @@ enum Money {
     /// `own`: words of a transfer's wording that name one of his own accounts, money moved, never spent.
     /// `returned`: words that name a sender of `income` he sends money back to: it comes off the month's earned, not on its spending.
     static func months(csv: String, rules: [Rule] = [], income: [String] = [],
-                       payers: [String] = [], invested: [String] = [],
+                       payers: [String: [String]] = [:], invested: [String] = [],
                        own: [String] = [], returned: [String] = []) -> (months: [Month], latest: String?) {
         var months: [String: Month] = [:]
         var covers: [String: [Kind: Double]] = [:]
         var earned: [String: Double] = [:], salaried: Set<String> = []
-        var repaid: [String: Double] = [:]
+        var repayments: [String: [Repayment]] = [:]
         var latest: String?
         for line in csv.split(whereSeparator: \.isNewline).dropFirst() {
             let row = fields(line, 7)
@@ -231,8 +240,10 @@ enum Money {
                     earned[id, default: 0] += amount
                 }
                 let cover = row[2].localizedCaseInsensitiveContains("cover")
-                let payer = row.count > 3 && payers.contains(row[3])
-                if !salary, !cover, payer { repaid[id, default: 0] += amount }
+                if !salary, !cover, row.count > 3,
+                   let payer = payers.first(where: { $0.value.contains(row[3]) })?.key {
+                    repayments[payer, default: []].append(Repayment(day: row[0], amount: amount))
+                }
                 guard cover else { continue }
                 covers[id, default: [:]][kind, default: 0] += amount
             } else {
@@ -251,7 +262,6 @@ enum Money {
         for id in months.keys {
             months[id]?.earned = max(0, earned[id] ?? 0)
             months[id]?.salaried = salaried.contains(id)
-            months[id]?.repaid = repaid[id] ?? 0
             for (kind, paid) in months[id]?.spent ?? [:] {
                 let cover = min(paid, covers[id]?[kind] ?? 0)
                 if cover > 0 {
@@ -261,7 +271,33 @@ enum Money {
                 }
             }
         }
-        return (months.values.sorted { $0.id > $1.id }, latest)
+        let ordered = months.values.sorted { $0.id < $1.id }
+        return (Array(settled(ordered, with: repayments).reversed()), latest)
+    }
+
+    private static func settled(_ months: [Month], with repayments: [String: [Repayment]]) -> [Month] {
+        let centsPerEuro = 100.0
+        var available = repayments.mapValues { $0.sorted { $0.day < $1.day } }
+        func take(_ amount: Double, from payer: String, since month: String) -> Bool {
+            let cents = (amount * centsPerEuro).rounded()
+            guard cents > 0, let index = available[payer]?.firstIndex(where: {
+                $0.day >= month && ($0.amount * centsPerEuro).rounded() == cents
+            }) else { return false }
+            available[payer]?.remove(at: index)
+            return true
+        }
+        return months.map { original in
+            var month = original
+            for (payer, total) in original.back {
+                let wholeMonth = take(total, from: payer, since: month.id)
+                for kind in Kind.allCases {
+                    guard let amount = original.backByKind[kind]?[payer], amount > 0,
+                          wholeMonth || take(amount, from: payer, since: month.id) else { continue }
+                    month.paidBackByKind[kind, default: []].insert(payer)
+                }
+            }
+            return month
+        }
     }
 
     /// The first `count` fields of a CSV line. Quotes are honoured: "Restaurants, fast food &
@@ -317,14 +353,14 @@ final class MoneyStore: ObservableObject {
         let rules = (try? Data(contentsOf: files[1])).flatMap { try? JSONDecoder().decode([Money.Rule].self, from: $0) }
         // The exact merchant names whose transfers are his to keep, beside the salary.
         let income = (try? Data(contentsOf: files[2])).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
-        // The exact merchant names a payback comes from.
-        let payers = (try? Data(contentsOf: files[3])).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+        // The exact merchant names a payback comes from, by payer.
+        let payers = (try? Data(contentsOf: files[3])).flatMap { try? JSONDecoder().decode([String: [String]].self, from: $0) }
         // The exact merchant names a transfer to his own broker accounts goes to.
         let invested = (try? Data(contentsOf: files[5])).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
         // Words of a transfer's wording: `own`, his own accounts; `returned`, money sent back to an income sender.
         let moves = (try? Data(contentsOf: files[6])).flatMap { try? JSONDecoder().decode([String: [String]].self, from: $0) }
         let read = (try? String(contentsOf: file, encoding: .utf8))
-            .map { Money.months(csv: $0, rules: rules ?? [], income: income ?? [], payers: payers ?? [],
+            .map { Money.months(csv: $0, rules: rules ?? [], income: income ?? [], payers: payers ?? [:],
                                 invested: invested ?? [], own: moves?["own"] ?? [], returned: moves?["returned"] ?? []) }
         months = read?.months ?? []
         latest = read?.latest
@@ -444,7 +480,7 @@ struct MoneyColumn: View {
     private func flows(_ month: Money.Month) -> [(String, Text)] {
         let last = store.months.dropFirst().first
         let awaited = last?.expected ?? 0
-        let back = (month.repaid >= awaited ? "✓" : "~") + Money.euros(awaited)
+        let back = (last?.paidBack == false ? "~" : "✓") + Money.euros(awaited)
         let earned = month.salaried ? "+\(Money.euros(month.earned))" : "~\(Money.euros(last?.earned ?? 0))"
         return [("Spent", Text("-\(Money.euros(month.total))").foregroundStyle(SessionState.running.tint)),
                 ("Back", Text(back).foregroundStyle(.orange)),
@@ -519,19 +555,32 @@ private struct MoneyMonth: View {
             }
             Grid(alignment: .trailing, horizontalSpacing: 4, verticalSpacing: 3) {
                 let shares = month.shares
-                ForEach(month.ranked, id: \.self) { kind in
-                    row(kind, share: shares[kind] ?? 0)
+                ForEach(month.groups, id: \.kind) { group in
+                    let hasSubcategories = group.rows != [group.kind]
+                    if hasSubcategories {
+                        Text(group.kind.title)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 3)
+                            .gridCellUnsizedAxes(.horizontal)
+                    }
+                    ForEach(group.rows, id: \.self) { kind in
+                        let title = hasSubcategories && kind == group.kind ? "Other" : kind.title
+                        row(kind, title: title, share: shares[kind] ?? 0)
+                    }
                 }
             }
             if !month.back.isEmpty {
-                line("arrow.uturn.backward", "Back", month.back.sorted { $0.value > $1.value })
+                line("arrow.uturn.backward", "Back", month.back.sorted { $0.value > $1.value }
+                    .map { (payerTitle($0.key), $0.value) })
                 line("equal", "Yours", [("", month.yours)], "once it is all back")
             }
         }
     }
 
-    private func row(_ kind: Money.Kind, share: Int) -> some View {
-        let s14 = month.backByKind[kind]?["S14"] ?? 0
+    private func row(_ kind: Money.Kind, title: String, share: Int) -> some View {
+        let payers = (month.backByKind[kind] ?? [:]).filter { $0.value > 0 }.keys.sorted()
         return GridRow {
             Text(share == 0 ? "<1%" : "\(share)%")
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
@@ -540,7 +589,7 @@ private struct MoneyMonth: View {
                 .padding(.vertical, 3)
                 .background(kind.tint, in: RoundedRectangle(cornerRadius: 4))
             HStack(spacing: 5) {
-                Text(kind.title)
+                Text(title)
                     .foregroundStyle(.white.opacity(0.9))
                 Spacer(minLength: 0)
                 Text(Money.euros(month.spent[kind] ?? 0))
@@ -550,17 +599,29 @@ private struct MoneyMonth: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
             .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
-            if s14 > 0 {
-                Text("S14")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(.orange.opacity(0.17), in: RoundedRectangle(cornerRadius: 4))
+            if !payers.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(payers, id: \.self) { payer in
+                        let paid = month.paidBackByKind[kind]?.contains(payer) == true
+                        let tint = paid ? SessionState.ready.tint : SessionState.running.tint
+                        let title = payerTitle(payer)
+                        Text(title)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(tint)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(tint.opacity(0.17), in: RoundedRectangle(cornerRadius: 4))
+                            .accessibilityLabel("\(title), \(paid ? "paid back" : "waiting")")
+                    }
+                }
             }
         }
         .font(.system(size: 10))
         .lineLimit(1)
+    }
+
+    private func payerTitle(_ payer: String) -> String {
+        payer == "Parents" ? "Family" : payer
     }
 
     private func line(_ symbol: String, _ lead: String, _ amounts: [(String, Double)], _ note: String = "") -> some View {

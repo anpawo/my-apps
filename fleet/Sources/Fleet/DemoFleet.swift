@@ -136,14 +136,20 @@ enum DemoFleet {
         let lines = [0, -1, -2].flatMap { back in
             let id = month.string(from: Calendar.current.date(byAdding: .month, value: back, to: now) ?? now)
             return spent.map { "\(id)-05,-\($0.1 - Double(back) * 15),\($0.0),demo" }
-                + ["\(id)-05,-120.0,Subscriptions & apps,OpenAI",
+                + ["\(id)-05,-\(120.0 - Double(back) * 15),Subscriptions & apps,OpenAI",
                    "\(id)-05,-85.0,Subscriptions & apps,Anthropic",
                    "\(id)-05,-15.0,Uber,Uber"]
         }
-        try? (["date,amount,category,merchant"] + lines).joined(separator: "\n")
+        let current = month.string(from: now)
+        let credits = ["\(current)-06,120.00,Other income,Employer",
+                       "\(current)-06,85.00,Other income,Relative"]
+        try? (["date,amount,category,merchant"] + lines + credits).joined(separator: "\n")
             .write(to: folder.appending(path: "payments.csv"), atomically: true, encoding: .utf8)
-        let rules = [["who": "S14", "match": "OpenAI"], ["who": "S14", "match": "Anthropic"]]
+        let rules = [["who": "S14", "match": "OpenAI"], ["who": "S14", "match": "Anthropic"],
+                     ["who": "Parents", "match": "train"]]
         try? JSONSerialization.data(withJSONObject: rules).write(to: folder.appending(path: "payback.json"))
+        let payers = ["S14": ["Employer"], "Parents": ["Relative"]]
+        try? JSONSerialization.data(withJSONObject: payers).write(to: folder.appending(path: "payers.json"))
         let balances = [("Main", 1240.0), ("Livret", 3500), ("PEA", 2150), ("TR", 860)]
             .map { ["name": $0.0, "amount": $0.1, "date": month.string(from: now) + "-05",
                     "invested": ["PEA", "TR"].contains($0.0)] as [String: Any] }
