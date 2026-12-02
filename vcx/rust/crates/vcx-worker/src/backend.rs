@@ -377,7 +377,7 @@ impl SessionBackend {
         self.activate_rows(account, resume, reason, true).await
     }
 
-    /// `activate`, or with `keep_rows` false a conversation that starts over, as `/new` and `/dir` open one.
+    /// `activate`, or with `keep_rows` false a conversation that starts over, as `/new` opens one.
     async fn activate_rows(self: &Rc<Self>, account: &Account, resume: Option<String>, reason: Option<&str>, keep_rows: bool) -> Result<(), String> {
         if self.session.borrow().changing {
             return Err("A connection change is already in progress.".into());

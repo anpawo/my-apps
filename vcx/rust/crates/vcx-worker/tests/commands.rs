@@ -107,14 +107,18 @@ fn reports_tokens_usage_repository_catalogs_status_and_help_without_reaching_the
 }
 
 #[test]
-fn renames_plans_and_moves_the_conversation_to_another_folder() {
+fn keeps_the_open_conversation_when_changing_directory() {
     let worker = codex("command-conversation", json!({}));
     let mut held = held(&worker);
     let folder = worker.directory.join("elsewhere");
     std::fs::create_dir(&folder).unwrap();
-    let (record, cwd) = {
+    let before_prompt = "fixture:echo before changing directory";
+    let before_answer = format!("{{\"cwd\": {}, \"input\": {}}}", meta(held.replica.state().unwrap(), "cwd"), json!(before_prompt));
+    send(&mut held, before_prompt);
+    held.follow(said(&before_answer));
+    let (record, thread, cwd) = {
         let state = held.replica.state().unwrap();
-        (meta(state, "recordID").clone(), meta(state, "cwd").as_str().unwrap().to_owned())
+        (meta(state, "recordID").clone(), meta(state, "threadID").clone(), meta(state, "cwd").as_str().unwrap().to_owned())
     };
 
     command(&mut held, "/rename Fixture work");
@@ -131,8 +135,16 @@ fn renames_plans_and_moves_the_conversation_to_another_folder() {
     let state = held.replica.state().unwrap();
     assert!(before.contains(&"Plan mode enabled. Use /plan off to implement.".to_owned()) && before.contains(&"Implementation mode enabled.".to_owned()), "{before:?}");
     assert!(before.contains(&format!("{cwd}\nUse /dir <folder> to change directory.")), "{before:?}");
-    assert_ne!(meta(state, "recordID"), &record, "a new folder is a new conversation");
+    assert_eq!(meta(state, "recordID"), &record);
+    assert_eq!(meta(state, "threadID"), &thread);
     assert_eq!(meta(state, "conversationDirectory"), folder.to_str().unwrap());
+    assert_eq!(meta(state, "conversationName"), "Fixture work");
+    assert_eq!(user_rows(state), 1);
+    assert!(said(&before_answer)(state));
+
+    send(&mut held, "fixture:echo");
+    let reply = format!("{{\"cwd\": {}, \"input\": \"fixture:echo\"}}", json!(folder));
+    held.follow(said(&reply));
 }
 
 #[test]
