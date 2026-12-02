@@ -37,8 +37,11 @@ private final class OverlayView: NSView {
     private var screen: NSScreen { display }
     private let image: NSImage
     private unowned let session: Session
-    private enum Drag { case none, new(CGPoint), move(CGPoint), resize(Int) }
-    private var drag = Drag.none
+    private enum MouseAction {
+        case none, new(CGPoint), move(CGPoint), resize(Int)
+        case captureScreen, captureWindow(WindowInfo)
+    }
+    private var mouseAction = MouseAction.none
 
     // Everything on screen is a layer, so a hover costs a mask path: redrawing a 2940×1912
     // image on every mouse move is what lagged.
@@ -133,17 +136,17 @@ private final class OverlayView: NSView {
         session.makeKey(window as! Overlay)
         let p = global(convert(event.locationInWindow, from: nil))
         switch session.state.target {
-        case .screen: session.commit(screen: screen)
+        case .screen: mouseAction = .captureScreen
         case .window:
-            if let w = session.windows.first(where: { $0.frame.contains(p) }) { session.commit(window: w) }
+            mouseAction = session.windows.first { $0.frame.contains(p) }.map(MouseAction.captureWindow) ?? .none
         case .area:
             // With a selection up, corners and edges resize it, its inside moves it, and a drag
             // outside (or ⌘-drag anywhere) replaces it; a bare click outside keeps it.
             if let r = session.selection, !event.modifierFlags.contains(.command) {
-                if let i = handle(of: r, at: p) { drag = .resize(i); return }
-                if r.contains(p) { drag = .move(CGPoint(x: p.x - r.minX, y: p.y - r.minY)); return }
+                if let i = handle(of: r, at: p) { mouseAction = .resize(i); return }
+                if r.contains(p) { mouseAction = .move(CGPoint(x: p.x - r.minX, y: p.y - r.minY)); return }
             }
-            drag = .new(p)
+            mouseAction = .new(p)
         }
     }
 
@@ -161,8 +164,8 @@ private final class OverlayView: NSView {
     override func mouseDragged(with event: NSEvent) {
         let p = global(convert(event.locationInWindow, from: nil))
         let bounds = screen.frame
-        switch drag {
-        case .none: return
+        switch mouseAction {
+        case .none, .captureScreen, .captureWindow: return
         case .new(let start): session.selection = ScreenshotCore.rect(from: start, to: p).intersection(bounds)
         case .move(let grip):
             guard let r = session.selection else { return }
@@ -176,9 +179,16 @@ private final class OverlayView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if case .new = drag, let r = session.selection, r.width < 3 || r.height < 3 { session.selection = nil }
-        drag = .none
-        session.refresh()
+        let action = mouseAction
+        mouseAction = .none
+        // Keep the panel in place until AppKit finishes the click.
+        switch (action, session.state.target) {
+        case (.captureScreen, .screen): session.commit(screen: screen)
+        case (.captureWindow(let w), .window): session.commit(window: w)
+        default:
+            if case .new = action, let r = session.selection, r.width < 3 || r.height < 3 { session.selection = nil }
+            session.refresh()
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) { session.close() }
