@@ -1595,7 +1595,7 @@ enum BlockTint {
 /// Shows the top `shown` share of a view, so what unfolds with a block is uncovered by the
 /// block's own growth: faded in at full size, the pane stood out past a frame still opening
 /// (asked 2026-11-05).
-private struct Reveal: ViewModifier {
+struct Reveal: ViewModifier {
     var shown: CGFloat
     func body(content: Content) -> some View {
         content.mask(alignment: .top) { Rectangle().scaleEffect(x: 1, y: max(shown, 0.001), anchor: .top) }

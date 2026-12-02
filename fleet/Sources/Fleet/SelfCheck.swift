@@ -599,11 +599,27 @@ enum SelfCheck {
         let read = Money.months(csv: csv)
         expect(read.months.map(\.id) == ["2026-10", "2026-09"], true, "money: the newest month first")
         expect(read.months.first?.spent
-               == [.transport: 4.5, .loan: 250.00, .health: 1, .clothes: 5, .shopping: 3], true,
+               == [.train: 4.5, .loan: 250.00, .health: 1, .clothes: 5, .shopping: 3], true,
                "money: a month cut by kind, a credit and a move to savings left out, clothes by the bank's code")
-        expect(read.months.last?.spent == [.food: 10], true, "money: a quoted category keeps its comma")
+        expect(read.months.last?.spent == [.restaurants: 10], true, "money: a quoted category keeps its comma")
         let ai = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-20.00,Subscriptions & apps,Anthropic* Clau\n2026-11-02,-5.00,Other,Openai *chatgpt\n2026-11-03,-3.00,Subscriptions & apps,Spotify\n2026-11-06,-20.00,Transfers to people,VIREMENT,VIR SEPA BOURSE DIRECT PEA\n")
-        expect(ai.months.first?.spent == [.ai: 25, .subscriptions: 3], true, "money: Claude and ChatGPT are AI, by their merchant")
+        expect(ai.months.first?.spent == [.claude: 20, .codex: 5, .subscriptions: 3], true,
+               "money: Claude and Codex are split by merchant")
+        let detail = Money.months(csv: """
+        date,amount,category,merchant,wording,bank_category,bank_subcategory
+        2026-11-01,-2500.00,Groceries & bakeries,Grocer,x,100,101
+        2026-11-02,-2.90,Groceries & bakeries,Casino,CB CASINO SHOP,x,101
+        2026-11-03,-2.90,Groceries & bakeries,Grocer,x,100,101
+        2026-11-04,-20.00,Food delivery,Uber Eats,x,700,703
+        2026-11-05,-15.00,Uber,Uber,x,800,808
+        2026-11-06,-2.05,Shopping,Shop,x,100,106
+        2026-11-07,-128.70,Shopping,EBAY,x,100,106
+        """).months.first
+        expect(detail?.spent == [.groceries: 2502.9, .possibleMonster: 2.9, .uberEats: 20,
+                                 .uber: 15, .smallShopping: 2.05, .ebay: 128.7], true,
+               "money: separates delivery, rides, shopping and possible Monster purchases")
+        expect(detail?.ranked == [.groceries, .uberEats, .possibleMonster, .ebay, .smallShopping, .uber], true,
+               "money: keeps subcategories together and shows small purchases")
         let broker = Money.months(csv: "date,amount,category,merchant\n2026-11-01,-9.00,Train,C\n2026-11-18,-3000.00,Transfers to people,Me\n", invested: ["Me"])
         expect(broker.months.first?.total == 9, true, "money: a transfer to his own broker is invested, not spent")
         let moved = Money.months(csv: "date,amount,category,merchant,wording\n2026-11-01,-9.00,Train,C,x\n2026-11-23,2500.00,Other income,Mme X,x\n2026-11-23,-600.00,Transfers to people,VIR,VIR SEPA EMIS MYSELF\n2026-11-24,-2500.00,Transfers to people,VIR,VIR SEPA EMIS MUM DAD\n", income: ["Mme X"], own: ["myself"], returned: ["mum dad"])
@@ -621,8 +637,8 @@ enum SelfCheck {
         expect(sport.months.first?.spent == [.sport: 53, .other: 9], true, "money: sport is Leisure's code 705, the rest of it Other")
         expect(read.latest == "2026-10-05", true, "money: the day of the newest line, spent or not")
         expect(read.months.first?.shares.values.reduce(0, +) == 100, true, "money: a month's shares add up to 100")
-        expect(read.months.last?.shares[.food] == 100, true, "money: one kind alone is the whole month")
-        expect(read.months.first?.ranked == [.loan, .clothes, .transport, .shopping], true,
+        expect(read.months.last?.shares[.restaurants] == 100, true, "money: one kind alone is the whole month")
+        expect(read.months.first?.ranked == [.loan, .clothes, .train, .shopping], true,
                "money: a month's kinds the largest first, one that reads 0% left out")
         let passing = Money.months(csv: """
         date,amount,category,merchant
@@ -634,7 +650,7 @@ enum SelfCheck {
         2026-10-10,-250.00,Loan repayment,A
         2026-10-11,-5.00,Train,C
         """).months
-        expect(passing.map(\.spent) == [[.transport: 5], [.loan: 150], [.transport: 30]], true,
+        expect(passing.map(\.spent) == [[.train: 5], [.loan: 150], [.train: 30]], true,
                "money: a debit a credit was sent to cover is not spent, past what the credit paid, nor one whose cover is to come")
 
         let rules = try? JSONDecoder().decode([Money.Rule].self, from: Data("""
@@ -656,7 +672,8 @@ enum SelfCheck {
         """, rules: rules ?? []).months
         expect(back.first?.back == ["S14": 266, "Parents": 72.5] && back.last?.back == ["S14": 10], true,
                "money: a debit goes back to who its rules name, a pass in two halves, none before a rule's day")
-        expect(back.first?.backByKind == [.ai: ["S14": 216], .transport: ["S14": 50, "Parents": 72.5]],
+        expect(back.first?.backByKind == [.claude: ["S14": 216], .transit: ["S14": 50, "Parents": 52.5],
+                                         .train: ["Parents": 20]],
                true, "money: category reimbursements use each payer's share of its debits")
         expect(back.first?.yours == 130, true,
                "money: one-time credits leave recurring reimbursements and personal spending unchanged")
