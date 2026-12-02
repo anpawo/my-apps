@@ -56,9 +56,9 @@ struct ChecksView: View {
             footer
         }
         .font(.system(size: 14))
-        .foregroundStyle(Site.ink)
         .frame(width: Self.width)
         .overlay { if let group = opened { popup(group) } }
+        .foregroundStyle(Site.ink)
         .card()
         .padding(.vertical, 60)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
