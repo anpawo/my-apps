@@ -58,8 +58,6 @@ body { display: flex; flex-direction: column; }
 .turn > .row.final.settled:not(.lead) { margin-top: 12px; }
 
 .question { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; margin-left: auto; max-width: 85%; }
-/* An answer is as wide as a question can be, from the left edge (28/11: "same amount but starting left side"). */
-.answer-item { max-width: 85%; }
 .bubble { position: relative; padding: 16px; border-radius: 17px; background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--page); white-space: pre-wrap; overflow-wrap: anywhere;
   transition: box-shadow 200ms ease-out; }
 .bubble.from-agent { --tint: rgb(235 56 143); background: linear-gradient(rgb(235 56 143 / 0.2), rgb(235 56 143 / 0.2)), var(--page); }
