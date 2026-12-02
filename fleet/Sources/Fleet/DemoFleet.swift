@@ -136,9 +136,12 @@ enum DemoFleet {
         let lines = [0, -1, -2].flatMap { back in
             let id = month.string(from: Calendar.current.date(byAdding: .month, value: back, to: now) ?? now)
             return spent.map { "\(id)-05,-\($0.1 - Double(back) * 15),\($0.0),demo" }
+                + ["\(id)-05,-120.0,Subscriptions & apps,OpenAI"]
         }
         try? (["date,amount,category,merchant"] + lines).joined(separator: "\n")
             .write(to: folder.appending(path: "payments.csv"), atomically: true, encoding: .utf8)
+        let rules = [["who": "S14", "match": "OpenAI"]]
+        try? JSONSerialization.data(withJSONObject: rules).write(to: folder.appending(path: "payback.json"))
         let balances = [("Main", 1240.0), ("Livret", 3500), ("PEA", 2150), ("TR", 860)]
             .map { ["name": $0.0, "amount": $0.1, "date": month.string(from: now) + "-05",
                     "invested": ["PEA", "TR"].contains($0.0)] as [String: Any] }
