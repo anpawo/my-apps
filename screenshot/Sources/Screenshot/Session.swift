@@ -102,6 +102,7 @@ final class Session {
 
     func close() {
         unregisterChords()
+        if isOpen { NSCursor.arrow.set() }
         overlays.forEach { $0.orderOut(nil) }
         overlays = []
         bar?.orderOut(nil)
@@ -183,6 +184,7 @@ final class Session {
 
     /// Enter, the Capture button, or a click on a screen or window.
     func commit(screen: NSScreen? = nil, window: WindowInfo? = nil) {
+        guard isOpen else { return }
         let state = state
         let selection = selection
         let window = window ?? hoverWindow
