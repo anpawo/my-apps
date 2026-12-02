@@ -298,6 +298,10 @@ enum SelfCheck {
         let c = CheckEntry.load(state: state).entries.first { $0.id == "c" }!
         watcher.open(c)
         expect(resumed == ["/tmp/a \"b\"", "--resume", "asked"] && raised.isEmpty, true, "checks: a click resumes the session that asked, in its folder")
+        resumed = []
+        let resumedCheck = watcher.openNotification(line: nil, check: c.id)
+        expect(resumedCheck && resumed == ["/tmp/a \"b\"", "--resume", "asked"] && !watcher.settings, true,
+               "notifications: an arrival click resumes the session that asked")
         try? Data(#"{"id":"f","at":9,"kind":"done","subject":"C","line":"L","dir":"/","options":["--resume","live"],"entries":["c"]}"#.utf8)
             .write(to: state.appending(path: "inbox/done/f.json"))
         watcher.open(c)
@@ -333,6 +337,24 @@ enum SelfCheck {
         raised = []
         watcher.open(c)
         expect(raised == [.vcx("R")] && resumed.count == 3, true, "checks: a click raises the VCX Rust window holding its session")
+        raised = []
+        let focusedCheck = watcher.openNotification(line: nil, check: c.id)
+        expect(focusedCheck && raised == [.vcx("R")] && !watcher.settings, true, "notifications: an arrival click raises its existing follow-up window")
+        let nativeRecords = Store.nativeRecords
+        try? FileManager.default.createDirectory(at: rustFolder.appending(path: "native"), withIntermediateDirectories: true)
+        try? Data(#"{"threadId":"claude:live"}"#.utf8).write(to: rustFolder.appending(path: "native/N.json"))
+        Store.nativeRecords = [rustFolder]
+        try? Data(#"{"id":"f","at":9,"kind":"done","subject":"C","line":"L","dir":"/","options":["--resume","native:N"],"entries":["c"]}"#.utf8)
+            .write(to: state.appending(path: "inbox/done/f.json"))
+        raised = []
+        let focusedLine = watcher.openNotification(line: "f", check: nil)
+        expect(focusedLine && raised == [.vcx("R")] && !watcher.settings, true, "notifications: a set-aside follow-up still raises its VCX window")
+        try? Data(#"{"id":"retry","at":10,"kind":"needs","subject":"Retry","line":"L","dir":"/","options":["--resume","live"],"prompt":"/retry"}"#.utf8)
+            .write(to: state.appending(path: "inbox/retry.json"))
+        let openedRetry = watcher.openNotification(line: "retry", check: nil)
+        expect(!openedRetry && watcher.current?.id == "retry" && resumed.count == 3 && raised == [.vcx("R")], true,
+               "notifications: a failed follow-up opens its line for review before retrying")
+        Store.nativeRecords = nativeRecords
         (Store.vcxRust, Store.vcxRustFrontends) = (rust, rustFrontends)
         (Store.vcx, Store.vcxFrontends) = (vcx, frontends)
         Store.claude = real

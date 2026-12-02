@@ -196,17 +196,25 @@ final class Inbox: NSObject, ObservableObject {
 
     /// A check clicked: the session its follow-up ended in (its newest line, waiting or set aside), else the one that
     /// asked. Still running, its terminal comes up; else it is resumed in a window of its own.
-    func open(_ check: CheckEntry) {
+    @discardableResult
+    func open(_ check: CheckEntry) -> Bool {
         let lines = Store.lines(in: folder) + Store.lines(in: folder.appending(path: "done"))
         let line = lines.filter { $0.entries?.contains(check.id) == true && $0.session != nil }.max { $0.at < $1.at }
-        guard let session = line?.session ?? check.session else { return NSLog("%@", "watcher: \(check.id) names no session") }
+        if let line, line.prompt == nil { return openSession(line) }
+        guard let session = line?.session ?? check.session else {
+            NSLog("%@", "watcher: \(check.id) names no session")
+            return false
+        }
         if let open = Store.open(session) {
             hide()
-            return focus(open)
+            focus(open)
+            return true
         }
-        guard let dir = Store.folder(of: session) else { return NSLog("%@", "watcher: no transcript of \(session)") }
-        hide()
-        _ = launch(InboxItem(id: check.id, at: 0, kind: "", subject: "", line: "", dir: dir, options: ["--resume", session], prompt: nil))
+        guard let dir = Store.folder(of: session) else {
+            NSLog("%@", "watcher: no transcript of \(session)")
+            return false
+        }
+        return openSession(InboxItem(id: check.id, at: 0, kind: "", subject: "", line: "", dir: dir, options: ["--resume", session], prompt: nil))
     }
 
     /// Fleet's own raise, as a click on the session's tile does it. Launched as an app of its own, not as a child: its
@@ -234,14 +242,18 @@ final class Inbox: NSObject, ObservableObject {
     /// Opened is handled: the line is set aside as done once its terminal has started.
     private func openCurrent() {
         guard let item = current else { return }
-        if !item.opens { return take(item) }
+        if !item.opens || openSession(item) { take(item) }
+    }
+
+    private func openSession(_ item: InboxItem) -> Bool {
+        guard item.opens else { return false }
         hide()
         // A follow-up whose session is already open in a window brings that window up instead of a second one on it.
         if item.prompt == nil, let session = item.session, let open = Store.open(session) {
             focus(open)
-            return take(item)
+            return true
         }
-        if launch(item) { take(item) }
+        return launch(item)
     }
 
     private func take(_ item: InboxItem) {
@@ -298,13 +310,20 @@ final class Inbox: NSObject, ObservableObject {
         show()
     }
 
-    /// A banner clicked: the panel on its line, or on the checks when it named none or that line is gone.
-    func reveal(_ line: String?) {
+    func openNotification(line: String?, check: String?) -> Bool {
+        if let check,
+           let entry = CheckEntry.load(state: folder.deletingLastPathComponent()).entries.first(where: { $0.id == check && $0.state == .arrived }),
+           open(entry) { return true }
         refresh(force: true)
         let i = line.flatMap { id in items.firstIndex { $0.id == id || $0.older?.contains(id) == true } }
-        if let i { index = i }
+        if let i {
+            if items[i].prompt == nil, openSession(items[i]) { return true }
+            index = i
+        } else if let line,
+                  let item = Store.lines(in: folder.appending(path: "done")).first(where: { $0.id == line }),
+                  item.prompt == nil, openSession(item) { return true }
         showSettings(i == nil)
-        show()
+        return false
     }
 
     func show() {

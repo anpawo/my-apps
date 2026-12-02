@@ -131,7 +131,7 @@ enum Store {
     enum Open: Equatable { case vcx(String), pid(pid_t) }
 
     static func open(_ session: String) -> Open? {
-        let raw = session.hasPrefix("claude:") ? String(session.dropFirst(7)) : session
+        let raw = conversation(of: session)
         return vcxWindow([raw, "claude:" + raw]).map(Open.vcx) ?? pid(of: raw).map(Open.pid)
     }
 
