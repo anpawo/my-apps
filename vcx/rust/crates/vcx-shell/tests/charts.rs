@@ -396,16 +396,20 @@ fn draws_a_time_series(page: &Page) -> Result<(), String> {
 }
 
 fn draws_a_table(page: &Page) -> Result<(), String> {
-    page.answer("```chart\n<script>vcx.chart({ kind: 'table', title: 'Trades', columns: ['Ticker', 'Qty'], data: [{ Ticker: 'NVDA', Qty: 12 }, { Ticker: 'AAPL', Qty: 3.5, tone: 'green' }] })</script>\n```\n", 1)?;
+    let detail = "The broker compares positions and quantities against its account statement. ".repeat(3);
+    page.answer(&format!("```chart\n<script>vcx.chart({{ kind: 'table', title: 'Trades', columns: ['Ticker', 'Qty', 'Details'], data: [{{ Ticker: 'NVDA', Qty: 12, Details: '{}' }}, {{ Ticker: 'AAPL', Qty: 3.5, Details: 'Matched', tone: 'green' }}] }})</script>\n```\n", detail.trim_end()), 1)?;
 
     let heads = page.read_until(FRAME, ".vcx-table th", |read| !items(read).is_empty())?;
     let cells = page.read(FRAME, ".vcx-table td")?;
     let rows = page.read(FRAME, ".vcx-table tbody tr")?;
     let table = page.read(FRAME, ".vcx-table")?;
 
-    check(texts(&heads) == ["Ticker", "Qty"], format!("the header row: {heads}"))?;
-    check(texts(&cells) == ["NVDA", "12.0", "AAPL", "3.5"], format!("the cells, numbers with one decimal: {cells}"))?;
+    check(texts(&heads) == ["Ticker", "Qty", "Details"], format!("the header row: {heads}"))?;
+    check(texts(&cells) == ["NVDA", "12.0", detail.trim_end(), "AAPL", "3.5", "Matched"], format!("the cells, numbers with one decimal: {cells}"))?;
     check(items(&rows)[1]["className"] == "t-green", format!("a row keeps its tone: {rows}"))?;
+    let long_row = first_box(&rows).ok_or("no long row")?;
+    let short_row = boxed(&items(&rows)[1]["box"]).ok_or("no short row")?;
+    check(long_row[3] > short_row[3], "the row grows to show the full description")?;
     let table = first_box(&table).ok_or("no table")?;
     check(table[2] > 100.0 && table[3] > 40.0 && inside(table, page.box_of(FRAME)?), format!("the table is laid out inside its frame: {table:?}"))
 }

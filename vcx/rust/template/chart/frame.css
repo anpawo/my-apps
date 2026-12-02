@@ -46,6 +46,7 @@ body { font: 13px/1.4 -apple-system, system-ui, Inter, sans-serif; color: #09090
 .vcx-table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
 .vcx-table th, .vcx-table td { padding: 3px 10px; white-space: pre; text-align: left; vertical-align: middle;
   transition: background-color 300ms ease-out, color 300ms ease-out; }
+.vcx-card > .vcx-data td:not(.num) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .vcx-table .num { text-align: right; }
 .vcx-table thead th { padding: 0; font-weight: 600; color: var(--ink); background: var(--head); }
 .vcx-table thead th:first-child { border-top-left-radius: 9px; }
