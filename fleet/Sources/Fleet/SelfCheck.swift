@@ -852,6 +852,12 @@ enum SelfCheck {
         expect(Launchd.hung(Launchd.parseElapsed("04:00"), ["StartInterval": 60]), nil,
                "the mounts running 4 min are slow, not hung")
         expect(Launchd.hung(nil, v3), nil, "a routine between two runs is not hung")
+        let session: TimeInterval = 8.5 * 3600
+        expect(Launchd.allowance(weekdays, own: session), session, "an allowance from routines.json passes the ceiling")
+        expect(Launchd.hung(Launchd.parseElapsed("06:10:00"), weekdays, own: session), nil,
+               "a weekday routine 6h10 into its own 8h30 is not hung")
+        expect(Launchd.hung(Launchd.parseElapsed("09:00:00"), weekdays, own: session), 9 * 3600,
+               "nor spared past them")
 
         let now = Date()
         expect(Launchd.awake(3 * 3600, now: now, wake: now - 600), 600,

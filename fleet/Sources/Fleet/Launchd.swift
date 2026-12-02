@@ -142,7 +142,8 @@ enum Launchd {
         let enabled = state != nil
         let exit = state?.exit ?? 0
         let failing = exit != 0 && exit != tempfail
-        let hung = trigger == nil ? nil : Launchd.hung(age, plist)
+        let own = local?.allowances?[label]
+        let hung = trigger == nil ? nil : Launchd.hung(age, plist, own: own)
         return Job(id: label,
                    name: shorten(label),
                    schedule: trigger ?? resting(plist),
@@ -158,7 +159,7 @@ enum Launchd {
                    // A resident's last exit is history — see `ok`.
                    deferred: trigger != nil && exit == tempfail,
                    hung: hung,
-                   allowance: allowance(plist))
+                   allowance: allowance(plist, own: own))
     }
 
     /// The label of every plist in the folder, whether or not it parses.
@@ -168,13 +169,15 @@ enum Launchd {
     }
 
     /// What this machine says about its own agents and the repository does not: the name a
-    /// card wears, its sentence, and whether a failed run is started again.
+    /// card wears, its sentence, whether a failed run is started again, and how many seconds
+    /// a run may go when its schedule says too little (see `allowance`).
     ///
-    ///     ~/.claude/fleet/routines.json   {"names": {…}, "notes": {…}, "noRetry": […]}
+    ///     ~/.claude/fleet/routines.json   {"names": {…}, "notes": {…}, "noRetry": […], "allowances": {…}}
     fileprivate struct Local: Decodable {
         var names: [String: String]?
         var notes: [String: String]?
         var noRetry: [String]?
+        var allowances: [String: TimeInterval]?
     }
 
     fileprivate static let local: Local? = {
@@ -387,8 +390,11 @@ enum Launchd {
     /// missed — launchd does not start one while it is still going. For a calendar job that is
     /// the shortest gap between two of its times in a week; a watched path has no next run,
     /// and gets the ceiling. `Day` and `Month` are ignored, which only shortens the gap, and
-    /// the ceiling is shorter than any gap they would make.
-    static func allowance(_ plist: [String: Any]) -> TimeInterval {
+    /// the ceiling is shorter than any gap they would make. `own`, from `routines.json`, wins
+    /// over all of it: `fleet.momentum` follows the whole 6h30 US session from 14:00, and was
+    /// was called hung at 20:00 on 02-12-2026 while it still traded.
+    static func allowance(_ plist: [String: Any], own: TimeInterval? = nil) -> TimeInterval {
+        if let own { return own }
         var period = ceiling
         if let seconds = plist["StartInterval"] as? Int {
             period = TimeInterval(seconds)
@@ -422,8 +428,8 @@ enum Launchd {
     }
 
     /// How long the run has been going, when that is past its allowance.
-    static func hung(_ age: TimeInterval?, _ plist: [String: Any]) -> TimeInterval? {
-        guard let age, age > allowance(plist) else { return nil }
+    static func hung(_ age: TimeInterval?, _ plist: [String: Any], own: TimeInterval? = nil) -> TimeInterval? {
+        guard let age, age > allowance(plist, own: own) else { return nil }
         return age
     }
 
