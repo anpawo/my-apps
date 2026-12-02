@@ -103,6 +103,8 @@
 				<string>com.mr.viewer.properties</string>
 				<string>com.mr.viewer.dart</string>
 				<string>com.mr.viewer.gitignore</string>
+				<string>com.mr.viewer.ps1</string>
+				<string>com.mr.viewer.jq</string>
 			</array>
 		</dict>
 		<dict>
@@ -135,6 +137,8 @@
 				<string>gradle</string>
 				<string>properties</string>
 				<string>dart</string>
+				<string>ps1</string>
+				<string>jq</string>
 			</array>
 			<key>CFBundleTypeName</key>
 			<string>Text by extension</string>
@@ -622,6 +626,40 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>dart</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>PowerShell script</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.mr.viewer.ps1</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ps1</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>jq filter</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.mr.viewer.jq</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>jq</string>
 				</array>
 			</dict>
 		</dict>
