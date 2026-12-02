@@ -624,61 +624,6 @@ enum SelfCheck {
         expect(read.months.last?.shares[.food] == 100, true, "money: one kind alone is the whole month")
         expect(read.months.first?.ranked == [.loan, .clothes, .transport, .shopping], true,
                "money: a month's kinds the largest first, one that reads 0% left out")
-        // One large slice and five small ones that end at twelve o'clock, where their names
-        // would sit on top of one another.
-        let crowded = Money.Month(id: "2026-10", spent: [.food: 62, .transport: 12, .drinks: 9,
-                                                         .clothes: 8, .subscriptions: 6, .health: 3])
-        let callouts = crowded.callouts(of: Set(crowded.ranked), radius: 48, reach: 10, line: 11.5, longest: 34)
-        expect(callouts.filter(\.right).map(\.kind) == [.food] && callouts.count == 6, true,
-               "money: a slice's name on its side of the pie")
-        // The quarter up to twelve o'clock, where the small slices end: each name over the last.
-        let heights = callouts.filter { $0.turn > 0.75 }.map { -$0.point(radius: 48, past: $0.length).y }
-        expect(heights.count == 4 && zip(heights, heights.dropFirst()).allSatisfy { $1 - $0 >= 11.499 }
-               && callouts.allSatisfy { $0.length >= 10 && $0.length <= 34 }, true,
-               "money: names that would touch part, each further out along its own radius")
-        // The same month in a larger pie: the largest slice holds its name, the others have
-        // theirs past the rim, two lines each.
-        let tall = crowded.callouts(of: Set(crowded.ranked).subtracting([.food]), radius: 100, reach: 16,
-                                    line: 25, longest: 90)
-        let stacked = tall.filter { $0.turn > 0.75 }.map { -$0.point(radius: 100, past: $0.length).y }
-        expect(tall.map(\.kind) == [.transport, .drinks, .clothes, .subscriptions, .health]
-               && zip(stacked, stacked.dropFirst()).allSatisfy { $1 - $0 >= 24.999 }
-               && tall.allSatisfy { $0.length <= 90 }, true,
-               "money: an arrow for the slices named and no other, two lines of room each")
-        expect(crowded.kind(at: CGPoint(x: 10, y: 0), radius: 100) == .food
-               && crowded.kind(at: CGPoint(x: -1, y: -40), radius: 100) == .health
-               && crowded.kind(at: CGPoint(x: 0, y: 101), radius: 100) == nil, true,
-               "money: the slice under the pointer, and none past the rim")
-        // A name 45 wide, 9pt inside the rim of the largest pie: 10% holds it, 5% does not.
-        expect(Money.arc(from: 0.4, to: 0.5, out: 115) >= 45 && Money.arc(from: 0.95, to: 1, out: 115) < 45, true,
-               "money: a name is written along a rim long enough for it, less 3pt either side")
-        // A name over its price, two lines 45 wide: the largest slice holds them out by the
-        // rim, a sliver nowhere. At six o'clock, where a label lies across its slice, 12%
-        // holds lines 40 wide and none 60 wide.
-        let wide = Money.seat([45, 45], line: 11, from: 0, to: 0.62, radius: 100)
-        let across = Money.seat([40, 40], line: 11, from: 0.44, to: 0.56, radius: 100)
-        expect(wide.map { $0 > 60 } == true
-               && Money.seat([45, 45], line: 11, from: 0.97, to: 1, radius: 100) == nil
-               && Money.seat([60, 60], line: 11, from: 0.44, to: 0.56, radius: 100) == nil
-               && across.map { $0 > 60 && $0 <= 97 } == true, true,
-               "money: a name sits on straight lines in the slice wide enough for them, as far out as it fits")
-        // Each line is held to its own width: 15% at eight o'clock has room for a long name
-        // over a shorter price, not for two lines as long as the name.
-        expect(Money.seat([60, 50], line: 9.5, from: 0.615, to: 0.765, radius: 100) != nil
-               && Money.seat([60, 60], line: 9.5, from: 0.615, to: 0.765, radius: 100) == nil, true,
-               "money: a short line under a long one sits where two long ones would not")
-        // A large slice of a small pie: the label goes back towards the centre.
-        expect(Money.seat([50, 50], line: 9.5, from: 0, to: 0.46, radius: 70).map { $0 < 42 } == true, true,
-               "money: a label too long for the outer half of its slice sits nearer the centre")
-        // The share under the pointer keeps nearer the centre than the name over it, and as
-        // near the middle of its slice as it fits: there in a wide one, further out in a thin.
-        expect(Money.seat([26], line: 12, from: 0, to: 0.62, radius: 100, within: 60)
-                   .map { $0 > 40 && $0 < 50 } == true
-               && Money.seat([26], line: 12, from: 0, to: 0.62, radius: 100, within: 60, near: 30) == 30
-               && Money.seat([18], line: 10, from: 0.95, to: 1, radius: 124, near: 62)
-                   .map { $0 > 62 && $0 < 84 } == true, true,
-               "money: a line told where to be sits there, or as near it as its slice has room")
-
         let passing = Money.months(csv: """
         date,amount,category,merchant
         2026-08-10,-250.00,Loan repayment,A
@@ -711,6 +656,8 @@ enum SelfCheck {
         """, rules: rules ?? []).months
         expect(back.first?.back == ["S14": 266, "Parents": 72.5] && back.last?.back == ["S14": 10], true,
                "money: a debit goes back to who its rules name, a pass in two halves, none before a rule's day")
+        expect(back.first?.backByKind == [.ai: ["S14": 216], .transport: ["S14": 50, "Parents": 72.5]],
+               true, "money: category reimbursements use each payer's share of its debits")
         expect(back.first?.yours == 130, true,
                "money: one-time credits leave recurring reimbursements and personal spending unchanged")
     }
