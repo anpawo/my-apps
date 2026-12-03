@@ -691,6 +691,19 @@ fn names_each_sub_project_between_the_cards_of_its_project(page: &Page) -> Resul
     same(&order, json!(["card:Labs site", "bar-sub:cer", "card:CER deploy", "card:CER payments", "bar-sub:cmt", "card:CMT draft"]), "the cards under their sub-projects")
 }
 
+// WebKit's compositor scrolls a box that scrolls by itself, and drew the bar a row away from where its cards stood.
+fn scrolls_the_task_bar_under_the_wheel_from_the_page(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    let entries: Vec<_> = (1..=40).map(|n| json!({"id": format!("W{n}"), "group": "/Users/demo/self/my-apps", "task": format!("Task {n}"), "state": "ready", "current": n == 1})).collect();
+    page.deliver(json!({"type": "tasks", "entries": entries}))?;
+    page.settle()?;
+
+    page.eval("document.querySelector('#tasks .card[data-id=W3]').dispatchEvent(new WheelEvent('wheel', { deltaY: 90, bubbles: true }))")?;
+
+    same(&page.eval("getComputedStyle(document.getElementById('tasks')).overflowY")?, json!("hidden"), "how the task bar overflows")?;
+    same(&page.eval("document.getElementById('tasks').scrollTop")?, json!(90), "the task bar scroll after the wheel")
+}
+
 // Each window draws its own task bar: the one a click brings up takes the clicked bar's scroll, never its own top.
 fn keeps_the_task_bar_scrolled_where_it_was_when_a_card_brings_up_its_window(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
@@ -1092,7 +1105,7 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 60] = [
+const TESTS: [(&str, Test); 61] = [
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
@@ -1129,6 +1142,7 @@ const TESTS: [(&str, Test); 60] = [
     ("lets the click that brings the window forward act on the side panel only", lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only),
     ("names each sub-project between the cards of its project", names_each_sub_project_between_the_cards_of_its_project),
     ("never says there is no session", never_says_there_is_no_session),
+    ("scrolls the task bar under the wheel from the page", scrolls_the_task_bar_under_the_wheel_from_the_page),
     ("keeps the task bar scrolled where it was when a card brings up its window", keeps_the_task_bar_scrolled_where_it_was_when_a_card_brings_up_its_window),
     ("changes the task list of a hidden window without motion", changes_the_task_list_of_a_hidden_window_without_motion),
     ("repaints the task cards in place when only a state changes", repaints_the_task_cards_in_place_when_only_a_state_changes),

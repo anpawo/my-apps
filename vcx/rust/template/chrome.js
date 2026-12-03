@@ -379,6 +379,9 @@
     const bar = make('div', 'bar');
     tasks.append(header, bar);
     cardBar(bar, { onChoose: card => post({ type: 'focus', id: card.dataset.id, scroll: tasks.scrollTop }) });
+    // The page scrolls the bar itself: scrolled by WebKit's compositor, it was seen drawn a row away from where its
+    // cards answered the pointer.
+    tasks.addEventListener('wheel', event => { tasks.scrollTop += event.deltaY; }, { passive: true });
     const layer = make('div', 'pop');
     layer.id = 'popover';
     layer.hidden = true;
