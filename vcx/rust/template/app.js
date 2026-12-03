@@ -624,7 +624,7 @@
   // The Swift `sectionParts`: the last assistant message answers, earlier ones are notes, tool activity folds into one block.
   function parts(sectionRows) {
     const part = {
-      trail: [], debates: [], notes: [], last: null, sent: [], notices: [], answered: [],
+      trail: [], debates: [], notes: [], last: null, sent: [], notices: [], answered: [], replied: new Set(),
       workedAfter: false
     };
     for (const row of sectionRows) {
@@ -636,7 +636,10 @@
           continue;
         case 'peer': part.sent.push(row); continue;
         case 'notice': part.notices.push(row); continue;
-        case 'answered': part.answered.push(row); continue;
+        case 'answered':
+          part.answered.push(row);
+          if (part.last) part.replied.add(part.last);
+          continue;
         case 'debate': part.debates.push(row); break;
         default: part.trail.push(row);
       }
@@ -760,15 +763,31 @@
     }
   }
 
-  const ENDING = '.prose > p.answer.next, .prose > p.answer.done';
-  const LEADING = '.prose > p.answer.short';
-
   // A thought (a note, or a last message work follows) stays out of the chat: the status bar shows its first line.
+  // Of the answers to one question, only the newest is shown, with those he replied to through a question card
+  // (03/12: "I must no longer see the old answers between my last question and the current result").
   function spokenRows(part, working) {
     // A last message that tool work or thinking follows is not the answer yet: "Checking those now." then a command.
     const workedAfter = working && part.workedAfter;
-    return (part.last ? [...part.notes, part.last] : part.notes)
+    const said = (part.last ? [...part.notes, part.last] : part.notes)
       .filter(row => ended(row) || (row === part.last && !workedAfter));
+    return said.filter((row, at) => at === said.length - 1 || part.replied.has(row));
+  }
+
+  // An answer on the page that a newer one replaces shrinks away instead of vanishing. A hidden window draws no
+  // frames and would never end the motion, so there it goes at once.
+  const leaving = new WeakSet();
+  function leavingNode(row) {
+    const node = rows.get(row.id);
+    if (!node?.isConnected || document.hidden) return null;
+    if (!leaving.has(node)) {
+      leaving.add(node);
+      const from = { height: `${node.offsetHeight}px`, opacity: 1 };
+      const to = reducedMotion.matches ? { ...from, opacity: 0 } : { height: '0px', marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 };
+      node.style.overflow = 'hidden';
+      node.animate([from, to], { duration: WORK_GLIDE_MS, easing: 'ease-out', fill: 'forwards' }).finished.then(() => node.remove(), () => node.remove());
+    }
+    return node;
   }
 
   const busyAt = at => Boolean(meta.busy) && at === sectionList.length - 1;
@@ -788,26 +807,21 @@
     children.push(...part.debates.map(nodeOf));
     const spoken = spokenRows(part, working);
     const spokenNodes = spoken.map(nodeOf);
-    // Answers to the same question, with nothing from him in between, read as one: the newest one's Next or Done
-    // line stands for all of them, so an earlier one's is dropped (29/11: "they should merge").
-    const lastEnds = spoken.length > 1 && spoken[spoken.length - 1] === part.last &&
-      Boolean(spokenNodes[spokenNodes.length - 1].querySelector(ENDING));
-    // Same for the green band: the newest answer's stands for all of them (03/12: "squash many green blocks into one").
-    const lastLeads = spoken.length > 1 && spoken[spoken.length - 1] === part.last &&
-      Boolean(spokenNodes[spokenNodes.length - 1].querySelector(LEADING));
     spoken.forEach((row, at) => {
       const node = spokenNodes[at];
       const final = row === part.last;
       node.classList.toggle('lead', at === 0);
       node.classList.toggle('final', final);
-      node.classList.toggle('superseded', !final && lastEnds);
-      node.classList.toggle('unbanded', !final && lastLeads);
       node.classList.toggle('settled', final && !working);
     });
     // His answers to the agent's questions stand between the answers, where he gave them.
     for (const row of section.rows) {
       if (row.kind === 'answered') children.push(nodeOf(row));
       else if (spoken.includes(row)) children.push(spokenNodes[spoken.indexOf(row)]);
+      else if (row.kind === 'assistant' && ended(row) && spoken.length) {
+        const node = leavingNode(row);
+        if (node) children.push(node);
+      }
     }
     if (part.sent.length) {
       kept.add(`sent:${section.id}`);

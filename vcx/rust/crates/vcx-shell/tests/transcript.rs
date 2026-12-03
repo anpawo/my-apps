@@ -374,33 +374,29 @@ fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_ba
     check(checking == json!([]), format!("a last message that work follows stays out of the chat: {checking}"))
 }
 
-fn merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line(page: &Page) -> Result<(), String> {
-    let first = assistant("R2", "⟶ Table ready.\n\n⟶ Next: raise the limit?", true);
-    let chained = json!({"busy": false, "rows": [user("R1", "go"), first, assistant("R3", "⟶ Nothing new.\n\n⟶ Next: raise the limit?", true), assistant("R4", "⟶ CI passed.\n\n⟶ Next: raise the limit?", true)]});
-    let unended = json!({"busy": false, "rows": [user("R1", "go"), assistant("R2", "⟶ Table ready.\n\n⟶ Next: raise the limit?", true), assistant("R3", "⟶ Nothing new.", true)]});
-    let shown = "(() => { document.getAnimations().forEach(motion => motion.finish()); return [...document.querySelectorAll('.prose > p.answer')].filter(p => p.getBoundingClientRect().height > 0).map(p => p.textContent); })()";
+fn shows_only_the_newest_of_the_answers_he_did_not_reply_to(page: &Page) -> Result<(), String> {
+    let first = |id: &str| assistant(id, "⟶ Started.\n\n- detail\n\n⟶ Next: raise the limit?", true);
+    let last = |id: &str| assistant(id, "⟶ All three run again.\n\n⟶ Next: dig further?", true);
+    let chained = json!({"busy": false, "rows": [user("R1", "go"), first("R2"), assistant("R3", "⟶ Nothing new.", true), last("R4")]});
+    let one = json!({"busy": false, "rows": [user("S1", "go"), first("S2")]});
+    let followed = json!({"busy": false, "rows": [user("S1", "go"), first("S2"), last("S3")]});
+    let replied = json!({"busy": false, "rows": [user("T1", "go"), assistant("T2", "⟶ Started.", true), user("T3", "and?"), assistant("T4", "⟶ All three run again.", true)]});
+    let shown = |page: &Page| {
+        page.eval("document.getAnimations().forEach(motion => motion.finish())")?;
+        page.eval("[...document.querySelectorAll('.prose > p.answer')].map(p => p.textContent)")
+    };
 
     page.show(chained)?;
-    let merged = page.eval(shown)?;
-    page.show(unended)?;
-    let kept = page.eval(shown)?;
-
-    check(merged == json!(["Table ready.", "Nothing new.", "CI passed.", "+ Next: raise the limit?"]), format!("three unanswered answers read as one, with one Next line: {merged}"))?;
-    check(kept == json!(["Table ready.", "+ Next: raise the limit?", "Nothing new."]), format!("a newer answer with no Next line keeps the earlier one's: {kept}"))
-}
-
-fn keeps_only_the_newest_green_band_of_answers_he_did_not_reply_to(page: &Page) -> Result<(), String> {
-    let chained = json!({"busy": false, "rows": [user("R1", "go"), assistant("R2", "⟶ Started.\n\n- detail", true), assistant("R3", "⟶ All three run again.\n\n⟶ Next: dig further?", true)]});
-    let replied = json!({"busy": false, "rows": [user("R1", "go"), assistant("R2", "⟶ Started.", true), user("R3", "and?"), assistant("R4", "⟶ All three run again.", true)]});
-    let banded = "[...document.querySelectorAll('.prose > p.answer.short')].filter(p => getComputedStyle(p).backgroundColor !== 'rgba(0, 0, 0, 0)').map(p => p.textContent)";
-
-    page.show(chained)?;
-    let merged = page.eval(banded)?;
+    let drawn = shown(page)?;
+    page.show(one)?;
+    page.show(followed)?;
+    let replaced = shown(page)?;
     page.show(replied)?;
-    let apart = page.eval(banded)?;
+    let apart = shown(page)?;
 
-    check(merged == json!(["All three run again."]), format!("two unanswered answers show one green band, the newest: {merged}"))?;
-    check(apart == json!(["Started.", "All three run again."]), format!("answers to two questions keep a band each: {apart}"))
+    check(drawn == json!(["All three run again.", "+ Next: dig further?"]), format!("a thread drawn anew shows only the newest answer to a question: {drawn}"))?;
+    check(replaced == json!(["All three run again.", "+ Next: dig further?"]), format!("a newer answer takes the place of the one on the page: {replaced}"))?;
+    check(apart == json!(["Started.", "All three run again."]), format!("answers to two questions both stay: {apart}"))
 }
 
 fn draws_a_debate_round_with_each_model_in_its_colour(page: &Page) -> Result<(), String> {
@@ -998,7 +994,7 @@ fn pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to(page:
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 40] = [
+const TESTS: [(&str, Test); 39] = [
     ("pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to", pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
@@ -1013,8 +1009,7 @@ const TESTS: [(&str, Test); 40] = [
     ("cancels_a_question_with_no_answer", cancels_a_question_with_no_answer),
     ("keeps_an_answered_question_in_the_chat_where_he_answered_it", keeps_an_answered_question_in_the_chat_where_he_answered_it),
     ("keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands", keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands),
-    ("merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line", merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line),
-    ("keeps_only_the_newest_green_band_of_answers_he_did_not_reply_to", keeps_only_the_newest_green_band_of_answers_he_did_not_reply_to),
+    ("shows_only_the_newest_of_the_answers_he_did_not_reply_to", shows_only_the_newest_of_the_answers_he_did_not_reply_to),
     ("draws_a_debate_round_with_each_model_in_its_colour", draws_a_debate_round_with_each_model_in_its_colour),
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
     ("previews_actions_on_command_hover_and_keeps_them_open_after_a_click", previews_actions_on_command_hover_and_keeps_them_open_after_a_click),
