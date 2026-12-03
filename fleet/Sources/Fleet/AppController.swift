@@ -230,10 +230,6 @@ final class AppController: ObservableObject {
         reaper.onFluidity = { [weak self] struggling, reason in
             MainActor.assumeIsolated { self?.fluidityChanged(struggling, reason) }
         }
-        registry.onScreenChange = { [weak self] in
-            guard let self, !suspended, pretendFleet == nil else { return }
-            sessions = registry.refresh()
-        }
         VCX.onNewWaiting { [weak self] in
             guard let self, !suspended, pretendFleet == nil else { return }
             NSLog("Fleet: a VCX session started waiting, refreshing now")
@@ -504,32 +500,7 @@ final class AppController: ObservableObject {
     /// follow the sessions as they come and go during a hold that can last minutes.
     private func publishMachineState() {
         Hooks.writeMachineState(struggling: reaper.struggling, reason: reaper.struggleReason,
-                                hogs: reaper.hogs, pause: reaper.struggling ? sessionsToPause() : [])
-    }
-
-    /// The session you typed into last.
-    var lastPrompted: Session? {
-        sessions.max {
-            ($0.transcript?.lastPromptAt ?? .distantPast) < ($1.transcript?.lastPromptAt ?? .distantPast)
-        }
-    }
-
-    /// Every session but the one you last prompted — and never a session whose directory one of
-    /// the heavy processes runs in: that is the session able to free the memory, so it keeps its
-    /// hands. Home is no one's directory; every hog on the machine is under it.
-    private func sessionsToPause() -> [String] {
-        let home = NSHomeDirectory()
-        let lead = lastPrompted
-        return sessions.compactMap { session in
-            // No Fleet hook runs inside Codex to hold it: its card would say PAUSED while it works.
-            guard session.id != lead?.id, !session.proc.codex, !session.proc.vcx,
-                  let path = session.transcript?.path else { return nil }
-            let cwd = session.cwd
-            let owns = cwd != home && reaper.hogs.contains {
-                $0.cwd == cwd || $0.cwd?.hasPrefix(cwd + "/") == true
-            }
-            return owns ? nil : ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-        }
+                                hogs: reaper.hogs)
     }
 
     /// Return, while the panel is up: it belongs to the todo column's own field when the caret

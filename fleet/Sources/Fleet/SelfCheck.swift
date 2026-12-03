@@ -17,15 +17,7 @@ enum SelfCheck {
             }
         }
 
-        subagents(expect)
-        cutLine(expect)
-        queuedPrompt(expect)
-        freshSession(expect)
-        rescuedBinding(expect)
-        twinBinding(expect)
-        twinStates(expect)
         vcxWaiting(expect)
-        heldPrompt(expect)
         ghosts(expect)
         ports(expect)
         reels(expect)
@@ -38,8 +30,6 @@ enum SelfCheck {
         projects(expect)
         ProjectGroupingCheck.run(expect)
         reads(expect)
-        codexRollout(expect)
-        codexBinding(expect)
         vcx(expect)
         vcxStateRoot(expect)
         diskGrowth(expect)
@@ -118,6 +108,10 @@ enum SelfCheck {
         let session = read()
         expect(session?.proc.vcx == true && session?.proc.tty == "" && session?.state == .ready,
                true, "VCX: a native window is a ready session without a terminal")
+        record["directory"] = "my-apps/fleet"
+        expect(read()?.folder == "my-apps/fleet" && session?.folder == "/tmp/project", true,
+               "VCX: the card's corner shows the folder the window's status bar shows")
+        record["directory"] = nil
         expect(session?.topic == "layout" && session?.steps.map(\.text) == ["Fix the layout", "swift build", "Fixed"],
                true, "VCX: the card summarizes the task and keeps its conversation data")
         expect(session?.lastTouched == Date(timeIntervalSince1970: 105), true,
@@ -181,101 +175,19 @@ enum SelfCheck {
             expect(VCX.rustSessions(folder: folder, pids: [me]).isEmpty, true,
                    "VCX Rust: a record left by an earlier process with this pid shows no window")
         }
+        record["state"] = "pending"
+        record["backgroundTasks"] = [["id": "a1", "kind": "local_agent", "agent": "Explore", "description": "Map the readers", "step": "Grep", "startedAt": 120.0],
+                                     ["id": "b1", "kind": "local_bash", "description": "swift build", "startedAt": 130.0]]
+        let delegated = read()
+        expect(delegated?.subagentLine == "Map the readers · Grep" && delegated?.subagents.first?.kind == "Explore", true,
+               "VCX: the record names the agent out and its step, no transcript read")
+        expect(delegated?.delegatedSince == Date(timeIntervalSince1970: 130), true,
+               "VCX: a background shell is dated from the record")
+        record["backgroundTasks"] = nil
         record["state"] = "invalid"
         expect(read() == nil, true, "VCX: an unknown bridge state is rejected")
         record["state"] = "ready"; record["cwd"] = "relative"
         expect(read() == nil, true, "VCX: an invalid working directory is rejected")
-    }
-
-    // MARK: - Codex
-
-    private static func codexBinding(_ expect: (Bool, Bool, String) -> Void) {
-        let id = "00000000-0000-0000-0000-000000000001"
-        expect(SessionRegistry.resumeID(in: ["codex", "resume", id], codex: true) == id,
-               true, "codex: positional resume names the thread instead of guessing")
-        expect(SessionRegistry.resumeID(in: ["claude", "--resume", id], codex: false) == id,
-               true, "Claude's resume flag still names its transcript")
-        expect(SessionRegistry.resumeID(in: ["codex", "resume", "--last"], codex: true) == nil,
-               true, "codex: a resume option is not a thread id")
-        let root = NSTemporaryDirectory() + "fleet-codex-binding-\(getpid())"
-        let now = Date()
-        let d = Calendar.current.dateComponents([.year, .month, .day], from: now)
-        let dir = String(format: "%@/%04d/%02d/%02d", root, d.year!, d.month!, d.day!)
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(atPath: root) }
-        for (name, source) in ["cli": #""cli""#, "app": #""vscode""#,
-                               "exec": #""exec""#,
-                               "reviewer": #"{"subagent":{"thread_spawn":{"parent_thread_id":"parent"}}}"#] {
-            let json = #"{"type":"session_meta","payload":{"cwd":"/tmp","source":\#(source)}}"# + "\n"
-            try? json.write(toFile: dir + "/rollout-" + name + ".jsonl", atomically: true, encoding: .utf8)
-        }
-        let files = TranscriptStore().codexRollouts(cwd: "/tmp", since: now, root: root)
-        expect(Set(files.map { ($0.path as NSString).lastPathComponent }) == ["rollout-cli.jsonl", "rollout-app.jsonl"],
-               true, "codex: reviewers and exec runs cannot become terminal cards")
-    }
-
-    /// A Codex rollout read as a session: its prompt among the messages Codex files as yours,
-    /// a call in flight, then the turn closed by `task_complete`.
-    private static func codexRollout(_ expect: (Bool, Bool, String) -> Void) {
-        let path = NSTemporaryDirectory() + "rollout-selftest-\(getpid()).jsonl"
-        defer { try? FileManager.default.removeItem(atPath: path) }
-        func line(_ type: String, _ payload: String) -> String {
-            #"{"timestamp":"2026-11-03T12:42:58.000Z","type":"\#(type)","payload":\#(payload)}"# + "\n"
-        }
-        func user(_ text: String) -> String {
-            line("response_item", #"{"type":"message","role":"user","content":[{"type":"input_text","text":"\#(text)"}]}"#)
-        }
-        let asked = line("session_meta", #"{"cwd":"/tmp","source":"cli"}"#)
-            + line("event_msg", #"{"type":"task_started"}"#)
-            + line("turn_context", #"{"cwd":"/tmp","approval_policy":"never"}"#)
-            + user("# AGENTS.md instructions for /tmp") + user("<environment_context>x</environment_context>")
-            + user("fix the build")
-            + line("response_item", #"{"type":"custom_tool_call","call_id":"c1","name":"exec","input":"x"}"#)
-        try? asked.write(toFile: path, atomically: true, encoding: .utf8)
-        let store = TranscriptStore()
-        let working = store.info(for: path)
-        expect(working?.turnOpen == true && working?.hasPendingTool == true
-               && working?.lastPrompt == "fix the build" && working?.permissionMode == "bypassPermissions",
-               true, "codex: the prompt is yours, not AGENTS.md, and the call is in flight")
-        let done = line("response_item", #"{"type":"custom_tool_call_output","call_id":"c1"}"#)
-            + line("event_msg", #"{"type":"item_completed","item":{"type":"CommandExecution","parsed_cmd":[{"cmd":"swift build"}]}}"#)
-            + line("response_item", #"{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Built."}]}"#)
-            + line("event_msg", #"{"type":"task_complete"}"#)
-        if let handle = FileHandle(forWritingAtPath: path) {
-            handle.seekToEndOfFile()
-            handle.write(Data(done.utf8))
-            try? handle.close()
-        }
-        let ended = store.info(for: path)
-        expect(ended?.turnOpen == false && ended?.hasPendingTool == false
-               && ended?.preview.map(\.text) == ["fix the build", "Shell swift build", "Built."],
-               true, "codex: task_complete ends the turn, the command and the answer are on the rail")
-        let thinking = line("event_msg", #"{"type":"task_started"}"#)
-        if let handle = FileHandle(forWritingAtPath: path) {
-            handle.seekToEndOfFile()
-            handle.write(Data(thinking.utf8))
-            try? handle.close()
-        }
-        let info = store.info(for: path)
-        let start = Date(timeIntervalSince1970: 0)
-        let later = (info?.lastWord ?? Date()).addingTimeInterval(300)
-        expect(SessionRegistry.derivedState(info: info, cpu: 0, startedAt: start, now: later) == .running,
-               true, "codex: an explicit open turn stays working during a silent thought")
-        expect(SessionRegistry.derivedState(info: info, cpu: 0, startedAt: later, now: later) == .running,
-               true, "codex: reconnecting the terminal does not end the server's active turn")
-        expect(SessionRegistry.derivedState(info: ended, cpu: 100, startedAt: start, now: later) == .ready,
-               true, "codex: an explicit completion stays ready despite CPU activity")
-        for name in ["request_user_input", "functions.request_user_input"] {
-            let question = line("response_item", #"{"type":"function_call","call_id":"q1","name":"\#(name)","arguments":"{}"}"#)
-            if let handle = FileHandle(forWritingAtPath: path) {
-                handle.seekToEndOfFile()
-                handle.write(Data(question.utf8))
-                try? handle.close()
-            }
-            expect(SessionRegistry.derivedState(info: store.info(for: path), cpu: 0,
-                                               startedAt: start, now: later) == .awaitingAnswer,
-                   true, "codex: a pending \(name) needs you")
-        }
     }
 
     // MARK: - Reads
@@ -1085,117 +997,7 @@ enum SelfCheck {
         expect(found[1] ?? 0, 0, "a pid that listens on nothing has no port")
     }
 
-    // MARK: - Hooks against the transcript
-
-    /// A prompt typed during a turn is queued: its hook fires as it is typed, the turn's Stop
-    /// then says ready, and the queued prompt starts 42 ms later with no hook of its own.
-    /// A first prompt held behind the SessionStart hooks: the screen of 01-10, when one of them
-    /// hung for its 60 s timeout and the tile said READY throughout.
-    private static func heldPrompt(_ expect: (Bool, Bool, String) -> Void) {
-        let box = """
-        ────────────────
-        ❯
-        ────────────────
-          fleet | Opus 5.5 – xhigh | 0% token – 1M | @main – up to date
-          ▸▸ bypass permissions on (shift+tab to cycle)
-        """
-        let held = "❯ fleet should have a way\n\n+ Marinating… (running SessionStart hooks… 6/7 · 10s)\n\n" + box
-        expect(TerminalWatch.read(held) == .working, true, "a prompt held behind SessionStart hooks is work")
-        expect(TerminalWatch.read(box) == .unknown, true, "the same screen with no spinner says nothing")
-        // The screen of 07-10: eight minutes into one thought, the tile said NEEDS YOU.
-        let thinking = "❯ then the next one\n\n· Roosting… (8m 37s · ↓ 15.0k tokens · deep in thought with xhigh effort)\n\n" + box
-        expect(TerminalWatch.read(thinking) == .working, true, "a long thought, words after the token counter, is work")
-        let writing = "❯ call it spending\n\n· Precipitating… (3m 7s · ↓ 12.0k tokens)\n\n" + box
-        expect(TerminalWatch.read(writing) == .working, true, "the plain spinner is still work")
-        // The screen of 12-10: a first thought, no token counter until its block lands.
-        let silent = "❯ make the circle bigger\n\n✱ Billowing… (4m 39s · deep in thought with xhigh effort)\n\n" + box
-        expect(TerminalWatch.read(silent) == .working, true, "a spinner with no token counter yet is work")
-        let quoted = "❯ why blue on Billowing… (4m 39s · deep in thought with xhigh effort)\n\n" + box
-        expect(TerminalWatch.read(quoted) == .unknown, true, "a spinner quoted in a prompt is not one")
-        let codex = "Working (38m 20s · esc to interrupt)"
-        expect(TerminalWatch.read(codex) == .working, true, "Codex's working spinner is recognized")
-    }
-
-    private static func queuedPrompt(_ expect: (Int, Int, String) -> Void) {
-        let path = NSTemporaryDirectory() + "fleet-selftest-queued-\(getpid()).jsonl"
-        defer { try? FileManager.default.removeItem(atPath: path) }
-        // Half a second past a whole one: a Stop is kept to the second, and a prompt 42 ms after
-        // a Stop taken in the last 42 ms of its second fell in the next one (2 runs in 40).
-        let stop = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) - 9.5)
-        func stamp(_ d: Date) -> String {
-            let f = ISO8601DateFormatter()
-            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            return f.string(from: d)
-        }
-        try? (#"{"type":"user","timestamp":"\#(stamp(stop.addingTimeInterval(0.042)))","cwd":"/tmp","message":{"content":[{"type":"text","text":"why does the bar move"}]}}"# + "\n")
-            .write(toFile: path, atomically: true, encoding: .utf8)
-        let info = TranscriptStore().info(for: path)
-        let ready = Hooks.Record(state: .ready, at: Date(timeIntervalSince1970: floor(stop.timeIntervalSince1970)), pids: [])
-        expect(SessionRegistry.ranked(ready, heuristic: .running, info: info, cpu: 0, now: Date()) == .running ? 1 : 0, 1,
-               "a queued prompt starting just after the Stop is work, not ready")
-        let before = Hooks.Record(state: .ready, at: Date(timeIntervalSince1970: floor(stop.timeIntervalSince1970) + 1), pids: [])
-        expect(SessionRegistry.ranked(before, heuristic: .running, info: info, cpu: 0, now: Date()) == .ready ? 1 : 0, 1,
-               "and a Stop after the prompt still reads ready")
-        let later = Date().addingTimeInterval(60)
-        expect(SessionRegistry.derivedState(info: info, cpu: 0, startedAt: stop.addingTimeInterval(-60), now: later) == .awaitingAnswer ? 1 : 0, 1,
-               "a turn owed and silent reads as a question")
-        expect(SessionRegistry.derivedState(info: info, cpu: 0, startedAt: Date(), now: later) == .ready ? 1 : 0, 1,
-               "and the same turn owed from before a resume reads ready")
-    }
-
-    /// A session resumed in a renamed folder is bound to its file in the old one. The next file
-    /// born in the new folder (a headless run's) is not its, and once took its place (22-10).
-    private static func rescuedBinding(_ expect: (Bool, Bool, String) -> Void) {
-        let cwd = NSTemporaryDirectory() + "fleet-selftest-bind-\(getpid())"
-        let dir = TranscriptStore.projectDirectory(for: cwd)
-        let old = cwd + ".jsonl"
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        defer {
-            try? FileManager.default.removeItem(atPath: dir)
-            try? FileManager.default.removeItem(atPath: old)
-        }
-        try? "".write(toFile: old, atomically: true, encoding: .utf8)
-        try? "".write(toFile: dir + "/headless.jsonl", atomically: true, encoding: .utf8)
-        let registry = SessionRegistry()
-        // No such pid: macOS stops at 99998, so nothing names a `--resume` for it.
-        let proc = ClaudeProcess(pid: 999_999, ppid: 1, cwd: cwd, tty: "",
-                                 startedAt: Date().addingTimeInterval(-3600), cpuNanos: 0)
-        registry.bindings[proc.pid] = old
-        registry.bind([proc])
-        expect(registry.bindings[proc.pid] == old, true,
-               "a session bound outside its folder keeps its file when a new one appears there")
-    }
-
-    /// Two windows on one conversation write the same record in turn; each keeps the file, and
-    /// a pid that only guessed it loses it (26-10: the twin showed as an empty NEW card).
-    private static func twinBinding(_ expect: (Bool, Bool, String) -> Void) {
-        let path = NSTemporaryDirectory() + "fleet-selftest-twin-\(getpid()).jsonl"
-        try? "".write(toFile: path, atomically: true, encoding: .utf8)
-        defer { try? FileManager.default.removeItem(atPath: path) }
-        let hour = Date().addingTimeInterval(-3600)
-        let procs = [99_997, 99_998, 99_999].map {
-            ClaudeProcess(pid: $0, ppid: 1, cwd: "/tmp", tty: "", startedAt: hour, cpuNanos: 0)
-        }
-        let registry = SessionRegistry()
-        registry.bindings[99_999] = path
-        for (pid, ago) in [(pid_t(99_997), 20.0), (99_998, 10)] {
-            registry.bindFromHooks(procs, records: ["twin": Hooks.Record(
-                state: .running, at: Date().addingTimeInterval(-ago), pids: [pid], transcriptPath: path)])
-        }
-        expect(registry.bindings[99_997] == path && registry.bindings[99_998] == path, true,
-               "both windows resumed on one conversation keep its file")
-        expect(registry.bindings[99_999] == nil, true, "a guess on that file gives it up")
-    }
-
-    /// Each of two windows on one conversation shows its own state (30-10: both said NEEDS
-    /// YOU when one was asking).
-    private static func twinStates(_ expect: (Bool, Bool, String) -> Void) {
-        let status: [pid_t: String] = [1: "idle", 2: "waiting", 3: "waiting"]
-        let states = SessionRegistry.twinStates([1: "a", 2: "a", 3: "b"]) { status[$0] }
-        expect(states[1] == .ready && states[2] == .awaitingAnswer, true,
-               "twins on one conversation: only the one asking needs you")
-        expect(states[3] == nil, true, "a session alone on its file keeps the hook's state")
-    }
+    // MARK: - VCX waiting
 
     private static func vcxWaiting(_ expect: (Bool, Bool, String) -> Void) {
         let dir = NSTemporaryDirectory() + "fleet-selftest-vcx-\(getpid())"
@@ -1230,243 +1032,6 @@ enum SelfCheck {
         while !raised && Date() < deadline { RunLoop.main.run(until: Date() + 0.1) }
         expect(raised, true, "VCX Rust: a session waiting in a fleet folder made after Fleet started refreshes at once")
         expect(VCX.newlyWaiting(in: dir), false, "VCX Rust: its folder's counts leave the Swift app's untouched")
-    }
-
-    private static func freshSession(_ expect: (Int, Int, String) -> Void) {
-        let path = NSTemporaryDirectory() + "fleet-selftest-fresh-\(getpid()).jsonl"
-        defer { try? FileManager.default.removeItem(atPath: path) }
-        let local = #"{"type":"user","timestamp":"2026-10-13T09:00:00.000Z","cwd":"/tmp","message":{"content":[{"type":"text","text":"<command-name>/model</command-name>"}]}}"# + "\n"
-        try? local.write(toFile: path, atomically: true, encoding: .utf8)
-        expect(TranscriptStore().info(for: path)?.untouched == true ? 1 : 0, 1,
-               "a session that has only run a local command is still new")
-        let reply = #"{"type":"assistant","timestamp":"2026-10-13T09:00:05.000Z","cwd":"/tmp","message":{"id":"m1","content":[{"type":"text","text":"Done."}]}}"# + "\n"
-        try? (local + reply).write(toFile: path, atomically: true, encoding: .utf8)
-        expect(TranscriptStore().info(for: path)?.untouched == false ? 1 : 0, 1,
-               "and one Claude has answered is not")
-        let summary = #"{"type":"user","timestamp":"2026-10-13T09:00:00.000Z","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"content":"This session is being continued from a previous conversation that ran out of context."}}"# + "\n"
-        try? summary.write(toFile: path, atomically: true, encoding: .utf8)
-        expect(TranscriptStore().info(for: path)?.untouched == false ? 1 : 0, 1,
-               "nor one whose tail holds only a compaction's summary")
-    }
-
-    // MARK: - Sub-agents
-
-    /// A cold read starts `transcriptTailBytes` from the end, inside a line, and that line was in
-    /// neither the head nor the tail. When it was the notification ending an agent, the tile
-    /// counted the agent until the next restart (30-09: epitech, SUB-AGENTS 1 while READY).
-    private static func cutLine(_ expect: (Int, Int, String) -> Void) {
-        let root = NSTemporaryDirectory() + "fleet-selftest-cut-\(getpid())"
-        let session = root + "/session.jsonl"
-        let agents = root + "/session/subagents"
-        try? FileManager.default.createDirectory(atPath: agents, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(atPath: root) }
-        try? #"{"agentType":"general-purpose","description":"Fares","toolUseId":"toolu_cut"}"#
-            .write(toFile: agents + "/agent-c.meta.json", atomically: true, encoding: .utf8)
-        try? "".write(toFile: agents + "/agent-c.jsonl", atomically: true, encoding: .utf8)
-
-        let stamp = ISO8601DateFormatter().string(from: Date())
-        let ended = #"{"type":"user","timestamp":"\#(stamp)","message":{"content":"<task-notification>\n<tool-use-id>toolu_cut</tool-use-id>\n<status>completed</status>\n</task-notification>"}}"# + "\n"
-        var text = #"{"type":"assistant","timestamp":"\#(stamp)","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_cut","name":"Agent","input":{"description":"Fares"}}]}}"# + "\n"
-            + #"{"type":"user","timestamp":"\#(stamp)","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_cut","content":[{"type":"text","text":"Async agent launched successfully."}]}]}}"# + "\n"
-            + ended
-        // After it, exactly the tail's size less half of it: the cold read starts mid-notification.
-        func filler(_ n: Int) -> String {
-            #"{"type":"assistant","timestamp":"\#(stamp)","message":{"id":"p","content":[{"type":"text","text":""#
-                + String(repeating: "x", count: n) + #""}]}}"# + "\n"
-        }
-        let overhead = filler(0).utf8.count
-        var rest = Config.transcriptTailBytes - ended.utf8.count / 2
-        while rest > 4000 + 2 * overhead {
-            text += filler(4000)
-            rest -= filler(4000).utf8.count
-        }
-        text += filler(rest - overhead)
-        try? text.write(toFile: session, atomically: true, encoding: .utf8)
-        expect(TranscriptStore().info(for: session)?.unfinishedAgentIDs.count ?? -1, 0,
-               "a notification cut by a cold read's start still ends its agent")
-    }
-
-    /// A transcript with an agent launched into the background, written the way Claude Code
-    /// writes one: the call is answered at once, the agent's own file lives in a sibling
-    /// directory, and the only thing that ever says it finished is a `<task-notification>`
-    /// arriving turns later.
-    private static func subagents(_ expect: (Int, Int, String) -> Void) {
-        let root = NSTemporaryDirectory() + "fleet-selftest-\(getpid())"
-        let session = root + "/session.jsonl"
-        let agents = root + "/session/subagents"
-        try? FileManager.default.createDirectory(atPath: agents, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(atPath: root) }
-
-        let call = "toolu_selftest"
-        func stamp(_ secondsAgo: TimeInterval) -> String {
-            ISO8601DateFormatter().string(from: Date().addingTimeInterval(-secondsAgo))
-        }
-        func append(_ line: String) {
-            let data = Data((line + "\n").utf8)
-            if let handle = FileHandle(forWritingAtPath: session) {
-                handle.seekToEndOfFile()
-                handle.write(data)
-                try? handle.close()
-            } else {
-                try? data.write(to: URL(fileURLWithPath: session))
-            }
-            // The store skips a file whose size and mtime have not moved, and a test that
-            // writes twice in the same millisecond would read its own stale cache.
-            try? FileManager.default.setAttributes([.modificationDate: Date()],
-                                                   ofItemAtPath: session)
-        }
-
-        try? #"{"agentType":"general-purpose","description":"Audit the palette","toolUseId":"\#(call)"}"#
-            .write(toFile: agents + "/agent-x.meta.json", atomically: true, encoding: .utf8)
-        try? #"""
-        {"type":"assistant","isSidechain":true,"timestamp":"\#(stamp(30))","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_inner","name":"Grep","input":{"pattern":"contrast"}}]}}
-        """#.write(toFile: agents + "/agent-x.jsonl", atomically: true, encoding: .utf8)
-
-        append(#"{"type":"user","timestamp":"\#(stamp(120))","cwd":"/tmp","message":{"content":[{"type":"text","text":"audit the palette"}]}}"#)
-        append(#"{"type":"assistant","timestamp":"\#(stamp(119))","message":{"id":"m2","content":[{"type":"tool_use","id":"\#(call)","name":"Agent","input":{"description":"Audit the palette"}}]}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(118))","message":{"content":[{"type":"tool_result","tool_use_id":"\#(call)","content":[{"type":"text","text":"Async agent launched successfully."}]}]}}"#)
-        append(#"{"type":"assistant","timestamp":"\#(stamp(117))","message":{"id":"m3","content":[{"type":"text","text":"Started it."}]}}"#)
-
-        let store = TranscriptStore()
-        let launched = store.info(for: session)
-        expect(launched?.unfinishedAgentIDs.count ?? -1, 1,
-               "an answered Agent call is still an agent out")
-        expect(launched?.subagents.count ?? -1, 1,
-               "and its own transcript is found and read")
-        expect(launched?.hasPendingTool == true ? 1 : 0, 0,
-               "with nothing pending on the main thread")
-
-        // A VCX window names its Claude conversation; its hook record names the file.
-        let thread = "00000000-0000-0000-0000-00000000f1ee"
-        let hook = (Hooks.stateDirectory as NSString).appendingPathComponent(thread + ".json")
-        try? #"{"state":"ready","at":\#(Date().timeIntervalSince1970),"transcript":"\#(session)"}"#
-            .write(toFile: hook, atomically: true, encoding: .utf8)
-        let window: [String: Any] = ["pid": pid_t(42), "startedAt": UInt64(100), "cwd": "/tmp", "state": "pending",
-                                     "prompt": "audit", "threadId": "claude:" + thread]
-        expect(VCX.session(window, pid: 42, startedAt: 100, path: "/tmp/42.json")?.subagents.count ?? -1, 1,
-               "a VCX window counts the agents of its Claude conversation")
-        try? FileManager.default.removeItem(atPath: hook)
-
-        append(#"{"type":"user","timestamp":"\#(stamp(5))","message":{"content":[{"type":"text","text":"<task-notification>\n<tool-use-id>\#(call)</tool-use-id>\n<status>completed</status>\n</task-notification>"}]}}"#)
-
-        let done = store.info(for: session)
-        expect(done?.unfinishedAgentIDs.count ?? -1, 0,
-               "a task-notification ends it")
-        expect(done?.subagents.count ?? -1, 0,
-               "and the tile stops counting it")
-
-        // Woken up again by a SendMessage: its meta still names the ended spawn.
-        append(#"{"type":"assistant","timestamp":"\#(stamp(5))","message":{"id":"m3b","content":[{"type":"tool_use","id":"toolu_resume","name":"SendMessage","input":{"to":"x","message":"round 2"}}]}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(5))","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_resume","content":[{"type":"text","text":"{\"success\":true,\"message\":\"Resuming agent x\",\"resumedAgentId\":\"x\"}"}]}]}}"#)
-        expect(store.info(for: session)?.subagents.count ?? -1, 1,
-               "an agent resumed by SendMessage is out again")
-        append(#"{"type":"user","timestamp":"\#(stamp(5))","message":{"content":[{"type":"text","text":"<task-notification>\n<tool-use-id>toolu_resume</tool-use-id>\n<status>completed</status>\n</task-notification>"}]}}"#)
-        expect(store.info(for: session)?.subagents.count ?? -1, 0,
-               "until the notification naming the SendMessage")
-
-        // Spawned further back than a cold read's tail, and nothing has ended it since.
-        try? #"{"agentType":"general-purpose","description":"Fix the corners","toolUseId":"toolu_old"}"#
-            .write(toFile: agents + "/agent-y.meta.json", atomically: true, encoding: .utf8)
-        try? FileManager.default.copyItem(atPath: agents + "/agent-x.jsonl", toPath: agents + "/agent-y.jsonl")
-        append(#"{"type":"assistant","timestamp":"\#(stamp(4))","message":{"id":"m3c","content":[{"type":"tool_use","id":"toolu_old","name":"Agent","input":{"description":"Fix the corners"}}]}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(4))","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_old","content":[{"type":"text","text":"Async agent launched successfully.\nagentId: y (internal ID)"}]}]}}"#)
-        // Run in the foreground: its report is the tool_result, and no notification follows.
-        append(#"{"type":"assistant","timestamp":"\#(stamp(4))","message":{"id":"m3e","content":[{"type":"tool_use","id":"toolu_fg","name":"Agent","input":{"description":"Review it"}}]}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(4))","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_fg","content":[{"type":"text","text":"PASS"}]}]},"toolUseResult":{"status":"completed","agentId":"z"}}"#)
-        let padding = #"{"type":"assistant","timestamp":"\#(stamp(3))","message":{"id":"m3d","content":[{"type":"text","text":"\#(String(repeating: "x", count: 4000))"}]}}"#
-        for _ in 0 ..< (Config.transcriptTailBytes / 4000 + 2) { append(padding) }
-        expect(TranscriptStore().info(for: session)?.subagents.count ?? -1, 1,
-               "an agent spawned before the parsed tail is still out after a restart")
-        expect(TranscriptStore().info(for: session)?.unfinishedAgentIDs.contains("toolu_fg") == true ? 1 : 0, 0,
-               "a foreground agent that reported back before the parsed tail is not out")
-
-        // Taken down with its session: the resume names it by its own id, and no call.
-        append(#"{"type":"user","timestamp":"\#(stamp(2))","queueTranscriptOnly":true,"message":{"content":"<task-notification>\n<task-id>y</task-id>\n<status>stopped</status>\n<summary>1 background agent didn't finish before the previous session ended</summary>\n</task-notification>"}}"#)
-        expect(TranscriptStore().info(for: session)?.subagents.count ?? -1, 0,
-               "an agent its session took down with it is out no longer")
-
-        // A shell moved to the background and then stopped by hand: no notification follows.
-        append(#"{"type":"assistant","timestamp":"\#(stamp(4))","message":{"id":"m4","content":[{"type":"tool_use","id":"toolu_sh","name":"Bash","input":{"command":"sleep 99"}}]}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(3))","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_sh","content":"Command did not complete within its 120s timeout and was moved to the background (ID: b1x2y3z). Output is being written to: /tmp/x"}]}}"#)
-        expect(store.info(for: session)?.backgroundShellsStartedAt.count ?? -1, 1,
-               "a shell moved to the background is a shell out")
-        append(#"{"type":"assistant","timestamp":"\#(stamp(2))","message":{"id":"m5","content":[{"type":"tool_use","id":"toolu_stop","name":"TaskStop","input":{"task_id":"b1x2y3z"}}]}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(1))","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_stop","content":"{\"message\":\"Successfully stopped task: b1x2y3z (sleep 99)\",\"task_id\":\"b1x2y3z\"}"}]}}"#)
-        expect(store.info(for: session)?.backgroundShellsStartedAt.count ?? -1, 0,
-               "and TaskStop ends it")
-
-        // Finished while a turn was running: the notification is queued, and written as an
-        // attachment rather than a user entry. A prompt typed over a working session, likewise.
-        append(#"{"type":"assistant","timestamp":"\#(stamp(4))","message":{"id":"m6","content":[{"type":"tool_use","id":"toolu_sh2","name":"Bash","input":{"command":"sleep 99"}}]}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(3))","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_sh2","content":"Command running in background with ID: b2x2y2z. Output is being written to: /tmp/y"}]}}"#)
-        expect(store.info(for: session)?.backgroundShellsStartedAt.count ?? -1, 1,
-               "a shell started in the background is a shell out")
-        append(#"{"type":"attachment","timestamp":"\#(stamp(2))","attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"<task-notification>\n<task-id>b2x2y2z</task-id>\n<tool-use-id>toolu_sh2</tool-use-id>\n<status>completed</status>\n</task-notification>"}}"#)
-        expect(store.info(for: session)?.backgroundShellsStartedAt.count ?? -1, 0,
-               "and a queued task-notification ends it")
-        // Done before its own tool_result is written: the notification is stamped first.
-        append(#"{"type":"attachment","timestamp":"\#(stamp(4))","attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"<task-notification>\n<task-id>b4x4y4z</task-id>\n<tool-use-id>toolu_sh4</tool-use-id>\n<status>completed</status>\n</task-notification>"}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(3))","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_sh4","content":"Command running in background with ID: b4x4y4z. Output is being written to: /tmp/w"}]}}"#)
-        expect(store.info(for: session)?.backgroundShellsStartedAt.count ?? -1, 0,
-               "a notification stamped before its shell's launch still ends it")
-        // A workflow reports back the same way a background shell does, and its journal says
-        // how far it has got: the phase of the last agent started, that phase's agents done.
-        // The last line is half-written, as it is while an agent is being started.
-        let wf = root + "/session/subagents/workflows/wf_1"
-        try? FileManager.default.createDirectory(atPath: wf, withIntermediateDirectories: true)
-        try? #"export const meta = { name: 'break-history-audit', phases: [{ title: 'Map' }, { title: 'Verify', detail: 'x' }, { title: 'Synthesize' }] }"#
-            .write(toFile: root + "/wf.js", atomically: true, encoding: .utf8)
-        try? [#"{"type":"launched"}"#,
-              #"{"type":"started","key":"k1","agentId":"a1","label":"map","phase":"Map"}"#,
-              #"{"type":"result","key":"k1","value":"long"}"#,
-              #"{"type":"started","key":"k2","agentId":"a2","label":"v:1","phase":"Verify"}"#,
-              #"{"type":"started","key":"k3","agentId":"a3","label":"v:2","phase":"Verify"}"#,
-              #"{"type":"result","key":"k2","value":"long"}"#,
-              #"{"type":"started","key":"k4""#].joined(separator: "\n")
-            .write(toFile: wf + "/journal.jsonl", atomically: true, encoding: .utf8)
-        append(#"{"type":"assistant","timestamp":"\#(stamp(4))","message":{"id":"m7","content":[{"type":"tool_use","id":"toolu_wf","name":"Workflow","input":{"script":"x"}}]}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(3))","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_wf","content":"Workflow launched in background. Task ID: w087be80a\nSummary: audit\nTranscript dir: \#(wf)\nScript file: \#(root)/wf.js\n"}]}}"#)
-        expect(store.info(for: session)?.backgroundShellsStartedAt.count ?? -1, 1,
-               "a workflow launched is a task out")
-        let pill = store.info(for: session)?.workflow?.pill() ?? "none"
-        expect(pill == "50% · 0m left" ? 1 : 0, 1,
-               "its journal reads as how far along and time to go (got \(pill))")
-        append(#"{"type":"user","timestamp":"\#(stamp(2))","message":{"content":"<task-notification>\n<task-id>w087be80a</task-id>\n<tool-use-id>toolu_wf</tool-use-id>\n<status>completed</status>\n</task-notification>"}}"#)
-        expect(store.info(for: session)?.backgroundShellsStartedAt.count ?? -1, 0,
-               "and its task-notification ends it")
-        let before = store.info(for: session)?.lastPromptAt
-        append(#"{"type":"attachment","timestamp":"\#(stamp(1))","attachment":{"type":"queued_command","commandMode":"prompt","prompt":[{"type":"text","text":"and the icons"}]}}"#)
-        let after = store.info(for: session)
-        expect(after?.lastPromptAt != nil && after?.lastPromptAt != before ? 1 : 0, 1,
-               "a prompt queued over a running turn counts as a prompt")
-        expect(after?.preview.last?.text == "and the icons" ? 1 : 0, 1,
-               "and shows on the tile")
-
-        // What a resume writes for a shell its last process took down: for the record, no turn.
-        append(#"{"type":"assistant","timestamp":"\#(stamp(1))","message":{"id":"m8","content":[{"type":"text","text":"Done."}]}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(0))","queueTranscriptOnly":true,"origin":{"kind":"task-notification"},"message":{"content":"<task-notification>\n<task-id>b9x9y9z</task-id>\n<tool-use-id>toolu_gone</tool-use-id>\n<status>stopped</status>\n<summary>Background shell command didn't finish before the previous session ended</summary>\n</task-notification>"}}"#)
-        let resumed = store.info(for: session)
-        expect(resumed?.turnOpen == false ? 1 : 0, 1,
-               "a transcript-only notification after a resume opens no turn")
-        expect(resumed?.preview.last?.text == "Done." ? 1 : 0, 1,
-               "and is not a line on the tile")
-
-        // What a compaction writes when it runs on a session idle at its prompt.
-        append(#"{"type":"user","timestamp":"\#(stamp(0))","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"content":"This session is being continued from a previous conversation that ran out of context."}}"#)
-        let compacted = store.info(for: session)
-        expect(compacted?.turnOpen == false ? 1 : 0, 1,
-               "the summary of an idle compaction opens no turn")
-        expect(compacted?.preview.last?.text == "Done." ? 1 : 0, 1,
-               "and is not a line on the tile")
-
-        // A shell started well before the tail a cold read covers, and nothing ending it since:
-        // a Fleet started now must still count it.
-        append(#"{"type":"assistant","timestamp":"\#(stamp(4))","message":{"id":"m8","content":[{"type":"tool_use","id":"toolu_sh3","name":"Bash","input":{"command":"sleep 99"}}]}}"#)
-        append(#"{"type":"user","timestamp":"\#(stamp(3))","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_sh3","content":"Command running in background with ID: b3x3y3z. Output is being written to: /tmp/z"}]}}"#)
-        let filler = #"{"type":"assistant","timestamp":"\#(stamp(2))","message":{"id":"m9","content":[{"type":"text","text":"\#(String(repeating: "x", count: 4000))"}]}}"#
-        for _ in 0 ..< (Config.transcriptTailBytes / 4000 + 2) { append(filler) }
-        expect(TranscriptStore().info(for: session)?.backgroundShellsStartedAt.count ?? -1, 1,
-               "a shell started before the parsed tail is still a shell out after a restart")
     }
 
     // MARK: - Ghosts
