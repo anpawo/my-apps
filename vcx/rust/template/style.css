@@ -113,7 +113,7 @@ body { display: flex; flex-direction: column; }
 #preview .veil:not(.open), #preview .glass:not(.open) { visibility: hidden; }
 /* ---- End of effect ---- */
 #preview .glass { position: relative; padding: 8px; border-radius: 16px; box-shadow: 0 12px 40px rgb(0 0 0 / 0.25); }
-#preview img { display: block; max-width: 66.7vw; max-height: 66.7vh; border-radius: 10px; }
+#preview img { display: block; max-width: 90vw; max-height: 90vh; border-radius: 10px; }
 /* Swift `ImagePreview`: its round Close button in the top trailing corner, 10 pt in. */
 #preview .close { position: absolute; top: 10px; right: 10px; }
 
