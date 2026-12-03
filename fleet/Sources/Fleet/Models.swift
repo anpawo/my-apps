@@ -58,21 +58,6 @@ enum Config {
     /// our wakeups with other timers instead of waking the CPU on its own.
     static let timerTolerance: Double = 0.5
 
-    /// How often the terminal hosting a session may be asked what is on its screen, and how
-    /// often once the answer has been "nothing wrong" — see `ApiErrorWatch`.
-    ///
-    /// Only ever asked about a session that already looks like it is waiting for you, and the
-    /// answer is kept in between: a Scripting Bridge round trip blocks the main thread, and the
-    /// panel refreshes once a second. The two rates exist because the cheap case is the common
-    /// one — a session genuinely waiting on a question sits there for an hour, and asking its
-    /// terminal every four seconds for that hour buys nothing.
-    static let terminalReadInterval: TimeInterval = 4
-    static let terminalRecheckInterval: TimeInterval = 30
-    /// How long after launch a READY session's screen is read as well. Twice the longest
-    /// SessionStart hook timeout (60 s): past it the hooks are over, a prompt fires its own
-    /// hook, and a fresh session left idle stops costing a read every four seconds.
-    static let startupWindow: TimeInterval = 120
-
     /// How long a finished todo stays in `done` before Fleet files it away under `past`.
     ///
     /// `past` is a fourth pile that only exists in the data: nothing shows it — not this panel,
@@ -89,44 +74,6 @@ enum Config {
     /// before they file themselves away.
     static let todoAssumedDoneAgo: TimeInterval = 7 * 24 * 3600
 
-    /// A pending tool older than this, with no CPU burn, is treated as "blocked on you"
-    /// rather than "still working".
-    static let pendingStaleAfter: TimeInterval = 12
-    /// Sustained CPU above this means the session is genuinely working.
-    static let busyCPUPercent: Double = 3.0
-
-    /// How long an owed-but-silent turn is given before it is read as a question on the screen
-    /// rather than a model still writing. Longer than `pendingStaleAfter`, because there is no
-    /// pending tool call corroborating it: the only evidence is the silence itself, and a long
-    /// thinking block streams for a while before it lands in the file.
-    static let silentTurnStaleAfter: TimeInterval = 25
-
-    /// How long a `running` hook goes on being believed once nothing else moves.
-    ///
-    /// Far longer than `silentTurnStaleAfter`, and deliberately so: that one arbitrates a guess,
-    /// this one overrules Claude Code's own word. A turn can be slow to say anything — the first
-    /// token of a long think costs seconds, and none of it touches the transcript — so the
-    /// threshold has to sit past every silence a live turn produces, and catch only the turn
-    /// that died without ever reaching `Stop`.
-    static let runningHookStaleAfter: TimeInterval = 180
-
-    /// How often the cross-project hunt for a session's transcript may run, and how recently a
-    /// transcript must have been written to be a candidate. Only ever runs while some session is
-    /// unbound; the window is what keeps it to a handful of files.
-    static let rescueScanInterval: TimeInterval = 5
-    static let rescueScanWindow: TimeInterval = 300
-
-    /// Only the tail of a transcript is parsed; sessions are long and we only need recent state.
-    static let transcriptTailBytes: Int = 256 * 1024
-    /// How many live sub-agents a session will read and report. A council run spawns half a
-    /// dozen at once; past this the tile only counts them, so parsing more buys nothing.
-    static let maxLiveSubagents: Int = 8
-    /// How long a background sub-agent's own transcript may go untouched before the tile stops
-    /// claiming it is working. A finished agent says so in the main transcript, so this only
-    /// catches the one that cannot: an agent whose session was killed under it, which leaves a
-    /// spawn with no ending anywhere. Generous, because a long tool call inside an agent is
-    /// quiet on disk for as long as it runs.
-    static let subagentStaleAfter: TimeInterval = 300
     /// Conversation lines kept for the tile preview.
     static let previewLineCount: Int = 14
     /// Of those, how many a tile actually draws.
@@ -258,51 +205,13 @@ struct SubagentRun: Identifiable {
     var label: String { task.isEmpty ? kind : task }
 }
 
-/// A workflow launched in the background, as its launch result names it.
-struct WorkflowLaunch {
-    /// Where its agents write, and its `journal.jsonl`.
-    var dir: String
-    var script: String
-    var since: Date
-}
-
-/// How far a running workflow has got, read off its journal and its script's `meta`.
-struct WorkflowProgress {
-    var name: String
-    /// The phase the most recent agent was started in, and its place among the script's.
-    var phase: String?
-    var phaseIndex: Int?
-    var phaseCount: Int
-    /// Agents of that phase finished, and started so far.
-    var done: Int
-    var started: Int
-    var since: Date
-
-    /// "42% · 15m left", or "4m in · no eta yet" until the first agent finishes.
-    ///
-    /// ponytail: every phase weighs the same and the rest is extrapolated from the pace so
-    /// far — a short last phase reads late, a long one early. Weigh phases by the agent time
-    /// they took in past runs of the same script if the estimate proves too rough.
-    func pill(now: Date = Date()) -> String {
-        let elapsed = max(0, now.timeIntervalSince(since))
-        let inPhase = started > 0 ? Double(done) / Double(started) : 0
-        let fraction = phaseIndex.map { (Double($0 - 1) + inPhase) / Double(max(phaseCount, 1)) }
-            ?? inPhase
-        guard fraction > 0 else { return "\(Self.duration(elapsed)) in · no eta yet" }
-        return "\(Int(fraction * 100))% · \(Self.duration(elapsed * (1 - fraction) / fraction)) left"
-    }
-
-    static func duration(_ seconds: TimeInterval) -> String {
-        let minutes = Int(seconds / 60)
-        return minutes < 60 ? "\(minutes)m" : String(format: "%dh%02d", minutes / 60, minutes % 60)
-    }
-}
-
 /// Everything parsed out of a session's transcript file.
 struct TranscriptInfo {
     var path: String
     var projectEvidence = ProjectEvidence()
     var projectIdentity: String? = nil
+    /// The folder as the VCX window's status bar writes it.
+    var directory: String? = nil
     var title: String?        // Claude Code's own "ai-title"
     var lastPrompt: String?
     var lastPromptAt: Date?
@@ -327,7 +236,7 @@ struct TranscriptInfo {
     var unfinishedAgentIDs: [String] = []
     /// Ids of finished agents a `SendMessage` has put back to work, until they report again.
     var resumedAgentIDs: [String] = []
-    /// When each background shell still running was started — see `TranscriptStore`.
+    /// When each background shell still running was started, as VCX's record dates it.
     var backgroundShellsStartedAt: [Date] = []
     /// Name of the most recent tool that actually finished — the last completed step. Nil
     /// when nothing in the parsed tail ran to completion.
@@ -341,14 +250,6 @@ struct TranscriptInfo {
     var turnOpen: Bool
     /// Last write to the file, whatever it was.
     var lastActivity: Date
-    /// When the last thing was actually *said* — see `ParseState.lastMessageAt`. Nil for a
-    /// transcript whose entries carry no stamp, which is what the fallback to `lastActivity`
-    /// below is for.
-    var lastMessageAt: Date?
-
-    /// How recently this session did something, as everything reading it means the question:
-    /// the last conversation entry, or the file itself when there is no stamp to go on.
-    var lastWord: Date { lastMessageAt ?? lastActivity }
     /// Nothing asked and nothing answered. A local command (`/model`, `/mcp`) leaves user
     /// lines and a stamp behind it and starts no turn, so neither can be what is tested.
     var untouched: Bool { lastPromptAt == nil && !compacted && preview.allSatisfy { $0.kind == .user } }
@@ -360,10 +261,6 @@ struct TranscriptInfo {
     /// Sub-agents spawned and not yet finished. Filled in after the parse — it needs the
     /// sub-agents' own files, which the main transcript only points at.
     var subagents: [SubagentRun] = []
-    /// Workflows launched and not yet reported back, oldest first.
-    var workflows: [WorkflowLaunch] = []
-    /// The newest of them, read off its journal. Filled in after the parse, like `subagents`.
-    var workflow: WorkflowProgress?
 }
 
 /// One rendered line of the mini-transcript shown on a tile.
@@ -500,6 +397,7 @@ struct Session: Identifiable {
     /// What the tile writes in its corner: under `~/self` the project alone, whatever
     /// sub-folder the session sits in, and elsewhere the whole path.
     var folder: String {
+        if let directory = transcript?.directory, !directory.isEmpty { return directory }
         let projects = NSHomeDirectory() + "/self/"
         guard cwd.hasPrefix(projects), cwd.count > projects.count else { return displayPath }
         return dirName
@@ -562,16 +460,10 @@ struct Session: Identifiable {
 
     /// What the sub-agents are up to, as the one line a tile has room for: who is working, and
     /// what they are doing this second. Nil when nothing is delegated.
-    /// The workflow this session is waiting on, launched by this process: a workflow dies
-    /// with its session, and one a restart cut short never reports back.
-    var workflow: WorkflowProgress? {
-        transcript?.workflow.flatMap { $0.since > proc.startedAt ? $0 : nil }
-    }
-
     /// When the oldest background shell still out was started. Claude Code never writes an
     /// ETA for one, so "how long it has been" is all the pill can say about it.
     var delegatedSince: Date? {
-        transcript?.backgroundShellsStartedAt.filter { $0 > proc.startedAt }.min()
+        transcript?.backgroundShellsStartedAt.min()
     }
 
     var subagentLine: String? {

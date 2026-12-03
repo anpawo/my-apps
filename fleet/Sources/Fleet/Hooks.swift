@@ -162,21 +162,7 @@ enum Hooks {
     }
 
     /// `pause` names, by session id, the sessions the hook holds at their next tool call until
-    /// the machine recovers — see `AppController.sessionsToPause`.
-    /// Sessions the hook is holding right now, by session id. The hook leaves a `<id>.held`
-    /// stamp for the length of the hold; one only counts while the verdict still names that
-    /// session, because a hold cut short by Esc kills the hook before it can clear its stamp.
-    static func heldSessions() -> Set<String> {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: stateDirectory),
-              names.contains(where: { $0.hasSuffix(".held") }),
-              let machine = machineState(), machine["struggling"] as? Bool == true,
-              let pause = machine["pause"] as? String else { return [] }
-        let listed = Set(pause.split(separator: ",").map(String.init))
-        return Set(names.filter { $0.hasSuffix(".held") }
-            .map { ($0 as NSString).deletingPathExtension }
-            .filter { listed.contains($0) })
-    }
-
+    /// the machine recovers.
     static func writeMachineState(struggling: Bool, reason: String, hogs: [Hog], pause: [String] = []) {
         // Each hog carries WHERE it works and HOW LONG it has run, so a session can tell
         // whether the load is its own. "java 2.7 GB" is unactionable in every session;

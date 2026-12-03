@@ -11,18 +11,12 @@ enum VCX {
         var info = stat()
         return lstat(legacy, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR ? legacy : parent + "/vcx"
     }
-    private static let transcripts = TranscriptStore()
     private static let projectEvidence = NativeProjectEvidence()
-    private static var read: Set<String> = []
     private static var snapshots: Set<String> = []
 
     static func sessions() -> [Session] {
-        read = []
         snapshots = []
-        defer {
-            transcripts.retain(paths: read)
-            projectEvidence.retain(paths: snapshots)
-        }
+        defer { projectEvidence.retain(paths: snapshots) }
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mr.vcx")
         let found = apps.flatMap { app -> [Session] in
             let pid = app.processIdentifier
@@ -94,7 +88,7 @@ enum VCX {
     static func session(_ record: [String: Any], pid: pid_t, startedAt: UInt64, path: String) -> Session? {
         guard record["pid"] as? pid_t == pid,
               record["startedAt"] as? UInt64 == startedAt,
-              var cwd = record["cwd"] as? String, cwd.hasPrefix("/") else { return nil }
+              let cwd = record["cwd"] as? String, cwd.hasPrefix("/") else { return nil }
         let runtimeID = record["sessionId"] as? String
         if let runtimeID, UUID(uuidString: runtimeID) == nil { return nil }
         let preview = (record["preview"] as? [[String: Any]] ?? []).compactMap { line -> PreviewLine? in
@@ -128,6 +122,7 @@ enum VCX {
                                   lastPromptAt: (record["lastPromptAt"] as? Double).map(Date.init(timeIntervalSince1970:)),
                                   hasPendingTool: false, pendingToolNames: [], pendingToolLabels: [], pendingTaskIDs: [],
                                   cwd: cwd, turnOpen: state == .running, lastActivity: activity, preview: preview)
+        info.directory = record["directory"] as? String
         info.projectIdentity = (record["threadId"] as? String).flatMap { $0.isEmpty ? nil : "vcx-thread:" + $0 }
         if let snapshot = record["snapshotPath"] as? String {
             snapshots.insert(URL(fileURLWithPath: snapshot).resolvingSymlinksInPath().path)
@@ -136,20 +131,17 @@ enum VCX {
         if state == .running || info.projectEvidence.prompt.isEmpty {
             if let prompt { info.projectEvidence.userPrompt(prompt) }
         }
-        // VCX's record says how many tasks are out, not which are agents: the transcript does.
-        if let thread = record["threadId"] as? String, thread.hasPrefix("claude:"),
-           let transcript = Hooks.record(sessionID: String(thread.dropFirst(7)))?.transcriptPath {
-            read.insert(transcript)
-            let live = transcripts.info(for: transcript)
-            if record["snapshotPath"] == nil, let live { info.projectEvidence = live.projectEvidence }
-            info.subagents = live?.subagents ?? []
-            info.backgroundShellsStartedAt = live?.backgroundShellsStartedAt ?? []
-            // VCX's cwd, not the transcript's: it is the folder the window's bar shows, moved by a
-            // standalone `cd` and by /dir at once, where the transcript's waits for Claude's next
-            // line and never sees /dir (asked 2026-11-09).
-            // Except at /: VCX leaves a chat there until it edits a file in a project, while a
-            // later `cd ~/self/s14` already moved Claude (2026-11-16).
-            if cwd == "/", let moved = live?.cwd, moved != "/" { cwd = moved; info.cwd = moved }
+        // VCX names its background tasks itself (vcx-app `fleet.rs`): the agents, and when each shell went out.
+        for task in record["backgroundTasks"] as? [[String: Any]] ?? [] {
+            let since = (task["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? activity
+            guard task["kind"] as? String == "local_agent" else {
+                info.backgroundShellsStartedAt.append(since)
+                continue
+            }
+            // Listed means running: VCX drops a task from its record the moment it ends.
+            info.subagents.append(SubagentRun(id: task["id"] as? String ?? "", kind: task["agent"] as? String ?? "agent",
+                                              task: task["description"] as? String ?? "", step: task["step"] as? String,
+                                              lastActivity: Date(), startedAt: since))
         }
         return Session(proc: ClaudeProcess(pid: pid, ppid: 1, cwd: cwd, tty: "", startedAt: started,
                                           cpuNanos: 0, vcx: true),
