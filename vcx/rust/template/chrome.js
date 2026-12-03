@@ -97,7 +97,7 @@
   const state = { meta: {}, rows: new Map(), order: [], notes: { link: '', problem: '' }, progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
   const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null };
   let keyAt = -Infinity, forwardOnly = false;
-  const shown = { chips: new Map(), separators: new Map(), kinds: null, tasks: '', title: '', status: '', request: '' };
+  const shown = { chips: new Map(), separators: new Map(), kinds: null, tasks: '', taskPlaces: '', title: '', status: '', request: '' };
   let popover = null;
   // The provider whose models the model picker lists; the session switches only once one of them is picked.
   let previewed = null;
@@ -981,12 +981,18 @@
     card.type = 'button';
     card.dataset.card = entry.id;
     card.dataset.id = entry.id;
+    card.append(make('span', 'name'));
+    paintCard(card, entry);
+    return card;
+  }
+
+  function paintCard(card, entry) {
+    const name = card.querySelector('.name');
     card.dataset.state = entry.state;
     card.style.setProperty('--full', TASK_COLORS[entry.state]);
-    if (entry.current) card.setAttribute('aria-current', 'true');
+    card.toggleAttribute('aria-current', Boolean(entry.current));
     card.setAttribute('aria-label', `${entry.task}, ${TASK_STATES[entry.state]}`);
-    card.append(make('span', 'name', entry.task));
-    return card;
+    if (name.textContent !== entry.task) name.textContent = entry.task;
   }
 
   function drawTasks() {
@@ -995,6 +1001,14 @@
     if (signature === shown.tasks) return;
     shown.tasks = signature;
     const tasks = $('tasks'), bar = tasks.querySelector('.bar');
+    // The same cards in the same places (a state, a name or the current window changed): they are repainted where
+    // they stand, so the bar keeps its nodes, its scroll and its scroll bar instead of being rebuilt under the pointer.
+    const places = JSON.stringify(entries.map(entry => [entry.id, entry.group, entry.sub || '']));
+    if (places === shown.taskPlaces) {
+      for (const entry of entries) paintCard(bar.querySelector(`.card[data-id="${CSS.escape(entry.id)}"]:not([data-ghost])`), entry);
+      return;
+    }
+    shown.taskPlaces = places;
     tasks.querySelector('header .count').textContent = entries.length ? String(entries.length) : '';
     const grouped = groups(entries);
     bar.replaceChildren(...grouped.map(group => {

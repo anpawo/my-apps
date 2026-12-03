@@ -735,6 +735,24 @@ fn changes_the_task_list_of_a_hidden_window_without_motion(page: &Page) -> Resul
     same(&page.eval("document.querySelectorAll('#tasks [data-ghost]').length")?, json!(0), "the cards left fading out")
 }
 
+// A session that starts or ends a turn changes one card's colour: the bar keeps its cards, so it neither jumps nor
+// flashes its scroll bar under the pointer.
+fn repaints_the_task_cards_in_place_when_only_a_state_changes(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    let entries = |working: u32, current: u32| -> Vec<_> { (1..=40).map(|n| json!({"id": format!("W{n}"), "group": "/Users/demo/self/my-apps", "task": format!("Task {n}"), "state": if n == working { "working" } else { "ready" }, "current": n == current})).collect() };
+    page.deliver(json!({"type": "tasks", "entries": entries(0, 1)}))?;
+    page.settle()?;
+    page.eval("document.getElementById('tasks').scrollTop = 120")?;
+    page.eval("document.querySelector('#tasks .card[data-id=W6]').kept = true")?;
+
+    page.deliver(json!({"type": "tasks", "entries": entries(6, 2)}))?;
+
+    let card = page.eval("(card => ({ kept: card.kept === true, state: card.dataset.state, label: card.ariaLabel }))(document.querySelector('#tasks .card[data-id=W6]'))")?;
+    same(&card, json!({"kept": true, "state": "working", "label": "Task 6, working"}), "the card whose session started a turn")?;
+    same(&page.eval("[...document.querySelectorAll('#tasks .card[aria-current]')].map(card => card.dataset.id)")?, json!(["W2"]), "the current card")?;
+    same(&page.eval("document.getElementById('tasks').scrollTop")?, json!(120), "the task bar scroll")
+}
+
 fn tells_the_link_and_the_last_problem_apart(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
 
@@ -1074,7 +1092,7 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 59] = [
+const TESTS: [(&str, Test); 60] = [
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
@@ -1113,6 +1131,7 @@ const TESTS: [(&str, Test); 59] = [
     ("never says there is no session", never_says_there_is_no_session),
     ("keeps the task bar scrolled where it was when a card brings up its window", keeps_the_task_bar_scrolled_where_it_was_when_a_card_brings_up_its_window),
     ("changes the task list of a hidden window without motion", changes_the_task_list_of_a_hidden_window_without_motion),
+    ("repaints the task cards in place when only a state changes", repaints_the_task_cards_in_place_when_only_a_state_changes),
     ("tells the link and the last problem apart", tells_the_link_and_the_last_problem_apart),
     ("counts what the session loaded on its cards", counts_what_the_session_loaded_on_its_cards),
     ("opens a capability list and narrows it to what is typed", opens_a_capability_list_and_narrows_it_to_what_is_typed),
