@@ -198,9 +198,9 @@ function fits() {
 }
 // A favorite shows in the rows above instead; someone in a group stays in the list like anyone else.
 const listed = i => !isFav(i) && (!i.hidden || i.id === state.cur?.id);
-// Waiting on me: a person with an unread badge (an answer or ⌘K clears it).
-const awaits = i => i?.kind === 'person' && i.unread > 0;
-// The people waiting on me come first, right under the favorites, newest first.
+// Waiting on me: a person or a group with an unread badge (an answer or ⌘K clears it).
+const awaits = i => i?.unread > 0;
+// The chats waiting on me come first, right under the favorites, newest first.
 function shown(items) {
   items = items.filter(listed);
   items = [...items.filter(awaits), ...items.filter(i => !awaits(i))];
