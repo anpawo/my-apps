@@ -156,6 +156,29 @@ fn keeps_claude_awake_until_its_scheduled_wakeup_has_fired() {
 }
 
 #[test]
+fn names_each_background_task_and_keeps_when_it_was_first_listed() {
+    let mut stream = ClaudeStream::new(PROJECT, "ask", claude_paths());
+    let line = |value: serde_json::Value| value.as_object().unwrap().clone();
+    let agent = json!({"task_id": "a1", "task_type": "local_agent", "subagent_type": "Explore", "description": "Map the readers"});
+    let shell = json!({"task_id": "b1", "task_type": "local_bash", "description": "cargo build"});
+    let watcher = json!({"task_id": "w1", "task_type": "monitor", "description": "watch", "ambient": true});
+    let listed = |effects: Vec<Effect>| match effects.into_iter().last() {
+        Some(Effect::Event(event)) => event["params"]["tasks"].clone(),
+        _ => serde_json::Value::Null,
+    };
+
+    let first = listed(stream.receive(&line(json!({"type": "system", "subtype": "background_tasks_changed", "tasks": [agent]}))));
+    let stepped = listed(stream.receive(&line(json!({"type": "system", "subtype": "task_progress", "task_id": "a1", "description": "Map the readers", "last_tool_name": "Grep"}))));
+    let second = listed(stream.receive(&line(json!({"type": "system", "subtype": "background_tasks_changed", "tasks": [agent, shell, watcher]}))));
+
+    assert_eq!((&first[0]["agent"], &first[0]["description"], &first[0]["kind"]), (&json!("Explore"), &json!("Map the readers"), &json!("local_agent")));
+    assert_eq!(stepped[0]["step"], "Grep");
+    assert_eq!(second.as_array().map(Vec::len), Some(2), "a watcher is no activity");
+    assert_eq!((&second[0]["startedAt"], &second[0]["step"]), (&first[0]["startedAt"], &json!("Grep")));
+    assert_eq!(second[1]["id"], "b1");
+}
+
+#[test]
 fn keeps_claude_awake_while_a_background_task_runs() {
     let mut stream = ClaudeStream::new(PROJECT, "ask", claude_paths());
     let tasks = |count: usize| json!({"type": "system", "subtype": "background_tasks_changed", "tasks": vec![json!({}); count]}).as_object().unwrap().clone();

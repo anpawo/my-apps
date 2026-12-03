@@ -7,12 +7,16 @@ use vcx_model::{Object, SessionState, item};
 const PREVIEW_ROWS: usize = 16;
 const PREVIEW_ITEMS: usize = 4;
 const MAX_TEXT_CHARS: usize = 2000;
+/// A deeper folder under ~/self is written as its project and its last folder only.
+const OUTER_AND_LAST: usize = 2;
 /// The worker's statuses for a window whose agent never started.
 const STOPPED: [&str; 2] = ["Connection failed", "No available account"];
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Summary {
     pub cwd: String,
+    /// The folder as the status bar writes it (`chrome.js` `directoryLabel`), so Fleet's card shows the same.
+    pub directory: String,
     /// Fleet's word for it: waiting, failed, working, pending, fresh or ready.
     pub state: &'static str,
     /// Ready for a message from another window: nothing runs and nothing changes.
@@ -24,6 +28,8 @@ pub struct Summary {
     /// No agent ever started (connection failed, no account): nothing runs, so a close loses nothing.
     pub stopped: bool,
     pub background_tasks: u64,
+    /// Each of them as the worker lists it (`backgroundList`): Fleet names the agents and dates the shells from it.
+    pub background: Vec<Value>,
     /// The composer holds text or a picture not sent yet, as last checkpointed to the worker.
     pub draft: bool,
     /// The generation of that draft: a draft newer than it, kept by the Swift app at the switch, is carried over.
@@ -72,14 +78,17 @@ pub fn of(state: &SessionState) -> Summary {
     } else {
         "ready"
     };
+    let cwd = text(meta, "cwd").unwrap_or_default();
     Summary {
-        cwd: text(meta, "cwd").unwrap_or_default(),
+        directory: text(meta, "repositoryDirectory").filter(|folder| !folder.is_empty()).unwrap_or_else(|| directory_label(&cwd)),
+        cwd,
         state: fleet_state,
         idle: flag("ready") && !flag("busy") && !flag("changing"),
         busy: flag("busy"),
         ended: text(meta, "status").as_deref() == Some("Ended"),
         stopped: !flag("busy") && !flag("changing") && STOPPED.contains(&text(meta, "status").as_deref().unwrap_or_default()),
         background_tasks: background,
+        background: meta.get("backgroundList").and_then(Value::as_array).cloned().unwrap_or_default(),
         draft: state.draft.iter().any(|part| part.get("type").and_then(Value::as_str) != Some("text") || part.get("text").and_then(Value::as_str).is_some_and(|text| !text.is_empty())),
         draft_generation: state.draft_generation,
         deciding: waiting,
@@ -96,6 +105,18 @@ pub fn of(state: &SessionState) -> Summary {
         account: meta.get("account").filter(|account| account.is_object()).cloned(),
         preview: preview(state),
     }
+}
+
+/// `chrome.js` `directoryLabel` without a repository: the folder under ~/self as outer/last, else ~-relative.
+fn directory_label(cwd: &str) -> String {
+    let Some(home) = cwd.strip_prefix("/Users/").map(|rest| rest.find('/').map_or("", |cut| &rest[cut..])) else {
+        return cwd.to_owned();
+    };
+    let Some(inside) = home.strip_prefix("/self/").filter(|inside| !inside.is_empty()) else {
+        return format!("~{home}");
+    };
+    let parts: Vec<&str> = inside.split('/').filter(|part| !part.is_empty()).collect();
+    if parts.len() > OUTER_AND_LAST { format!("{}/{}", parts[0], parts[parts.len() - 1]) } else { parts.join("/") }
 }
 
 fn preview(state: &SessionState) -> Vec<(&'static str, String)> {
@@ -138,6 +159,22 @@ mod tests {
 
     fn state(value: Value) -> SessionState {
         SessionState::from_snapshot(value.as_object().unwrap())
+    }
+
+    #[test]
+    fn writes_the_folder_as_the_status_bar_does() {
+        let folder = |meta: Value| of(&state(meta)).directory;
+
+        let labels = [
+            folder(json!({"cwd": "/Users/mr/self/my-apps/fleet", "repositoryDirectory": "my-apps/fleet"})),
+            folder(json!({"cwd": "/Users/mr/self/a/b/c"})),
+            folder(json!({"cwd": "/Users/mr/self/a/b"})),
+            folder(json!({"cwd": "/Users/mr/Downloads"})),
+            folder(json!({"cwd": "/Users/mr"})),
+            folder(json!({"cwd": "/tmp/p"})),
+        ];
+
+        assert_eq!(labels, ["my-apps/fleet", "a/c", "a/b", "~/Downloads", "~", "/tmp/p"]);
     }
 
     #[test]

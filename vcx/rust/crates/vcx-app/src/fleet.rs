@@ -32,10 +32,10 @@ fn session(pid: u32, started_at: u64, window: &Window, now: f64) -> Value {
         "pid": pid, "startedAt": started_at, "sessionId": window.session_id,
         "cwd": if summary.cwd.is_empty() { window.cwd } else { &summary.cwd },
         "state": if window.summary.is_some() { summary.state } else { "fresh" },
-        "preview": preview, "updatedAt": now, "name": crate::tasks::name(&summary),
+        "preview": preview, "updatedAt": now, "name": crate::tasks::name(&summary), "directory": summary.directory,
     });
     let snapshot = snapshot_path(&summary).map(Value::from);
-    let optional = [("prompt", summary.prompt.map(Value::from)), ("lastPromptAt", summary.last_prompt_at.map(Value::from)), ("context", summary.context.map(Value::from)), ("threadId", summary.thread_id.map(Value::from)), ("snapshotPath", snapshot), ("windowId", window.window_number.map(Value::from))];
+    let optional = [("prompt", summary.prompt.map(Value::from)), ("lastPromptAt", summary.last_prompt_at.map(Value::from)), ("context", summary.context.map(Value::from)), ("threadId", summary.thread_id.map(Value::from)), ("snapshotPath", snapshot), ("windowId", window.window_number.map(Value::from)), ("backgroundTasks", (!summary.background.is_empty()).then(|| json!(summary.background)))];
     for (key, field) in optional {
         if let Some(field) = field {
             value[key] = field;
@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn puts_the_focused_window_at_the_top_and_every_window_under_sessions() {
-        let (working, waiting) = (summary("working", "build it"), summary("waiting", "ask me"));
+        let (working, waiting) = (Summary { directory: "my-apps/vcx".into(), ..summary("working", "build it") }, summary("waiting", "ask me"));
         let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&working), window_number: Some(7) }, Window { session_id: "B", cwd: "/q", summary: Some(&waiting), window_number: None }];
 
         let unfocused = record(1, 2, &windows, None).unwrap();
@@ -100,6 +100,7 @@ mod tests {
         assert_eq!(focused["sessionId"], "A");
         assert_eq!(focused["sessions"].as_array().unwrap().len(), 2);
         assert_eq!((&focused["windowId"], &focused["prompt"], &focused["pid"]), (&json!(7), &json!("build it"), &json!(1)));
+        assert_eq!(focused["directory"], "my-apps/vcx", "the folder its status bar shows");
         assert_eq!(record(1, 2, &[], None), None);
     }
 
@@ -123,6 +124,19 @@ mod tests {
 
         assert_eq!(listed["snapshotPath"], "/s/native/ba7816bf8f01cfea414140de/R.json");
         assert_eq!(listed["sessions"][1].get("snapshotPath"), None);
+    }
+
+    #[test]
+    fn hands_fleet_the_background_tasks_of_a_window_that_has_some() {
+        let tasks = vec![json!({"id": "a1", "kind": "local_agent", "agent": "Explore", "description": "Map the readers", "startedAt": 5.0})];
+        let pending = Summary { background: tasks.clone(), ..summary("pending", "go") };
+        let idle = summary("ready", "go");
+        let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&pending), window_number: None }, Window { session_id: "B", cwd: "/p", summary: Some(&idle), window_number: None }];
+
+        let listed = record(1, 2, &windows, Some("A")).unwrap();
+
+        assert_eq!(listed["sessions"][0]["backgroundTasks"], json!(tasks));
+        assert_eq!(listed["sessions"][1].get("backgroundTasks"), None);
     }
 
     #[test]
