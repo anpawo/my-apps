@@ -33,19 +33,24 @@ const lasts = await page.evaluate(() => [...document.querySelectorAll('#people .
 const waiting = await page.evaluate(() => [...document.querySelectorAll('#people .row')].map(r => awaits(state.byId.get(r.dataset.id))));
 const newestFirst = v => v.every((l, i) => !i || v[i - 1] >= l);
 const firstAnswered = waiting.indexOf(false);
-check(firstAnswered > 0 && waiting.slice(firstAnswered).every(w => !w) && newestFirst(lasts.slice(0, firstAnswered)) && newestFirst(lasts.slice(firstAnswered)) && names.includes('Climbing crew'), `people with unread messages come first, then groups among the rest, each newest first (${waiting})`);
+check(firstAnswered > 0 && waiting.slice(firstAnswered).every(w => !w) && newestFirst(lasts.slice(0, firstAnswered)) && newestFirst(lasts.slice(firstAnswered)) && names.includes('Climbing crew'), `people and groups with unread messages come first, then the rest, each newest first (${waiting})`);
 const pinned = await page.evaluate(() => {
   const ids = () => [...document.querySelectorAll('#people .row')].map(r => r.dataset.id);
-  const sarah = state.all.find(i => i.name === 'Sarah K');
-  const before = ids().indexOf(sarah.id) > ids().indexOf('grp-1');
+  const sarah = state.all.find(i => i.name === 'Sarah K'), tom = state.all.find(i => i.name === 'Tom B'), rust = state.byId.get('grp-2');
+  const below = (a, b) => ids().indexOf(a.id) > ids().indexOf(b.id);
+  const before = below(sarah, tom) && below(rust, sarah);
   sarah.unread = 1;
   showLists();
-  const unread = ids().indexOf(sarah.id) < ids().indexOf('grp-1');
+  const person = below(tom, sarah);
   sarah.unread = 0;
+  rust.unread = 1;
   showLists();
-  return [before, unread, ids().indexOf(sarah.id) > ids().indexOf('grp-1')];
+  const group = below(sarah, rust);
+  rust.unread = 0;
+  showLists();
+  return [before, person, group, below(sarah, tom) && below(rust, sarah)];
 });
-check(pinned.every(Boolean), `a person with an unread badge sits above newer groups, and drops back once read (${pinned})`);
+check(pinned.every(Boolean), `a person or a group with an unread badge sits above newer chats, and drops back once read (${pinned})`);
 const logos = await page.$$eval('#people .row:not([data-id^="grp"])', rs => rs.map(r => [...r.querySelectorAll('.net')].map(n => [n.title, n.getBoundingClientRect().width])));
 check(logos.every(l => l.length === 1 && l[0][1] === 13.5) && (await page.$eval('#people .row:has-text("Lea Martin") .net', n => n.title)) === 'Instagram', `each person in the list shows the logo of the app of their latest message, 13.5 px badge (${JSON.stringify(logos)})`);
 const faces = await page.$eval('#people .row[data-id="grp-1"] .av.faces', a => [a.firstElementChild.className, a.firstElementChild.getBoundingClientRect().width, a.querySelector('.tile').getBoundingClientRect().width, a.querySelectorAll('.tile img').length]);
@@ -67,7 +72,7 @@ const searchCost = await page.evaluate(async () => {
 });
 check(searchCost[0] < 150, `a one-letter search over 1000 people draws in ${searchCost[0]} ms (${searchCost[1]} rows)`);
 const many = await page.evaluate(() => { const more = state.more; state.more = 0; const ids = shown(Array.from({ length: 15 }, (_, i) => ({ id: 'x' + i, name: 'p' + i, unread: i === 12 ? 1 : 0, chats: [] }))).map(i => i.id); state.more = more; return [ids, fits()]; });
-check(many[0].length === Math.min(15, many[1] + (12 >= many[1])) && many[0].includes('x12'), `list keeps the ${many[1]} that fit plus unread (${many[0].length})`);
+check(many[0].length === Math.min(15, many[1]) && many[0][0] === 'x12', `list keeps the ${many[1]} that fit, the unread one first (${many[0].length})`);
 const openFar = await page.evaluate(() => { const was = state.cur; state.cur = { id: 'x13' }; const ids = shown(Array.from({ length: 15 }, (_, i) => ({ id: 'x' + i, name: 'p' + i, unread: 0, chats: [] }))).map(i => i.id); state.cur = was; return ids; });
 check(openFar[0] === 'x13' && openFar.lastIndexOf('x13') === 0 && openFar[1] === 'x0', `an open conversation past the screen shows on top of the list (${openFar.slice(0, 2)})`);
 const sink = await page.evaluate(async () => {

@@ -40,7 +40,7 @@ It reads and sends through the local [Beeper](https://www.beeper.com) Server API
 
 ## The list, favorites, groups
 
-- One list, people and groups together, newest first: as many as fit in the window (10 at most, fewer under many favorites), plus anyone with unread messages; scrolling past the end shows twice as many.
+- One list, people and groups together, those with unread messages first, each part newest first: as many as fit in the window (10 at most, fewer under many favorites), plus anyone with unread messages; scrolling past the end shows twice as many.
 - A group chat shows the small logo of its app, then up to 4 of its members' pictures in one round tile; a person shows the logo of the app of their latest message, then their picture.
 - Favorites sit on top as pictures, on a faint platinum sheen: right-click a person (or ⌘F over them) to add or remove one; a favorite group chat is one more picture there. ⌘ + arrows reorder them.
 - Under the favorites, each group you make (the + right of the groups) holds people, its name above its pictures, 5 to a row. A group of more than 5 folds the rest into one tile of small pictures (click it to unfold); whoever has unread messages stays out of the tile. Drag someone onto another group to move them, or onto the top strip to take them out. Folded groups sit in one row that slides sideways when they do not fit.
