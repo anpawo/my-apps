@@ -344,7 +344,8 @@ impl ClaudeConnection {
         }
         let mut result = self.control_result(json!({"subtype": "initialize"}), CATALOG_TIMEOUT).await?;
         let models: Vec<Value> = result.get("models").and_then(Value::as_array).cloned().unwrap_or_default();
-        let resolved = models.iter().find(|model| model["value"] == "default").and_then(|model| model["resolvedModel"].as_str()).map(str::to_owned);
+        let configured = configured_model(&[self.options.settings.clone().unwrap_or_default(), self.options.paths.config.join("settings.json")]);
+        let resolved = start_model(&models, configured.as_deref());
         if let Some(resolved) = resolved.filter(|_| self.stream.borrow().model == "Claude") {
             self.stream.borrow_mut().model = resolved.clone();
             self.emit("vcx/model", json!({"model": resolved}));
@@ -623,6 +624,18 @@ fn mode(approval: Option<&str>) -> String {
     if approval == Some("never") { "bypass" } else { "ask" }.into()
 }
 
+/// The `model` of the first settings file that names one, in Claude's own order: the `--settings` file, then the profile's.
+fn configured_model(files: &[PathBuf]) -> Option<String> {
+    files.iter().find_map(|file| serde_json::from_slice::<Value>(&std::fs::read(file).ok()?).ok()?.get("model")?.as_str().map(str::to_owned))
+}
+
+/// What a session without `--model` runs: the configured model, since the catalog's "default" is the account's and
+/// ignores the settings (it read Opus 5.5 while every session started on Fable).
+fn start_model(models: &[Value], configured: Option<&str>) -> Option<String> {
+    let named = |name: &str| models.iter().find(|model| model["value"] == name || model["resolvedModel"] == name);
+    configured.and_then(named).or_else(|| named("default")).and_then(|model| model["resolvedModel"].as_str()).map(str::to_owned)
+}
+
 /// Claude's catalog models in the shape of Codex's `model/list`, with the efforts each one takes.
 pub fn model_list(catalog: &Object) -> Vec<Value> {
     catalog.get("models").and_then(Value::as_array).into_iter().flatten().filter_map(|model| {
@@ -667,6 +680,15 @@ mod tests {
         let path = transcript(config, "/Users/mr/.paperclip/money/trading", "68cb1430");
 
         assert_eq!(path, Path::new("/Users/mr/.claude/projects/-Users-mr--paperclip-money-trading/68cb1430.jsonl"));
+    }
+
+    #[test]
+    fn a_new_session_shows_the_configured_model_not_the_account_default() {
+        let models = [json!({"value": "default", "resolvedModel": "claude-opus-5-5"}), json!({"value": "fable", "resolvedModel": "claude-fable-5-2"})];
+
+        let shown = [Some("fable"), Some("claude-fable-5-2"), Some("unknown"), None].map(|configured| start_model(&models, configured));
+
+        assert_eq!(shown.map(Option::unwrap), ["claude-fable-5-2", "claude-fable-5-2", "claude-opus-5-5", "claude-opus-5-5"]);
     }
 }
 
