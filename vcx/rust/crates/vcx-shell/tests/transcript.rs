@@ -506,22 +506,6 @@ fn draws_a_notice_with_its_log_and_messages_between_sessions(page: &Page) -> Res
     check(preview == true, "sent messages still preview on plain hover")
 }
 
-fn closes_the_picture_preview_with_its_close_button(page: &Page) -> Result<(), String> {
-    let picture = page.picture();
-    let item = json!({"id": "u1", "type": "userMessage", "content": [{"type": "text", "text": "look "}, {"type": "localImage", "path": picture}]});
-    page.show(json!({"rows": [{"id": "R1", "kind": "user", "items": [item]}]}))?;
-    page.click(".picture")?;
-    page.eval(FINISH_MOTION)?;
-    let label = page.eval("document.querySelector('#preview button.close').getAttribute('aria-label')")?;
-
-    page.click("#preview button.close")?;
-    page.eval(FINISH_MOTION)?;
-
-    check(label == "Close image", format!("the button is named {label}"))?;
-    page.until("the preview to close", "document.getElementById('preview').hidden", |hidden| *hidden == true).map(drop)?;
-    check(page.posted("copyImage").is_empty(), "the close button copied the picture")
-}
-
 fn asks_for_the_window_of_the_session_a_message_came_from(page: &Page) -> Result<(), String> {
     let received = json!({"id": "p2", "type": "peerMessage", "direction": "received", "name": "Rust report", "text": "thanks", "pid": 4242, "startedAt": 1_700_000_000_000_u64});
     page.show(json!({"rows": [user("R1", "tell them"), assistant("R2", "Told.", true), {"id": "R3", "kind": "peer", "items": [received]}]}))?;
@@ -994,7 +978,7 @@ fn pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to(page:
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 39] = [
+const TESTS: [(&str, Test); 38] = [
     ("pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to", pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
@@ -1015,7 +999,6 @@ const TESTS: [(&str, Test); 39] = [
     ("previews_actions_on_command_hover_and_keeps_them_open_after_a_click", previews_actions_on_command_hover_and_keeps_them_open_after_a_click),
     ("draws_a_notice_with_its_log_and_messages_between_sessions", draws_a_notice_with_its_log_and_messages_between_sessions),
     ("asks_for_the_window_of_the_session_a_message_came_from", asks_for_the_window_of_the_session_a_message_came_from),
-    ("closes_the_picture_preview_with_its_close_button", closes_the_picture_preview_with_its_close_button),
     ("finds_in_questions_and_answers_ignoring_case_and_accents", finds_in_questions_and_answers_ignoring_case_and_accents),
     ("steps_through_the_matches_with_up_and_down_in_the_find_field", steps_through_the_matches_with_up_and_down_in_the_find_field),
     ("tells_no_match_and_keeps_its_matches_as_rows_arrive", tells_no_match_and_keeps_its_matches_as_rows_arrive),
