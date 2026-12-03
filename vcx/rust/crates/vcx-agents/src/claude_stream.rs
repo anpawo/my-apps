@@ -87,6 +87,8 @@ pub struct ClaudeStream {
     rate_limited: bool,
     retrying: bool,
     background_tasks: usize,
+    /// The live background tasks as Fleet shows them; Claude's list has no start time, so each keeps when it was first listed.
+    background_list: Vec<Value>,
     /// A cron job lives in the process, so a session that made one is never put to sleep.
     crons: bool,
     /// A ScheduleWakeup prompts the process itself when it fires, so it stays awake until then.
@@ -120,6 +122,7 @@ impl ClaudeStream {
             rate_limited: false,
             retrying: false,
             background_tasks: 0,
+            background_list: Vec::new(),
             crons: false,
             awake_until: None,
         }
@@ -204,6 +207,28 @@ impl ClaudeStream {
         !self.controls.is_empty()
     }
 
+    /// One entry of `background_tasks_changed` in Fleet's words; a task that is no activity (a watcher) is left out.
+    fn background_task(&self, task: &Object) -> Option<Value> {
+        let id = text(task, "task_id")?;
+        if task.get("ambient") == Some(&Value::Bool(true)) {
+            return None;
+        }
+        let known = self.background_list.iter().find(|known| known["id"] == id);
+        let mut entry = json!({"id": id, "kind": text(task, "task_type").unwrap_or_default(), "description": text(task, "description").unwrap_or_default()});
+        entry["startedAt"] = known.map_or_else(|| now().into(), |known| known["startedAt"].clone());
+        if let Some(agent) = text(task, "subagent_type") {
+            entry["agent"] = agent.into();
+        }
+        if let Some(step) = known.and_then(|known| known.get("step")) {
+            entry["step"] = step.clone();
+        }
+        Some(entry)
+    }
+
+    fn background_event(&self) -> Effect {
+        self.event("vcx/backgroundTasks", object(json!({"count": self.background_tasks, "tasks": self.background_list})))
+    }
+
     pub fn event(&self, method: &str, mut params: Object) -> Effect {
         params.insert("threadId".into(), self.thread.clone().into());
         Effect::Event(object(json!({"method": method, "params": params})))
@@ -280,9 +305,20 @@ impl ClaudeStream {
             }
         }
         if subtype == "background_tasks_changed" {
-            let count = message.get("tasks").and_then(Value::as_array).map_or(0, Vec::len);
-            self.background_tasks = count;
-            out.push(self.event("vcx/backgroundTasks", object(json!({"count": count}))));
+            let listed = message.get("tasks").and_then(Value::as_array).cloned().unwrap_or_default();
+            self.background_tasks = listed.len();
+            self.background_list = listed.iter().filter_map(Value::as_object).filter_map(|task| self.background_task(task)).collect();
+            out.push(self.background_event());
+        }
+        if subtype == "task_progress" {
+            let step = text(message, "summary").or(text(message, "last_tool_name")).filter(|step| !step.is_empty());
+            let task = self.background_list.iter_mut().find(|task| task["id"].as_str() == text(message, "task_id"));
+            if let (Some(task), Some(step)) = (task, step) {
+                if task["step"].as_str() != Some(step) {
+                    task["step"] = step.into();
+                    out.push(self.background_event());
+                }
+            }
         }
         if NOTICES.contains(&subtype) && text(message, "level") != Some("info") {
             if let Some(content) = text(message, "content").filter(|content| !content.is_empty()) {

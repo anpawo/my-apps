@@ -123,6 +123,8 @@ pub struct Session {
     pub needs_attention: bool,
     pub changing: bool,
     pub background_tasks: i64,
+    /// Each of them as the agent names it: `{id, kind, description, startedAt, agent, step}`, for Fleet's card.
+    pub background_list: Vec<Value>,
     pub active_actions: Vec<String>,
     pub context: String,
     pub usage: String,
@@ -299,7 +301,7 @@ impl Session {
             "cwd": self.cwd, "conversationDirectory": self.conversation_directory, "stateDirectory": self.state_directory,
             "model": self.model, "status": self.status, "ready": self.ready && !self.opening_prompt, "busy": self.busy, "needsAttention": self.needs_attention,
             "openingPrompt": self.opening_prompt,
-            "backgroundTasks": self.background_tasks, "changing": self.changing, "activeActions": self.active_actions, "context": self.context,
+            "backgroundTasks": self.background_tasks, "backgroundList": self.background_list, "changing": self.changing, "activeActions": self.active_actions, "context": self.context,
             "usage": self.usage, "usageLoading": self.usage_loading, "tokens": self.tokens, "repository": self.repository, "branch": self.branch,
             "repositoryStatus": self.repository_status, "repositoryChanges": self.repository_changes, "pullRequest": self.pull_request, "pullRequestURL": self.pull_request_url, "hooks": self.capabilities.hooks,
             "skills": self.capabilities.skills, "builtinCommands": self.capabilities.builtin_commands, "mcp": self.capabilities.mcp,
@@ -482,7 +484,10 @@ impl Session {
                 self.catalog_models(params);
                 self.claude_catalog(&Value::Object(params.clone()));
             }
-            "vcx/backgroundTasks" => self.background_tasks = params.get("count").and_then(Value::as_i64).unwrap_or_default(),
+            "vcx/backgroundTasks" => {
+                self.background_tasks = params.get("count").and_then(Value::as_i64).unwrap_or_default();
+                self.background_list = params.get("tasks").and_then(Value::as_array).cloned().unwrap_or_default();
+            }
             "vcx/userQueue" => self.user_queue(params),
             _ => {}
         }
@@ -1120,6 +1125,7 @@ impl Session {
         self.ready = false;
         self.busy = false;
         self.background_tasks = 0;
+        self.background_list.clear();
         self.turn_id = None;
         self.status = if ended { "Ended" } else { "Disconnected" }.into();
         self.permissions.clear();
@@ -1148,6 +1154,7 @@ impl Session {
         self.busy = false;
         self.stop_requested = false;
         self.background_tasks = 0;
+        self.background_list.clear();
         self.planning = false;
         self.model = text(result, "model").unwrap_or(&self.provider_label).to_owned();
         self.archive_service = text(result, "modelProvider").unwrap_or_default().to_owned();
@@ -1727,9 +1734,11 @@ mod tests {
     fn counts_the_agents_background_tasks() {
         let mut session = opened();
 
-        session.event(&event(json!({"method": "vcx/backgroundTasks", "params": {"count": 2}})));
+        let tasks = json!([{"id": "a", "kind": "local_agent", "agent": "Explore"}, {"id": "b", "kind": "local_bash"}]);
 
-        assert_eq!(session.metadata()["backgroundTasks"], 2);
+        session.event(&event(json!({"method": "vcx/backgroundTasks", "params": {"count": 2, "tasks": tasks}})));
+
+        assert_eq!((&session.metadata()["backgroundTasks"], &session.metadata()["backgroundList"]), (&json!(2), &tasks));
     }
 
     #[test]
