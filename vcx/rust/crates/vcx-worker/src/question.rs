@@ -9,6 +9,10 @@ pub const TOOL: &str = "AskUserQuestion";
 /// The question the frontend shows; the call is answered through it.
 pub const ASKED_METHOD: &str = "item/tool/requestUserInput";
 pub const MARKER: &str = "vcxQuestionTool";
+/// The item type of an answered question, drawn in the chat as its own `ANSWERED_ROW`.
+pub const ANSWERED: &str = "answeredQuestion";
+pub const ANSWERED_ROW: &str = "answered";
+const HIDDEN: &str = "Hidden answer";
 const QUESTIONS: std::ops::RangeInclusive<usize> = 1..=4;
 const OPTIONS: std::ops::RangeInclusive<usize> = 2..=4;
 const INVALID: &str = "Invalid question. Supply 1 to 4 questions with 2 to 4 distinct options each.";
@@ -64,9 +68,46 @@ pub fn answer(shown: &Object, result: &Object) -> Value {
     json!({"success": !answers.is_empty(), "contentItems": [{"type": "inputText", "text": text}]})
 }
 
+/// The item the chat keeps of a question once the frontend answered it (`{"answers": {id: {"answers": [...]}}}`): each
+/// question with what he chose, dismissed when he chose nothing. A secret answer is kept as `HIDDEN`, never as typed.
+pub fn record(asked: &Object, result: &Object) -> Object {
+    let given = result.get("answers").and_then(Value::as_object);
+    let questions: Vec<Value> = asked.get("questions").and_then(Value::as_array).into_iter().flatten().enumerate().map(|(index, question)| {
+        let id = question["id"].as_str().map_or_else(|| index.to_string(), str::to_owned);
+        let mut answers: Vec<&str> = given.and_then(|given| given.get(&id)).and_then(|value| value["answers"].as_array()).into_iter().flatten().filter_map(Value::as_str).collect();
+        if question["isSecret"] == json!(true) && !answers.is_empty() {
+            answers = vec![HIDDEN];
+        }
+        json!({"header": question["header"].as_str().unwrap_or_default(), "question": question["question"].as_str().unwrap_or_default(), "answers": answers})
+    }).collect();
+    let dismissed = questions.iter().all(|question| question["answers"] == json!([]));
+    json!({"type": ANSWERED, "questions": questions, "dismissed": dismissed}).as_object().cloned().unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_record_keeps_each_question_with_what_he_chose() {
+        let shown = questions(&call(json!([choice("Which?", &["A", "B"]), choice("And?", &["C", "D"])]))).unwrap();
+        let result = json!({"answers": {"question-0": {"answers": ["B", "typed"]}}}).as_object().unwrap().clone();
+
+        let kept = record(&shown, &result);
+
+        assert_eq!(Value::Object(kept), json!({"type": "answeredQuestion", "dismissed": false, "questions": [{"header": "H", "question": "Which?", "answers": ["B", "typed"]}, {"header": "H", "question": "And?", "answers": []}]}));
+    }
+
+    #[test]
+    fn the_record_of_a_cancel_is_dismissed_and_a_secret_answer_is_not_kept() {
+        let secret = json!({"questions": [{"id": "key", "question": "Token?", "isSecret": true, "options": []}]}).as_object().unwrap().clone();
+        let typed = json!({"answers": {"key": {"answers": ["hunter2"]}}}).as_object().unwrap().clone();
+
+        let (cancelled, hidden) = (record(&secret, &Object::new()), record(&secret, &typed));
+
+        assert_eq!((&cancelled["dismissed"], &cancelled["questions"][0]["answers"]), (&json!(true), &json!([])));
+        assert_eq!((&hidden["dismissed"], &hidden["questions"][0]["answers"]), (&json!(false), &json!(["Hidden answer"])));
+    }
 
     fn call(questions: Value) -> Object {
         json!({"threadId": "T", "tool": TOOL, "arguments": {"questions": questions}}).as_object().unwrap().clone()
