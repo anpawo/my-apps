@@ -1346,6 +1346,19 @@ impl Session {
         Some(self.permissions.remove(index))
     }
 
+    /// A question he answered or dismissed stays in the chat, above the prompts still waiting to be read.
+    pub fn answered(&mut self, permission: &Permission, result: &Object) {
+        if permission.method != question::ASKED_METHOD {
+            return;
+        }
+        let id = new_id();
+        let mut data = question::record(&permission.params, result);
+        data.insert("id".into(), json!(id));
+        self.set_item(&id, data);
+        let index = self.rows.iter().rposition(|row| !(row.kind == "user" && self.queued(row))).map_or(0, |index| index + 1);
+        self.insert_row(index, question::ANSWERED_ROW, vec![id]);
+    }
+
     /// The agent dropped a queued prompt: it leaves the chat, and the guidance it added to the turn's input goes too.
     pub fn unsent(&mut self, id: &str) {
         let content = self.items.get(id).and_then(|item| item.get("content")).and_then(Value::as_array).cloned().unwrap_or_default();
@@ -1533,6 +1546,22 @@ mod tests {
         let asked = &session.metadata()["permissions"][0];
         assert!(effects.is_empty());
         assert_eq!((&asked["method"], &asked["params"]["vcxQuestionTool"], &asked["params"]["questions"][0]["id"]), (&json!("item/tool/requestUserInput"), &json!(true), &json!("question-0")));
+    }
+
+    #[test]
+    fn an_answered_question_stays_in_the_chat_and_an_answered_approval_does_not() {
+        let mut session = opened();
+        let asked = json!({"questions": [{"id": "q", "header": "H", "question": "Which?", "options": []}]}).as_object().unwrap().clone();
+        let question = Permission { id: "P1".into(), rpc_id: json!(5), method: "item/tool/requestUserInput".into(), params: asked };
+        let approval = Permission { id: "P2".into(), rpc_id: json!(6), method: "item/commandExecution/requestApproval".into(), params: Object::new() };
+
+        session.answered(&question, json!({"answers": {"q": {"answers": ["B"]}}}).as_object().unwrap());
+        session.answered(&approval, json!({"decision": "accept"}).as_object().unwrap());
+
+        let snapshot = session.snapshot();
+        let rows = &snapshot["rows"];
+        assert_eq!(kinds(&session), ["answered"]);
+        assert_eq!((&rows[0]["items"][0]["type"], &rows[0]["items"][0]["questions"]), (&json!("answeredQuestion"), &json!([{"header": "H", "question": "Which?", "answers": ["B"]}])));
     }
 
     #[test]

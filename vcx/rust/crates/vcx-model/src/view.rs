@@ -124,6 +124,10 @@ fn item_view(row_kind: &str, data: &Object) -> Value {
             view.insert("endedTurn".into(), Value::Bool(data.get("endedTurn") == Some(&Value::Bool(true))));
         }
         (_, "userMessage") => user_view(data, &mut view),
+        (_, "answeredQuestion") => {
+            view.insert("questions".into(), data.get("questions").cloned().unwrap_or_else(|| json!([])));
+            view.insert("dismissed".into(), Value::Bool(data.get("dismissed") == Some(&Value::Bool(true))));
+        }
         ("notice", _) => {
             view.insert("text".into(), Value::from(text(data, "text").unwrap_or_default()));
             if let Some(link) = text(data, "link") {
@@ -331,6 +335,16 @@ mod tests {
         let items = &view["rows"][0]["items"];
         assert_eq!((&items[0]["title"], &items[0]["command"], &items[0]["seconds"]), (&json!("Read b.rs"), &json!("Read\n{\"file_path\": \"/a/b.rs\"}"), &json!(75)));
         assert_eq!((&items[1]["startedAt"], items[1].get("command")), (&json!(1700000000.5), None));
+    }
+
+    #[test]
+    fn hands_the_page_an_answered_question_with_what_he_chose() {
+        let kept = json!({"id": "q1", "type": "answeredQuestion", "dismissed": false, "questions": [{"header": "H", "question": "Which?", "answers": ["B"]}]});
+        let snapshot = json!({"rows": [{"id": "R1", "kind": "answered", "items": [kept.clone()]}]});
+
+        let view = full(&SessionState::from_snapshot(snapshot.as_object().unwrap()));
+
+        assert_eq!(view["rows"], json!([{"id": "R1", "kind": "answered", "items": [kept]}]));
     }
 
     #[test]

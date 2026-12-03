@@ -93,6 +93,23 @@ fn an_accepted_approval_lets_the_held_turn_finish() {
 }
 
 #[test]
+fn an_answered_question_stays_in_the_chat_with_what_he_chose() {
+    let worker = worker("question");
+    let mut held = Held::open(&target(&worker));
+    held.lease.perform(&held.peer.client, "send", prompt("fixture:question")).unwrap();
+    held.follow(|state| !permissions(state).is_empty());
+    let asked = permissions(held.replica.state().unwrap())[0].clone();
+
+    let answer = json!({"rpcID": asked["rpcID"], "method": asked["method"], "result": {"answers": {"pick": {"answers": ["B"]}}}});
+    held.lease.perform(&held.peer.client, "answer", answer).unwrap();
+    held.follow(|state| !busy(state) && state.rows.iter().any(|row| row.kind == "assistant"));
+
+    let state = held.replica.state().unwrap();
+    let kept = state.rows.iter().find(|row| row.kind == "answered").map(|row| &state.items[row.items[0].as_str()]);
+    assert_eq!(kept.map(|item| &item["questions"]), Some(&json!([{"header": "pick", "question": "Which pick?", "answers": ["B"]}])));
+}
+
+#[test]
 fn the_worker_leaves_once_its_last_session_is_closed() {
     let worker = worker("retire");
     let mut held = Held::open(&target(&worker));

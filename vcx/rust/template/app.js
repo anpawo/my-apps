@@ -490,6 +490,24 @@
     return notice;
   }
 
+  // A question he answered in the question panel, kept in the chat: what was asked, then what he chose.
+  function answeredItem(item) {
+    const card = make('div', item.dismissed ? 'asked dismissed' : 'asked');
+    const head = make('p', 'question-head');
+    const title = item.dismissed ? 'Question dismissed' : item.questions.length > 1 ? 'Your answers' : 'Your answer';
+    const header = item.questions.length === 1 && item.questions[0].header;
+    head.append(make('span', 'question-icon'), make('span', 'question-title', [title, header].filter(Boolean).join(' · ')));
+    card.append(head);
+    for (const asked of item.questions) {
+      const entry = make('div', 'asked-question');
+      entry.append(make('p', 'question-text', asked.question));
+      if (asked.answers.length) entry.append(...asked.answers.map(answer => make('p', 'asked-answer', answer)));
+      else if (!item.dismissed) entry.append(make('p', 'asked-none', 'No answer'));
+      card.append(entry);
+    }
+    return card;
+  }
+
   function peerItem(item) {
     const first = (item.text || '').split('\n')[0];
     const peer = make('p', item.failed ? 'peer-line failed' : 'peer-line', item.title + (first ? ` · ${first}` : ''));
@@ -552,6 +570,7 @@
       case 'assistant': return items.filter(item => item.type === 'agentMessage').map(answerItem);
       case 'debate': return items.slice(0, 1).map(debateItem);
       case 'notice': return items.map(noticeItem);
+      case 'answered': return items.map(answeredItem);
       case 'peer': return items.map(peerItem);
       default: return actionContent(items, detailsOn ? undefined : previous?.items);
     }
@@ -605,7 +624,7 @@
   // The Swift `sectionParts`: the last assistant message answers, earlier ones are notes, tool activity folds into one block.
   function parts(sectionRows) {
     const part = {
-      trail: [], debates: [], notes: [], last: null, sent: [], notices: [],
+      trail: [], debates: [], notes: [], last: null, sent: [], notices: [], answered: [],
       workedAfter: false
     };
     for (const row of sectionRows) {
@@ -617,6 +636,7 @@
           continue;
         case 'peer': part.sent.push(row); continue;
         case 'notice': part.notices.push(row); continue;
+        case 'answered': part.answered.push(row); continue;
         case 'debate': part.debates.push(row); break;
         default: part.trail.push(row);
       }
@@ -783,8 +803,12 @@
       node.classList.toggle('superseded', !final && lastEnds);
       node.classList.toggle('unbanded', !final && lastLeads);
       node.classList.toggle('settled', final && !working);
-      children.push(node);
     });
+    // His answers to the agent's questions stand between the answers, where he gave them.
+    for (const row of section.rows) {
+      if (row.kind === 'answered') children.push(nodeOf(row));
+      else if (spoken.includes(row)) children.push(spokenNodes[spoken.indexOf(row)]);
+    }
     if (part.sent.length) {
       kept.add(`sent:${section.id}`);
       children.push(workBlock(`sent:${section.id}`, part.sent, 'sent'));
@@ -812,7 +836,7 @@
 
   function guess(section, at) {
     const part = parts(section.rows);
-    const shown = [...part.debates, ...part.notices, ...spokenRows(part, busyAt(at))];
+    const shown = [...part.debates, ...part.notices, ...part.answered, ...spokenRows(part, busyAt(at))];
     let lines = 0;
     if (section.question) {
       const text = section.question.items.map(item => item.content ? questionText(item) : item.text || '').join('');

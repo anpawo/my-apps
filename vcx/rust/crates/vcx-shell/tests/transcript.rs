@@ -342,6 +342,19 @@ fn cancels_a_question_with_no_answer(page: &Page) -> Result<(), String> {
     check(answer == FromPage::Answer { params: json!({"rpcID": "q", "method": QUESTION_METHOD, "result": {"answers": {}}}) }, format!("the core read {answer:?}"))
 }
 
+fn keeps_an_answered_question_in_the_chat_where_he_answered_it(page: &Page) -> Result<(), String> {
+    let kept = json!({"id": "q1", "type": "answeredQuestion", "dismissed": false, "questions": [{"header": "Button", "question": "Which style?", "answers": ["Shared"]}]});
+    let dropped = json!({"id": "q2", "type": "answeredQuestion", "dismissed": true, "questions": [{"header": "", "question": "Go?", "answers": []}]});
+    let rows = json!([user("R1", "pick one"), assistant("R2", "Asking.", true), {"id": "R3", "kind": "answered", "items": [kept]}, {"id": "R4", "kind": "answered", "items": [dropped]}, assistant("R5", "Done.", true)]);
+    page.show(json!({"rows": rows}))?;
+
+    let drawn = page.eval("({cards: [...document.querySelectorAll('.asked')].map(card => [...card.querySelectorAll('p')].map(line => line.textContent)), dismissed: [...document.querySelectorAll('.asked')].map(card => card.classList.contains('dismissed')), order: [...document.querySelector('.turn').children].map(row => row.dataset.kind), folded: document.querySelectorAll('.work').length})")?;
+
+    check(drawn["cards"] == json!([["Your answer · Button", "Which style?", "Shared"], ["Question dismissed", "Go?"]]), format!("the answered questions read {drawn}"))?;
+    check(drawn["dismissed"] == json!([false, true]), format!("only the cancelled question is marked dismissed: {drawn}"))?;
+    check(drawn["order"] == json!(["user", "assistant", "answered", "answered", "assistant"]) && drawn["folded"] == 0, format!("his answers stand between the agent's, outside the actions: {drawn}"))
+}
+
 fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands(page: &Page) -> Result<(), String> {
     let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "go"), assistant("R2", "Reading the code.", false), assistant("R3", "⟶ It works.\n\nDetails.\n\n✓ Done: shipped.\n\n⟶ Next: ship it?", !busy)]});
     let bands = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(row => ({id: row.dataset.row, label: getComputedStyle(row.querySelector('.label')).display, bands: [...row.querySelectorAll('.prose > p')].map(p => getComputedStyle(p).backgroundColor)}))";
@@ -985,7 +998,7 @@ fn pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to(page:
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 39] = [
+const TESTS: [(&str, Test); 40] = [
     ("pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to", pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
@@ -998,6 +1011,7 @@ const TESTS: [(&str, Test); 39] = [
     ("draws_a_waiting_prompt_and_a_message_from_another_window", draws_a_waiting_prompt_and_a_message_from_another_window),
     ("answers_a_question_card_by_click_and_by_number", answers_a_question_card_by_click_and_by_number),
     ("cancels_a_question_with_no_answer", cancels_a_question_with_no_answer),
+    ("keeps_an_answered_question_in_the_chat_where_he_answered_it", keeps_an_answered_question_in_the_chat_where_he_answered_it),
     ("keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands", keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands),
     ("merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line", merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line),
     ("keeps_only_the_newest_green_band_of_answers_he_did_not_reply_to", keeps_only_the_newest_green_band_of_answers_he_did_not_reply_to),

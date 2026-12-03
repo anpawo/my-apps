@@ -1143,6 +1143,7 @@ impl SessionBackend {
                     return Err("This approval is no longer pending.".into());
                 };
                 let permission = self.session.borrow_mut().take_permission(rpc_id, method).ok_or("This approval is no longer pending.")?;
+                self.session.borrow_mut().answered(&permission, result);
                 let answer = if permission.params.get(question::MARKER) == Some(&json!(true)) { question::answer(&permission.params, result) } else { Value::Object(result.clone()) };
                 if let Err(error) = self.agent()?.respond(&permission.rpc_id, answer) {
                     self.session.borrow_mut().notice(&format!("Could not send your answer: {error}"));

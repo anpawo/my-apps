@@ -672,6 +672,9 @@ impl SessionBackend {
             json!({"answers": answers.into_iter().map(|(id, value)| (id, json!({"answers": [value]}))).collect::<Object>()})
         };
         let permission = self.session.borrow_mut().take_permission(&pending.rpc_id, &pending.method).ok_or("No pending question or approval.")?;
+        if let Some(result) = result.as_object() {
+            self.session.borrow_mut().answered(&permission, result);
+        }
         if let Err(error) = self.agent()?.respond(&permission.rpc_id, result) {
             self.session.borrow_mut().notice(&format!("Could not send your answer: {error}"));
         }

@@ -223,6 +223,14 @@ details > summary::-webkit-details-marker { display: none; }
 .notice-text { margin: 0; user-select: text; }
 .notice-text::before { content: "ⓘ"; margin-right: 6px; }
 .notice-link { display: block; margin-left: 20px; color: #5b4bd6; }
+/* A question he answered, kept in the chat: the question panel's head and text in a card, each choice ticked in the accent. */
+.asked { display: flex; flex-direction: column; gap: 8px; width: fit-content; max-width: 85%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; user-select: text; }
+.asked p { margin: 0; }
+.asked-question { display: flex; flex-direction: column; gap: 4px; }
+.asked-answer { display: flex; gap: 8px; font-size: 12px; font-weight: 500; }
+.asked-answer::before { content: "✓"; color: var(--accent); font-weight: 700; }
+.asked-none, .asked.dismissed .question-text { color: rgb(0 0 0 / 0.5); }
+.asked.dismissed .question-icon { background: rgb(0 0 0 / 0.4); }
 .peer-line { margin: 0; overflow: hidden; color: rgb(0 0 0 / 0.45); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .peer-line.failed { color: rgb(0 0 0 / 0.3); }
 .peer-line.react { --outset: 4px; border-radius: 5px; }
