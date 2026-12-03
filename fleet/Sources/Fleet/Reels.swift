@@ -179,7 +179,7 @@ enum ReelCheck {
 
     /// Called through the system's python by absolute path: a LaunchAgent has no `PATH`.
     private static let python = "/usr/bin/python3"
-    private static let fetch = NSHomeDirectory() + "/.claude/skills/reels/fetch.py"
+    private static let fetch = NSHomeDirectory() + "/.local/share/fleet/reels-fetch.py"
 
     /// Run the whole thing on one Reel and write the outcome to its document, whichever way it
     /// went. Never throws: the caller is a timer, and the document is where the answer goes.

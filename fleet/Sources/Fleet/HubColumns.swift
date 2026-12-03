@@ -805,7 +805,7 @@ struct TodoPick: View {
         let due = todo.due.map { " (due \(when($0)))" } ?? ""
         return """
         Todo from my phone list\(due): "\(todo.name)"
-        Help me get it done: find what it needs (mails, messages, files), do what you can, and tell me in a few lines what is left for me. Once it is done, tick it: node ~/.claude/skills/todo/done.mjs \(todo.id)
+        Help me get it done: find what it needs (mails, messages, files), do what you can, and tell me in a few lines what is left for me. Once it is done, tick it: node ~/self/my-hub/apps/todo/cli/done.mjs \(todo.id)
         """
     }
 }
