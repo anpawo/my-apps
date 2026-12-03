@@ -376,6 +376,20 @@ fn merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line(page: &Pag
     check(kept == json!(["Table ready.", "+ Next: raise the limit?", "Nothing new."]), format!("a newer answer with no Next line keeps the earlier one's: {kept}"))
 }
 
+fn keeps_only_the_newest_green_band_of_answers_he_did_not_reply_to(page: &Page) -> Result<(), String> {
+    let chained = json!({"busy": false, "rows": [user("R1", "go"), assistant("R2", "⟶ Started.\n\n- detail", true), assistant("R3", "⟶ All three run again.\n\n⟶ Next: dig further?", true)]});
+    let replied = json!({"busy": false, "rows": [user("R1", "go"), assistant("R2", "⟶ Started.", true), user("R3", "and?"), assistant("R4", "⟶ All three run again.", true)]});
+    let banded = "[...document.querySelectorAll('.prose > p.answer.short')].filter(p => getComputedStyle(p).backgroundColor !== 'rgba(0, 0, 0, 0)').map(p => p.textContent)";
+
+    page.show(chained)?;
+    let merged = page.eval(banded)?;
+    page.show(replied)?;
+    let apart = page.eval(banded)?;
+
+    check(merged == json!(["All three run again."]), format!("two unanswered answers show one green band, the newest: {merged}"))?;
+    check(apart == json!(["Started.", "All three run again."]), format!("answers to two questions keep a band each: {apart}"))
+}
+
 fn draws_a_debate_round_with_each_model_in_its_colour(page: &Page) -> Result<(), String> {
     let output = "<<debate claude>>\nmy point\n<<debate codex gpt-6.2>>\nits answer";
     let item = json!({"id": "d1", "type": "commandExecution", "command": "~/bin/ask-codex.sh brief.md", "aggregatedOutput": output, "exitCode": 0, "status": "completed"});
@@ -971,7 +985,7 @@ fn pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to(page:
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 38] = [
+const TESTS: [(&str, Test); 39] = [
     ("pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to", pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
@@ -986,6 +1000,7 @@ const TESTS: [(&str, Test); 38] = [
     ("cancels_a_question_with_no_answer", cancels_a_question_with_no_answer),
     ("keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands", keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands),
     ("merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line", merges_answers_he_did_not_reply_to_under_the_newest_ones_next_line),
+    ("keeps_only_the_newest_green_band_of_answers_he_did_not_reply_to", keeps_only_the_newest_green_band_of_answers_he_did_not_reply_to),
     ("draws_a_debate_round_with_each_model_in_its_colour", draws_a_debate_round_with_each_model_in_its_colour),
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
     ("previews_actions_on_command_hover_and_keeps_them_open_after_a_click", previews_actions_on_command_hover_and_keeps_them_open_after_a_click),

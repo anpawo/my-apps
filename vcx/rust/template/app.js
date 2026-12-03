@@ -741,6 +741,7 @@
   }
 
   const ENDING = '.prose > p.answer.next, .prose > p.answer.done';
+  const LEADING = '.prose > p.answer.short';
 
   // A thought (a note, or a last message work follows) stays out of the chat: the status bar shows its first line.
   function spokenRows(part, working) {
@@ -771,12 +772,16 @@
     // line stands for all of them, so an earlier one's is dropped (29/11: "they should merge").
     const lastEnds = spoken.length > 1 && spoken[spoken.length - 1] === part.last &&
       Boolean(spokenNodes[spokenNodes.length - 1].querySelector(ENDING));
+    // Same for the green band: the newest answer's stands for all of them (03/12: "squash many green blocks into one").
+    const lastLeads = spoken.length > 1 && spoken[spoken.length - 1] === part.last &&
+      Boolean(spokenNodes[spokenNodes.length - 1].querySelector(LEADING));
     spoken.forEach((row, at) => {
       const node = spokenNodes[at];
       const final = row === part.last;
       node.classList.toggle('lead', at === 0);
       node.classList.toggle('final', final);
       node.classList.toggle('superseded', !final && lastEnds);
+      node.classList.toggle('unbanded', !final && lastLeads);
       node.classList.toggle('settled', final && !working);
       children.push(node);
     });
