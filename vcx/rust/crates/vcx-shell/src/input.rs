@@ -83,7 +83,7 @@ fn key_code(key: char) -> Option<(u16, bool)> {
     }
 }
 
-fn now() -> f64 {
+pub fn now() -> f64 {
     NSProcessInfo::processInfo().systemUptime()
 }
 
@@ -160,12 +160,17 @@ pub fn click(webview: &WebView, x: f64, y: f64) -> Result<(), String> {
 
 /// A click with `modifiers` held, the `count`th of a run of clicks (2 for the second click of a double-click).
 pub fn click_with(webview: &WebView, x: f64, y: f64, modifiers: NSEventModifierFlags, count: isize) -> Result<(), String> {
+    click_at(webview, x, y, modifiers, count, now())
+}
+
+/// A click AppKit dates `timestamp` (seconds of uptime): one made before what the page has heard since.
+pub fn click_at(webview: &WebView, x: f64, y: f64, modifiers: NSEventModifierFlags, count: isize, timestamp: f64) -> Result<(), String> {
     let window = webview.ns_window();
     let view = webview.webview();
     let view: &NSView = &view;
     let in_view = NSPoint::new(x, if view.isFlipped() { y } else { view.bounds().size.height - y });
     let location = view.convertPoint_toView(in_view, None);
-    let mouse = |kind| NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, location, modifiers, now(), window.windowNumber(), None, 0, count, FULL_PRESSURE).ok_or("AppKit made no mouse event.");
+    let mouse = |kind| NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, location, modifiers, timestamp, window.windowNumber(), None, 0, count, FULL_PRESSURE).ok_or("AppKit made no mouse event.");
     let (down, up) = (mouse(NSEventType::LeftMouseDown)?, mouse(NSEventType::LeftMouseUp)?);
     view.mouseDown(&down);
     view.mouseUp(&up);

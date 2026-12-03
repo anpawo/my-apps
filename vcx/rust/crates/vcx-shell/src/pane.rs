@@ -4,6 +4,7 @@
 use crate::bridge::{self, FromPage};
 use crate::chart;
 use crate::composer;
+use crate::front;
 use crate::progress::{self, Progress};
 use crate::run;
 use crate::session::{self, Message, Output, Source};
@@ -106,6 +107,7 @@ pub struct Pane {
     /// The progress ticker runs while this lives.
     _alive: Arc<()>,
     _watcher: Option<notify::RecommendedWatcher>,
+    _front: front::Watch,
 }
 
 impl Pane {
@@ -128,9 +130,10 @@ impl Pane {
         let feeds = chart::Feeds::new(Arc::new(move |script| to_page(PaneEvent::Script(script))));
         let alive = Arc::new(());
         tick_progress(Arc::downgrade(&alive), emit.clone());
+        let front = front::watch(&webview, &bridge::deliver(&json!({"type": "windowKey"})));
         let pane = Self {
             webview, store, session: Some(session), emit, load: 0, ready: false, styles: 0, notice, quiet: options.quiet, feeds,
-            progress: Progress::default(), progress_file: None, progress_shown: Value::Null, cwd: PathBuf::new(), hold_pages: false, page_due: false, _alive: alive, _watcher: watcher,
+            progress: Progress::default(), progress_file: None, progress_shown: Value::Null, cwd: PathBuf::new(), hold_pages: false, page_due: false, _alive: alive, _watcher: watcher, _front: front,
         };
         pane.after_ready_wait();
         Ok(pane)
@@ -476,6 +479,8 @@ fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit) -> Result<WebView,
             _ => carrying_files.replace(false),
         })
         .with_navigation_handler(|url| bridge::may_load(&url))
+        // A task card answers the click that brings its window forward (`front`).
+        .with_accept_first_mouse(true)
         // A window that is covered or on another desktop keeps following its session at full speed.
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_on_web_content_process_terminate_handler(move || crashed(PaneEvent::PageCrashed))

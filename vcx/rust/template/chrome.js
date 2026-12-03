@@ -96,6 +96,7 @@
   const post = message => window.ipc.postMessage(JSON.stringify(message));
   const state = { meta: {}, rows: new Map(), order: [], notes: { link: '', problem: '' }, progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
   const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null };
+  let keyAt = -Infinity, forwardOnly = false;
   const shown = { chips: new Map(), separators: new Map(), kinds: null, tasks: '', title: '', status: '', request: '' };
   let popover = null;
   // The provider whose models the model picker lists; the session switches only once one of them is picked.
@@ -1554,6 +1555,7 @@
     else if (message.type === 'update') state.update = message.words ? message : null;
     else if (message.type === 'tasks') state.tasks = message.entries || [];
     else if (message.type === 'tasksScroll') $('tasks').scrollTop = message.top;
+    else if (message.type === 'windowKey') keyAt = performance.now();
     else if (message.type === 'quota') state.quota = message.lines || [];
     else if (message.type === 'settings') state.settings = ordered(message);
     // A typed /settings: the core asks the page to open the sheet (Swift `showingSettings`).
@@ -1623,6 +1625,18 @@
     draw();
   };
   document.addEventListener('click', close);
+  // The click that brings the window forward reaches the page (Rust `front`): it acts on the side panel, so a task
+  // card answers at once, and anywhere else it only brings the window forward. It is the one press older than the
+  // news of the window coming forward.
+  for (const kind of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    addEventListener(kind, event => {
+      if (kind === 'pointerdown') forwardOnly = event.timeStamp <= keyAt && !event.target.closest?.('aside');
+      // A click from the keyboard (no press count) follows no press.
+      if (!forwardOnly || (kind === 'click' && !event.detail)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  }
   // Swift `HoverPress`: a pressed button shrinks by a few points whatever its width.
   document.addEventListener('pointerdown', event => {
     const node = event.target.closest?.('.react');
