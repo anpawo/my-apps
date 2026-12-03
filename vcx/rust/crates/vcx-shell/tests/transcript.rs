@@ -274,20 +274,20 @@ fn shows_a_pasted_picture_served_by_the_core_and_previews_it(page: &Page) -> Res
     check(none == false, "/preview finds no picture in a conversation without one")
 }
 
-fn shows_a_local_picture_of_an_answer_at_chat_width_and_enlarges_it(page: &Page) -> Result<(), String> {
+fn shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it(page: &Page) -> Result<(), String> {
     let picture = page.picture();
     let text = page.file("notes.txt", b"text");
     let answer = format!("Here: ![shot](file://{}) and ![notes](file://{})", picture.display(), text.display());
     page.show(json!({"rows": [assistant("R1", &answer, true)]}))?;
 
-    let drawn = page.until("the answer's picture to load", "[...document.querySelectorAll('.prose img')].map(image => ({src: image.getAttribute('src'), loaded: image.naturalWidth, fits: image.getBoundingClientRect().width <= image.closest('.prose').getBoundingClientRect().width}))", |images| images[0]["loaded"] == 1)?;
+    let drawn = page.until("the answer's picture to load", "[...document.querySelectorAll('.prose img')].map(image => ({src: image.getAttribute('src'), loaded: image.naturalWidth, fits: image.getBoundingClientRect().width <= image.closest('.prose').getBoundingClientRect().width / 2, cap: getComputedStyle(image).maxWidth}))", |images| images[0]["loaded"] == 1)?;
     page.click(".prose img[src^='vcx://image/']")?;
     page.eval(FINISH_MOTION)?;
     let opened = page.eval("({shown: !document.getElementById('preview').hidden, src: document.querySelector('#preview img').getAttribute('src')})")?;
     page.press(Key::Escape, NONE)?;
     page.eval(FINISH_MOTION)?;
 
-    check(drawn[0]["src"].as_str().is_some_and(|src| src.starts_with("vcx://image/")) && drawn[0]["fits"] == true, format!("the answer's picture is {drawn}"))?;
+    check(drawn[0]["src"].as_str().is_some_and(|src| src.starts_with("vcx://image/")) && drawn[0]["fits"] == true && drawn[0]["cap"] == "50%", format!("the answer's picture is {drawn}"))?;
     check(drawn[1]["src"].as_str().is_some_and(|src| src.starts_with("file://")) && drawn[1]["loaded"] == 0, format!("a text file stays refused: {drawn}"))?;
     check(opened["shown"] == true && opened["src"] == drawn[0]["src"], format!("the preview is {opened}"))
 }
@@ -1006,7 +1006,7 @@ const TESTS: [(&str, Test); 40] = [
     ("steps_with_the_find_arrows_and_closes_with_its_button", steps_with_the_find_arrows_and_closes_with_its_button),
     ("opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves", opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves),
     ("shows_no_tooltip_anywhere_in_the_conversation", shows_no_tooltip_anywhere_in_the_conversation),
-    ("shows_a_local_picture_of_an_answer_at_chat_width_and_enlarges_it", shows_a_local_picture_of_an_answer_at_chat_width_and_enlarges_it),
+    ("shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it", shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it),
     ("shows_a_pasted_picture_served_by_the_core_and_previews_it", shows_a_pasted_picture_served_by_the_core_and_previews_it),
     ("draws_a_waiting_prompt_and_a_message_from_another_window", draws_a_waiting_prompt_and_a_message_from_another_window),
     ("answers_a_question_card_by_click_and_by_number", answers_a_question_card_by_click_and_by_number),
