@@ -11,7 +11,7 @@ pub const READ: &str = r#"(() => {
   const t = document.getElementById('transcript');
   if (!t) return null;
   const input = document.getElementById('input');
-  const kept = { details: Boolean(window.vcx && vcx.details), selection: input ? [input.selectionStart, input.selectionEnd] : [0, 0] };
+  const kept = { details: Boolean(window.vcx && vcx.details), selection: input ? [input.selectionStart, input.selectionEnd] : null, draftLength: input?.value.length };
   if (t.scrollHeight - t.scrollTop - t.clientHeight < 2) return { ...kept, pinned: true };
   const top = t.getBoundingClientRect().top;
   // A sticky row (a turn's heading) sits at the top edge wherever the transcript is scrolled.
@@ -28,9 +28,7 @@ pub fn restore(anchor: &Value) -> String {
   const t = document.getElementById('transcript');
   if (!t) return false;
   if (a.details && window.vcx && !vcx.details) vcx.toggleDetails();
-  const input = document.getElementById('input');
-  const [start, end] = a.selection || [0, 0];
-  if (input && end <= input.value.length) input.setSelectionRange(start, end);
+  window.composer?.restoreSelection?.(a.selection, a.draftLength);
   if (a.pinned) {{ t.scrollTop = t.scrollHeight; return true; }}
   document.dispatchEvent(new CustomEvent('vcx:reading'));
   if (a.row === undefined) {{ t.scrollTop = a.top; return true; }}

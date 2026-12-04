@@ -74,6 +74,7 @@
   let fileSerial = 0;
   let imageSerial = 0;
   let flight = null;
+  let canRestoreSelection = true;
   // Swift `savedCommandDraft`: the draft a status chip or a settings row wrote its command over, put back on Escape or
   // once the command ran.
   let savedDraft = null;
@@ -382,6 +383,7 @@
   }
 
   function edited() {
+    canRestoreSelection = false;
     generation += 1;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, DRAFT_SAVE_DELAY_MS);
@@ -791,6 +793,7 @@
   }
 
   function keydown(event) {
+    canRestoreSelection = false;
     pointing = false;
     // Keys pressed while an input method composes belong to it: Return confirms the character, it does not send.
     if (event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey) return;
@@ -907,6 +910,15 @@
     input.value = restore(draft);
     history = null;
     refresh();
+  }
+
+  // The transcript can need several redraws to restore its scroll. Restore the caret once, before the user moves it.
+  function restoreSelection(selection, draftLength) {
+    if (!canRestoreSelection || !Array.isArray(selection) || (draftLength != null && draftLength !== input.value.length)) return;
+    const [start, end] = selection;
+    if (end > input.value.length) return;
+    canRestoreSelection = false;
+    input.setSelectionRange(start, end);
   }
 
   function endFlight() {
@@ -1092,7 +1104,10 @@
     if (!changed && !event.defaultPrevented && !event.isComposing && meta.busy) post({ type: 'stop', source: 'Escape' });
   });
   input.addEventListener('keydown', keydown);
-  input.addEventListener('mousedown', () => { pointing = true; });
+  input.addEventListener('mousedown', () => {
+    pointing = true;
+    canRestoreSelection = false;
+  });
   document.addEventListener('selectionchange', stepOverImages);
   input.addEventListener('paste', paste);
   input.addEventListener('input', () => {
@@ -1107,6 +1122,6 @@
   input.addEventListener('keyup', event => (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') && !palette.kind && updatePalette());
   window.addEventListener('pagehide', () => saveTimer && save());
 
-  window.composer = { receive, showCommands };
+  window.composer = { receive, showCommands, restoreSelection };
   input.focus();
 })();
