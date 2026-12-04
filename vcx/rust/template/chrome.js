@@ -11,6 +11,7 @@
   const MILLION = 1_000_000;
   const THOUSAND = 1000;
   const COMPACT_TOKENS = new Intl.NumberFormat('en-US', { notation: 'compact' });
+  const TOKEN_COUNT_COLUMNS = 4;
   const POPOVER_GAP_PX = 6;
   const DIALOG_POP_MS = 100;
   const TITLE_MIN_PX = 12;
@@ -519,11 +520,11 @@
     return home ? `~${home[1] || ''}` : cwd;
   }
 
-  function contextLabel(meta) {
-    const used = meta.contextUsed, limit = meta.contextLimit;
-    if (!(limit > 0)) return `${(used || 0).toLocaleString('en-US')} tokens`;
+  function contextChip(meta) {
+    const used = COMPACT_TOKENS.format(meta.contextUsed || 0), limit = meta.contextLimit;
     const capacity = limit >= MILLION ? `${+(limit / MILLION).toPrecision(6)}M` : `${Math.round(limit / THOUSAND)}K`;
-    return `${COMPACT_TOKENS.format(used || 0)} / ${capacity} tokens`;
+    const suffix = limit > 0 ? ` - ${capacity} tokens` : ' tokens';
+    return { kind: 'tokens', color: COLORS.tokens, text: used + suffix, columns: TOKEN_COUNT_COLUMNS + suffix.length };
   }
 
   function repositoryLabel(meta) {
@@ -666,7 +667,7 @@
       const text = Object.entries(AGENT_LABELS).filter(([id]) => counts[id]).map(([id, label]) => `${counts[id]} ${label}`).join(', ');
       if (text) list.push({ kind: 'agents', text, color: DEBATE_COLORS.codex });
     }
-    list.push({ kind: 'tokens', text: contextLabel(meta), color: COLORS.tokens });
+    list.push(contextChip(meta));
     if (showsUsage(meta)) list.push({ kind: 'usage', text: meta.usage || (meta.usageLoading ? 'Loading…' : 'Not reported'), color: usageColor(meta), loading: meta.usageLoading === true });
     list.push({ kind: 'repo', text: repositoryLabel(meta), color: repositoryColor(meta) });
     if (meta.pullRequest) list.push({ kind: 'pullRequest', text: meta.pullRequest, color: COLORS.pullRequest });
@@ -719,7 +720,8 @@
     } else {
       node.style.setProperty('--tint', spec.color);
       node.classList.toggle('loading', !!spec.loading);
-      if (known && known.text !== spec.text) setPill(node, spec.text, wash(spec.color));
+      if (spec.kind === 'tokens') node.firstElementChild.style.minInlineSize = `${spec.columns}ch`;
+      if (known && known.text !== spec.text && spec.kind !== 'tokens') setPill(node, spec.text, wash(spec.color));
       else {
         node.querySelector('span').textContent = spec.text;
         node.style.setProperty('--fill', wash(spec.color));

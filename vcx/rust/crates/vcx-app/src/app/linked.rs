@@ -34,7 +34,7 @@ impl Linked {
         } else {
             self.output.tasks.clone()
         };
-        answer.into_iter().chain([report(source, "tasks", &name, &format!("```session-tasks\n{tasks}\n```", tasks = json!(tasks)))])
+        [report(source, "tasks", &name, &format!("```session-tasks\n{tasks}\n```", tasks = json!(tasks)))].into_iter().chain(answer)
     }
 }
 
