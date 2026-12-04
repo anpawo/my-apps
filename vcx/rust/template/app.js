@@ -28,6 +28,8 @@
   const transcript = $('transcript');
   const list = $('rows');
   const rows = new Map();
+  const SESSION_ID = /\b[\da-f]{8}(?:-(?:[\da-f]{4}-){3}[\da-f]{12})?\b/gi;
+  let sessionIds = new Map();
   const unfolded = new Set();
   // The Swift `/details`: every work block and action shown open until `/focus` folds them again.
   let detailsOn = false;
@@ -356,6 +358,45 @@
     }
   }
 
+  function linkSessions(prose) {
+    if (!sessionIds.size) return;
+    const walker = document.createTreeWalker(prose, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node;) {
+      const next = walker.nextNode();
+      if (!node.parentElement?.closest('a, pre')) {
+        const parts = [];
+        let end = 0;
+        for (const match of node.data.matchAll(SESSION_ID)) {
+          const id = sessionIds.get(match[0].toUpperCase());
+          if (!id) continue;
+          const link = make('a', '', match[0]);
+          link.href = `#session-${id}`;
+          link.dataset.sessionId = id;
+          parts.push(node.data.slice(end, match.index), link);
+          end = match.index + match[0].length;
+        }
+        if (parts.length) node.replaceWith(...parts, node.data.slice(end));
+      }
+      node = next;
+    }
+  }
+
+  function showSessionLinks(entries) {
+    const ids = new Map();
+    for (const { id } of entries) {
+      const full = id.toUpperCase();
+      const short = full.split('-')[0];
+      ids.set(full, id);
+      if (short !== full) ids.set(short, ids.has(short) ? null : id);
+    }
+    if (ids.size === sessionIds.size && [...ids].every(([key, id]) => sessionIds.get(key) === id)) return;
+    sessionIds = ids;
+    for (const link of list.querySelectorAll('a[data-session-id]')) {
+      if (ids.get(link.textContent.toUpperCase()) !== link.dataset.sessionId) link.replaceWith(link.textContent);
+    }
+    for (const prose of list.querySelectorAll('.prose')) linkSessions(prose);
+  }
+
   // Moving a frame reloads it: the blocks that did not change are left where they are, the others come and go around them.
   function morph(prose, html) {
     if (sources.get(prose) === html) return;
@@ -365,6 +406,7 @@
     if (!prose.firstChild) {
       for (const node of fresh.content.children) sources.set(node, node.outerHTML);
       quietPins(fresh.content);
+      linkSessions(fresh.content);
       prose.append(fresh.content);
       return;
     }
@@ -375,6 +417,7 @@
         const source = node.outerHTML;
         if (was && was.nodeType === node.nodeType && sources.get(was) === source) return was;
         sources.set(node, source);
+        linkSessions(node);
         return node;
       }
       return was && was.nodeType === node.nodeType && was.data === node.data ? was : node;
@@ -466,6 +509,7 @@
     turns.forEach((turn, index) => {
       const prose = make('div', 'prose');
       prose.innerHTML = turn.html;
+      linkSessions(prose);
       debate.append(turnBubble(turn.speaker, speakerName(turn), index === 0, prose));
     });
     if (!turns.length) {
@@ -1062,6 +1106,7 @@
 
   // Applied at once, with no requestAnimationFrame: a window that is hidden or covered gets no frames.
   function receive(message) {
+    if (message.type === 'tasks') showSessionLinks(message.entries || []);
     // A draft saved as he types comes back as a patch with no rows: it must not pull a reader near the end down to it.
     const redraws = message.type === 'full' || Boolean(message.rows || message.order);
     const pinned = sent || (redraws && atEnd);
@@ -1259,7 +1304,9 @@
     const pinned = event.target.closest('.row.heading.stuck .bubble');
     if (link) {
       event.preventDefault();
-      post({ type: 'open', href: link.getAttribute('href') });
+      const id = link.dataset.sessionId;
+      if (id) post({ type: 'focus', id, scroll: $('tasks')?.scrollTop ?? 0 });
+      else post({ type: 'open', href: link.getAttribute('href') });
     } else if (copy) {
       copyCode(copy);
     } else if (picture) {
