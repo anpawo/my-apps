@@ -776,9 +776,11 @@
     if (!moved) return;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     for (const node of nodes) {
-      if (!placed.has(node)) slide(node, CHIP_SIDES[node.dataset.chip] || 0, true);
-      else if (!still && placed.get(node).left !== node.offsetLeft) {
-        node.animate([{ translate: `${placed.get(node).left - node.offsetLeft}px 0` }, { translate: '0 0' }], { duration: CHIP_SLIDE_MS, easing: 'ease-out', composite: 'add' });
+      const from = placed.get(node);
+      if (!from) slide(node, CHIP_SIDES[node.dataset.chip] || 0, true);
+      else if (!still) {
+        const x = from.left - node.offsetLeft, y = from.top - node.offsetTop;
+        if (x || y) node.animate([{ translate: `${x}px ${y}px` }, { translate: '0 0' }], { duration: CHIP_SLIDE_MS, easing: 'ease-out', composite: 'add' });
       }
     }
   }
@@ -791,7 +793,7 @@
       // From the layout, not the chip's box: it may still be sliding in.
       const bar = $('chips'), at = bar.getBoundingClientRect();
       bubble.textContent = state.update.words || '';
-      bubble.style.left = `${at.left + chip.offsetLeft - bar.scrollLeft}px`;
+      bubble.style.left = `${at.left + chip.offsetLeft}px`;
       bubble.style.bottom = `${innerHeight - at.top - chip.offsetTop + UPDATE_BUBBLE_GAP_PX}px`;
     }
     bubble.classList.toggle('on', showing);
