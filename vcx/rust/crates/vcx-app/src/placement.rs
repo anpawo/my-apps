@@ -1,5 +1,4 @@
-//! Where a window lands and how it looks: a new window at 92% of the
-//! screen's width, centred, whatever size the last one was left at; the light look whatever the system's; and only a
+//! Where a window lands and how it looks: a new window fills the screen's usable area; the light look whatever the system's; and only a
 //! window he asked for in front, one opened from outside (spawn, Watcher, an update) behind his current window.
 
 use objc2::AnyThread;
@@ -8,19 +7,8 @@ use objc2_foundation::{MainThreadMarker, NSBundle, NSPoint, NSRect, NSSize, NSSt
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
 
-const SIDE_MARGIN: f64 = 0.04;
-const END_MARGIN: f64 = 1.0 / 20.0;
 /// `Contents/Resources/VCX.icns`, which build-rust.sh puts there.
 const ICON: &str = "VCX";
-
-/// The frame of a new window on a screen whose visible part is `screen`, rounded out to whole points as Swift's
-/// `integral` does.
-pub fn new_frame(screen: NSRect) -> NSRect {
-    let (dx, dy) = (screen.size.width * SIDE_MARGIN, screen.size.height * END_MARGIN);
-    let (x, y) = ((screen.origin.x + dx).floor(), (screen.origin.y + dy).floor());
-    let (right, top) = ((screen.origin.x + screen.size.width - dx).ceil(), (screen.origin.y + screen.size.height - dy).ceil());
-    NSRect::new(NSPoint::new(x, y), NSSize::new(right - x, top - y))
-}
 
 fn ns_window(window: &Window) -> Option<&NSWindow> {
     // SAFETY: tao hands the NSWindow it owns for as long as `window` lives, which outlasts every use here.
@@ -43,13 +31,13 @@ pub fn set_frame(window: &Window, [x, y, width, height]: [f64; 4]) {
     ns_window.setFrame_display(NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)), false);
 }
 
-/// Shows a window built hidden, first at its Swift place on the main screen when `place`: in front and active when
+/// Shows a window built hidden, first filling the main screen's usable area when `place`: in front and active when
 /// he asked for it, behind his current window otherwise.
 pub fn show(window: &Window, mtm: MainThreadMarker, place: bool, focus: bool) {
     let Some(ns_window) = ns_window(window) else { return };
     if place {
         if let Some(screen) = NSScreen::mainScreen(mtm) {
-            ns_window.setFrame_display(new_frame(screen.visibleFrame()), false);
+            ns_window.setFrame_display(screen.visibleFrame(), false);
         }
     }
     let app = NSApplication::sharedApplication(mtm);
@@ -127,24 +115,6 @@ pub fn hand_focus_to_running_app() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn centres_a_new_window_at_ninety_two_percent_of_the_screen_width() {
-        let screen = NSRect::new(NSPoint::new(0.0, 25.0), NSSize::new(1600.0, 1000.0));
-
-        let frame = new_frame(screen);
-
-        assert_eq!((frame.origin.x, frame.origin.y, frame.size.width, frame.size.height), (64.0, 75.0, 1472.0, 900.0));
-    }
-
-    #[test]
-    fn rounds_a_new_window_out_to_whole_points_on_an_odd_screen() {
-        let screen = NSRect::new(NSPoint::new(-1512.0, 0.0), NSSize::new(1512.0, 945.0));
-
-        let frame = new_frame(screen);
-
-        assert_eq!((frame.origin.x, frame.origin.y, frame.size.width, frame.size.height), (-1452.0, 47.0, 1392.0, 851.0));
-    }
 
     #[test]
     fn ranks_a_window_by_its_place_in_the_stack_and_one_off_screen_last() {

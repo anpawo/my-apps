@@ -15,7 +15,7 @@ pub struct Settings {
     pub worker_arguments: Vec<String>,
     /// A template folder edited live; the built-in template otherwise.
     pub template: Option<PathBuf>,
-    /// The size of a new window, in points; at the Swift place on the screen when the file names none.
+    /// The size of a new window, in points; maximized when the file names none.
     pub window_size: Option<(f64, f64)>,
 }
 
