@@ -1065,8 +1065,12 @@ impl App {
     fn show_tasks(&mut self) {
         let own: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
             let summary = win.summary.as_ref()?;
-            Some(tasks::Entry { id: win.session_id.clone(), group: tasks::group(&win.cwd), sub: tasks::sub(&win.cwd), task: tasks::name(summary), state: summary.state })
-        }).chain(self.detached.iter().map(|entry| tasks::Entry { id: entry.session_id.clone(), group: tasks::group(&entry.cwd), sub: tasks::sub(&entry.cwd), task: entry.detached.clone().unwrap_or_default(), state: tasks::DETACHED })).collect();
+            let (group, sub) = tasks::placement(&win.cwd);
+            Some(tasks::Entry { id: win.session_id.clone(), group, sub, task: tasks::name(summary), state: summary.state })
+        }).chain(self.detached.iter().map(|entry| {
+            let (group, sub) = tasks::placement(&entry.cwd);
+            tasks::Entry { id: entry.session_id.clone(), group, sub, task: entry.detached.clone().unwrap_or_default(), state: tasks::DETACHED }
+        })).collect();
         let held = self.task_places.clone();
         let entries = tasks::arrange(tasks::merge(own, self.peer_tasks(), self.successor.is_none() && self.predecessor.is_some()), &mut self.task_places);
         if self.task_places != held && let Err(problem) = tasks::write_places(&self.homes.task_places(), &self.task_places) {

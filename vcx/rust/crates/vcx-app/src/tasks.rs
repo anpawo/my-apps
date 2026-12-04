@@ -39,32 +39,36 @@ pub fn name(summary: &vcx_shell::summary::Summary) -> String {
 /// His projects' root: a task anywhere inside one of its folders is filed under that top folder.
 const SELF_FOLDER: &str = "self";
 
-/// The project a task is filed under: its folder with links resolved, cut to its top folder under ~/self.
-pub fn group(cwd: &str) -> String {
-    group_under(cwd, &vcx_config::homes::home_directory().join(SELF_FOLDER))
+pub fn placement(cwd: &str) -> (String, String) {
+    placement_under(cwd, &vcx_config::homes::home_directory().join(SELF_FOLDER))
 }
 
-fn group_under(cwd: &str, root: &Path) -> String {
+fn placement_under(cwd: &str, root: &Path) -> (String, String) {
     let folder = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.into());
     let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
+    let repo = folder.ancestors().take_while(|dir| *dir != root).find(|dir| dir.join(".git").exists())
+        .and_then(worktree_repository).filter(|repo| repo.starts_with(&root));
+    let folder = repo.as_deref().unwrap_or(&folder);
     let top = folder.strip_prefix(&root).ok().and_then(|inner| inner.components().next());
-    top.map_or(folder.clone(), |top| root.join(top)).to_string_lossy().into_owned()
+    let group = top.map_or_else(|| folder.to_owned(), |top| root.join(top));
+    (group.to_string_lossy().into_owned(), sub_under(folder, &root))
 }
 
 /// The sub-project a task is filed under inside its group, named as Fleet names a card (`Session.project`): the
 /// sub-folder a `.fleet` file names, else the nearest git repository, a worktree standing for the repository it was cut
 /// from; empty when that is the group's own folder.
-pub fn sub(cwd: &str) -> String {
-    sub_under(cwd, &vcx_config::homes::home_directory().join(SELF_FOLDER))
+fn sub_under(folder: &Path, root: &Path) -> String {
+    let Ok(inner) = folder.strip_prefix(root) else { return String::new() };
+    let parts: Vec<String> = inner.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
+    let name = project(&parts, root, true).unwrap_or_default();
+    if parts.first() == Some(&name) { String::new() } else { name }
 }
 
-fn sub_under(cwd: &str, root: &Path) -> String {
-    let folder = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.into());
-    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
-    let Ok(inner) = folder.strip_prefix(&root) else { return String::new() };
-    let parts: Vec<String> = inner.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
-    let name = project(&parts, &root, true).unwrap_or_default();
-    if parts.first() == Some(&name) { String::new() } else { name }
+fn worktree_repository(folder: &Path) -> Option<PathBuf> {
+    let pointer = fs::read_to_string(folder.join(".git")).ok()?;
+    let (main, _) = pointer.trim().strip_prefix("gitdir: ")?.split_once("/.git/worktrees/")?;
+    let repo = folder.join(main);
+    Some(fs::canonicalize(&repo).unwrap_or(repo))
 }
 
 /// `follow`: a worktree is followed to its repository once, so a repository pointing back at a worktree cannot loop.
@@ -84,13 +88,11 @@ fn project(parts: &[String], root: &Path, follow: bool) -> Option<String> {
         }
     }
     for depth in (1..=parts.len()).rev() {
-        let git = dir(depth).join(".git");
-        if git.is_dir() {
+        let folder = dir(depth);
+        if folder.join(".git").is_dir() {
             return Some(parts[depth - 1].clone());
         }
-        let Ok(pointer) = fs::read_to_string(&git) else { continue };
-        let Some((main, _)) = pointer.trim().strip_prefix("gitdir: ").and_then(|pointer| pointer.split_once("/.git/worktrees/")) else { continue };
-        let repo = fs::canonicalize(dir(depth).join(main)).unwrap_or_else(|_| dir(depth).join(main));
+        let Some(repo) = worktree_repository(&folder) else { continue };
         return match repo.strip_prefix(root) {
             Ok(inner) if follow => project(&inner.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>(), root, false),
             _ => repo.file_name().map(|name| name.to_string_lossy().into_owned()),
@@ -182,9 +184,27 @@ mod tests {
     fn files_a_task_under_its_top_folder_in_self() {
         let root = Path::new("/nonexistent-self");
 
-        let groups = [group_under("/nonexistent-self/money/passive-income", root), group_under("/nonexistent-self/money", root), group_under("/nonexistent-self", root), group_under("/elsewhere/x", root)];
+        let groups = ["/nonexistent-self/money/passive-income", "/nonexistent-self/money", "/nonexistent-self", "/elsewhere/x"].map(|cwd| placement_under(cwd, root).0);
 
         assert_eq!(groups, ["/nonexistent-self/money", "/nonexistent-self/money", "/nonexistent-self", "/elsewhere/x"]);
+    }
+
+    #[test]
+    fn groups_a_worktree_outside_self_with_its_repository() {
+        let folder = std::env::temp_dir().join(format!("vcx-app-worktree-{}", std::process::id()));
+        let root = folder.join("self");
+        let repo = root.join("labs/clients/cer");
+        let worktree = folder.join("cer-student-colors");
+        let cwd = worktree.join("src");
+        fs::create_dir_all(repo.join(".git/worktrees/cer-student-colors")).unwrap();
+        fs::create_dir_all(&cwd).unwrap();
+        fs::write(worktree.join(".git"), format!("gitdir: {}/.git/worktrees/cer-student-colors\n", repo.display())).unwrap();
+
+        let placement = placement_under(&cwd.to_string_lossy(), &root);
+        let group = fs::canonicalize(root.join("labs")).unwrap().to_string_lossy().into_owned();
+
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(placement, (group, "cer".into()));
     }
 
     #[test]
@@ -195,7 +215,7 @@ mod tests {
         }
         fs::write(root.join("apps/.fleet"), "vcx\nfleet\n").unwrap();
         fs::write(root.join("labs/worktrees/cer-fix/.git"), format!("gitdir: {}/labs/clients/cer/.git/worktrees/cer-fix\n", root.display())).unwrap();
-        let sub = |cwd: &str| sub_under(&root.join(cwd).to_string_lossy(), &root);
+        let sub = |cwd: &str| placement_under(&root.join(cwd).to_string_lossy(), &root).1;
 
         let subs = ["apps/vcx/rust", "apps/fleet", "apps", "labs/clients/cer", "labs/clients/cer/cer-os", "labs/worktrees/cer-fix", "notes/a"].map(sub);
 
