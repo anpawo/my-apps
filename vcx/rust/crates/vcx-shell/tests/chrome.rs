@@ -223,7 +223,7 @@ fn shows_ready_and_the_status_bar_of_a_connected_session(page: &Page) -> Result<
     same(chip(&dump, "directory"), json!("~/projects/vcx"), "the directory")?;
     same(chip(&dump, "model"), json!("Fable 5.2 - high"), "the model and effort")?;
     same(chip(&dump, "mode"), json!("ask"), "the mode")?;
-    same(chip(&dump, "tokens"), json!("21% token - 200K"), "the context")?;
+    same(chip(&dump, "tokens"), json!("42K / 200K tokens"), "the context")?;
     same(chip(&dump, "repo"), json!("@main"), "the repository")?;
     same(&dump["chips"][0]["color"], json!("rgb(71 92 179)"), "the directory's colour")
 }
@@ -619,13 +619,16 @@ fn runs_repo_from_the_repository_chip(page: &Page) -> Result<(), String> {
 
 fn opens_the_pull_request_from_its_chip(page: &Page) -> Result<(), String> {
     let mut snapshot = demo()?;
-    snapshot["pullRequest"] = json!("#12");
+    snapshot["pullRequest"] = json!("PRs: 1 approved · 2 to review");
     snapshot["pullRequestURL"] = json!("https://github.com/demo/vcx/pull/12");
-    page.show(&snapshot)?;
+    let mut state = page.show(&snapshot)?;
 
     page.click("[data-chip=pullRequest]")?;
 
-    same(&page.wait_post("open")?, json!({"type": "open", "href": "https://github.com/demo/vcx/pull/12"}), "the link opened")
+    same(chip(&page.dump()?, "pullRequest"), snapshot["pullRequest"].clone(), "the review counts")?;
+    same(&page.wait_post("open")?, json!({"type": "open", "href": "https://github.com/demo/vcx/pull/12"}), "the link opened")?;
+    page.patch(&mut state, json!({"meta": {"pullRequest": "", "pullRequestURL": ""}}))?;
+    same(chip(&page.dump()?, "pullRequest"), Value::Null, "the chip after the counts clear")
 }
 
 fn shows_the_whole_update_while_the_pointer_is_on_its_chip(page: &Page) -> Result<(), String> {

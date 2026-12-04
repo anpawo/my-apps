@@ -1,5 +1,5 @@
 //! The repository footer, as the Swift `refreshRepository` and `refreshPullRequest` read it (Capabilities.swift):
-//! the project's name, its branch and state, the changed files, and his open pull request from `gh`.
+//! the project's name, its branch and state, the changed files, and its pull request review counts from `gh`.
 
 use serde_json::Value;
 use std::cell::RefCell;
@@ -16,7 +16,7 @@ const GH_TIMEOUT: Duration = Duration::from_secs(15);
 /// A pull request read this recently (seconds) is not asked of `gh` again.
 pub const PULL_REQUEST_TTL: f64 = 300.0;
 const EDITING_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
-const PR_FIELDS: &str = "number,url,headRefName,isDraft,reviewDecision";
+const PR_FIELDS: &str = "url,headRefName,isDraft,reviewDecision";
 
 /// What the footer shows of the session's folder.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -167,22 +167,16 @@ fn github_slug(remote: &str) -> String {
     rest.strip_suffix(".git").unwrap_or(rest).to_owned()
 }
 
-/// `PR #12 - approved +1`: the pull request of `branch`, else the first of his open ones, and how many others are open.
+/// Counts open pull requests by review decision and links to a counted pull request, preferring the current branch.
 fn pull_label(list: &[Value], branch: &str) -> Option<(String, String)> {
-    let pull = list.iter().find(|pull| pull["headRefName"].as_str() == Some(branch)).or(list.first())?;
-    let (number, url) = (pull["number"].as_i64()?, pull["url"].as_str()?);
-    let state = if pull["isDraft"] == true {
-        "draft"
-    } else {
-        match pull["reviewDecision"].as_str().unwrap_or_default() {
-            "APPROVED" => "approved",
-            "CHANGES_REQUESTED" => "changes requested",
-            "REVIEW_REQUIRED" => "review required",
-            _ => "open",
-        }
-    };
-    let others = if list.len() > 1 { format!(" +{}", list.len() - 1) } else { String::new() };
-    Some((format!("PR #{number} - {state}{others}"), url.to_owned()))
+    let counted: Vec<_> = list.iter().filter(|pull| {
+        pull["isDraft"] != true && matches!(pull["reviewDecision"].as_str(), Some("APPROVED" | "REVIEW_REQUIRED"))
+    }).collect();
+    let pull = counted.iter().find(|pull| pull["headRefName"].as_str() == Some(branch)).or(counted.first())?;
+    let url = pull["url"].as_str()?;
+    let approved = counted.iter().filter(|pull| pull["reviewDecision"] == "APPROVED").count();
+    let pending = counted.len() - approved;
+    Some((format!("PRs: {approved} approved · {pending} to review"), url.to_owned()))
 }
 
 async fn run(arguments: &[&str], root: &str, environment: &[(String, String)]) -> Option<Vec<u8>> {
@@ -193,7 +187,7 @@ async fn run(arguments: &[&str], root: &str, environment: &[(String, String)]) -
     output.status.success().then_some(output.stdout)
 }
 
-/// His open pull request on the repository at `root` for `branch`, label and link, both empty when there is none,
+/// His open pull request review counts at `root` and a link, both empty when no pull requests are counted,
 /// the remote is not GitHub's or `gh` cannot answer.
 pub async fn pull_request(root: &str, branch: &str, environment: &[(String, String)]) -> (String, String) {
     let Some(remote) = run(&["git", "remote", "get-url", "origin"], root, environment).await else { return Default::default() };
@@ -250,14 +244,21 @@ mod tests {
     }
 
     #[test]
-    fn the_pull_request_of_the_branch_wins_and_the_others_are_counted() {
-        let list = [json!({"number": 3, "url": "https://example.test/3", "headRefName": "other", "isDraft": true}), json!({"number": 7, "url": "https://example.test/7", "headRefName": "main", "isDraft": false, "reviewDecision": "CHANGES_REQUESTED"})];
+    fn counts_open_pull_requests_by_review_decision_and_prefers_the_branch_link() {
+        let list = [
+            json!({"url": "https://example.test/1", "headRefName": "other", "isDraft": false, "reviewDecision": "APPROVED"}),
+            json!({"url": "https://example.test/2", "headRefName": "main", "isDraft": false, "reviewDecision": "REVIEW_REQUIRED"}),
+            json!({"url": "https://example.test/3", "headRefName": "draft", "isDraft": true, "reviewDecision": "REVIEW_REQUIRED"}),
+            json!({"url": "https://example.test/4", "headRefName": "changes", "isDraft": false, "reviewDecision": "CHANGES_REQUESTED"}),
+            json!({"url": "https://example.test/5", "headRefName": "optional", "isDraft": false, "reviewDecision": ""}),
+        ];
 
-        let (mine, first, alone) = (pull_label(&list, "main"), pull_label(&list, "gone"), pull_label(&list[1..], "main"));
+        let (branch, fallback, pending, hidden) = (pull_label(&list, "main"), pull_label(&list, "draft"), pull_label(&list[1..], "main"), pull_label(&list[2..], "draft"));
 
-        assert_eq!(mine, Some(("PR #7 - changes requested +1".into(), "https://example.test/7".into())));
-        assert_eq!(first.map(|(label, _)| label), Some("PR #3 - draft +1".into()));
-        assert_eq!(alone.map(|(label, _)| label), Some("PR #7 - changes requested".into()));
+        assert_eq!(branch, Some(("PRs: 1 approved · 1 to review".into(), "https://example.test/2".into())));
+        assert_eq!(fallback, Some(("PRs: 1 approved · 1 to review".into(), "https://example.test/1".into())));
+        assert_eq!(pending, Some(("PRs: 0 approved · 1 to review".into(), "https://example.test/2".into())));
+        assert_eq!(hidden, None);
     }
 
     #[test]
