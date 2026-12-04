@@ -1052,8 +1052,13 @@
   }
 
   function updateSessionSteps() {
-    for (const id of window.vcxSessionSteps?.update(ids, data) || []) drawnFrom.delete(id);
+    for (const id of window.vcxSessionSteps?.update(ids, data, meta.recordID || meta.threadID) || []) drawnFrom.delete(id);
   }
+
+  document.addEventListener('vcx:task-deleted', () => {
+    updateSessionSteps();
+    arrange();
+  });
 
   function apply(message) {
     if (window.composer) composer.receive(message);
@@ -1077,6 +1082,7 @@
         if (fresh.length) next = ids.concat(fresh);
       }
       const label = meta.modelLabel;
+      const record = meta.recordID || meta.threadID;
       const stepsChanged = next || changed.some(row => {
         const previous = data.get(row.id);
         return previous?.items.some(item => item.sessionTasks) || row.items.some((item, index) =>
@@ -1084,8 +1090,8 @@
       });
       for (const row of changed) data.set(row.id, row);
       if (next) order(next);
-      if (stepsChanged) updateSessionSteps();
       if (message.meta) describe(message.meta);
+      if (stepsChanged || (message.meta && record !== (meta.recordID || meta.threadID))) updateSessionSteps();
       // A debate names this session's own turns after its model.
       if (meta.modelLabel !== label) for (const [id, row] of data) if (row.kind === 'debate') drawnFrom.delete(id);
       arrange();

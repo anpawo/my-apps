@@ -280,6 +280,7 @@ impl Pane {
                 match message["type"].as_str() {
                     Some("draft") => self.tell(Message::Act { action: "checkpoint", params: json!({"draft": message["draft"], "generation": message["generation"]}) }),
                     Some("sendNow") => self.tell(Message::Act { action: "sendNow", params: json!({}) }),
+                    Some("unsend") => self.tell(Message::Act { action: "unsend", params: json!({"id": message["id"]}) }),
                     Some("run" | "runInput" | "runStop") => {
                         let emit = self.emit.clone();
                         run::handle(&message, &self.cwd, Arc::new(move |reply| emit(PaneEvent::Script(bridge::deliver(&reply)))));

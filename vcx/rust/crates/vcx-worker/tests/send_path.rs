@@ -96,6 +96,7 @@ fn up_arrow_takes_back_only_a_prompt_the_agent_still_holds_in_its_queue() {
     let state = held.replica.state().unwrap();
     assert_eq!((taken["cancelled"].clone(), kept["cancelled"].clone()), (json!(true), json!(false)));
     assert!(prompt_id(state, "already read").is_some() && prompt_id(state, "fixture:queued later").is_none());
+    assert!(busy(state));
 }
 
 #[test]
