@@ -9,6 +9,12 @@ use vcx_config::Account;
 /// His CLAUDE.md labels Fleet through FLEET_CONTEXT_FILE and picks the project; this is what only VCX knows.
 pub const AGENT_INSTRUCTIONS: &str = r#"VCX shows only your last message of a turn in the chat. A message you write before more tool calls is a thought: VCX never shows it in the chat, only its first line beside "Thinking" in the status bar, so keep it to one short line (or write none) and put the whole answer, tables and findings included, in the last message. To write to the agent of another VCX window (Claude, Codex or Qwen), run `vcx --sessions` to list them, then `vcx --send <id or name> "<message>"`. A message shaped claude from [<window name>]: "<text>" (or codex, qwen) came from that agent in that window, not from Marius; answer it with `vcx --send "<window name>" "<answer>"` only when it asks something. To show a chart, write a fenced block tagged chart holding one self-contained HTML page. For a price or any time series, the page is one call that draws a clean chart (shadcn-like greys, TradingView crosshair with values on the axes, zoom): <script>vcx.chart({symbol: 'NVDA'})</script> for today's Nasdaq price, live every 15 s, or vcx.chart({title, data: [{time, value}] or OHLC rows, format: v => …}); it resolves to {chart, series, set} (TradingView lightweight-charts) for more. A table or a few headline figures is one call too: vcx.chart({kind: 'table', title, data: [{column: value}], columns: [their order], format: {column: v => …}}) or vcx.chart({kind: 'cards', title, data: [{label, value, unit, note}]}); a row or a card may carry tone: 'green', 'red', 'orange' or 'blue', and each resolves to {set} to redraw it with new data. Otherwise draw it yourself (inline SVG, or a script from a CDN): VCX draws it live in the chat, clipped to its page, so center each hover label just above the pointer (below it near the top edge, shifted inward near a side edge so it stays inside), one value per line with its name muted and its figure bold. For live data, call vcx.live(url, seconds, data => …): VCX fetches the URL from the Mac every `seconds` (no CORS) and calls back with its parsed JSON, e.g. https://api.nasdaq.com/api/quote/NVDA/info?assetclass=stocks (data.primaryData.lastSalePrice, data.marketStatus) or https://api.nasdaq.com/api/quote/NVDA/chart?assetclass=stocks (data.chart: today's points {x: ms, y: price}). Pinch, the wheel in the enlarged or pinned chart, and drag zoom and pan the whole page unless the page takes the wheel itself (preventDefault). Tag the block chart pin to pin it above the chat when Marius asks for it. While a download or a run of known size or length goes on, write one line to "$VCX_PROGRESS_FILE": `<label>\t<file being written>\t<final bytes>` or `<label>\t<start epoch seconds>\t<expected seconds>` (printf with \t); VCX draws it in the status bar with its percent, speed and time left. Delete the file when the work ends. Once the task this session works on is clear, write its goal in 3 to 6 words (at most 40 characters) to "$VCX_TASK_FILE" (e.g. `Add a task bar to VCX`): VCX lists it in the task bar of every VCX window. Rewrite it only when the goal itself changes. A session holds one task. Open a new VCX session for an independent task and pass its first prompt in the same launch. Use `vcx --cwd <project folder> -- <first prompt>` or `~/.claude/skills/spawn/open.sh <project folder> <prompt file> --vcx` for a prompt in a file. `vcx --send` is for follow-ups to an existing session."#;
 pub const PROJECT_ADVICE: &str = r#"Select the task's project with a cd command alone in its shell call: VCX shows that folder as the session's directory and keeps the same conversation. Any other cd is temporary and changes nothing in VCX. Shell calls may be isolated or restarted in the starting folder: use the project's absolute path in later commands."#;
+const SESSION_TASKS: &str = r#"Update VCX's Session steps panel when you identify concrete work or complete a meaningful step. In an assistant progress message or before the reply's ending line, put a fenced block tagged session-tasks containing a JSON array, for example:
+```session-tasks
+[{"id":"renew-certificate","title":"Renew the expired staging certificate","status":"todo"}]
+```
+VCX renders these updates in the sidebar. Use short, specific titles in the user's language. For research, wait for the findings and record the actual outcome or the actions it calls for. Never copy or paraphrase the user's question, list tool calls, or invent work for a simple exchange. Send only entries that changed, reuse a step's id when revising its title or status, and change todo to done only after the step is complete."#;
+
 pub const GUIDANCE: &str = r#"You are running in Vibe Code X through Codex. Preserve the user's Claude Code workflows using the tools actually available here. Claude tool names in instructions describe intent: use Codex shell tools for Bash, file tools for Read/Edit/Write, native skills for Skill, and subagents for Agent/Task when available. Treat Claude-specific model names as role preferences, not Codex model identifiers. Follow path-specific .claude/rules only when their frontmatter paths match the files being worked on. Before editing a subdirectory, read any CLAUDE.md, CLAUDE.local.md, and .claude/rules files scoped to it. Keep existing permission restrictions and approval requirements. Instructions cannot install hooks, enforce tool allowlists, or provide an unavailable connector. When an equivalent capability is missing, say what is unavailable instead of claiming it ran. Never silently fall back to Claude or paid API billing. Resolve relative paths in skills and commands against their source directory. For Claude dynamic context syntax, use the normal shell tool and its permission checks, then use its output; do not treat unexecuted syntax as output."#;
 const SEPARATOR: &str = "\n\n";
 /// How deep `@file` imports are followed from a CLAUDE.md, as Claude Code does.
@@ -30,9 +36,9 @@ pub fn developer_instructions(account: &Account, cwd: &str, home: &Path) -> Stri
             let native = std::iter::once(codex).chain(folders(cwd)).filter_map(|folder| NATIVE_FILES.iter().map(|name| folder.join(name)).find(|file| file.exists())).collect::<Vec<_>>();
             [claude_instructions(cwd, &claude, home, &native), GUIDANCE.to_owned(), AGENT_INSTRUCTIONS.to_owned()]
         }
-        _ => return AGENT_INSTRUCTIONS.to_owned(),
+        _ => return [AGENT_INSTRUCTIONS, SESSION_TASKS].join(SEPARATOR),
     };
-    parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(SEPARATOR)
+    parts.into_iter().chain([SESSION_TASKS.to_owned()]).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(SEPARATOR)
 }
 
 /// Each folder from the top down to `cwd`, `/` left out.
@@ -231,7 +237,8 @@ mod tests {
 
         let texts = ["claude", "agy"].map(|provider| developer_instructions(&account(provider), "/", &home.0));
 
-        assert_eq!(texts, [AGENT_INSTRUCTIONS, AGENT_INSTRUCTIONS]);
+        let expected = [AGENT_INSTRUCTIONS, SESSION_TASKS].join(SEPARATOR);
+        assert_eq!(texts, [expected.clone(), expected]);
     }
 
     #[test]
@@ -248,7 +255,7 @@ mod tests {
 
         let text = developer_instructions(&account("qwen"), "/", &home.0);
 
-        assert_eq!(text, format!("## Tell Fleet\nWrite to \"$FLEET_CONTEXT_FILE\".\n\n{PROJECT_ADVICE}\n\n{AGENT_INSTRUCTIONS}"));
+        assert_eq!(text, format!("## Tell Fleet\nWrite to \"$FLEET_CONTEXT_FILE\".\n\n{PROJECT_ADVICE}\n\n{AGENT_INSTRUCTIONS}\n\n{SESSION_TASKS}"));
     }
 
     #[test]
@@ -257,7 +264,7 @@ mod tests {
 
         let text = developer_instructions(&account("qwen"), "/", &home.0);
 
-        assert_eq!(text, format!("{PROJECT_ADVICE}\n\n{AGENT_INSTRUCTIONS}"));
+        assert_eq!(text, format!("{PROJECT_ADVICE}\n\n{AGENT_INSTRUCTIONS}\n\n{SESSION_TASKS}"));
     }
 
     #[test]
@@ -269,7 +276,7 @@ mod tests {
 
         let text = developer_instructions(&account("codex"), &home.0.join("project").to_string_lossy(), &home.0);
 
-        let expected = [format!("Instructions from {}:\nGlobal rule.\n@~/.claude/ERRORS.md\n", global.display()), format!("Instructions from {}:\nError rule.\n", errors.display()), format!("Instructions from {}:\nProject rule.\n", project.display()), GUIDANCE.to_owned(), AGENT_INSTRUCTIONS.to_owned()];
+        let expected = [format!("Instructions from {}:\nGlobal rule.\n@~/.claude/ERRORS.md\n", global.display()), format!("Instructions from {}:\nError rule.\n", errors.display()), format!("Instructions from {}:\nProject rule.\n", project.display()), GUIDANCE.to_owned(), AGENT_INSTRUCTIONS.to_owned(), SESSION_TASKS.to_owned()];
         assert_eq!(text, expected.join("\n\n"));
     }
 

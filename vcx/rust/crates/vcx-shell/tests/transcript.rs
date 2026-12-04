@@ -198,7 +198,7 @@ impl Page {
     fn click_with(&self, selector: &str, modifiers: objc2_app_kit::NSEventModifierFlags, count: isize) -> Result<(), String> {
         let count_script = "(window.__clicks || (window.__clicks = 0, addEventListener('click', () => window.__clicks++, true), 0), window.__clicks)";
         let before = self.eval(count_script)?;
-        let place = self.eval(&format!("(() => {{ const node = document.querySelector({selector:?}); if (!node) return null; node.scrollIntoView({{block: 'center'}}); const box = node.getBoundingClientRect(); const x = box.x + box.width / 2, y = box.y + box.height / 2; const hit = document.elementFromPoint(x, y); return [x, y, node.contains(hit), hit && hit.outerHTML.slice(0, 120)]; }})()"))?;
+        let place = self.eval(&format!("(() => {{ const node = document.querySelector({selector:?}); if (!node) return null; node.scrollIntoView({{block: 'center'}}); const box = node.getClientRects()[0]; if (!box) return null; const x = box.x + box.width / 2, y = box.y + box.height / 2; const hit = document.elementFromPoint(x, y); return [x, y, node.contains(hit), hit && hit.outerHTML.slice(0, 120)]; }})()"))?;
         let (Some(x), Some(y)) = (place[0].as_f64(), place[1].as_f64()) else { return Err(format!("{selector} is not on the page")) };
         if place[2] != true {
             return Err(format!("a click on {selector} would land on {}", place[3]));

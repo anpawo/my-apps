@@ -1,5 +1,6 @@
 use crate::assets;
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Link targets the page may follow; anything else (`javascript:`, `data:`) is cut.
@@ -22,8 +23,26 @@ const TRAILING_PUNCTUATION: [char; 10] = ['.', ',', ':', ';', '!', '?', '\'', '"
 /// Brackets cut off an address's end only when it does not open them itself, as `(see https://a.b/c_(d))`.
 const CLOSING_BRACKETS: [(char, char); 2] = [('(', ')'), ('[', ']')];
 
+fn task_update(value: Value) -> Option<Value> {
+    let id = value.get("id")?.as_str()?.trim();
+    let title = value.get("title")?.as_str()?.trim();
+    let status = value.get("status")?.as_str()?;
+    (!id.is_empty() && !title.is_empty() && matches!(status, "todo" | "done"))
+        .then(|| json!({"id": id, "title": title, "status": status}))
+}
+
 /// Agent Markdown as HTML the page can insert as is: raw HTML in the source comes out as text.
 pub fn to_html(markdown: &str) -> String {
+    render(markdown, None)
+}
+
+pub(crate) fn answer(markdown: &str) -> (String, Option<Vec<Value>>) {
+    let mut tasks = None;
+    let html = render(markdown, Some(&mut tasks));
+    (html, tasks)
+}
+
+fn render(markdown: &str, mut tasks: Option<&mut Option<Vec<Value>>>) -> String {
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut parser = Parser::new_ext(markdown, options).into_offset_iter();
     let mut events = Vec::new();
@@ -38,7 +57,17 @@ pub fn to_html(markdown: &str) -> String {
                         _ => {}
                     }
                 }
-                events.push(Event::Html(code_block(&kind, &code, &markdown[range]).into()));
+                let source = &markdown[range];
+                if let Some(tasks) = tasks.as_deref_mut()
+                    && matches!(&kind, CodeBlockKind::Fenced(language) if language.as_ref() == "session-tasks")
+                {
+                    let updates = tasks.get_or_insert_with(Vec::new);
+                    if fence(source).1 && let Ok(parsed) = serde_json::from_str::<Vec<Value>>(&code) {
+                        updates.extend(parsed.into_iter().filter_map(task_update));
+                    }
+                    continue;
+                }
+                events.push(Event::Html(code_block(&kind, &code, source).into()));
             }
             Event::Html(raw) | Event::InlineHtml(raw) => events.push(Event::Text(raw)),
             Event::Start(Tag::Link { link_type, dest_url, id, .. }) => events.push(Event::Start(Tag::Link { link_type, dest_url: safe_target(dest_url), title: "".into(), id })),
