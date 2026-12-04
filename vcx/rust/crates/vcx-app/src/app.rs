@@ -1006,7 +1006,9 @@ impl App {
         }
         let ended = summary.ended;
         let state_changed = win.summary.as_ref().map(|old| old.state) != Some(summary.state);
+        let agents_changed = win.summary.as_ref().and_then(Summary::agents) != summary.agents();
         win.summary = Some(summary);
+        let host = agents_changed.then(|| win.session_id.clone());
         if ended {
             let _ = self.close_window(key);
             return;
@@ -1014,6 +1016,9 @@ impl App {
         // The task bar's colour follows the state at once, not at the next task-file tick.
         if state_changed {
             self.show_tasks();
+        }
+        if let Some(host) = host {
+            self.show_agent_counts(&host);
         }
         // Rare and needed to reopen the conversation after a crash: written at once, not after the save delay.
         if moved || recorded || filed {

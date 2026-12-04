@@ -1108,6 +1108,11 @@ fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
 
     assert!(run.cli(&["--link-session", &source, &host]).status.success());
     run.wait_for(|report| windows(report).len() == 1 && kinds(&windows(report)[0]).contains(&"linked"));
+    let counts = |expected: &str| {
+        let script = format!("(document.querySelector('[data-chip=agents]:not([data-ghost])')?.textContent || '') === {}", json!(expected));
+        run.ask(&json!({"evaluate": {"to": host, "script": script}})).is_some_and(|value| value["result"] == "true")
+    };
+    run.wait_for(|_| counts("1 Claude, 1 GPT"));
     let task = run.ask(&json!({"evaluate": {"to": host, "script": "document.querySelector('#session-steps-list li[data-status=done]')?.textContent"}})).unwrap();
     assert!(task["result"].as_str().is_some_and(|text| text.contains("Confirmed Claude work")), "{task}");
     assert!(run.cli(&["--send", &source, "--from", &host, "Follow up"]).status.success());
@@ -1118,6 +1123,7 @@ fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
     assert!(run.cli(&["--unlink-session", &source]).status.success());
     let after = find_source(&run.wait_for(|report| find_source(report).is_some_and(|win| drew_turns(&win, 2)))).unwrap();
 
+    run.wait_for(|_| counts(""));
     assert_eq!(after["threadId"], before["threadId"]);
     assert_eq!(after["socket"], before["socket"]);
     assert!(after["page"]["rows"].to_string().contains("Follow up"));

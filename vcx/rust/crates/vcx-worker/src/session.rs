@@ -125,6 +125,7 @@ pub struct Session {
     pub background_tasks: i64,
     /// Each of them as the agent names it: `{id, kind, description, startedAt, agent, step}`, for Fleet's card.
     pub background_list: Vec<Value>,
+    codex_subagents: HashSet<String>,
     pub active_actions: Vec<String>,
     pub context: String,
     pub usage: String,
@@ -301,7 +302,8 @@ impl Session {
             "cwd": self.cwd, "conversationDirectory": self.conversation_directory, "stateDirectory": self.state_directory,
             "model": self.model, "status": self.status, "ready": self.ready && !self.opening_prompt, "busy": self.busy, "needsAttention": self.needs_attention,
             "openingPrompt": self.opening_prompt,
-            "backgroundTasks": self.background_tasks, "backgroundList": self.background_list, "changing": self.changing, "activeActions": self.active_actions, "context": self.context,
+            "backgroundTasks": self.background_tasks, "backgroundList": self.background_list, "codexSubagents": self.codex_subagents.len(),
+            "changing": self.changing, "activeActions": self.active_actions, "context": self.context,
             "usage": self.usage, "usageLoading": self.usage_loading, "tokens": self.tokens, "repository": self.repository, "branch": self.branch,
             "repositoryStatus": self.repository_status, "repositoryChanges": self.repository_changes, "pullRequest": self.pull_request, "pullRequestURL": self.pull_request_url, "hooks": self.capabilities.hooks,
             "skills": self.capabilities.skills, "builtinCommands": self.capabilities.builtin_commands, "mcp": self.capabilities.mcp,
@@ -732,6 +734,29 @@ impl Session {
         }
     }
 
+    fn update_codex_subagents(&mut self, item: &Object) {
+        match text(item, "type") {
+            Some("subAgentActivity") => {
+                let Some(id) = text(item, "agentThreadId") else { return };
+                match text(item, "kind") {
+                    Some("started") => { self.codex_subagents.insert(id.to_owned()); }
+                    Some("completed" | "interrupted") => { self.codex_subagents.remove(id); }
+                    _ => {}
+                }
+            }
+            Some("collabAgentToolCall") => {
+                for (id, agent) in item.get("agentsStates").and_then(Value::as_object).into_iter().flatten() {
+                    match agent["status"].as_str() {
+                        Some("pendingInit" | "running") => { self.codex_subagents.insert(id.clone()); }
+                        Some("completed" | "interrupted" | "errored" | "shutdown" | "notFound") => { self.codex_subagents.remove(id); }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn queued(&self, row: &Row) -> bool {
         row.items.first().and_then(|id| self.items.get(id)).is_some_and(|item| item.get("queued") == Some(&Value::Bool(true)))
     }
@@ -797,6 +822,9 @@ impl Session {
         match &event.kind {
             Kind::ItemStarted { item } | Kind::ItemCompleted { item } => {
                 let started = matches!(event.kind, Kind::ItemStarted { .. });
+                if self.provider == "codex" {
+                    self.update_codex_subagents(item);
+                }
                 let mut data = item.clone();
                 if let Some(id) = text(item, "id").filter(|_| !OWN_ROW_ITEMS.contains(&text(item, "type").unwrap_or_default())) {
                     if started {
@@ -1126,6 +1154,7 @@ impl Session {
         self.busy = false;
         self.background_tasks = 0;
         self.background_list.clear();
+        self.codex_subagents.clear();
         self.turn_id = None;
         self.status = if ended { "Ended" } else { "Disconnected" }.into();
         self.permissions.clear();
@@ -1155,6 +1184,7 @@ impl Session {
         self.stop_requested = false;
         self.background_tasks = 0;
         self.background_list.clear();
+        self.codex_subagents.clear();
         self.planning = false;
         self.model = text(result, "model").unwrap_or(&self.provider_label).to_owned();
         self.archive_service = text(result, "modelProvider").unwrap_or_default().to_owned();
@@ -1739,6 +1769,27 @@ mod tests {
         session.event(&event(json!({"method": "vcx/backgroundTasks", "params": {"count": 2, "tasks": tasks}})));
 
         assert_eq!((&session.metadata()["backgroundTasks"], &session.metadata()["backgroundList"]), (&json!(2), &tasks));
+    }
+
+    #[test]
+    fn counts_codex_subagents_once_and_drops_them_on_exit() {
+        let mut session = opened();
+        let activity = |kind, id| event(json!({"method": "item/completed", "params": {"threadId": "T", "item": {
+            "id": kind, "type": "subAgentActivity", "kind": kind, "agentThreadId": id
+        }}}));
+        let states = event(json!({"method": "item/completed", "params": {"threadId": "T", "item": {
+            "id": "tool", "type": "collabAgentToolCall", "agentsStates": {"one": {"status": "running"}, "two": {"status": "pendingInit"}}
+        }}}));
+
+        session.event(&activity("started", "one"));
+        session.event(&states);
+        assert_eq!(session.metadata()["codexSubagents"], json!(2));
+
+        session.event(&activity("completed", "one"));
+        assert_eq!(session.metadata()["codexSubagents"], json!(1));
+
+        session.disconnected("test disconnect", false);
+        assert_eq!(session.metadata()["codexSubagents"], json!(0));
     }
 
     #[test]

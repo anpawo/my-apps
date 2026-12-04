@@ -16,7 +16,8 @@
   // Qwen and agy report no plan usage, so the bar shows no Usage chip for them.
   const UNMETERED = ['qwen', 'agy'];
   // Swift `statusBar`: the update and progress chips come in from the left, the pull request from the right.
-  const CHIP_SIDES = { update: -1, progress: -1, pullRequest: 1 };
+  const CHIP_SIDES = { update: -1, progress: -1, pullRequest: 1, agents: 1 };
+  const AGENT_LABELS = { claude: 'Claude', codex: 'GPT', agy: 'Agy', qwen: 'Qwen' };
   const CHIP_SLIDE_MS = 280;
   // Swift `HoverPress`: a press pulls a button's edges in by this much, never under this scale.
   const PRESS_SHRINK_PX = 6;
@@ -659,6 +660,11 @@
     list.push({ kind: 'mode', text: meta.activeMode === 'bypass' ? 'bypass' : 'ask', color: COLORS.mode });
     const models = debateModels();
     if (models) list.push({ kind: 'models', text: `${models.length} models`, color: DEBATE_COLORS.codex });
+    const counts = state.agentCounts || {};
+    if (Object.values(counts).reduce((total, count) => total + count, 0) > 1) {
+      const text = Object.entries(AGENT_LABELS).filter(([id]) => counts[id]).map(([id, label]) => `${counts[id]} ${label}`).join(', ');
+      if (text) list.push({ kind: 'agents', text, color: DEBATE_COLORS.codex });
+    }
     list.push({ kind: 'tokens', text: contextLabel(meta), color: COLORS.tokens });
     if (showsUsage(meta)) list.push({ kind: 'usage', text: meta.usage || (meta.usageLoading ? 'Loading…' : 'Not reported'), color: usageColor(meta), loading: meta.usageLoading === true });
     list.push({ kind: 'repo', text: repositoryLabel(meta), color: repositoryColor(meta) });
@@ -695,7 +701,8 @@
       }
       return node;
     }
-    const node = button('pill react', '', CHIP_ACTIONS[spec.kind]);
+    const action = CHIP_ACTIONS[spec.kind];
+    const node = action ? button('pill react', '', action) : make('span', 'pill');
     node.append(make('span'));
     return node;
   }
@@ -1574,6 +1581,7 @@
     else if (message.type === 'update') state.update = message.words ? message : null;
     else if (message.type === 'tasks') state.tasks = message.entries || [];
     else if (message.type === 'linkedRequests') state.linkedRequests = message.requests;
+    else if (message.type === 'agentCounts') state.agentCounts = message.counts;
     else if (message.type === 'tasksScroll') $('tasks').scrollTop = message.top;
     else if (message.type === 'windowKey') keyAt = performance.now();
     else if (message.type === 'quota') state.quota = message.lines || [];
