@@ -33,6 +33,9 @@ pub struct Saved {
     pub scroll: Option<Value>,
     /// Its window was closed and its session left running: the task name the bar lists it under.
     pub detached: Option<String>,
+    pub linked_to: Option<String>,
+    /// Kept until the new linked worker has accepted its first attach.
+    pub opening_prompt: Option<String>,
 }
 
 pub fn read(file: &Path) -> Vec<Saved> {
@@ -48,7 +51,7 @@ pub fn entry(value: &Value) -> Option<Saved> {
         Some(Frame { x: number(0)?, y: number(1)?, width: number(2)?, height: number(3)? })
     });
     let desktop = value["desktop"].as_u64().and_then(|index| usize::try_from(index).ok());
-    Some(Saved { session_id: text("sessionId")?, socket: text("socket")?.into(), cwd: text("cwd")?, frame, record_id: text("recordID"), state_directory: text("stateDirectory").map(PathBuf::from), desktop, closing: value["closing"] == true, scroll: value.get("scroll").filter(|scroll| scroll.is_object()).cloned(), detached: text("detached") })
+    Some(Saved { session_id: text("sessionId")?, socket: text("socket")?.into(), cwd: text("cwd")?, frame, record_id: text("recordID"), state_directory: text("stateDirectory").map(PathBuf::from), desktop, closing: value["closing"] == true, scroll: value.get("scroll").filter(|scroll| scroll.is_object()).cloned(), detached: text("detached"), linked_to: text("linkedTo"), opening_prompt: text("openingPrompt") })
 }
 
 pub fn write(file: &Path, windows: &[Saved]) -> Result<(), String> {
@@ -83,6 +86,12 @@ pub fn value(saved: &Saved) -> Value {
     if let Some(task) = &saved.detached {
         value["detached"] = json!(task);
     }
+    if let Some(host) = &saved.linked_to {
+        value["linkedTo"] = json!(host);
+    }
+    if let Some(prompt) = &saved.opening_prompt {
+        value["openingPrompt"] = json!(prompt);
+    }
     value
 }
 
@@ -95,8 +104,8 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("vcx-app-windows-{}", std::process::id()));
         let file = folder.join("windows.json");
         let windows = [
-            Saved { session_id: "A".into(), socket: "/r/a.sock".into(), cwd: "/p".into(), frame: Some(Frame { x: 10.0, y: 20.0, width: 800.0, height: 600.0 }), record_id: Some("R".into()), state_directory: Some("/s".into()), desktop: Some(2), closing: false, scroll: Some(json!({"row": "item-4", "offset": -12.0})), detached: None },
-            Saved { session_id: "B".into(), socket: "/r/b.sock".into(), cwd: "/q".into(), frame: None, record_id: None, state_directory: None, desktop: None, closing: true, scroll: None, detached: Some("CER deploy".into()) },
+            Saved { session_id: "A".into(), socket: "/r/a.sock".into(), cwd: "/p".into(), frame: Some(Frame { x: 10.0, y: 20.0, width: 800.0, height: 600.0 }), record_id: Some("R".into()), state_directory: Some("/s".into()), desktop: Some(2), closing: false, scroll: Some(json!({"row": "item-4", "offset": -12.0})), detached: None, linked_to: None, opening_prompt: None },
+            Saved { session_id: "B".into(), socket: "/r/b.sock".into(), cwd: "/q".into(), frame: None, record_id: None, state_directory: None, desktop: None, closing: false, scroll: None, detached: Some("CER deploy".into()), linked_to: Some("A".into()), opening_prompt: Some("Verify deployment".into()) },
         ];
 
         write(&file, &windows).unwrap();

@@ -27,6 +27,7 @@ pub enum Message {
     PageReady,
     /// The page is reloading: nothing reaches it until it reports ready again.
     PageGone,
+    WatchLinked,
     Act { action: &'static str, params: Value },
     Connecting(u64),
     Worker(u64, Event),
@@ -53,6 +54,7 @@ pub enum Output {
     Arrived { serial: u64, at: Instant },
     /// What the session list and Fleet show of it changed.
     Summary(Summary),
+    Linked(LinkedUpdate),
     Closed(String),
     /// The session asked to end did: none; or why the worker kept it.
     Ended(Option<String>),
@@ -61,6 +63,40 @@ pub enum Output {
 pub struct Handle {
     sender: Sender<Message>,
     closed: Receiver<()>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LinkedUpdate {
+    pub answer: Option<(String, String)>,
+    pub tasks: Vec<Value>,
+    pub requests: Vec<Value>,
+}
+
+impl LinkedUpdate {
+    fn read(state: &SessionState, previous: &Self) -> Self {
+        let items = || state.rows.iter().filter(|row| row.kind == "assistant")
+            .flat_map(|row| &row.items).filter_map(|id| state.items.get(id))
+            .filter(|item| item.get("endedTurn") == Some(&Value::Bool(true)))
+            .filter_map(|item| Some((item.get("id")?.as_str()?, item.get("text")?.as_str()?)));
+        let requests = vcx_model::requests::views(state.meta.get("permissions"));
+        let latest = items().next_back();
+        let known = previous.answer.as_ref().map(|(id, text)| (id.as_str(), text.as_str()));
+        if latest == known {
+            return Self { requests, ..previous.clone() };
+        }
+        let mut tasks = std::collections::BTreeMap::new();
+        for (_, text) in items() {
+            if text.contains("```session-tasks") {
+                for task in vcx_model::markdown::answer(text).1.unwrap_or_default() {
+                    if let Some(id) = task["id"].as_str() {
+                        tasks.insert(id.to_owned(), task);
+                    }
+                }
+            }
+        }
+        let answer = latest.map(|(id, text)| (id.to_owned(), text.to_owned()));
+        Self { answer, tasks: tasks.into_values().collect(), requests }
+    }
 }
 
 impl Handle {
@@ -136,11 +172,12 @@ struct Session<E> {
     settled: bool,
     open: bool,
     summary: Option<Summary>,
+    linked: Option<LinkedUpdate>,
 }
 
 impl<E: Fn(Output)> Session<E> {
     fn new(link: Option<Sender<Command>>, wait_for_answer: bool, emit: E) -> Self {
-        Self { emit, replica: Replica::default(), link, connection: 0, attached: false, dropped: None, page_ready: false, opening_page: None, serial: 0, link_state: None, wait_for_answer, settled: false, open: false, summary: None }
+        Self { emit, replica: Replica::default(), link, connection: 0, attached: false, dropped: None, page_ready: false, opening_page: None, serial: 0, link_state: None, wait_for_answer, settled: false, open: false, summary: None, linked: None }
     }
 
     fn show(&mut self, state: &Object) {
@@ -157,6 +194,11 @@ impl<E: Fn(Output)> Session<E> {
             Message::PageGone => {
                 self.page_ready = false;
                 self.open = false;
+            }
+            Message::WatchLinked => {
+                self.linked = Some(LinkedUpdate::default());
+                self.opening_page = None;
+                self.summarize();
             }
             Message::Act { action: "send", params } if self.opening_page.is_some() => {
                 // Return can reach the bridge while the composer is disabled.
@@ -194,7 +236,9 @@ impl<E: Fn(Output)> Session<E> {
             Event::Update { revision, patch, .. } => match self.replica.update(revision, patch) {
                 Applied::Changed(changes) => {
                     let arrived = Instant::now();
-                    let page = if self.opening_page.is_some() {
+                    let page = if self.linked.is_some() {
+                        None
+                    } else if self.opening_page.is_some() {
                         self.full_page()
                     } else {
                         let state = self.replica.state().expect("a replica that applied a patch holds a state");
@@ -237,6 +281,13 @@ impl<E: Fn(Output)> Session<E> {
         if self.summary.as_ref() != Some(&summary) {
             self.summary = Some(summary.clone());
             (self.emit)(Output::Summary(summary));
+        }
+        if let Some(previous) = &mut self.linked {
+            let update = LinkedUpdate::read(state, previous);
+            if update != *previous {
+                *previous = update.clone();
+                (self.emit)(Output::Linked(update));
+            }
         }
     }
 

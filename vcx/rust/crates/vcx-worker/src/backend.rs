@@ -1129,6 +1129,16 @@ impl SessionBackend {
                     None => Rc::clone(&self).send(text, &images, draft, generation, false).await?,
                 }
             }
+            "linkedReport" => {
+                let (Some(source), Some(report), Some(name), Some(body)) = (text(&params, "source"), text(&params, "report"), text(&params, "name"), text(&params, "text")) else {
+                    return Err("Invalid linked session report.".into());
+                };
+                let updated = self.session.borrow_mut().linked_report(source, report, name, body);
+                if updated {
+                    self.save();
+                }
+                Object::new()
+            }
             "stop" => {
                 Rc::clone(&self).stop(text(&params, "source").unwrap_or("Stop command")).await;
                 Object::new()

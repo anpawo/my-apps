@@ -13,6 +13,22 @@ pub struct Choices {
 }
 
 impl Session {
+    /// Returns true for an in-place change, which the row counts in `save_signature` cannot detect.
+    pub fn linked_report(&mut self, source: &str, report: &str, name: &str, body: &str) -> bool {
+        let id = format!("linked:{source}:{report}");
+        let existing = self.items.get(&id);
+        if existing.and_then(|item| text(item, "text")) == Some(body) {
+            return false;
+        }
+        let new = existing.is_none();
+        let data = json!({"id": id, "type": "agentMessage", "text": body, "provider": name, "linkedSource": source});
+        self.set_item(&id, data.as_object().cloned().unwrap_or_default());
+        if new {
+            self.insert_row(self.rows.len(), "linked", vec![id]);
+        }
+        !new
+    }
+
     fn saved_rows(&self) -> Vec<Value> {
         self.rows.iter().map(|row| json!({"kind": row.kind, "items": row.items.iter().filter_map(|id| self.items.get(id)).collect::<Vec<_>>()})).collect()
     }

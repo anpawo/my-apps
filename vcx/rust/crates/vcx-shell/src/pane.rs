@@ -70,6 +70,7 @@ pub enum Note {
     Quota,
     /// A command the app runs, as typed: `/login claude`, `/window ~/projects`.
     Local(String),
+    LinkedAnswer { session: String, params: Value },
     Closed(String),
     /// The session `end` asked for ended: none; or why the worker kept it.
     Ended(Option<String>),
@@ -220,6 +221,7 @@ impl Pane {
                 vec![Note::Summary(summary)]
             }
             Output::Closed(reason) => vec![Note::Closed(reason)],
+            Output::Linked(_) => Vec::new(),
             Output::Ended(problem) => vec![Note::Ended(problem)],
         }
     }
@@ -256,7 +258,8 @@ impl Pane {
                 self.open(&href);
                 Vec::new()
             }
-            FromPage::Answer { params } => {
+            FromPage::Answer { session: Some(session), params } => vec![Note::LinkedAnswer { session, params }],
+            FromPage::Answer { session: None, params } => {
                 self.tell(Message::Act { action: "answer", params });
                 Vec::new()
             }
@@ -425,6 +428,12 @@ impl Pane {
     /// Asks the worker to end the session; `Note::Ended` tells how it went.
     pub fn end(&self) {
         self.tell(Message::End);
+    }
+
+    pub fn take_session(&mut self) -> Option<session::Handle> {
+        let handle = self.session.take()?;
+        handle.send(Message::PageGone);
+        Some(handle)
     }
 
     /// Gives the session back to its worker without waiting for it.

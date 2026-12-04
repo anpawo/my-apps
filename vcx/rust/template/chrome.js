@@ -799,14 +799,14 @@
 
   function answer(request, decision) {
     answering = request.id;
-    post({ type: 'answer', rpcID: request.rpcID, method: request.method, result: { decision } });
+    post({ type: 'answer', session: request.session, requestId: request.session ? request.id : undefined, rpcID: request.rpcID, method: request.method, result: { decision } });
     drawPermission();
   }
 
   // Swift `PermissionView`, in the bar dialog: the first pending approval; a question is drawn by the transcript's
   // question card.
   function drawPermission() {
-    const request = (state.meta.requests || [])[0];
+    const request = (state.meta.requests || [])[0] || state.linkedRequests?.find(card => card.kind === 'approval');
     const card = $('permission');
     card.hidden = !request || request.kind !== 'approval';
     if (card.hidden) {
@@ -814,7 +814,7 @@
       return card.replaceChildren();
     }
     const sent = answering === request.id;
-    const head = make('div', 'bar'), name = make('div'), title = make('p', '', 'Permission requested');
+    const head = make('div', 'bar'), name = make('div'), title = make('p', '', request.agent ? `${request.agent} · Permission requested` : 'Permission requested');
     name.append(title);
     head.append(name);
     const body = make('div', 'body');
@@ -1571,6 +1571,7 @@
     else if (message.type === 'progress') state.progress = message.label ? message : null;
     else if (message.type === 'update') state.update = message.words ? message : null;
     else if (message.type === 'tasks') state.tasks = message.entries || [];
+    else if (message.type === 'linkedRequests') state.linkedRequests = message.requests;
     else if (message.type === 'tasksScroll') $('tasks').scrollTop = message.top;
     else if (message.type === 'windowKey') keyAt = performance.now();
     else if (message.type === 'quota') state.quota = message.lines || [];
@@ -1580,8 +1581,8 @@
     else if (message.type === 'login') state.login = message.text ? message : null;
     if (message.meta) {
       state.meta = message.meta;
-      if (!(state.meta.requests || []).some(request => request.id === answering)) answering = null;
     }
+    if (![...(state.meta.requests || []), ...(state.linkedRequests || [])].some(request => request.id === answering)) answering = null;
   }
 
   function draw() {

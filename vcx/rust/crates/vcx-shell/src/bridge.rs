@@ -45,7 +45,7 @@ pub enum FromPage {
     Restyled { version: u64 },
     Open { href: String },
     /// An answer to a request the worker holds open: `{rpcID, method, result}`, the worker action `answer`'s params.
-    Answer { params: Value },
+    Answer { session: Option<String>, params: Value },
     Copy { text: String },
     /// The previewed picture, by the file its `vcx://image/` address was given for.
     CopyImage { path: PathBuf },
@@ -96,7 +96,14 @@ pub fn parse(body: &str) -> Option<FromPage> {
         "rendered" => Some(FromPage::Rendered { serial: number("serial")? }),
         "restyled" => Some(FromPage::Restyled { version: number("version")? }),
         "open" => Some(FromPage::Open { href: text("href")? }),
-        "answer" => Some(FromPage::Answer { params: json!({"rpcID": message.get("rpcID")?, "method": text("method")?, "result": message.get("result").filter(|result| result.is_object())?}) }),
+        "answer" => {
+            let session = text("session");
+            let mut params = json!({"rpcID": message.get("rpcID")?, "method": text("method")?, "result": message.get("result").filter(|result| result.is_object())?});
+            if session.is_some() {
+                params["requestId"] = json!(text("requestId")?);
+            }
+            Some(FromPage::Answer { session, params })
+        }
         "copy" => Some(FromPage::Copy { text: text("text")? }),
         "copyImage" => Some(FromPage::CopyImage { path: vcx_model::assets::image_path(text("src")?.strip_prefix(IMAGE_ORIGIN)?)? }),
         "draft" | "files" | "image" | "sendNow" | "dropped" | "attachPath" | "run" | "runInput" | "runStop" => Some(FromPage::Composer(message)),
@@ -312,7 +319,7 @@ mod tests {
             FromPage::Rendered { serial: 7 },
             FromPage::Restyled { version: 2 },
             FromPage::Open { href: "https://example.com".into() },
-            FromPage::Answer { params: json!({"rpcID": 7, "method": "item/tool/requestUserInput", "result": {"answers": {}}}) },
+            FromPage::Answer { session: None, params: json!({"rpcID": 7, "method": "item/tool/requestUserInput", "result": {"answers": {}}}) },
             FromPage::Copy { text: "ls".into() },
         ];
         assert_eq!(parsed, expected);

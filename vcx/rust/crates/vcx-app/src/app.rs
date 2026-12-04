@@ -2,6 +2,7 @@
 //! worker link on plain threads. The window list, Fleet presence and the control socket live here too.
 
 pub(crate) mod handoff;
+pub(crate) mod linked;
 
 use crate::control::{self, Request};
 use crate::settings::{self, Settings};
@@ -249,6 +250,7 @@ pub(crate) struct App {
     closes: Vec<Saved>,
     /// Sessions whose window he closed: their worker runs on, the task bar lists them and a click brings them back.
     detached: Vec<Saved>,
+    pub(crate) linked: BTreeMap<u64, linked::Linked>,
     /// The task bar's card places (`tasks::arrange`).
     task_places: Vec<tasks::Place>,
     /// A new build is installed and starts beside this app at the next tick.
@@ -334,6 +336,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         ending: BTreeMap::new(),
         closes: Vec::new(),
         detached: Vec::new(),
+        linked: BTreeMap::new(),
         task_places,
         update_ready: false,
         successor: None,
@@ -404,7 +407,14 @@ impl App {
         self.finish_closes(saved.iter().filter(|entry| entry.closing), &running);
         // A detached session comes back on a click only, while its worker runs or its record can resume it.
         let live = |entry: &Saved| running.iter().any(|session| session.session_id == entry.session_id);
-        self.detached = saved.iter().filter(|entry| entry.detached.is_some() && !entry.closing && (live(entry) || entry.record_id.is_some())).cloned().collect();
+        self.detached.clear();
+        for entry in saved.iter().filter(|entry| entry.detached.is_some() && !entry.closing) {
+            if entry.linked_to.is_some() && (entry.opening_prompt.is_some() || !gone(&entry.socket)) {
+                self.restore_linked(entry.clone());
+            } else if live(entry) || entry.record_id.is_some() {
+                self.detached.push(entry.clone());
+            }
+        }
         let first = self.next;
         for mut reopen in plan(&saved, &running) {
             // A window taken from the Swift app keeps its worker's socket, which `running` does not list: still listening,
@@ -608,6 +618,10 @@ impl App {
                     _ => None,
                 }).and_then(|problem| self.ended(key, problem))
             }
+            AppEvent::Pane(key, event) if self.linked.contains_key(&key) => {
+                self.linked_event(key, event);
+                None
+            }
             AppEvent::Pane(key, event) => {
                 let notes = self.windows.get_mut(&key).map(|win| win.pane.on(event)).unwrap_or_default();
                 let mut exit = None;
@@ -761,11 +775,13 @@ impl App {
             Note::Shown(_) => {
                 win.tasks_shown = Value::Null;
                 win.progress_shown = Value::Null;
+                let host = win.session_id.clone();
                 if local::shown(&self.login_message) {
                     win.pane.to_page(&self.login_message);
                 }
                 self.show_tasks();
                 self.show_progress();
+                self.sync_linked(&host);
                 if let Some(win) = self.windows.get(&key).filter(|_| self.update_shown["words"].as_str().is_some_and(|words| !words.is_empty())) {
                     win.pane.to_page(&self.update_shown);
                 }
@@ -814,6 +830,10 @@ impl App {
                     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
                     drop(proxy.send_event(AppEvent::Quota(quota::message(&quota::read(&settings, &home, &state, now)))));
                 });
+            }
+            Note::LinkedAnswer { session, params } => {
+                let host = win.session_id.clone();
+                self.answer_linked(&host, &session, params);
             }
             Note::Settled(_) | Note::Sent | Note::Edited | Note::Reloading | Note::Local(_) | Note::Reopen { .. } | Note::Ended(_) => {}
         }
@@ -944,8 +964,9 @@ impl App {
         let Some(problem) = problem else {
             self.keys.remove(&win.window.id());
             win.pane.release();
+            self.detach_links_to(&win.session_id);
             self.save_now();
-            return (self.windows.is_empty() && self.ending.is_empty() && !self.windowless).then(|| self.quit());
+            return (self.windows.is_empty() && self.ending.is_empty() && !self.windowless).then(|| self.leave(false));
         };
         win.pane.note(format!("{CANNOT_CLOSE}{problem}"));
         if !self.windowless {
@@ -1228,6 +1249,7 @@ impl App {
         let mut saved: Vec<Saved> = wins.into_iter().map(|win| (win, false)).chain(closing).map(|(win, closing)| self.saved(win, closing)).collect();
         saved.extend(self.closes.iter().cloned());
         saved.extend(self.detached.iter().cloned());
+        saved.extend(self.linked.values().map(|link| link.entry.clone()));
         saved.extend(self.successor.iter().flat_map(|successor| successor.handed.iter().cloned()));
         if let Err(problem) = windows::write(&self.homes.windows(), &saved) {
             eprintln!("vcx-rust: {problem}");
@@ -1251,7 +1273,7 @@ impl App {
     }
 
     fn saved(&self, win: &Win, closing: bool) -> Saved {
-        Saved { session_id: win.session_id.clone(), socket: win.socket.clone(), cwd: win.cwd.clone(), frame: Some(frame(win)), record_id: win.record_id.clone(), state_directory: win.state_directory.clone(), desktop: self.desktop_of(win), closing, scroll: None, detached: None }
+        Saved { session_id: win.session_id.clone(), socket: win.socket.clone(), cwd: win.cwd.clone(), frame: Some(frame(win)), record_id: win.record_id.clone(), state_directory: win.state_directory.clone(), desktop: self.desktop_of(win), closing, scroll: None, detached: None, linked_to: None, opening_prompt: None }
     }
 
     fn publish_now(&self) {
@@ -1367,7 +1389,7 @@ mod tests {
     use worker::Running;
 
     fn saved(id: &str, record: Option<&str>) -> Saved {
-        Saved { session_id: id.into(), socket: format!("/r/{id}.sock").into(), cwd: format!("/work/{id}"), frame: None, record_id: record.map(str::to_owned), state_directory: None, desktop: None, closing: false, scroll: None, detached: None }
+        Saved { session_id: id.into(), socket: format!("/r/{id}.sock").into(), cwd: format!("/work/{id}"), frame: None, record_id: record.map(str::to_owned), state_directory: None, desktop: None, closing: false, scroll: None, detached: None, linked_to: None, opening_prompt: None }
     }
 
     fn running(id: &str, attached: bool) -> Running {

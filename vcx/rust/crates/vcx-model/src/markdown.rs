@@ -36,7 +36,7 @@ pub fn to_html(markdown: &str) -> String {
     render(markdown, None)
 }
 
-pub(crate) fn answer(markdown: &str) -> (String, Option<Vec<Value>>) {
+pub fn answer(markdown: &str) -> (String, Option<Vec<Value>>) {
     let mut tasks = None;
     let html = render(markdown, Some(&mut tasks));
     (html, tasks)

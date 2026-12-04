@@ -6,6 +6,7 @@
   const $ = id => document.getElementById(id);
   const panel = $('question');
   let request = null;
+  let linked = [];
   let step = 0;
   let typed = {};
   let picked = {};
@@ -24,7 +25,7 @@
 
   function answer(result) {
     answered.add(key(request));
-    send({ type: 'answer', rpcID: request.rpcID, method: request.method, result });
+    send({ type: 'answer', session: request.session, requestId: request.session ? request.id : undefined, rpcID: request.rpcID, method: request.method, result });
     request = null;
     draw();
   }
@@ -91,7 +92,7 @@
     if (!asked) return panel.replaceChildren();
     const head = make('p', 'question-head');
     const title = request.questions.length > 1 ? `Question ${step + 1} of ${request.questions.length}` : 'Your answer is needed';
-    head.append(make('span', 'question-icon'), make('span', 'question-title', [title, asked.header].filter(Boolean).join(' · ')));
+    head.append(make('span', 'question-icon'), make('span', 'question-title', [request.agent, title, asked.header].filter(Boolean).join(' · ')));
     const cancel = make('button', 'question-cancel b b-ghost sm', 'Cancel');
     cancel.type = 'button';
     cancel.addEventListener('click', () => answer({ answers: {} }));
@@ -120,10 +121,12 @@
   }
 
   function receive(message, meta) {
-    if (message.type !== 'full' && !message.meta) return;
-    const live = new Set((meta.requests || []).map(key));
+    if (message.type === 'linkedRequests') linked = message.requests;
+    else if (message.type !== 'full' && !message.meta) return;
+    const requests = [...(meta.requests || []), ...linked];
+    const live = new Set(requests.map(key));
     for (const done of [...answered]) if (!live.has(done)) answered.delete(done);
-    const next = (meta.requests || []).find(card => card.kind === 'question' && !answered.has(key(card)));
+    const next = requests.find(card => card.kind === 'question' && !answered.has(key(card)));
     if (!next) request = null;
     else if (!request || key(request) !== key(next)) {
       request = next;
