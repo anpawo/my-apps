@@ -1293,18 +1293,47 @@ while True:
     threading.Thread(target=serve, args=(server.accept()[0],), daemon=True).start()
 "#;
 
-/// The app on a refusing worker whose sessions hold `state`, started on one window.
-fn on_refusing_worker(name: &str, state: Value) -> (Run, PathBuf) {
+fn refusing_worker(name: &str, state: Value) -> (Run, PathBuf) {
     let script = PathBuf::from(format!("/tmp/vcx-rust-{}-{name}.py", std::process::id()));
     fs::write(&script, REFUSING_WORKER).unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(EXECUTABLE)).unwrap();
-    let mut run = Run::on(name, &script);
+    let run = Run::on(name, &script);
     let mut settings: Value = serde_json::from_str(&fs::read_to_string(run.root.join("config/settings.json")).unwrap()).unwrap();
     settings["workerArguments"] = json!([state.to_string()]);
     fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
+    (run, script)
+}
+
+fn on_refusing_worker(name: &str, state: Value) -> (Run, PathBuf) {
+    let (mut run, script) = refusing_worker(name, state);
     let folder = run.folder(name);
     run.start(&["--cwd", folder.to_str().unwrap()]);
     (run, script)
+}
+
+#[test]
+fn keeps_the_caret_where_the_user_types_while_retrying_a_scroll_restore() {
+    let (mut run, worker) = refusing_worker("caret", json!({"draft": [{"type": "text", "text": "abc"}], "draftGeneration": 7}));
+    let homes = vcx_config::Homes::under(&run.root);
+    let id = "caret-test";
+    let saved = json!([{"sessionId": id, "recordID": id, "cwd": run.folder("caret"), "socket": homes.runtime().join("caret.sock"),
+        "scroll": {"row": "no-longer-drawn", "offset": 0, "selection": [1, 1], "draftLength": 3}}]);
+    fs::create_dir_all(homes.runtime()).unwrap();
+    fs::set_permissions(homes.runtime(), fs::Permissions::from_mode(PRIVATE_FOLDER)).unwrap();
+    fs::write(homes.windows(), saved.to_string()).unwrap();
+    run.start(&[]);
+    let page = |script: &str| run.ask(&json!({"evaluate": {"to": id, "script": script}})).and_then(|answer| answer["result"].as_str().map(str::to_owned));
+    let caret = || page("document.getElementById('input').selectionStart");
+    run.wait_for(|_| caret().as_deref() == Some("1"));
+    let _ = fs::remove_file(worker);
+
+    let typed = page("(() => { const i = document.getElementById('input'); i.focus(); return document.execCommand('insertText', false, 'X'); })()");
+    assert_eq!(typed.as_deref(), Some("true"));
+    assert_eq!(caret().as_deref(), Some("2"));
+    page("(() => { document.addEventListener('vcx:reading', () => { window.retriedAnchor = true; }, { once: true }); vcx.receive({ type: 'patch', serial: 1000, meta: { ready: true } }); return true; })()");
+    run.wait_for(|_| page("window.retriedAnchor === true").as_deref() == Some("true"));
+
+    assert_eq!(caret().as_deref(), Some("2"));
 }
 
 #[test]
