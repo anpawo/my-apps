@@ -1093,6 +1093,33 @@ fn shows_each_window_its_task_else_its_first_prompt_and_marks_its_own_card_curre
 }
 
 #[test]
+fn focuses_the_session_named_by_an_id_in_an_answer() {
+    let Some(worker) = rust_worker() else {
+        return eprintln!("skipped: build vcx-worker to run the session-link test");
+    };
+    let mut run = Run::on("sessionlink", &worker);
+    let (target, source) = (run.folder("target"), run.folder("source"));
+    run.start(&["--cwd", target.to_str().unwrap(), "stay open"]);
+    let report = run.wait_for(|report| windows(report).iter().any(|window| drew_turns(window, 1)));
+    let target = windows(&report)[0]["sessionId"].as_str().unwrap();
+    let short = target.split('-').next().unwrap();
+    let lower = short.to_ascii_lowercase();
+    let source = open(&run, &source, &format!("fixture:echo {short} `{lower}` {target} x{short} [web {short}](https://example.com/)"));
+    let presence = run.root.join(format!("state/fleet/{}.json", report["pid"]));
+    let focused = |id: &str| fs::read_to_string(&presence).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).is_some_and(|record| record["sessionId"] == id);
+    run.wait_for(|report| windows(report).iter().any(|window| window["sessionId"] == source && drew_turns(window, 1)));
+    post_focus(&source);
+    run.wait_for(|_| focused(&source));
+
+    let script = "(() => { const links = [...document.querySelectorAll('.prose a[data-session-id]')]; links[1]?.click(); return links.map(link => link.textContent); })()";
+    let clicked = run.ask(&json!({"evaluate": {"to": source, "script": script}})).unwrap();
+
+    assert_eq!(serde_json::from_str::<Value>(clicked["result"].as_str().unwrap()).unwrap(), json!([short, lower, target]));
+    let after = run.wait_for(|_| focused(target));
+    assert_eq!(windows(&after).len(), 2);
+}
+
+#[test]
 fn keeps_the_session_of_a_closed_window_running_and_brings_it_back_from_its_task_card() {
     let Some(mut run) = Run::new("detach") else { return };
     let (kept, closed) = (run.folder("kept"), run.folder("closed"));
