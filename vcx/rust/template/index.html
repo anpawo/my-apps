@@ -17,6 +17,11 @@
   <div id="empty"><span class="sparkle" aria-hidden="true"></span><p class="title">Vibe Code X (VCX)</p><p class="subtitle">A clear space to build.</p></div>
   <div id="rows" aria-live="polite"></div>
 </main>
+<aside id="session-steps" aria-labelledby="session-steps-heading">
+  <h2 id="session-steps-heading">Session steps</h2>
+  <p id="session-steps-empty">No steps yet</p>
+  <ul id="session-steps-list" tabindex="0" aria-live="polite" hidden></ul>
+</aside>
 <div id="find" role="search" hidden>
   <label class="find"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="find-input" type="search" placeholder="Find in conversation" aria-label="Find in the transcript" autocomplete="off" spellcheck="false"></label>
   <span id="find-count" aria-live="polite"></span>
@@ -43,6 +48,7 @@
 <script src="chart.js"></script>
 <script src="find.js"></script>
 <script src="questions.js"></script>
+<script src="session-steps.js"></script>
 <script src="app.js"></script>
 <script src="define.js"></script>
 <script src="copy.js"></script>

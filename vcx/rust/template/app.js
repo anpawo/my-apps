@@ -674,6 +674,7 @@
     for (const row of sectionRows) {
       switch (row.kind) {
         case 'assistant':
+          if (row.items.length && row.items.every(item => item.sessionTasks && !item.html)) continue;
           if (part.last) part.notes.push(part.last);
           part.last = row;
           part.workedAfter = false;
@@ -1048,6 +1049,7 @@
       describe(message.meta);
       for (const row of message.rows) data.set(row.id, row);
       order(message.rows.map(row => row.id));
+      window.vcxSessionSteps?.update(ids, data);
       arrange();
       offerPins(message.rows);
     } else if (message.type === 'patch') {
@@ -1061,8 +1063,11 @@
         if (fresh.length) next = ids.concat(fresh);
       }
       const label = meta.modelLabel;
+      const stepsChanged = message.order || changed.some(row =>
+        [row, data.get(row.id)].some(previous => previous?.items.some(item => item.sessionTasks)));
       for (const row of changed) data.set(row.id, row);
       if (next) order(next);
+      if (stepsChanged) window.vcxSessionSteps?.update(ids, data);
       if (message.meta) describe(message.meta);
       // A debate names this session's own turns after its model.
       if (meta.modelLabel !== label) for (const [id, row] of data) if (row.kind === 'debate') drawnFrom.delete(id);

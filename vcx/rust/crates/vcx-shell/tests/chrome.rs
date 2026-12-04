@@ -163,7 +163,7 @@ impl Page {
     /// The same click, dated `timestamp` by AppKit.
     fn click_made(&self, selector: &str, timestamp: f64) -> Result<(), String> {
         self.settle()?;
-        let script = format!("(() => {{ const r = document.querySelector({selector:?}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()");
+        let script = format!("(() => {{ const node = document.querySelector({selector:?}); if (node.closest('#chips')) node.scrollIntoView({{block: 'nearest', inline: 'nearest', behavior: 'instant'}}); const r = node.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()");
         let point = self.eval(&script)?;
         let (x, y) = (point[0].as_f64().ok_or(format!("{selector} is not on the page"))?, point[1].as_f64().unwrap_or_default());
         input::click_at(&self.webview, x, y, NSEventModifierFlags::empty(), 1, timestamp)?;
@@ -1105,7 +1105,45 @@ fn dismisses_the_account_status(page: &Page) -> Result<(), String> {
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/login dismiss"}), "the dismiss")
 }
 
-const TESTS: [(&str, Test); 61] = [
+fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Result<(), String> {
+    let task = "```session-tasks\n[{\"id\":\"renew\",\"title\":\"Renew the staging certificate\",\"status\":\"todo\"}]\n```";
+    let mut snapshot = json!({"rows": [
+        {"id": "question", "kind": "user", "items": [{"id": "user", "type": "userMessage", "content": [{"type": "text", "text": format!("What do we need to do?\n\n{task}")}]}]},
+        {"id": "finding", "kind": "assistant", "items": [{"id": "answer", "type": "agentMessage", "text": "The staging certificate expired."}]}
+    ]});
+
+    let mut state = page.show(&snapshot)?;
+    same(&page.eval("document.querySelector('#session-steps-list').hidden")?, json!(true), "the user's prompt leaves the list empty")?;
+    page.patch(&mut state, json!({"items": [{"id": "answer", "type": "agentMessage", "text": format!("The staging certificate expired.\n\n{}", task.strip_suffix("```").unwrap())}]}))?;
+    same(&page.eval("document.querySelector('#session-steps-list').hidden")?, json!(true), "an unfinished block stays out of the list")?;
+    let finding = format!("The staging certificate expired.\n\n{task}");
+    page.patch(&mut state, json!({"items": [{"id": "answer", "type": "agentMessage", "text": finding}]}))?;
+    page.settle()?;
+    let steps = "[...document.querySelectorAll('#session-steps-list li')].map(node => [node.getAttribute('aria-label'), getComputedStyle(node).backgroundColor])";
+    same(&page.eval(steps)?, json!([["To do: Renew the staging certificate", "rgb(231, 240, 252)"]]), "the actionable finding in blue")?;
+    same(&page.eval("document.querySelector('#session-steps').getBoundingClientRect().left >= document.querySelector('#transcript').getBoundingClientRect().right")?, json!(true), "the panel is to the right of the chat")?;
+    let answer = "document.querySelector('#rows [data-row=finding] .prose').textContent.trim()";
+    same(&page.eval(answer)?, json!("The staging certificate expired."), "the visible answer omits the task block")?;
+
+    let completed = task.replace("Renew the staging certificate", "Staging certificate renewed").replace("todo", "done");
+    page.patch(&mut state, json!({"items": [{"id": "update", "type": "agentMessage", "text": completed}],
+        "rowUpdates": [{"id": "progress", "kind": "assistant", "itemIDs": ["update"]}], "rowOrder": ["question", "finding", "progress"]}))?;
+    page.settle()?;
+    let done = json!([["Done: Staging certificate renewed", "rgb(229, 243, 232)"]]);
+    same(&page.eval(steps)?, done.clone(), "the same task advances to green once")?;
+    same(&page.eval(answer)?, json!("The staging certificate expired."), "a task-only update leaves the answer visible")?;
+
+    snapshot["rows"][1]["items"][0]["text"] = json!(finding);
+    snapshot["rows"].as_array_mut().unwrap().push(json!({"id": "progress", "kind": "assistant", "items": [{"id": "update", "type": "agentMessage", "text": completed}]}));
+    page.reload()?;
+    page.show(&snapshot)?;
+    same(&page.eval(steps)?, done, "the restored session keeps the task's status")?;
+    page.show(&json!({"rows": []}))?;
+    same(&page.eval(steps)?, json!([]), "a different session starts with its own steps")
+}
+
+const TESTS: [(&str, Test); 62] = [
+    ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),

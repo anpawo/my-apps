@@ -118,8 +118,11 @@ fn item_view(row_kind: &str, data: &Object) -> Value {
     view.insert("type".into(), Value::from(kind));
     match (row_kind, kind) {
         (_, "agentMessage") => {
-            let html = markdown::to_html(text(data, "text").unwrap_or_default());
+            let (html, tasks) = markdown::answer(text(data, "text").unwrap_or_default());
             view.insert("html".into(), Value::from(html));
+            if let Some(tasks) = tasks {
+                view.insert("sessionTasks".into(), json!(tasks));
+            }
             view.insert("provider".into(), text(data, "provider").map_or(Value::Null, Value::from));
             view.insert("endedTurn".into(), Value::Bool(data.get("endedTurn") == Some(&Value::Bool(true))));
         }
