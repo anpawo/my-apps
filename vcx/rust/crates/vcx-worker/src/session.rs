@@ -106,6 +106,15 @@ pub struct Outgoing {
     content: Vec<Value>,
 }
 
+#[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+enum Interrupt {
+    Waiting,
+    // Older live snapshots can already have an active turn.
+    #[default]
+    Ready,
+    Sent,
+}
+
 // Serialized whole for a live update (`swap.rs`); a field the frozen image did not have starts at its default.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -153,6 +162,7 @@ pub struct Session {
     pub permissions: Vec<Permission>,
     pub stop_requested: bool,
     pub stop_source: Option<String>,
+    interrupt: Interrupt,
     pub draft: Vec<Value>,
     pub draft_generation: i64,
     pub opening_prompt: bool,
@@ -854,6 +864,9 @@ impl Session {
             }
             Kind::TurnStarted { turn_id } => {
                 self.turn_id = turn_id.clone();
+                if self.interrupt == Interrupt::Waiting {
+                    self.interrupt = Interrupt::Ready;
+                }
                 self.busy = true;
                 self.needs_attention = false;
                 self.status = "Working…".into();
@@ -934,6 +947,7 @@ impl Session {
         self.turn_id = None;
         self.busy = false;
         self.stop_requested = false;
+        self.interrupt = Interrupt::Waiting;
         // Codex sends no item/completed for a command its stopped turn cut short; Claude reports it failed.
         let running = std::mem::take(&mut self.active_actions);
         for id in running.into_iter().filter(|_| *status != TurnStatus::Completed) {
@@ -1156,6 +1170,7 @@ impl Session {
         self.background_list.clear();
         self.codex_subagents.clear();
         self.turn_id = None;
+        self.interrupt = Interrupt::Waiting;
         self.status = if ended { "Ended" } else { "Disconnected" }.into();
         self.permissions.clear();
     }
@@ -1182,6 +1197,7 @@ impl Session {
         self.turn_id = None;
         self.busy = false;
         self.stop_requested = false;
+        self.interrupt = Interrupt::Waiting;
         self.background_tasks = 0;
         self.background_list.clear();
         self.codex_subagents.clear();
@@ -1205,6 +1221,7 @@ impl Session {
             if text(turn, "status") == Some("inProgress") {
                 self.turn_id = text(turn, "id").map(str::to_owned);
                 self.busy = true;
+                self.interrupt = Interrupt::Ready;
             }
         }
         self.ready = true;
@@ -1282,6 +1299,9 @@ impl Session {
         if !was_busy {
             self.active_actions.clear();
             self.turn_prompt = (!retry).then(|| id.clone());
+            self.stop_requested = false;
+            self.stop_source = None;
+            self.interrupt = Interrupt::Waiting;
         }
         self.pending_input = match self.pending_input.take().filter(|_| was_busy) {
             Some((previous, mut earlier)) => {
@@ -1291,8 +1311,6 @@ impl Session {
             None => Some((text.to_owned(), images.to_vec())),
         };
         self.busy = true;
-        self.stop_requested = false;
-        self.stop_source = None;
         self.needs_attention = false;
         self.status = if was_busy { "Sending guidance…" } else { "Working…" }.into();
         let params = self.turn_params(&id, content.clone(), was_busy);
@@ -1360,21 +1378,32 @@ impl Session {
         self.status = if self.busy { "Working…" } else { "Send failed" }.into();
     }
 
-    /// Records a stop; gives the turn to interrupt once one is known.
+    /// Codex can acknowledge turn/start before it accepts interrupts for that turn.
     pub fn begin_stop(&mut self, source: &str) -> Option<(String, String)> {
-        if !self.busy {
+        if !self.busy || self.interrupt == Interrupt::Sent {
             return None;
         }
         if !self.stop_requested {
             self.stop_source = Some(source.to_owned());
         }
         self.stop_requested = true;
-        match &self.turn_id {
-            Some(turn) => Some((self.thread_id.clone().unwrap_or_default(), turn.clone())),
-            None => {
-                self.status = "Stopping when the turn starts…".into();
-                None
-            }
+        if let Some(turn) = self.turn_id.as_ref().filter(|_| self.interrupt == Interrupt::Ready) {
+            self.interrupt = Interrupt::Sent;
+            self.status = "Stopping…".into();
+            Some((self.thread_id.clone().unwrap_or_default(), turn.clone()))
+        } else {
+            self.status = "Stopping when the turn starts…".into();
+            None
+        }
+    }
+
+    pub fn stop_failed(&mut self, thread: &str, turn: &str, error: &str) {
+        if self.interrupt == Interrupt::Sent && self.thread_id.as_deref() == Some(thread) && self.turn_id.as_deref() == Some(turn) {
+            self.interrupt = Interrupt::Ready;
+            self.stop_requested = false;
+            self.stop_source = None;
+            self.status = "Working…".into();
+            self.notice(error);
         }
     }
 
@@ -1641,15 +1670,22 @@ mod tests {
     }
 
     #[test]
-    fn an_interrupted_turn_the_user_stopped_needs_no_attention() {
+    fn repeated_escape_waits_for_the_turn_to_start_and_interrupts_it_once() {
         let mut session = opened();
         session.begin_send("hi", &[], None, None, false).unwrap();
-        session.event(&event(json!({"method": "turn/started", "params": {"threadId": "T", "turn": {"id": "U"}}})));
+        session.send_succeeded(&json!({"turn": {"id": "U"}}));
 
+        let early = session.begin_stop("Escape key");
+        let started = session.event(&event(json!({"method": "turn/started", "params": {"threadId": "T", "turn": {"id": "U"}}})));
         let stop = session.begin_stop("Escape key");
+        let repeated = session.begin_stop("Escape key");
         session.event(&event(json!({"method": "turn/completed", "params": {"threadId": "T", "turn": {"id": "U", "status": "interrupted"}}})));
+        session.stop_failed("T", "U", "no active turn to interrupt");
 
+        assert_eq!(early, None);
+        assert_eq!(started, [Effect::Stop]);
         assert_eq!(stop, Some(("T".into(), "U".into())));
+        assert_eq!(repeated, None);
         assert_eq!((session.needs_attention, session.status.as_str()), (false, "Stopped"));
         assert_eq!(session.item(session.rows().last().unwrap().items[0].as_str()).unwrap()["text"], "Work interrupted. Stop requested by Escape key. Send a message to continue.");
     }

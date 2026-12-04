@@ -230,6 +230,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 #session { position: relative; z-index: 40; grid-column: 1; min-width: 168px; margin: 7px 0 7px 7px; }
 #session-steps { grid-column: 3; min-width: 0; margin: 7px 7px 7px 0; overflow: hidden; }
 #session-steps h2 { margin: 0; padding: 8px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+#session-steps-count { margin: 0 0 7px; padding: 0 8px; color: var(--muted); font-size: 11px; }
 #session-steps-empty { margin: 0; padding: 0 8px; color: var(--muted); }
 #session-steps-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0; padding: 0 2px 2px 0; list-style: none; }
 #session-steps-list li { --step-ink: #1b5396; --step-bg: #e7f0fc; display: flex; align-items: flex-start; gap: 8px;

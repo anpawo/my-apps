@@ -1200,9 +1200,13 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
     ]});
     let mut state = page.show(&snapshot)?;
     let done = "[...document.querySelectorAll('#rows p.answer.done')].map(node => node.textContent)";
+    let next = "[...document.querySelectorAll('#rows p.answer.next')].map(node => node.textContent)";
+    let count = "document.getElementById('session-steps-count').textContent";
     let tasks = "[...document.querySelectorAll('#session-steps-list li')].map(node => node.dataset.status)";
 
     same(&page.eval(done)?, json!([]), "the completion line while a task is open")?;
+    same(&page.eval(next)?, json!(["+ Next: Finish the check"]), "the next line names the open task")?;
+    same(&page.eval(count)?, json!("To do 1 · Done 1"), "both task counts while a task is open")?;
     same(&page.eval(tasks)?, json!(["todo", "done"]), "open tasks appear first")?;
     same(&page.eval("getComputedStyle(document.getElementById('session-steps-list')).scrollbarWidth")?, json!("none"), "the tasks scrollbar is hidden")?;
     same(&page.eval("getComputedStyle(document.querySelector('#session-steps-list li span:last-child')).whiteSpace")?, json!("nowrap"), "each task title stays on one line")?;
@@ -1212,6 +1216,7 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
         "rowUpdates": [{"id": "complete", "kind": "assistant", "itemIDs": ["finished"]}], "rowOrder": ["earlier", "progress", "premature", "complete"]}))?;
 
     same(&page.eval(done)?, json!(["✓ Done: The check is finished."]), "only the valid completion line")?;
+    same(&page.eval(count)?, json!("To do 0 · Done 2"), "both task counts after completion")?;
     same(&page.eval(tasks)?, json!(["done", "done"]), "both tasks are complete")
 }
 

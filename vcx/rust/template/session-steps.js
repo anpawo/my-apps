@@ -1,13 +1,14 @@
 (() => {
   const list = document.getElementById('session-steps-list');
   const empty = document.getElementById('session-steps-empty');
+  const count = document.getElementById('session-steps-count');
   const nodes = new Map();
-  let blockedAnswers = new Set();
+  let nextByAnswer = new Map();
 
   function update(order, rows) {
     const steps = new Map();
     const pending = new Set();
-    const blocked = new Set();
+    const next = new Map();
     const changed = new Set();
     for (const id of order) {
       for (const item of rows.get(id)?.items || []) {
@@ -17,11 +18,12 @@
           else pending.add(step.id);
         }
         if (item.type !== 'agentMessage') continue;
-        if (pending.size) blocked.add(item.id);
-        if (blocked.has(item.id) !== blockedAnswers.has(item.id)) changed.add(id);
+        const title = steps.get(pending.values().next().value)?.title;
+        if (title) next.set(item.id, title);
+        if (title !== nextByAnswer.get(item.id)) changed.add(id);
       }
     }
-    blockedAnswers = blocked;
+    nextByAnswer = next;
     for (const [id, node] of nodes) {
       if (steps.has(id)) continue;
       node.remove();
@@ -50,9 +52,12 @@
       position = node.nextElementSibling;
     }
     empty.hidden = steps.size > 0;
+    count.hidden = !empty.hidden;
+    const total = `To do ${pending.size} · Done ${steps.size - pending.size}`;
+    if (count.textContent !== total) count.textContent = total;
     list.hidden = !empty.hidden;
     return changed;
   }
 
-  window.vcxSessionSteps = { update, withholdDone: id => blockedAnswers.has(id) };
+  window.vcxSessionSteps = { update, next: id => nextByAnswer.get(id) };
 })();

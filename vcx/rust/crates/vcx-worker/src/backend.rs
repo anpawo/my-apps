@@ -1070,16 +1070,11 @@ impl SessionBackend {
             self.schedule();
             return;
         };
-        match self.request("turn/interrupt", json!({"threadId": thread, "turnId": turn}), STOP_TIMEOUT).await {
-            Ok(_) => {
-                let mut session = self.session.borrow_mut();
-                if session.busy {
-                    session.status = "Stopping…".into();
-                }
-            }
-            Err(error) => self.session.borrow_mut().notice(&error),
-        }
         self.schedule();
+        if let Err(error) = self.request("turn/interrupt", json!({"threadId": thread, "turnId": turn}), STOP_TIMEOUT).await {
+            self.session.borrow_mut().stop_failed(&thread, &turn, &error);
+            self.schedule();
+        }
     }
 
     async fn run(self: Rc<Self>, action: &str, params: Object) -> Result<Object, String> {

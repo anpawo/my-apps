@@ -309,9 +309,11 @@
   }
 
   function answerHtml(item) {
-    return window.vcxSessionSteps?.withholdDone(item.id)
-      ? item.html.replace(/<p class="answer done">[\s\S]*?<\/p>\n?/g, '')
-      : item.html;
+    const next = window.vcxSessionSteps?.next(item.id);
+    if (!next) return item.html;
+    const html = item.html.replace(/<p class="answer done">[\s\S]*?<\/p>\n?/g, '');
+    if (!item.endedTurn || html.includes('<p class="answer next">')) return html;
+    return html + make('p', 'answer next', `+ Next: ${next}`).outerHTML;
   }
 
   // A streamed answer is redrawn in place: its unchanged blocks stay, so a chart frame in it is not loaded again.
