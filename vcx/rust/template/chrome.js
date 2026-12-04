@@ -10,6 +10,7 @@
   const SECONDS_PER_HOUR = 3600;
   const MILLION = 1_000_000;
   const THOUSAND = 1000;
+  const COMPACT_TOKENS = new Intl.NumberFormat('en-US', { notation: 'compact' });
   const POPOVER_GAP_PX = 6;
   const DIALOG_POP_MS = 100;
   const TITLE_MIN_PX = 12;
@@ -522,7 +523,7 @@
     const used = meta.contextUsed, limit = meta.contextLimit;
     if (!(limit > 0)) return `${(used || 0).toLocaleString('en-US')} tokens`;
     const capacity = limit >= MILLION ? `${+(limit / MILLION).toPrecision(6)}M` : `${Math.round(limit / THOUSAND)}K`;
-    return `${typeof used === 'number' ? Math.round((used / limit) * 100) : 0}% token - ${capacity}`;
+    return `${COMPACT_TOKENS.format(used || 0)} / ${capacity} tokens`;
   }
 
   function repositoryLabel(meta) {
