@@ -223,7 +223,7 @@ fn shows_ready_and_the_status_bar_of_a_connected_session(page: &Page) -> Result<
     same(chip(&dump, "directory"), json!("~/projects/vcx"), "the directory")?;
     same(chip(&dump, "model"), json!("Fable 5.2 - high"), "the model and effort")?;
     same(chip(&dump, "mode"), json!("ask"), "the mode")?;
-    same(chip(&dump, "tokens"), json!("42K / 200K tokens"), "the context")?;
+    same(chip(&dump, "tokens"), json!("42K - 200K tokens"), "the context")?;
     same(chip(&dump, "repo"), json!("@main"), "the repository")?;
     same(&dump["chips"][0]["color"], json!("rgb(71 92 179)"), "the directory's colour")
 }
@@ -248,6 +248,27 @@ fn wraps_the_status_bar_when_the_window_is_narrow(page: &Page) -> Result<(), Str
 
     same(&narrow, json!({"rows": 2, "fits": true}), "the narrow status bar")?;
     same(&wide?, json!({"rows": 1, "fits": true}), "the wide status bar")
+}
+
+fn updating_tokens_keeps_the_status_bar_height(page: &Page) -> Result<(), String> {
+    let mut snapshot = demo()?;
+    snapshot["contextUsed"] = json!(9);
+    let mut state = page.show(&snapshot)?;
+    let height = "document.getElementById('chips').offsetHeight";
+    page.eval("(() => {
+        const bar = document.getElementById('chips');
+        const style = getComputedStyle(bar);
+        const children = [...bar.children];
+        const width = children.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0);
+        bar.style.width = `${Math.ceil(width + (children.length - 1) * parseFloat(style.columnGap) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight))}px`;
+    })()")?;
+    let before = page.eval(height)?;
+
+    page.patch(&mut state, json!({"meta": {"contextUsed": 100000}}))?;
+    same(chip(&page.dump()?, "tokens"), json!("100K - 200K tokens"), "the new count without a transition delay")?;
+    page.settle()?;
+
+    same(&page.eval(height)?, before, "the status bar height after the token count grows")
 }
 
 fn shows_no_tooltip_on_the_chips_or_the_sidebar(page: &Page) -> Result<(), String> {
@@ -1169,8 +1190,34 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
     same(&page.eval(steps)?, json!([]), "a different session starts with its own steps")
 }
 
-const TESTS: [(&str, Test); 63] = [
+fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page) -> Result<(), String> {
+    let task = |status| format!("```session-tasks\n[{{\"id\":\"open\",\"title\":\"Finish the check\",\"status\":\"{status}\"}}]\n```");
+    let earlier = "Checked the build.\n\n```session-tasks\n[{\"id\":\"build\",\"title\":\"Check the build\",\"status\":\"done\"}]\n```";
+    let snapshot = json!({"rows": [
+        {"id": "earlier", "kind": "assistant", "items": [{"id": "build", "type": "agentMessage", "text": earlier}]},
+        {"id": "progress", "kind": "assistant", "items": [{"id": "start", "type": "agentMessage", "text": task("todo")}]},
+        {"id": "premature", "kind": "assistant", "items": [{"id": "answer", "type": "agentMessage", "text": "The build passed.\n\n✓ Done: Everything is finished.", "endedTurn": true}]}
+    ]});
+    let mut state = page.show(&snapshot)?;
+    let done = "[...document.querySelectorAll('#rows p.answer.done')].map(node => node.textContent)";
+    let tasks = "[...document.querySelectorAll('#session-steps-list li')].map(node => node.dataset.status)";
+
+    same(&page.eval(done)?, json!([]), "the completion line while a task is open")?;
+    same(&page.eval(tasks)?, json!(["todo", "done"]), "open tasks appear first")?;
+    same(&page.eval("getComputedStyle(document.getElementById('session-steps-list')).scrollbarWidth")?, json!("none"), "the tasks scrollbar is hidden")?;
+    same(&page.eval("getComputedStyle(document.querySelector('#session-steps-list li span:last-child')).whiteSpace")?, json!("nowrap"), "each task title stays on one line")?;
+    check(page.eval("(() => { const list = document.getElementById('session-steps-list'); list.style.maxHeight = '12px'; list.scrollTop = 10; return list.scrollTop > 0; })()")? == true, "the task list still scrolls")?;
+
+    page.patch(&mut state, json!({"items": [{"id": "finished", "type": "agentMessage", "text": format!("{}\n\n✓ Done: The check is finished.", task("done")), "endedTurn": true}],
+        "rowUpdates": [{"id": "complete", "kind": "assistant", "itemIDs": ["finished"]}], "rowOrder": ["earlier", "progress", "premature", "complete"]}))?;
+
+    same(&page.eval(done)?, json!(["✓ Done: The check is finished."]), "only the valid completion line")?;
+    same(&page.eval(tasks)?, json!(["done", "done"]), "both tasks are complete")
+}
+
+const TESTS: [(&str, Test); 65] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
+    ("withholds Done and lists open tasks first until all are finished", withholds_done_and_lists_open_tasks_first_until_all_are_finished),
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
@@ -1179,6 +1226,7 @@ const TESTS: [(&str, Test); 63] = [
     ("shows the whole update while the pointer is on its chip", shows_the_whole_update_while_the_pointer_is_on_its_chip),
     ("shows ready and the status bar of a connected session", shows_ready_and_the_status_bar_of_a_connected_session),
     ("wraps the status bar when the window is narrow", wraps_the_status_bar_when_the_window_is_narrow),
+    ("updating tokens keeps the status bar height", updating_tokens_keeps_the_status_bar_height),
     ("shows no tooltip on the chips or the sidebar", shows_no_tooltip_on_the_chips_or_the_sidebar),
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
     ("shows thinking, what runs and the elapsed time during a turn", shows_thinking_what_runs_and_the_elapsed_time_during_a_turn),

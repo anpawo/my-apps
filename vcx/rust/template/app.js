@@ -308,6 +308,12 @@
     image.src = crop.toDataURL();
   }
 
+  function answerHtml(item) {
+    return window.vcxSessionSteps?.withholdDone(item.id)
+      ? item.html.replace(/<p class="answer done">[\s\S]*?<\/p>\n?/g, '')
+      : item.html;
+  }
+
   // A streamed answer is redrawn in place: its unchanged blocks stay, so a chart frame in it is not loaded again.
   function answerItem(item) {
     let kept = drawing?.firstElementChild;
@@ -327,7 +333,7 @@
     } else if (block.firstChild.lastChild.textContent !== label) {
       block.firstChild.lastChild.textContent = label;
     }
-    morph(block.lastChild, item.html);
+    morph(block.lastChild, answerHtml(item));
     return block;
   }
 
@@ -754,9 +760,8 @@
   }, true);
 
   function hoverOpens(block) {
-    const summary = block.firstElementChild;
     const commandHover = block.classList.contains('trail');
-    const trigger = commandHover ? summary : summary.firstElementChild;
+    const trigger = block.firstElementChild.firstElementChild;
     trigger.addEventListener('pointerenter', event => {
       if (commandHover) {
         hoveredWork = block;
@@ -886,13 +891,13 @@
   }
 
   function answerText(item) {
-    let text = answerTexts.get(item);
-    if (text === undefined) {
-      const fresh = document.createElement('template');
-      fresh.innerHTML = item.html;
-      text = fresh.content.textContent;
-      answerTexts.set(item, text);
-    }
+    const html = answerHtml(item);
+    const cached = answerTexts.get(item);
+    if (cached?.html === html) return cached.text;
+    const fresh = document.createElement('template');
+    fresh.innerHTML = html;
+    const text = fresh.content.textContent;
+    answerTexts.set(item, { html, text });
     return text;
   }
 
@@ -1044,6 +1049,10 @@
     meta = next;
   }
 
+  function updateSessionSteps() {
+    for (const id of window.vcxSessionSteps?.update(ids, data) || []) drawnFrom.delete(id);
+  }
+
   function apply(message) {
     if (window.composer) composer.receive(message);
     if (message.type === 'full') {
@@ -1052,7 +1061,7 @@
       describe(message.meta);
       for (const row of message.rows) data.set(row.id, row);
       order(message.rows.map(row => row.id));
-      window.vcxSessionSteps?.update(ids, data);
+      updateSessionSteps();
       arrange();
       offerPins(message.rows);
     } else if (message.type === 'patch') {
@@ -1066,11 +1075,14 @@
         if (fresh.length) next = ids.concat(fresh);
       }
       const label = meta.modelLabel;
-      const stepsChanged = message.order || changed.some(row =>
-        [row, data.get(row.id)].some(previous => previous?.items.some(item => item.sessionTasks)));
+      const stepsChanged = next || changed.some(row => {
+        const previous = data.get(row.id);
+        return previous?.items.some(item => item.sessionTasks) || row.items.some((item, index) =>
+          item.sessionTasks || (item.type === 'agentMessage' && item.id !== previous?.items[index]?.id));
+      });
       for (const row of changed) data.set(row.id, row);
       if (next) order(next);
-      if (stepsChanged) window.vcxSessionSteps?.update(ids, data);
+      if (stepsChanged) updateSessionSteps();
       if (message.meta) describe(message.meta);
       // A debate names this session's own turns after its model.
       if (meta.modelLabel !== label) for (const [id, row] of data) if (row.kind === 'debate') drawnFrom.delete(id);
