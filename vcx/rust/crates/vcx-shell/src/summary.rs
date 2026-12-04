@@ -53,8 +53,24 @@ pub struct Summary {
     /// The task bar's word for it (Swift `TaskBoard.state`): working, question or done.
     /// The account the session runs on, as the worker names it: `{id, name, provider, …}`.
     pub account: Option<Value>,
+    pub codex_subagents: u64,
     /// (kind, text) with Fleet's kinds: user, tool, assistant.
     pub preview: Vec<(&'static str, String)>,
+}
+
+impl Summary {
+    pub fn agents(&self) -> Option<(&str, u64)> {
+        if self.ended || self.stopped || self.thread_id.is_none() {
+            return None;
+        }
+        let provider = self.account.as_ref()?.get("provider")?.as_str()?;
+        let subagents = match provider {
+            "claude" => self.background.iter().filter(|task| task["kind"] == "local_agent" || task["agent"].is_string()).count() as u64,
+            "codex" => self.codex_subagents,
+            _ => 0,
+        };
+        Some((provider, 1 + subagents))
+    }
 }
 
 pub fn of(state: &SessionState) -> Summary {
@@ -103,6 +119,7 @@ pub fn of(state: &SessionState) -> Summary {
         progress_file: text(meta, "progressFile").filter(|file| !file.is_empty()),
         task_file: text(meta, "taskFile").filter(|file| !file.is_empty()),
         account: meta.get("account").filter(|account| account.is_object()).cloned(),
+        codex_subagents: meta.get("codexSubagents").and_then(Value::as_u64).unwrap_or_default(),
         preview: preview(state),
     }
 }
@@ -224,6 +241,19 @@ mod tests {
 
         assert_eq!((pending.busy, pending.background_tasks, pending.state), (false, 2, "pending"));
         assert_eq!((running.busy, running.background_tasks), (true, 0));
+    }
+
+    #[test]
+    fn counts_linked_backends_and_subagents_without_counting_shells() {
+        let claude = of(&state(json!({"threadID": "claude:T", "account": {"provider": "claude"}, "backgroundList": [
+            {"id": "a", "kind": "local_agent"}, {"id": "b", "kind": "local_bash"}
+        ]})));
+        let codex = of(&state(json!({"threadID": "codex:T", "account": {"provider": "codex"}, "codexSubagents": 2})));
+        let agy = of(&state(json!({"threadID": "agy:T", "account": {"provider": "agy"}})));
+        let ended = Summary { ended: true, ..agy.clone() };
+
+        assert_eq!([claude.agents(), codex.agents(), agy.agents(), ended.agents()],
+            [Some(("claude", 2)), Some(("codex", 3)), Some(("agy", 1)), None]);
     }
 
     #[test]

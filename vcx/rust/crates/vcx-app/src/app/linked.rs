@@ -1,6 +1,7 @@
 use super::{App, AppEvent, Saved};
 use crate::{requests, tasks, worker};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use tao::event_loop::EventLoopWindowTarget;
 use vcx_proto::AttachRequest;
 use vcx_shell::pane::PaneEvent;
@@ -111,6 +112,7 @@ impl App {
         let Linked { mut entry, handle, .. } = self.linked.remove(&key).expect("a matched link exists");
         if let Some(host) = entry.linked_to.take() {
             self.show_linked_requests(&host);
+            self.show_agent_counts(&host);
         }
         handle.release();
         let id = entry.session_id.clone();
@@ -141,6 +143,7 @@ impl App {
             PaneEvent::Session(Output::Summary(summary)) => {
                 let before = link.entry.clone();
                 let first = link.summary.is_none();
+                let agents_changed = link.summary.as_ref().and_then(Summary::agents) != summary.agents();
                 link.entry.opening_prompt = None;
                 if !summary.cwd.is_empty() {
                     link.entry.cwd = summary.cwd.clone();
@@ -151,8 +154,12 @@ impl App {
                 if link.entry != before {
                     self.save_now();
                 }
-                if first && let Some(host) = self.linked[&key].entry.linked_to.as_deref() {
-                    self.sync_linked(host);
+                if let Some(host) = self.linked[&key].entry.linked_to.as_deref() {
+                    if first {
+                        self.sync_linked(host);
+                    } else if agents_changed {
+                        self.show_agent_counts(host);
+                    }
                 }
                 requests::deliver_queue(self);
             }
@@ -178,6 +185,18 @@ impl App {
             }
         }
         self.show_linked_requests(host);
+        self.show_agent_counts(host);
+    }
+
+    pub(super) fn show_agent_counts(&self, host: &str) {
+        let Some(win) = self.windows.values().find(|win| win.session_id == host) else { return };
+        let linked = self.linked.values().filter(|link| link.entry.linked_to.as_deref() == Some(host))
+            .filter_map(|link| link.summary.as_ref());
+        let mut counts = BTreeMap::new();
+        for (provider, count) in win.summary.iter().chain(linked).filter_map(Summary::agents) {
+            *counts.entry(provider).or_insert(0) += count;
+        }
+        win.pane.to_page(&json!({"type": "agentCounts", "counts": counts}));
     }
 
     fn show_linked_requests(&self, host: &str) {
