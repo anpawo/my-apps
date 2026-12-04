@@ -228,6 +228,28 @@ fn shows_ready_and_the_status_bar_of_a_connected_session(page: &Page) -> Result<
     same(&dump["chips"][0]["color"], json!("rgb(71 92 179)"), "the directory's colour")
 }
 
+fn wraps_the_status_bar_when_the_window_is_narrow(page: &Page) -> Result<(), String> {
+    const WIDE_WINDOW_WIDTH: f64 = 1400.0;
+    const LAYOUT: &str = "(() => {
+        const bar = document.getElementById('chips');
+        const chips = [...bar.querySelectorAll('[data-chip]')];
+        const rows = 1 + chips.slice(1).filter((chip, i) => chip.offsetLeft <= chips[i].offsetLeft).length;
+        return { rows, fits: bar.scrollWidth <= bar.clientWidth };
+    })()";
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "progress", "label": "Building", "detail": "45%", "fraction": 0.45}))?;
+    page.settle()?;
+
+    let narrow = page.eval(LAYOUT)?;
+    page._window.set_inner_size(LogicalSize::new(WIDE_WINDOW_WIDTH, WINDOW_SIZE.height));
+    let wide = page.until("innerWidth", json!(WIDE_WINDOW_WIDTH as i32)).and_then(|()| page.eval(LAYOUT));
+    page._window.set_inner_size(WINDOW_SIZE);
+    page.until("innerWidth", json!(WINDOW_SIZE.width as i32))?;
+
+    same(&narrow, json!({"rows": 2, "fits": true}), "the narrow status bar")?;
+    same(&wide?, json!({"rows": 1, "fits": true}), "the wide status bar")
+}
+
 fn shows_no_tooltip_on_the_chips_or_the_sidebar(page: &Page) -> Result<(), String> {
     let mut snapshot = demo()?;
     snapshot["usage"] = json!("42% · 2h");
@@ -1144,7 +1166,7 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
     same(&page.eval(steps)?, json!([]), "a different session starts with its own steps")
 }
 
-const TESTS: [(&str, Test); 62] = [
+const TESTS: [(&str, Test); 63] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
@@ -1153,6 +1175,7 @@ const TESTS: [(&str, Test); 62] = [
     ("opens the pull request from its chip", opens_the_pull_request_from_its_chip),
     ("shows the whole update while the pointer is on its chip", shows_the_whole_update_while_the_pointer_is_on_its_chip),
     ("shows ready and the status bar of a connected session", shows_ready_and_the_status_bar_of_a_connected_session),
+    ("wraps the status bar when the window is narrow", wraps_the_status_bar_when_the_window_is_narrow),
     ("shows no tooltip on the chips or the sidebar", shows_no_tooltip_on_the_chips_or_the_sidebar),
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
     ("shows thinking, what runs and the elapsed time during a turn", shows_thinking_what_runs_and_the_elapsed_time_during_a_turn),
