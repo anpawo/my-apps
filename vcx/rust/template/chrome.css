@@ -7,12 +7,12 @@
 /* The side panel (Settings, then the task bar), then the transcript over the composer. The panel never changes width:
    256 px holds the widest session name of 602 measured (28/11, "URSSAF/papers: Malt attestation", 248.4 px plus its
    7 px margin); a longer one ends in an ellipsis. */
-body { --side-width: 256px; --steps-width: clamp(176px, 16vw, 224px); display: grid; grid-template-columns: var(--side-width) minmax(0, 1fr) var(--steps-width); grid-template-rows: minmax(0, 1fr) auto; }
+body { --side-width: 256px; display: grid; grid-template-columns: var(--side-width) minmax(0, 1fr) var(--side-width); grid-template-rows: minmax(0, 1fr) auto; }
 /* Only the transcript scrolls: a wheel over the side panel, or past the transcript's end, never bounces the page. */
 html, body { overflow: hidden; overscroll-behavior: none; }
 #transcript { grid-column: 2; grid-row: 1; }
 footer { grid-column: 2; grid-row: 2; }
-body #find { right: calc(var(--steps-width) + 24px); }
+body #find { right: calc(var(--side-width) + 24px); }
 
 /* ---- Effect: status pill. Copy from here ---- */
 .pill { display: inline-block; justify-self: start; overflow: hidden; padding: 2px 12px; border: 1px solid rgb(0 0 0 / .1); border-radius: 999px;
