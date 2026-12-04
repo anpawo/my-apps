@@ -120,7 +120,12 @@ fn item_view(row_kind: &str, data: &Object) -> Value {
         (_, "agentMessage") => {
             let (html, tasks) = markdown::answer(text(data, "text").unwrap_or_default());
             view.insert("html".into(), Value::from(html));
-            if let Some(tasks) = tasks {
+            if let Some(mut tasks) = tasks {
+                if let Some(source) = text(data, "linkedSource") {
+                    for task in &mut tasks {
+                        task["id"] = json!(format!("{source}:{}", task["id"].as_str().unwrap_or_default()));
+                    }
+                }
                 view.insert("sessionTasks".into(), json!(tasks));
             }
             view.insert("provider".into(), text(data, "provider").map_or(Value::Null, Value::from));

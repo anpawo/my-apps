@@ -611,7 +611,8 @@
     const items = row.items;
     switch (row.kind) {
       case 'user': return items.map(userItem);
-      case 'assistant': return items.filter(item => item.type === 'agentMessage').map(answerItem);
+      case 'assistant':
+      case 'linked': return items.filter(item => item.type === 'agentMessage').map(answerItem);
       case 'debate': return items.slice(0, 1).map(debateItem);
       case 'notice': return items.map(noticeItem);
       case 'answered': return items.map(answeredItem);
@@ -679,6 +680,7 @@
           part.last = row;
           part.workedAfter = false;
           continue;
+        case 'linked': continue;
         case 'peer': part.sent.push(row); continue;
         case 'notice': part.notices.push(row); continue;
         case 'answered':
@@ -862,6 +864,7 @@
     // His answers to the agent's questions stand between the answers, where he gave them.
     for (const row of section.rows) {
       if (row.kind === 'answered') children.push(nodeOf(row));
+      else if (row.kind === 'linked' && row.items.some(item => item.html)) children.push(nodeOf(row));
       else if (spoken.includes(row)) children.push(spokenNodes[spoken.indexOf(row)]);
       else if (row.kind === 'assistant' && ended(row) && spoken.length) {
         const node = leavingNode(row);

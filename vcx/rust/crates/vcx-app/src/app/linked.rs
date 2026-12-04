@@ -1,0 +1,206 @@
+use super::{App, AppEvent, Saved};
+use crate::{requests, tasks, worker};
+use serde_json::{Value, json};
+use tao::event_loop::EventLoopWindowTarget;
+use vcx_proto::AttachRequest;
+use vcx_shell::pane::PaneEvent;
+use vcx_shell::session::{self, Handle, LinkedUpdate, Message, Output, Source};
+use vcx_shell::summary::Summary;
+
+pub(crate) struct Linked {
+    pub entry: Saved,
+    pub handle: Handle,
+    pub summary: Option<Summary>,
+    output: LinkedUpdate,
+}
+
+impl Linked {
+    fn new(entry: Saved, handle: Handle, summary: Option<Summary>) -> Self {
+        handle.send(Message::WatchLinked);
+        Self { entry, handle, summary, output: LinkedUpdate::default() }
+    }
+
+    pub fn name(&self) -> String {
+        self.summary.as_ref().map(tasks::name).unwrap_or_else(|| self.entry.detached.clone().unwrap_or_default())
+    }
+
+    fn reports(&self) -> impl Iterator<Item = Message> {
+        let name = self.name();
+        let source = &self.entry.session_id;
+        let answer = self.output.answer.as_ref().map(|(id, text)| report(source, &format!("answer:{id}"), &name, text));
+        let tasks = if self.output.tasks.is_empty() {
+            vec![json!({"id": "session", "title": name, "status": "todo"})]
+        } else {
+            self.output.tasks.clone()
+        };
+        answer.into_iter().chain([report(source, "tasks", &name, &format!("```session-tasks\n{tasks}\n```", tasks = json!(tasks)))])
+    }
+}
+
+fn report(source: &str, id: &str, name: &str, text: &str) -> Message {
+    Message::Act { action: "linkedReport", params: json!({"source": source, "report": id, "name": name, "text": text}) }
+}
+
+impl App {
+    pub(crate) fn link_window(&mut self, source: u64, host: u64) -> Result<Value, String> {
+        let win = &self.windows[&source];
+        if source == host || self.linked.values().any(|link| link.entry.linked_to.as_deref() == Some(&win.session_id)) {
+            return Err("A host window cannot be linked into another session.".into());
+        }
+        let summary = win.summary.clone().ok_or("Wait for the source session to connect.")?;
+        if summary.draft || win.carry.is_some() {
+            return Err("The source window holds an unsent draft.".into());
+        }
+        let mut entry = self.saved(win, false);
+        entry.detached = Some(tasks::name(&summary));
+        entry.linked_to = Some(self.windows[&host].session_id.clone());
+        let handle = self.windows.get_mut(&source).and_then(|win| win.pane.take_session()).ok_or("The source session is no longer connected.")?;
+        let id = entry.session_id.clone();
+        self.linked.insert(source, Linked::new(entry, handle, Some(summary)));
+        self.drop_window(source);
+        self.sync_linked(&self.windows[&host].session_id);
+        Ok(json!({"sessionId": id}))
+    }
+
+    pub(crate) fn start_linked(&mut self, host: u64, cwd: &str, prompt: &str) -> Result<Value, String> {
+        let id = uuid::Uuid::new_v4().to_string().to_uppercase();
+        let socket = worker::socket_for(&self.homes, &id);
+        self.start_worker(&socket, cwd, None);
+        let entry = Saved {
+            session_id: id.clone(), socket, cwd: cwd.into(), frame: None, record_id: None, state_directory: None,
+            desktop: None, closing: false, scroll: None, detached: Some(super::title(cwd)),
+            linked_to: Some(self.windows[&host].session_id.clone()), opening_prompt: Some(prompt.into()),
+        };
+        self.connect_linked(entry)?;
+        self.save_now();
+        self.sync_linked(&self.windows[&host].session_id);
+        Ok(json!({"sessionId": id}))
+    }
+
+    pub(super) fn restore_linked(&mut self, entry: Saved) {
+        if entry.opening_prompt.is_some() && super::gone(&entry.socket) {
+            self.start_worker(&entry.socket, &entry.cwd, entry.state_directory.as_deref());
+        }
+        if let Err(problem) = self.connect_linked(entry.clone()) {
+            eprintln!("vcx-rust: cannot reconnect a linked session: {problem}");
+            self.detached.push(entry);
+        }
+    }
+
+    fn connect_linked(&mut self, entry: Saved) -> Result<(), String> {
+        let key = self.next;
+        self.next += 1;
+        let request = AttachRequest { session_id: entry.session_id.clone(), cwd: entry.cwd.clone(),
+            prompt: entry.opening_prompt.clone().unwrap_or_default(), resume: None, existing_only: entry.opening_prompt.is_none() };
+        let proxy = self.proxy.clone();
+        let handle = session::spawn(Source::Worker { socket: entry.socket.clone(), request }, false, move |event| {
+            let _ = proxy.send_event(AppEvent::Pane(key, PaneEvent::Session(event)));
+        })?;
+        self.linked.insert(key, Linked::new(entry, handle, None));
+        Ok(())
+    }
+
+    pub(crate) fn unlink(&mut self, target: &EventLoopWindowTarget<AppEvent>, id: &str) -> Result<Value, String> {
+        let key = self.find_linked(id).ok_or("No linked session matches that ID.")?;
+        let id = self.detach_link(key);
+        self.attach(target, &id);
+        Ok(json!({"sessionId": id}))
+    }
+
+    fn detach_link(&mut self, key: u64) -> String {
+        let Linked { mut entry, handle, .. } = self.linked.remove(&key).expect("a matched link exists");
+        if let Some(host) = entry.linked_to.take() {
+            self.show_linked_requests(&host);
+        }
+        handle.release();
+        let id = entry.session_id.clone();
+        self.detached.push(entry);
+        id
+    }
+
+    pub(super) fn detach_links_to(&mut self, host: &str) {
+        let keys: Vec<u64> = self.linked.iter().filter(|(_, link)| link.entry.linked_to.as_deref() == Some(host)).map(|(&key, _)| key).collect();
+        for key in keys {
+            self.detach_link(key);
+        }
+    }
+
+    pub(crate) fn find_linked(&self, id: &str) -> Option<u64> {
+        let id = id.to_ascii_uppercase();
+        if id.len() < requests::ID_PREFIX_CHARS {
+            return None;
+        }
+        let mut matches = self.linked.iter().filter(|(_, link)| link.entry.session_id.starts_with(&id));
+        let first = *matches.next()?.0;
+        matches.next().is_none().then_some(first)
+    }
+
+    pub(super) fn linked_event(&mut self, key: u64, event: PaneEvent) {
+        let Some(link) = self.linked.get_mut(&key) else { return };
+        match event {
+            PaneEvent::Session(Output::Summary(summary)) => {
+                let before = link.entry.clone();
+                let first = link.summary.is_none();
+                link.entry.opening_prompt = None;
+                if !summary.cwd.is_empty() {
+                    link.entry.cwd = summary.cwd.clone();
+                }
+                link.entry.record_id = summary.record_id.clone().or_else(|| link.entry.record_id.clone());
+                link.entry.state_directory = summary.state_directory.as_ref().map(Into::into).or_else(|| link.entry.state_directory.clone());
+                link.summary = Some(summary);
+                if link.entry != before {
+                    self.save_now();
+                }
+                if first && let Some(host) = self.linked[&key].entry.linked_to.as_deref() {
+                    self.sync_linked(host);
+                }
+                requests::deliver_queue(self);
+            }
+            PaneEvent::Session(Output::Linked(output)) if link.output != output => {
+                link.output = output;
+                let Some(host) = link.entry.linked_to.clone() else { return };
+                if let Some(win) = self.windows.values().find(|win| win.session_id == host) {
+                    for report in link.reports() {
+                        win.pane.tell(report);
+                    }
+                }
+                self.show_linked_requests(&host);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn sync_linked(&self, host: &str) {
+        let Some(win) = self.windows.values().find(|win| win.session_id == host) else { return };
+        for link in self.linked.values().filter(|link| link.entry.linked_to.as_deref() == Some(host)) {
+            for report in link.reports() {
+                win.pane.tell(report);
+            }
+        }
+        self.show_linked_requests(host);
+    }
+
+    fn show_linked_requests(&self, host: &str) {
+        let Some(win) = self.windows.values().find(|win| win.session_id == host) else { return };
+        let mut requests = Vec::new();
+        for link in self.linked.values().filter(|link| link.entry.linked_to.as_deref() == Some(host)) {
+            for mut request in link.output.requests.clone() {
+                request["id"] = json!(format!("{}:{}", link.entry.session_id, request["id"].as_str().unwrap_or_default()));
+                request["session"] = json!(link.entry.session_id);
+                request["agent"] = json!(link.name());
+                requests.push(request);
+            }
+        }
+        win.pane.to_page(&json!({"type": "linkedRequests", "requests": requests}));
+    }
+
+    pub(super) fn answer_linked(&self, host: &str, source: &str, params: Value) {
+        let link = self.linked.values().find(|link| link.entry.session_id == source && link.entry.linked_to.as_deref() == Some(host));
+        if let Some(link) = link.filter(|link| link.output.requests.iter().any(|request| {
+            request["rpcID"] == params["rpcID"] && request["method"] == params["method"]
+                && request["id"].as_str().is_some_and(|id| params["requestId"].as_str() == Some(&format!("{source}:{id}")))
+        })) {
+            link.handle.send(Message::Act { action: "answer", params });
+        }
+    }
+}

@@ -14,7 +14,7 @@ use vcx_shell::session::Message;
 /// A message for a window that never becomes idle, or never opens, is dropped after an hour (as `vcx --send`).
 const QUEUE_LIFE: Duration = Duration::from_secs(3600);
 /// An id prefix this long names a window, as `vcx --send` takes them.
-const ID_PREFIX_CHARS: usize = 4;
+pub(crate) const ID_PREFIX_CHARS: usize = 4;
 /// The longest stall a windowless check of the freeze watchdog may ask for.
 const STALL_LIMIT: Duration = Duration::from_secs(10);
 const PROVIDERS: [&str; 4] = ["claude", "codex", "qwen", "agy"];
@@ -57,6 +57,14 @@ pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, re
         set_model(app, change)
     } else if let Some(close) = body.get("close") {
         self::close(app, close)
+    } else if let Some(link) = body.get("linkSession") {
+        link_session(app, link)
+    } else if let Some(start) = body.get("startLinked") {
+        start_linked(app, start)
+    } else if let Some(list) = body.get("linkedSessions") {
+        linked_sessions(app, list)
+    } else if let Some(unlink) = body.get("unlinkSession") {
+        app.unlink(target, unlink["id"].as_str().unwrap_or_default())
     } else if let Some(place) = body.get("frame") {
         frame(app, place)
     } else if let Some(take) = body.get("takeOver") {
@@ -224,25 +232,71 @@ fn name(win: &crate::app::Win) -> String {
 
 fn provider(win: &crate::app::Win) -> &'static str {
     let thread = win.summary.as_ref().and_then(|summary| summary.thread_id.as_deref()).unwrap_or_default();
+    thread_provider(thread)
+}
+
+fn thread_provider(thread: &str) -> &'static str {
     PROVIDERS.iter().copied().find(|provider| thread.starts_with(&format!("{provider}:"))).unwrap_or("codex")
+}
+
+fn link_session(app: &mut App, request: &Value) -> Result<Value, String> {
+    let host = addressed(app, &request["host"], request)?;
+    let source = addressed(app, &request["source"], request)?;
+    app.link_window(source, host)
+}
+
+fn start_linked(app: &mut App, request: &Value) -> Result<Value, String> {
+    let host = addressed(app, &request["host"], request)?;
+    let cwd = request["cwd"].as_str().filter(|cwd| Path::new(cwd).is_dir()).ok_or("A linked session needs an existing folder.")?;
+    let prompt = request["prompt"].as_str().filter(|prompt| !prompt.trim().is_empty()).ok_or("A linked session needs a prompt.")?;
+    app.start_linked(host, cwd, prompt)
+}
+
+fn linked_sessions(app: &App, request: &Value) -> Result<Value, String> {
+    let host = &app.windows[&addressed(app, &request["host"], request)?].session_id;
+    let sessions: Vec<Value> = app.linked.values().filter(|link| link.entry.linked_to.as_ref() == Some(host)).map(|link| {
+        let summary = link.summary.as_ref();
+        json!({"sessionId": link.entry.session_id, "name": link.name(), "cwd": link.entry.cwd,
+            "state": summary.map_or("connecting", |summary| if summary.ended { "ended" } else { summary.state })})
+    }).collect();
+    Ok(json!({"sessions": sessions}))
 }
 
 /// Queues a message in the shape the Swift app gives it, `<provider> from [<window name>]: "<text>"`, so the agent
 /// that reads it does not take it for him; it goes once that window is idle.
 fn send(app: &mut App, send: &Value) -> Result<Value, String> {
     let text = send["text"].as_str().map(str::trim).filter(|text| !text.is_empty()).ok_or("Empty message.")?;
-    let target = addressed(app, &send["to"], send)?;
+    let target = addressed(app, &send["to"], send).map(|key| {
+        let win = &app.windows[&key];
+        (win.session_id.clone(), name(win))
+    }).or_else(|error| {
+        let key = app.find_linked(send["to"].as_str().unwrap_or_default()).ok_or(error)?;
+        let link = &app.linked[&key];
+        Ok::<_, String>((link.entry.session_id.clone(), link.name()))
+    })?;
     let sender = match send["from"].as_str() {
         Some(_) => addressed(app, &send["from"], send).ok(),
         None => caller(app, send),
     };
-    let (provider, from) = sender.and_then(|key| app.windows.get(&key)).map_or(("agent", "unknown".to_owned()), |win| (provider(win), name(win)));
-    let win = &app.windows[&target];
-    let (id, to) = (win.session_id.clone(), name(win));
+    let (provider, from) = sender.and_then(|key| app.windows.get(&key)).map(|win| (provider(win), name(win)))
+        .or_else(|| linked_sender(app, send)).unwrap_or_else(|| ("agent", "unknown".to_owned()));
+    let (id, to) = target;
     app.queue.push(Queued { session_id: id.clone(), text: format!("{provider} from [{from}]: \"{text}\""), at: Instant::now() });
     deliver_queue(app);
     let sent = !app.queue.iter().any(|queued| queued.session_id == id);
     Ok(json!({"sessionId": id, "name": to, "sent": sent}))
+}
+
+fn linked_sender(app: &App, send: &Value) -> Option<(&'static str, String)> {
+    let link = if let Some(id) = send["from"].as_str() {
+        app.linked.get(&app.find_linked(id)?)?
+    } else {
+        let threads = send["threads"].as_array()?;
+        app.linked.values().find(|link| link.summary.as_ref().and_then(|summary| summary.thread_id.as_ref())
+            .is_some_and(|thread| threads.iter().any(|candidate| candidate.as_str() == Some(thread))))?
+    };
+    let thread = link.summary.as_ref()?.thread_id.as_deref()?;
+    Some((thread_provider(thread), link.name()))
 }
 
 /// Sends each queued message whose window is idle; drops those past their life.
@@ -253,13 +307,24 @@ pub(crate) fn deliver_queue(app: &mut App) {
         if now.duration_since(queued.at) > QUEUE_LIFE {
             return false;
         }
-        let Some(win) = windows.values().find(|win| win.session_id == queued.session_id) else { return true };
-        if !win.summary.as_ref().is_some_and(|summary| summary.idle) {
+        if let Some(win) = windows.values().find(|win| win.session_id == queued.session_id) {
+            if !win.summary.as_ref().is_some_and(|summary| summary.idle) {
+                return true;
+            }
+            win.pane.tell(queued_message(&queued.text));
+            return false;
+        }
+        let Some(link) = app.linked.values().find(|link| link.entry.session_id == queued.session_id) else { return true };
+        if !link.summary.as_ref().is_some_and(|summary| summary.idle && !summary.deciding && !summary.ended) {
             return true;
         }
-        win.pane.tell(Message::Act { action: "send", params: json!({"text": queued.text, "images": []}) });
+        link.handle.send(queued_message(&queued.text));
         false
     });
+}
+
+fn queued_message(text: &str) -> Message {
+    Message::Act { action: "send", params: json!({"text": text, "images": []}) }
 }
 
 fn set_dir(app: &mut App, change: &Value) -> Result<Value, String> {

@@ -8,6 +8,10 @@ pub const USAGE: &str = "usage: vcx-rust [--cwd FOLDER] [--resume [ID]] [--focus
        vcx-rust --set-dir <window id or name | self> <folder>
        vcx-rust --set-model <window id or name | self> [auto|claude|codex|qwen|agy] [model] [effort]
        vcx-rust --close <window id or name>
+       vcx-rust --link-session <source window id> <host window id or self>
+       vcx-rust --start-linked <host window id or self> <folder> <prompt… | ->
+       vcx-rust --linked-sessions <host window id or self>
+       vcx-rust --unlink-session <linked session id>
        vcx-rust -p [--provider auto|claude|codex|qwen] [--output-format text|json|stream-json] [PROMPT…]
        vcx-rust --ensure-qwen | --runtime-protocol | --version | --help";
 pub const PROVIDERS: [&str; 5] = ["auto", "claude", "codex", "qwen", "agy"];
@@ -86,6 +90,10 @@ pub enum Command {
     SetDir { to: String, path: PathBuf },
     SetModel { to: String, provider: Option<String>, model: Option<String>, effort: Option<String> },
     Close { to: String },
+    LinkSession { source: String, host: String },
+    StartLinked { host: String, cwd: PathBuf, prompt: String },
+    LinkedSessions { host: String },
+    UnlinkSession { id: String },
     /// `background.py` with these words, as the Swift app runs it.
     Background(Vec<String>),
     RuntimeProtocol,
@@ -101,6 +109,22 @@ pub fn parse(arguments: &[String], cwd: &Path) -> Result<Command, String> {
         Some("--set-dir") => return set_dir(rest, cwd),
         Some("--set-model") => return set_model(rest),
         Some("--close") => return close(rest),
+        Some("--link-session") => return match rest {
+            [source, host] => Ok(Command::LinkSession { source: source.clone(), host: host.clone() }),
+            _ => Err("--link-session needs a source window ID and a host window ID or self.".into()),
+        },
+        Some("--start-linked") => return match rest {
+            [host, folder, prompt @ ..] if !prompt.is_empty() => Ok(Command::StartLinked { host: host.clone(), cwd: absolute(folder, cwd), prompt: prompt.join(" ") }),
+            _ => Err("--start-linked needs a host, a folder and a prompt (- reads standard input).".into()),
+        },
+        Some("--linked-sessions") => return match rest {
+            [host] => Ok(Command::LinkedSessions { host: host.clone() }),
+            _ => Err("--linked-sessions needs a host window ID or self.".into()),
+        },
+        Some("--unlink-session") => return match rest {
+            [id] => Ok(Command::UnlinkSession { id: id.clone() }),
+            _ => Err("--unlink-session needs a linked session ID.".into()),
+        },
         _ => {}
     }
     if arguments.iter().any(|argument| BACKGROUND.contains(&argument.as_str())) {

@@ -1052,6 +1052,78 @@ fn delivers_a_message_from_one_window_to_another_naming_its_sender() {
 }
 
 #[test]
+fn links_live_sessions_only_shows_the_host_and_routes_questions_and_reports() {
+    let worker = rust_worker().expect("build vcx-worker before running linked session checks");
+    let mut run = Run::on("linked", &worker);
+    let (project, worktree) = (run.folder("sweep"), run.folder("worktree"));
+    run.start(&["--cwd", project.to_str().unwrap(), "S14 sweep"]);
+    let source = open(&run, &worktree, "fixture:approve");
+    let before = run.wait_for(|report| windows(report).iter().any(|win| win["sessionId"] == source && win["state"] == "waiting"));
+    let host = windows(&before).iter().find(|win| win["sessionId"] != source).unwrap()["sessionId"].as_str().unwrap();
+    let socket = PathBuf::from(windows(&before).iter().find(|win| win["sessionId"] == source).unwrap()["socket"].as_str().unwrap());
+    let pid = || Client::connect(&socket, |_| {}).unwrap().hello().unwrap().pid;
+    let original_pid = pid();
+
+    let linked = run.cli(&["--link-session", &source, host]);
+    let started = run.cli(&["--start-linked", host, worktree.to_str().unwrap(), "fixture:echo", "independent work"]);
+    assert!(linked.status.success() && started.status.success(), "{} {}", text(&linked), text(&started));
+    let page = |run: &Run, script: &str| run.ask(&json!({"evaluate": {"to": host, "script": script}}))
+        .and_then(|answer| answer["result"].as_str().map(str::to_owned));
+    let has_approval = "!document.querySelector('#permission').hidden";
+    run.wait_for(|report| windows(report).len() == 1 && page(&run, has_approval).as_deref() == Some("true"));
+    assert_eq!(pid(), original_pid);
+
+    run.kill_app();
+    run.start(&[]);
+    let restored = run.wait_for(|report| windows(report).len() == 1 && page(&run, has_approval).as_deref() == Some("true"));
+    assert_eq!(windows(&restored)[0]["sessionId"], host);
+    assert_eq!(pid(), original_pid);
+    let listed = run.cli(&["--linked-sessions", host]);
+    assert_eq!(serde_json::from_slice::<Vec<Value>>(&listed.stdout).unwrap().len(), 2);
+
+    page(&run, "document.querySelector('#permission button[data-decision=accept]').click(), true");
+    let reports = "[...document.querySelectorAll('[data-kind=linked] .prose')].map(node => node.textContent).join(' ')";
+    run.wait_for(|_| page(&run, reports).is_some_and(|text| text.contains("approved") && text.contains("independent work")));
+    assert_eq!(page(&run, "document.querySelectorAll('#session-steps-list li').length").as_deref(), Some("2"));
+    assert_eq!(pid(), original_pid);
+}
+
+#[test]
+fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
+    let worker = rust_worker().expect("build vcx-worker before running linked session checks");
+    let mut run = Run::on("linked-claude", &worker);
+    let folder = run.folder("project");
+    run.start(&["--cwd", folder.to_str().unwrap(), "S14 sweep"]);
+    let host = windows(&run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1)))[0]["sessionId"].as_str().unwrap().to_owned();
+
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/native_peer.py").canonicalize().unwrap();
+    let command = run.root.join("claude.json");
+    fs::write(&command, json!(["/usr/bin/python3", fixture, "claude", "--echo-prompt"]).to_string()).unwrap();
+    let settings = json!({"worker": worker, "workerArguments": ["--runtime-test", "--runtime-fixture-command", command, "--runtime-fixture-provider", "claude"]});
+    fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
+    let task = "```session-tasks\n[{\"id\":\"verified\",\"title\":\"Confirmed Claude work\",\"status\":\"done\"}]\n```";
+    let source = open(&run, &folder, &format!("Original Claude prompt\n\n{task}"));
+    let find_source = |report: &Value| windows(report).iter().find(|win| win["sessionId"] == source).cloned();
+    let before = find_source(&run.wait_for(|report| find_source(report).is_some_and(|win| drew_turns(&win, 1)))).unwrap();
+
+    assert!(run.cli(&["--link-session", &source, &host]).status.success());
+    run.wait_for(|report| windows(report).len() == 1 && kinds(&windows(report)[0]).contains(&"linked"));
+    let task = run.ask(&json!({"evaluate": {"to": host, "script": "document.querySelector('#session-steps-list li[data-status=done]')?.textContent"}})).unwrap();
+    assert!(task["result"].as_str().is_some_and(|text| text.contains("Confirmed Claude work")), "{task}");
+    assert!(run.cli(&["--send", &source, "--from", &host, "Follow up"]).status.success());
+    run.wait_for(|report| windows(report)[0]["page"]["rows"].as_array().is_some_and(|rows| {
+        rows.iter().any(|row| row["kind"] == "linked" && row["text"].as_str().is_some_and(|text| text.contains("Follow up")))
+    }));
+    // The full transcript can be opened again when needed.
+    assert!(run.cli(&["--unlink-session", &source]).status.success());
+    let after = find_source(&run.wait_for(|report| find_source(report).is_some_and(|win| drew_turns(&win, 2)))).unwrap();
+
+    assert_eq!(after["threadId"], before["threadId"]);
+    assert_eq!(after["socket"], before["socket"]);
+    assert!(after["page"]["rows"].to_string().contains("Follow up"));
+}
+
+#[test]
 fn moves_a_window_to_another_folder() {
     let Some(mut run) = Run::new("setdir") else { return };
     let (before, after) = (run.folder("before"), run.folder("after"));

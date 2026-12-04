@@ -125,12 +125,13 @@ else:
                     send({'type': 'command_lifecycle', 'command_uuid': uuid, 'state': 'queued'})
                     send({'type': 'command_lifecycle', 'command_uuid': uuid, 'state': 'started'})
                     continue
+                answer = text if '--echo-prompt' in sys.argv else 'Hello from Claude'
                 send({'type': 'system', 'subtype': 'init', 'model': 'test-claude'})
                 send({'type': 'stream_event', 'event': {'type': 'message_start', 'message': {'id': 'msg-1'}}})
                 send({'type': 'stream_event', 'event': {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'text', 'text': ''}}})
-                send({'type': 'stream_event', 'event': {'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': 'Hello from Claude'}}})
-                send({'type': 'assistant', 'message': {'id': 'msg-1', 'content': [{'type': 'text', 'text': 'Hello from Claude'}]}})
-                send({'type': 'result', 'is_error': False, 'result': 'Hello from Claude'})
+                send({'type': 'stream_event', 'event': {'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': answer}}})
+                send({'type': 'assistant', 'message': {'id': 'msg-1', 'content': [{'type': 'text', 'text': answer}]}})
+                send({'type': 'result', 'is_error': False, 'result': answer})
             continue
         method = message.get('method')
         if method == 'initialize':

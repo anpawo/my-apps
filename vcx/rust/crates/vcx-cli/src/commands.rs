@@ -56,6 +56,15 @@ pub fn run(command: Command, context: &Context, stdin: &mut dyn Read, out: &mut 
             let name = answer["name"].as_str().unwrap_or(&to);
             say(out, &if answer["closing"] == true { format!("{name} closes once this turn ends.") } else { format!("Closed {name}.") })
         }),
+        Command::LinkSession { source, host } => {
+            session_action(context, json!({"linkSession": {"source": source, "host": host, "threads": context.threads}}), out)
+        }
+        Command::StartLinked { host, cwd, prompt } => read_message(&prompt, stdin).and_then(|prompt| {
+            session_action(context, json!({"startLinked": {"host": host, "cwd": cwd, "prompt": prompt, "threads": context.threads}}), out)
+        }),
+        Command::LinkedSessions { host } => ask(context, json!({"linkedSessions": {"host": host, "threads": context.threads}}))
+            .and_then(|answer| say(out, &answer["sessions"].to_string())),
+        Command::UnlinkSession { id } => session_action(context, json!({"unlinkSession": {"id": id}}), out),
         Command::Background(arguments) => background(context, &arguments).and_then(|process| Err(exec(process))),
         Command::App { .. } => {
             let _ = writeln!(err, "vcx-rust: the app opens windows itself.");
@@ -79,6 +88,11 @@ fn ask(context: &Context, body: Value) -> Result<Value, String> {
     control::request(&context.homes.control(), &body)
 }
 
+fn session_action(context: &Context, request: Value, out: &mut dyn Write) -> Result<(), String> {
+    let answer = ask(context, request)?;
+    say(out, answer["sessionId"].as_str().ok_or("VCX did not return a session ID.")?)
+}
+
 /// One line per window, as the Swift `--sessions` prints them: id8, provider, state, folder, name.
 fn sessions(context: &Context, out: &mut dyn Write) -> Result<(), String> {
     let listed = fleet::list(&context.homes.fleet());
@@ -93,6 +107,16 @@ fn sessions(context: &Context, out: &mut dyn Write) -> Result<(), String> {
 }
 
 fn send(context: &Context, to: &str, from: Option<String>, text: &str, stdin: &mut dyn Read, out: &mut dyn Write) -> Result<(), String> {
+    let text = read_message(text, stdin)?;
+    let answer = ask(context, json!({"send": {"to": to, "from": from, "text": text, "threads": context.threads}}))?;
+    let name = answer["name"].as_str().unwrap_or(to);
+    match answer["sent"] == true {
+        true => say(out, &format!("Sent to {name}.")),
+        false => say(out, &format!("Queued for {name}: it goes once that session is idle.")),
+    }
+}
+
+fn read_message(text: &str, stdin: &mut dyn Read) -> Result<String, String> {
     let mut text = text.to_owned();
     if text == "-" {
         text.clear();
@@ -101,12 +125,7 @@ fn send(context: &Context, to: &str, from: Option<String>, text: &str, stdin: &m
     if text.trim().is_empty() {
         return Err("Empty message.".into());
     }
-    let answer = ask(context, json!({"send": {"to": to, "from": from, "text": text, "threads": context.threads}}))?;
-    let name = answer["name"].as_str().unwrap_or(to);
-    match answer["sent"] == true {
-        true => say(out, &format!("Sent to {name}.")),
-        false => say(out, &format!("Queued for {name}: it goes once that window is idle.")),
-    }
+    Ok(text)
 }
 
 /// `-p` and its kin run `background.py` as the Swift app runs it, in the worker's folders of the Rust app (as
