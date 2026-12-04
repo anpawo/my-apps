@@ -3,9 +3,40 @@
   const empty = document.getElementById('session-steps-empty');
   const count = document.getElementById('session-steps-count');
   const nodes = new Map();
+  let storageKey;
+  let deleted = new Set();
   let nextByAnswer = new Map();
 
-  function update(order, rows) {
+  function taskNode(id) {
+    const node = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    const icon = document.createElement('span');
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon, document.createElement('span'));
+    node.append(button);
+    button.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+    });
+    button.addEventListener('click', () => {
+      deleted.add(id);
+      if (storageKey) {
+        try { localStorage.setItem(storageKey, JSON.stringify([...deleted])); } catch {}
+      }
+      document.dispatchEvent(new Event('vcx:task-deleted'));
+    });
+    return node;
+  }
+
+  function update(order, rows, record) {
+    const key = record ? 'vcx.session-tasks.deleted.' + record : null;
+    if (key !== storageKey) {
+      storageKey = key;
+      deleted = new Set();
+      if (key) {
+        try { deleted = new Set(JSON.parse(localStorage.getItem(key))); } catch {}
+      }
+    }
     const steps = new Map();
     const pending = new Set();
     const next = new Map();
@@ -13,6 +44,7 @@
     for (const id of order) {
       for (const item of rows.get(id)?.items || []) {
         for (const step of item.sessionTasks || []) {
+          if (deleted.has(step.id)) continue;
           steps.set(step.id, step);
           if (step.status === 'done') pending.delete(step.id);
           else pending.add(step.id);
@@ -34,20 +66,18 @@
     for (const [id, step] of ordered) {
       let node = nodes.get(id);
       if (!node) {
-        node = document.createElement('li');
-        const icon = document.createElement('span');
-        icon.setAttribute('aria-hidden', 'true');
-        node.append(icon, document.createElement('span'));
+        node = taskNode(id);
         nodes.set(id, node);
       }
+      const button = node.firstChild;
       const done = step.status === 'done';
       if (node.dataset.status !== step.status) {
         node.dataset.status = step.status;
-        node.firstChild.textContent = done ? '✓' : '○';
+        button.firstChild.textContent = done ? '✓' : '○';
       }
-      if (node.lastChild.textContent !== step.title) node.lastChild.textContent = step.title;
-      const label = `${done ? 'Done' : 'To do'}: ${step.title}`;
-      if (node.getAttribute('aria-label') !== label) node.setAttribute('aria-label', label);
+      if (button.lastChild.textContent !== step.title) button.lastChild.textContent = step.title;
+      const label = `Delete task: ${step.title} (${done ? 'done' : 'to do'})`;
+      if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
       if (node !== position) list.insertBefore(node, position);
       position = node.nextElementSibling;
     }

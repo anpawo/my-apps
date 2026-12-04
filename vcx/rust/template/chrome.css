@@ -54,9 +54,9 @@ body #find { right: calc(var(--side-width) + 24px); }
 /* Swift `statusBar.separator`. */
 #chips .sep { color: rgb(0 0 0 / .25); font: 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; }
 #chips .pill { position: relative; padding: 5px 6px; border: 0; border-radius: 5px; box-shadow: 0 2px 6px rgb(0 0 0 / .22);
-  font: 500 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  font: 500 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; max-width: 100%; white-space: nowrap; }
+#chips .pill > span { display: block; overflow: hidden; text-overflow: ellipsis; }
 #chips .pill:not(.glide) { --fill: color-mix(in srgb, var(--tint) 8%, white) !important; color: var(--tint); }
-#chips .pill[data-chip=tokens] { white-space: nowrap; }
 #chips button.pill { cursor: pointer; transition: background-color var(--dur, 300ms) ease-out, scale 80ms ease-out; }
 #chips button.pill:focus-visible { outline: 2px solid #4c90f0; outline-offset: 1px; }
 #chips button.pill[aria-expanded=true]::after { background: rgb(0 0 0 / .1); }
@@ -65,7 +65,7 @@ body #find { right: calc(var(--side-width) + 24px); }
   border: 1.5px solid rgb(0 0 0 / .15); border-top-color: rgb(0 0 0 / .55); border-radius: 50%; animation: spin 800ms linear infinite; }
 @keyframes spin { to { rotate: 1turn; } }
 /* Swift `UpdateChip` and `ProgressChip`: the accent on a tenth of it, a 2.5 pt line under the words. */
-#chips .glide { --fill: color-mix(in srgb, var(--accent) 10%, white); padding: 5px 6px 6px; color: var(--accent); }
+#chips .glide { --fill: color-mix(in srgb, var(--accent) 10%, white); color: var(--accent); }
 #chips .glide b { font-weight: 700; }
 #chips .glide .dim { opacity: .5; }
 
@@ -233,14 +233,18 @@ body #find { right: calc(var(--side-width) + 24px); }
 #session-steps-count { margin: 0 0 7px; padding: 0 8px; color: var(--muted); font-size: 11px; }
 #session-steps-empty { margin: 0; padding: 0 8px; color: var(--muted); }
 #session-steps-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0; padding: 0 2px 2px 0; list-style: none; }
-#session-steps-list li { --step-ink: #1b5396; --step-bg: #e7f0fc; display: flex; align-items: flex-start; gap: 8px;
-  padding: 7px 8px; border-radius: 8px; color: var(--step-ink); background: var(--step-bg); overflow-wrap: anywhere;
+#session-steps-list li { --step-ink: #1b5396; --step-bg: #e7f0fc; }
+#session-steps-list button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 0;
+  border-radius: 8px; color: var(--step-ink); background: var(--step-bg); font: inherit; text-align: left; cursor: pointer;
   transition: background-color 200ms ease-out, color 200ms ease-out; }
+#session-steps-list button::after { content: '×' / ''; margin-left: auto; opacity: .6; }
+#session-steps-list button:hover::after { opacity: 1; }
+#session-steps-list button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 #session-steps-list li + li { margin-top: 5px; }
 #session-steps-list li[data-status="done"] { --step-ink: #21643b; --step-bg: #e5f3e8; }
 #session-steps-list [aria-hidden] { flex: none; width: 14px; text-align: center; }
 #session-steps-list li span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { #session-steps-list li { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #session-steps-list button { transition: none; } }
 /* ---- Effect: button in the dashboard's variants. Copy from here ---- */
 /* Nested under the panel, so the composer's own .b buttons keep their look. */
 :is(#session, #capability, #settings) {

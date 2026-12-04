@@ -726,6 +726,7 @@
     if ((history === null && (input.value !== '' || direction > 0)) || sent.length === 0) return false;
     const index = Math.max(0, Math.min(sent.length, (history ?? sent.length) + direction));
     const prompt = sent[index];
+    const withdraw = history === null && prompt?.queued;
     chips.clear();
     let text = prompt ? prompt.text : '';
     (prompt ? prompt.images : []).forEach((path, place) => {
@@ -734,7 +735,11 @@
       if (!text.includes(token)) text += token;
     });
     setText(text);
-    history = index < sent.length ? index : null;
+    history = !withdraw && index < sent.length ? index : null;
+    if (withdraw) {
+      save();
+      post({ type: 'unsend', id: prompt.id });
+    }
     return true;
   }
 
@@ -882,7 +887,7 @@
   function noteRow(row) {
     if (row.kind !== 'user') return;
     const item = (row.items || []).find(piece => piece.type === 'userMessage');
-    if (item) prompts.set(row.id, { text: item.text || '', images: item.images || [] });
+    if (item) prompts.set(row.id, { id: item.id, queued: item.queued, text: item.text || '', images: item.images || [] });
   }
 
   function track(message) {

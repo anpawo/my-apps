@@ -271,6 +271,23 @@ fn updating_tokens_keeps_the_status_bar_height(page: &Page) -> Result<(), String
     same(&page.eval(height)?, before, "the status bar height after the token count grows")
 }
 
+fn keeps_pills_the_same_height_with_long_labels_and_progress(page: &Page) -> Result<(), String> {
+    let mut snapshot = demo()?;
+    snapshot["cwd"] = json!(format!("/tmp/{}", "long project folder/".repeat(LONG_THOUGHT_REPEATS)));
+    snapshot["usageLoading"] = json!(true);
+    page.show(&snapshot)?;
+    page.deliver(json!({"type": "progress", "label": "Building", "detail": "45%", "fraction": 0.45}))?;
+
+    let pills = page.eval("(() => {
+        const chips = [...document.querySelectorAll('#chips [data-chip]')];
+        const label = chips.find(chip => chip.dataset.chip === 'directory').firstElementChild;
+        return { heights: [...new Set(chips.map(chip => chip.offsetHeight))],
+            clipped: label.scrollWidth > label.clientWidth, overflow: getComputedStyle(label).textOverflow };
+    })()")?;
+
+    same(&pills, json!({"heights": [23], "clipped": true, "overflow": "ellipsis"}), "single-line pills with equal height")
+}
+
 fn shows_no_tooltip_on_the_chips_or_the_sidebar(page: &Page) -> Result<(), String> {
     let mut snapshot = demo()?;
     snapshot["usage"] = json!("42% · 2h");
@@ -1167,8 +1184,8 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
     let finding = format!("The staging certificate expired.\n\n{task}");
     page.patch(&mut state, json!({"items": [{"id": "answer", "type": "agentMessage", "text": finding}]}))?;
     page.settle()?;
-    let steps = "[...document.querySelectorAll('#session-steps-list li')].map(node => [node.getAttribute('aria-label'), getComputedStyle(node).backgroundColor])";
-    same(&page.eval(steps)?, json!([["To do: Renew the staging certificate", "rgb(231, 240, 252)"]]), "the actionable finding in blue")?;
+    let steps = "[...document.querySelectorAll('#session-steps-list button')].map(node => [node.getAttribute('aria-label'), getComputedStyle(node).backgroundColor])";
+    same(&page.eval(steps)?, json!([["Delete task: Renew the staging certificate (to do)", "rgb(231, 240, 252)"]]), "the actionable finding in blue")?;
     same(&page.eval("document.querySelector('#session-steps').getBoundingClientRect().left >= document.querySelector('#transcript').getBoundingClientRect().right")?, json!(true), "the panel is to the right of the chat")?;
     let answer = "document.querySelector('#rows [data-row=finding] .prose').textContent.trim()";
     same(&page.eval(answer)?, json!("The staging certificate expired."), "the visible answer omits the task block")?;
@@ -1177,7 +1194,7 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
     page.patch(&mut state, json!({"items": [{"id": "update", "type": "agentMessage", "text": completed}],
         "rowUpdates": [{"id": "progress", "kind": "assistant", "itemIDs": ["update"]}], "rowOrder": ["question", "finding", "progress"]}))?;
     page.settle()?;
-    let done = json!([["Done: Staging certificate renewed", "rgb(229, 243, 232)"]]);
+    let done = json!([["Delete task: Staging certificate renewed (done)", "rgb(229, 243, 232)"]]);
     same(&page.eval(steps)?, done.clone(), "the same task advances to green once")?;
     same(&page.eval(answer)?, json!("The staging certificate expired."), "a task-only update leaves the answer visible")?;
 
@@ -1220,8 +1237,49 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
     same(&page.eval(tasks)?, json!(["done", "done"]), "both tasks are complete")
 }
 
-const TESTS: [(&str, Test); 65] = [
+fn clicking_a_task_deletes_it_across_reloads_in_that_conversation(page: &Page) -> Result<(), String> {
+    let mut snapshot = json!({"recordID": format!("delete-task-test-{}", std::process::id()), "rows": [
+        {"id": "answer", "kind": "assistant", "items": [{"id": "message", "type": "agentMessage", "endedTurn": true,
+            "text": "The check passed.\n\n✓ Done: The check is finished.\n\n```session-tasks\n[{\"id\":\"check\",\"title\":\"Run the check\",\"status\":\"todo\"}]\n```"}]}
+    ]});
+    page.show(&snapshot)?;
+    let selector = "#session-steps-list button";
+    let empty = "document.getElementById('session-steps-list').hidden";
+
+    page.click(selector)?;
+    same(&page.eval(empty)?, json!(true), "the deleted task leaves the sidebar")?;
+    same(&page.eval("document.querySelector('#rows p.answer.done')?.textContent")?,
+        json!("✓ Done: The check is finished."), "the answer remains visible")?;
+    page.reload()?;
+    page.show(&snapshot)?;
+    same(&page.eval(empty)?, json!(true), "the deleted task stays gone after reload")?;
+
+    snapshot["recordID"] = json!("another-conversation");
+    page.show(&snapshot)?;
+    same(&page.eval(empty)?, json!(false), "another conversation keeps its task with the same ID")
+}
+
+fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> Result<(), String> {
+    let snapshot = json!({"ready": true, "busy": true, "rows": [
+        {"id": "waiting", "kind": "user", "items": [{"id": "prompt", "type": "userMessage", "queued": true,
+            "content": [{"type": "text", "text": "Send this after the check"}]}]}
+    ]});
+    let mut state = page.show(&snapshot)?;
+    let up = "document.getElementById('input').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true, cancelable: true}))";
+
+    page.eval(up)?;
+    same(&page.wait_post("unsend")?, json!({"type": "unsend", "id": "prompt"}), "the queued prompt to withdraw")?;
+    page.patch(&mut state, json!({"rowOrder": []}))?;
+
+    same(&composer_value(page)?, json!("Send this after the check"), "the text returned to the composer")?;
+    same(&page.eval("document.querySelector('[data-row=waiting]') === null")?, json!(true), "the acknowledged withdrawal leaves the transcript")?;
+    same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
+}
+
+const TESTS: [(&str, Test); 68] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
+    ("clicking a task deletes it across reloads in that conversation", clicking_a_task_deletes_it_across_reloads_in_that_conversation),
+    ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
     ("withholds Done and lists open tasks first until all are finished", withholds_done_and_lists_open_tasks_first_until_all_are_finished),
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
@@ -1232,6 +1290,7 @@ const TESTS: [(&str, Test); 65] = [
     ("shows ready and the status bar of a connected session", shows_ready_and_the_status_bar_of_a_connected_session),
     ("wraps the status bar when the window is narrow", wraps_the_status_bar_when_the_window_is_narrow),
     ("updating tokens keeps the status bar height", updating_tokens_keeps_the_status_bar_height),
+    ("keeps pills the same height with long labels and progress", keeps_pills_the_same_height_with_long_labels_and_progress),
     ("shows no tooltip on the chips or the sidebar", shows_no_tooltip_on_the_chips_or_the_sidebar),
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
     ("shows thinking, what runs and the elapsed time during a turn", shows_thinking_what_runs_and_the_elapsed_time_during_a_turn),
