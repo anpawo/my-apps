@@ -5,6 +5,10 @@
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fs::OpenOptions;
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,6 +23,7 @@ const ORIGIN: &str = "vcx://chart/";
 /// frame, no form, no base. Navigation is the navigation handler's: it lets a frame load only `vcx://chart/`.
 pub const POLICY: &str = "default-src 'none'; script-src 'unsafe-inline' vcx://template; style-src 'unsafe-inline' vcx://template; img-src data: blob: vcx://template; font-src data: vcx://template; form-action 'none'; base-uri 'none'";
 const HEAD: &str = r#"<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="vcx://template/chart/frame.css"><script src="vcx://template/chart/kit.js"></script></head>"#;
+const MAX_PAGE_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The fastest a feed polls, whatever the page asks: Nasdaq and its like refuse a client that asks more often.
 const MIN_POLL: Duration = Duration::from_secs(5);
@@ -44,11 +49,15 @@ pub fn document(html: &str) -> String {
 }
 
 /// Answers `vcx://chart/<id>`: the document of a chart a view registered, nothing else.
-pub fn respond(path: &str) -> Response<Cow<'static, [u8]>> {
+pub fn respond(path: &str, chart_pages: Option<&Path>) -> Response<Cow<'static, [u8]>> {
     let id = path.trim_start_matches('/');
-    let page = vcx_model::assets::chart_page(id);
+    let page = match id.strip_prefix("file/") {
+        Some(file) => chart_pages.and_then(|folder| read_page(folder, file)).map(|html| document(&html)),
+        None => vcx_model::assets::chart_page(id).map(|html| document(&html)),
+    };
     let (status, body) = match page {
-        Some(html) => (StatusCode::OK, document(&html).into_bytes()),
+        Some(html) => (StatusCode::OK, html.into_bytes()),
+        None if id.starts_with("file/") => (StatusCode::NOT_FOUND, document("<p>Saved chart unavailable.</p>").into_bytes()),
         None => (StatusCode::NOT_FOUND, b"No such chart.".to_vec()),
     };
     Response::builder()
@@ -59,6 +68,20 @@ pub fn respond(path: &str) -> Response<Cow<'static, [u8]>> {
         .header(header::CACHE_CONTROL, "no-store")
         .body(Cow::Owned(body))
         .expect("a response built from constant headers")
+}
+
+fn read_page(folder: &Path, id: &str) -> Option<String> {
+    if !vcx_model::assets::is_chart_file_id(id) {
+        return None;
+    }
+    let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(folder.join(format!("{id}.html"))).ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_PAGE_BYTES {
+        return None;
+    }
+    let mut html = String::new();
+    file.take(MAX_PAGE_BYTES + 1).read_to_string(&mut html).ok()?;
+    (html.len() as u64 <= MAX_PAGE_BYTES).then_some(html)
 }
 
 #[derive(Debug, PartialEq)]
@@ -186,7 +209,7 @@ mod tests {
     fn serves_a_registered_chart_with_its_own_policy_and_the_kit_first() {
         let id = vcx_model::assets::chart("<script>vcx.chart({kind:'cards'})</script>");
 
-        let response = respond(&format!("/{id}"));
+        let response = respond(&format!("/{id}"), None);
 
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["Content-Security-Policy"], POLICY);
@@ -196,7 +219,7 @@ mod tests {
 
     #[test]
     fn serves_nothing_for_a_chart_no_view_registered() {
-        let response = respond("/0000000000000000");
+        let response = respond("/0000000000000000", None);
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }

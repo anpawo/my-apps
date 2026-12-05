@@ -223,7 +223,15 @@ fn code_block(kind: &CodeBlockKind<'_>, code: &str, source: &str) -> String {
         if !closed {
             return String::new();
         }
-        let id = assets::chart(code);
+        let id = if tags.get(1).is_some_and(|tag| tag == "file") {
+            let id = code.trim();
+            if !assets::is_chart_file_id(id) {
+                return "<p>Invalid chart reference.</p>".to_owned();
+            }
+            format!("file/{id}")
+        } else {
+            assets::chart(code)
+        };
         return format!("<iframe sandbox=\"allow-scripts\" src=\"vcx://chart/{id}\" title=\"Embedded content\"></iframe>");
     }
     let markdown = matches!(kind, CodeBlockKind::Fenced(_)) && (MARKDOWN_LANGUAGES.contains(&tags.first().map(String::as_str).unwrap_or_default()) || fence > PLAIN_FENCE);

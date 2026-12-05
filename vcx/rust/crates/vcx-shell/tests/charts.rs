@@ -22,8 +22,8 @@ use objc2_foundation::{MainThreadMarker, NSDate, NSPoint, NSProcessInfo, NSRunLo
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::path::Path;
-use std::process::ExitCode;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -102,6 +102,32 @@ struct Page {
     server: Server,
     serial: std::cell::Cell<u64>,
     _window: Window,
+    fixture: ChartFixture,
+}
+
+struct ChartFixture(PathBuf);
+
+impl ChartFixture {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("vcx-charts-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn generate(&self, source: &Path, scale: &str) -> Result<String, String> {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../chart_csv.py");
+        let output = Command::new("/usr/bin/python3").arg(script).arg(&self.0).arg(source)
+            .args(["--time", "date", "--series", "Close", "--series", "Benchmark", "--title", "CSV chart", "--scale", scale])
+            .output().map_err(|error| error.to_string())?;
+        check(output.status.success(), String::from_utf8_lossy(&output.stderr))?;
+        String::from_utf8(output.stdout).map_err(|error| error.to_string())
+    }
+}
+
+impl Drop for ChartFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn spin() {
@@ -115,8 +141,10 @@ fn template_folder() -> std::path::PathBuf {
 impl Page {
     fn open(event_loop: &EventLoop<()>) -> Page {
         let window = WindowBuilder::new().with_title("VCX charts test").with_inner_size(WINDOW_SIZE).with_visible(false).build(event_loop).unwrap();
-        let (store, problem) = template::Store::open(Some(&template_folder()));
+        let (mut store, problem) = template::Store::open(Some(&template_folder()));
         assert!(problem.is_none(), "{problem:?}");
+        let fixture = ChartFixture::new();
+        store.chart_pages = Some(fixture.0.clone());
         let posts = Arc::new(Mutex::new(Vec::new()));
         let received = posts.clone();
         let (sender, scripts) = mpsc::channel();
@@ -124,16 +152,14 @@ impl Page {
         let feeds = Arc::new(chart::Feeds::new(Arc::new(move |script| drop(sender.lock().unwrap().send(script)))));
         let to_feeds = feeds.clone();
         let webview = WebViewBuilder::new()
-            .with_custom_protocol(template::SCHEME.into(), move |_, request| match request.uri().host() {
-                Some(chart::HOST) => {
-                    let mut response = chart::respond(request.uri().path());
-                    // The control of the network test: the same document without its policy.
-                    if request.uri().query() == Some(WITHOUT_POLICY) {
-                        response.headers_mut().remove("Content-Security-Policy");
-                    }
-                    response
+            .with_custom_protocol(template::SCHEME.into(), move |_, request| {
+                let host = request.uri().host();
+                let mut response = store.respond(host, request.uri().path());
+                // The control of the network test: the same document without its policy.
+                if host == Some(chart::HOST) && request.uri().query() == Some(WITHOUT_POLICY) {
+                    response.headers_mut().remove("Content-Security-Policy");
                 }
-                host => store.respond(host, request.uri().path()),
+                response
             })
             // As the pane does: only the template talks to the core, and the chart messages go to the feeds.
             .with_ipc_handler(move |request| {
@@ -148,7 +174,7 @@ impl Page {
             .with_url(template::HOME)
             .build(&window)
             .unwrap();
-        Page { webview, posts, feeds, scripts, server: Server::start(), serial: 0.into(), _window: window }
+        Page { webview, posts, feeds, scripts, server: Server::start(), serial: 0.into(), _window: window, fixture }
     }
 
     fn spin(&self) {
@@ -552,6 +578,34 @@ fn shows_the_value_under_the_pointer(page: &Page) -> Result<(), String> {
     check(items(&shown)[0]["className"].as_str().unwrap_or_default().contains("hover"), "the legend is shown")
 }
 
+fn renders_csv_charts_from_short_references(page: &Page) -> Result<(), String> {
+    let csv = page.fixture.0.join("series.csv");
+    std::fs::write(&csv, "date,Close,Benchmark\n2026-03-31,10000,300\n2026-01-30,100,\n2026-02-27,1000,200\n").map_err(|error| error.to_string())?;
+    let references = [page.fixture.generate(&csv, "linear")?, page.fixture.generate(&csv, "log")?];
+    check(references[0] != references[1], "changing scale leaves the earlier chart intact")?;
+    std::fs::remove_file(csv).map_err(|error| error.to_string())?;
+
+    page.answer(&references.join("\n"), 2)?;
+
+    for (index, reference) in references.iter().enumerate() {
+        let id = reference.lines().nth(1).ok_or("missing chart ID")?;
+        check(vcx_model::assets::is_chart_file_id(id), "the reply contains only the file ID")?;
+        let frame = format!("{FRAME}:nth-of-type({})", index + 1);
+        let value = page.read_until(&frame, ".vcx-value", |read| texts(read) == ["10,000.00"])?;
+        check(texts(&value) == ["10,000.00"], "the generated chart preserves the latest CSV value")?;
+    }
+    Ok(())
+}
+
+fn gives_equal_ratios_equal_spacing_on_a_log_scale(page: &Page) -> Result<(), String> {
+    page.answer("```chart\n<script>vcx.chart({scale: 'log', data: [{time: '2026-01-01', value: 100}, {time: '2026-02-01', value: 1000}, {time: '2026-03-01', value: 10000}]}).then(({series}) => { const [a, b, c] = [100, 1000, 10000].map(value => series.priceToCoordinate(value)); if (a > b && b > c && c !== null) document.body.dataset.spacingError = Math.abs((a - b) - (b - c)); });</script>\n```\n", 1)?;
+
+    let plot = page.read_until(FRAME, ".vcx-plot", |read| read["data"]["spacingError"].is_string())?;
+    let error = plot["data"]["spacingError"].as_str().and_then(|value| value.parse::<f64>().ok()).ok_or("missing y-axis spacing")?;
+
+    check(error < 1.0, format!("successive 10× intervals differ by {error} pixels"))
+}
+
 fn renders_html_in_the_chat_without_a_card_or_overlay(page: &Page) -> Result<(), String> {
     let markdown = r#"Before
 
@@ -598,7 +652,7 @@ type Test = fn(&Page) -> Result<(), String>;
 
 const LIVE_TESTS: [(&str, Test); 1] = [("draws a Nasdaq symbol from the live API", draws_a_nasdaq_symbol_from_the_live_api)];
 
-const TESTS: [(&str, Test); 11] = [
+const TESTS: [(&str, Test); 13] = [
     ("draws a time series", draws_a_time_series),
     ("draws a table", draws_a_table),
     ("fits a padded page without room to scroll", fits_a_padded_page_without_room_to_scroll),
@@ -609,6 +663,8 @@ const TESTS: [(&str, Test); 11] = [
     ("hears a frame that posts to its parent", hears_a_frame_that_posts_to_its_parent),
     ("delivers live data from a local server", delivers_live_data_from_a_local_server),
     ("shows the value under the pointer", shows_the_value_under_the_pointer),
+    ("renders CSV charts from short references", renders_csv_charts_from_short_references),
+    ("gives equal ratios equal spacing on a log scale", gives_equal_ratios_equal_spacing_on_a_log_scale),
     ("renders HTML in the chat without a card or overlay", renders_html_in_the_chat_without_a_card_or_overlay),
 ];
 

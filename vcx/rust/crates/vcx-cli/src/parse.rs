@@ -12,6 +12,7 @@ pub const USAGE: &str = "usage: vcx-rust [--cwd FOLDER] [--resume [ID]] [--focus
        vcx-rust --start-linked <host window id or self> <folder> <prompt… | ->
        vcx-rust --linked-sessions <host window id or self>
        vcx-rust --unlink-session <linked session id>
+       vcx-rust --chart CSV --time COLUMN --series COLUMN [--series COLUMN] [--title TITLE] [--scale linear|log]
        vcx-rust -p [--provider auto|claude|codex|qwen] [--output-format text|json|stream-json] [PROMPT…]
        vcx-rust --ensure-qwen | --runtime-protocol | --version | --help";
 pub const PROVIDERS: [&str; 5] = ["auto", "claude", "codex", "qwen", "agy"];
@@ -96,6 +97,7 @@ pub enum Command {
     UnlinkSession { id: String },
     /// `background.py` with these words, as the Swift app runs it.
     Background(Vec<String>),
+    Chart(Vec<String>),
     RuntimeProtocol,
     Version,
     Help,
@@ -105,6 +107,7 @@ pub fn parse(arguments: &[String], cwd: &Path) -> Result<Command, String> {
     let rest = arguments.get(1..).unwrap_or_default();
     match arguments.first().map(String::as_str) {
         Some("--sessions") => return Ok(Command::Sessions),
+        Some("--chart") => return Ok(Command::Chart(rest.to_vec())),
         Some("--send") => return send(rest),
         Some("--set-dir") => return set_dir(rest, cwd),
         Some("--set-model") => return set_model(rest),

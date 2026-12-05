@@ -66,6 +66,7 @@ pub fn run(command: Command, context: &Context, stdin: &mut dyn Read, out: &mut 
             .and_then(|answer| say(out, &answer["sessions"].to_string())),
         Command::UnlinkSession { id } => session_action(context, json!({"unlinkSession": {"id": id}}), out),
         Command::Background(arguments) => background(context, &arguments).and_then(|process| Err(exec(process))),
+        Command::Chart(arguments) => chart(context, &arguments).and_then(|process| Err(exec(process))),
         Command::App { .. } => {
             let _ = writeln!(err, "vcx-rust: the app opens windows itself.");
             return ExitCode::from(USAGE_CODE);
@@ -131,10 +132,7 @@ fn read_message(text: &str, stdin: &mut dyn Read) -> Result<String, String> {
 /// `-p` and its kin run `background.py` as the Swift app runs it, in the worker's folders of the Rust app (as
 /// `vcx-app` starts it), his shared settings among them.
 pub fn background(context: &Context, arguments: &[String]) -> Result<Process, String> {
-    let script = context.background.clone().or_else(|| {
-        let executable = std::env::current_exe().ok()?;
-        Some(executable.parent()?.parent()?.join("Resources/background.py"))
-    });
+    let script = context.background.clone().or_else(|| resource("background.py"));
     let script = script.filter(|script| script.is_file()).ok_or("background.py is missing from this build.")?;
     let mut process = Process::new(PYTHON);
     process.arg(script).args(arguments);
@@ -142,6 +140,18 @@ pub fn background(context: &Context, arguments: &[String]) -> Result<Process, St
     for (name, folder) in worker.environment() {
         process.env(name, OsString::from(folder));
     }
+    Ok(process)
+}
+
+fn resource(name: &str) -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    Some(executable.parent()?.parent()?.join("Resources").join(name))
+}
+
+fn chart(context: &Context, arguments: &[String]) -> Result<Process, String> {
+    let script = resource("chart_csv.py").filter(|script| script.is_file()).ok_or("chart_csv.py is missing from this build.")?;
+    let mut process = Process::new(PYTHON);
+    process.arg(script).arg(context.homes.chart_pages()).args(arguments);
     Ok(process)
 }
 

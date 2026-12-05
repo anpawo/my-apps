@@ -78,6 +78,7 @@ pub enum Note {
 
 pub struct Options {
     pub template: Option<PathBuf>,
+    pub chart_pages: Option<PathBuf>,
     pub wait_for_answer: bool,
     /// A check opens no link the page asks for.
     pub quiet: bool,
@@ -113,7 +114,8 @@ pub struct Pane {
 
 impl Pane {
     pub fn new(window: &Window, source: Source, options: &Options, emit: Emit) -> Result<Self, String> {
-        let (store, problem) = Store::open(options.template.as_deref());
+        let (mut store, problem) = Store::open(options.template.as_deref());
+        store.chart_pages = options.chart_pages.clone();
         let store = Arc::new(store);
         let webview = web_view(window, &store, &emit)?;
         let to_pane = emit.clone();
