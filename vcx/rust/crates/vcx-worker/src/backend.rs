@@ -1250,15 +1250,16 @@ impl SessionBackend {
         if !allowed {
             return Err("Reasoning effort is unavailable for this model.".into());
         }
-        let (thread, cwd, mode, previous_limit) = {
+        let (thread, cwd, mode, previous_limit, codex) = {
             let mut session = self.session.borrow_mut();
             let thread = session.thread_id.clone().ok_or("No conversation is open.")?;
             let previous_limit = session.context_limit;
-            if session.provider == "codex" && session.model != model {
+            let codex = session.provider == "codex";
+            if codex && session.model != model {
                 session.context_limit = None;
             }
             session.changing = true;
-            (thread, session.cwd.clone(), session.active_mode.clone(), previous_limit)
+            (thread, session.cwd.clone(), session.active_mode.clone(), previous_limit, codex)
         };
         let instructions = instructions::developer_instructions(&self.current_account(), &cwd, &vcx_config::homes::home_directory());
         let params = json!({"threadId": thread, "model": model, "excludeTurns": true, "approvalPolicy": model::approval_policy(&mode), "sandbox": model::sandbox(&mode), "developerInstructions": instructions, "effort": effort});
@@ -1266,6 +1267,10 @@ impl SessionBackend {
         self.session.borrow_mut().changing = false;
         match result {
             Ok(result) => self.session.borrow_mut().model_changed(&object(result), model, effort),
+            // Before the first turn, Codex has a live thread but no rollout to reopen. The next turn applies the model.
+            Err(error) if codex && error.contains("no rollout found for thread id") => {
+                self.session.borrow_mut().model_changed(&Object::new(), model, effort);
+            }
             Err(error) => {
                 let mut session = self.session.borrow_mut();
                 session.context_limit = session.context_limit.or(previous_limit);
