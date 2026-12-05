@@ -1209,7 +1209,7 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
 
 fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page) -> Result<(), String> {
     let task = |status| format!("```session-tasks\n[{{\"id\":\"open\",\"title\":\"Finish the check\",\"status\":\"{status}\"}}]\n```");
-    let earlier = "Checked the build.\n\n```session-tasks\n[{\"id\":\"build\",\"title\":\"Check the build\",\"status\":\"done\"}]\n```";
+    let earlier = "Checked the build.\n\n```session-tasks\n[{\"id\":\"build\",\"title\":\"Check the build for vcx_sidebar_with_a_long_unbroken_identifier\",\"status\":\"done\"}]\n```";
     let snapshot = json!({"rows": [
         {"id": "earlier", "kind": "assistant", "items": [{"id": "build", "type": "agentMessage", "text": earlier}]},
         {"id": "progress", "kind": "assistant", "items": [{"id": "start", "type": "agentMessage", "text": task("todo")}]},
@@ -1226,7 +1226,11 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
     same(&page.eval(count)?, json!("To do 1 · Done 1"), "both task counts while a task is open")?;
     same(&page.eval(tasks)?, json!(["todo", "done"]), "open tasks appear first")?;
     same(&page.eval("getComputedStyle(document.getElementById('session-steps-list')).scrollbarWidth")?, json!("none"), "the tasks scrollbar is hidden")?;
-    same(&page.eval("getComputedStyle(document.querySelector('#session-steps-list li span:last-of-type')).whiteSpace")?, json!("nowrap"), "each task title stays on one line")?;
+    let title_layout = page.eval("[...document.querySelectorAll('#session-steps-list li span')].map(title => [
+        title.scrollWidth <= title.clientWidth,
+        title.clientHeight > parseFloat(getComputedStyle(title).lineHeight),
+    ])")?;
+    same(&title_layout, json!([[true, false], [true, true]]), "short titles fit on one line and long titles wrap inside the sidebar")?;
     check(page.eval("(() => { const list = document.getElementById('session-steps-list'); list.style.maxHeight = '12px'; list.scrollTop = 10; return list.scrollTop > 0; })()")? == true, "the task list still scrolls")?;
 
     page.patch(&mut state, json!({"items": [{"id": "finished", "type": "agentMessage", "text": format!("{}\n\n✓ Done: The check is finished.", task("done")), "endedTurn": true}],
