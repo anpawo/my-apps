@@ -1,14 +1,14 @@
 # glance
 
-**Unfinished.** Not installed on my Mac since 2026-10-29: it stays here as code only, and ⌘⌥J is Jarvis's again.
+**Unfinished.** ⌘⌥J is reserved for VCX.
 
-Ask about what is on the screen, on ⌘⌥J, what happens on it, on ⌘2, and what the computer plays, on ⌘3. With nothing typed, ↵ works
+Ask about what is on the screen, on ⌘⌥U, what happens on it, on ⌘2, and what the computer plays, on ⌘3. With nothing typed, ↵ works
 out what you need from the screen: the fix for the error, the reply to the message, the answer to the exercise;
 after listening, from what was said: the answer to the question asked in the call, the gist of the video, the song.
 
-![⌘⌥J over a terminal where a Python script failed: the panel opens at the top right, ↵ with nothing typed, and Claude explains that the CSV is semicolon-separated and gives the fixed line; a follow-up typed in French, "et si le fichier est vide ?", gets its answer in French; ⌘C copies its code and ⎋ closes the panel](docs/demo.gif)
+![Glance over a terminal where a Python script failed: the panel opens at the top right, ↵ with nothing typed, and Claude explains that the CSV is semicolon-separated and gives the fixed line; a follow-up typed in French, "et si le fichier est vide ?", gets its answer in French; ⌘C copies its code and ⎋ closes the panel](docs/demo.gif)
 
-⌘⌥J takes a screenshot of the display under the mouse (the panel left out) and starts `claude`; ↵ sends the
+⌘⌥U takes a screenshot of the display under the mouse (the panel left out) and starts `claude`; ↵ sends the
 screenshot and the question to Claude Opus through Claude Code, on the subscription it is logged in with: no API
 key. The first words come 1.5 to 3 s after ↵. Follow-ups go to the same process, which remembers the screen;
 ⎋ ends it. The buttons on top pick what goes with the next question, each with its key: Photo (⌘1) a new
@@ -28,14 +28,14 @@ only the lyrics. The first ⌘3 in a language downloads its model, about a secon
 
 The panel is Watcher's watch list glass, clearer (blurred 5 pt, tinted at 0.1), under white at 0.2, the screen behind it blurred and seen through: a box of the screen's
 shape, 512 pt wide, that scrolls, in a corner of the screen (top right at first; ⌃ and an arrow move it to another,
-where it opens from then on). With ⌃ held over it, it follows the mouse until ⌃ is let go. ⌘⌥J gives it the focus,
-and ⎋ gives it back to the app you were in. It stays up while you click in the app behind; ⌘⌥J closes it from
+where it opens from then on). With ⌃ held over it, it follows the mouse until ⌃ is let go. ⌘⌥U gives it the focus,
+and ⎋ gives it back to the app you were in. It stays up while you click in the app behind; ⌘⌥U closes it from
 anywhere, ⎋ from the panel. Screenshots, screen shares and recordings show it as any window; the eye button
 (Seen, Hidden) leaves it out of them, and stays as it was set. glance's own screenshot always leaves it out.
 
 | Key | Does |
 |---|---|
-| ⌘⌥J | open on the screen as it is, with the focus; again, close |
+| ⌘⌥U | open on the screen as it is, with the focus; again, close |
 | letters | the question, in French or English: the answer comes in the same |
 | ⌘1 | Photo: a new screenshot for the next question; again, none |
 | ⌘2 | Video: film the screen for the next question; again, stop (↵ stops it too) |
@@ -49,7 +49,7 @@ anywhere, ⎋ from the panel. Screenshots, screen shares and recordings show it 
 | ⌃, over it | it follows the mouse until ⌃ is let go |
 | ⎋ | close, end the conversation, drop what was heard, give the focus back |
 
-The first ⌘⌥J asks for Screen Recording (System Settings → Privacy & Security → Screen & System Audio
+The first ⌘⌥U asks for Screen Recording (System Settings → Privacy & Security → Screen & System Audio
 Recording), which also covers the sound; without it, questions still work, without the screen or the sound.
 
 Made after [cue](https://github.com/Blueturboguy07/cue), a free Cluely clone, without its code: cue is Electron
