@@ -123,6 +123,7 @@ final class Thumbnail: NSPanel {
         override func mouseExited(with event: NSEvent) { card.arm(); card.hover(nil) }
         override func mouseDown(with event: NSEvent) { down = event.locationInWindow }
         override func mouseUp(with event: NSEvent) { if let down { card.click(at: down) }; down = nil }
+        override func rightMouseDown(with event: NSEvent) { card.dismiss() }
         override func mouseDragged(with event: NSEvent) {
             guard let start = down, start.distance(to: event.locationInWindow) > 6 else { return }
             down = nil
