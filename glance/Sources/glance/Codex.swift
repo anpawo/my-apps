@@ -56,6 +56,7 @@ enum Codex {
 
         var searches: Bool { self == .webResearch || self == .sourceResearch }
         var model: String { searches ? "gpt-6-luna" : "gpt-6.2-sol" }
+        var effort: String { searches ? "low" : "medium" }
     }
 
     struct Request {
@@ -102,7 +103,7 @@ enum Codex {
             "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
             "--sandbox", "read-only", "--json", "--model", request.role.model,
             "-c", #"forced_login_method="chatgpt""#, "-c", #"approval_policy="never""#,
-            "-c", #"model_reasoning_effort="low""#, "-c", "project_doc_max_bytes=0",
+            "-c", "model_reasoning_effort=\"\(request.role.effort)\"", "-c", "project_doc_max_bytes=0",
             "-c", "features.shell_tool=false", "-c", "features.view_image=false",
             "-c", "features.code_mode=false", "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false",
             "-c", "features.plugins=false", "-c", "features.apps=false", "-c", "features.hooks=false",

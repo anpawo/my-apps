@@ -181,6 +181,7 @@ final class App: NSObject, NSApplicationDelegate {
             NSLog("glance: already running")
             exit(0)
         }
+        _ = ContextSources.blockchainMemo
         let glance = self.glance
         // opener holds ⌥⌘F and ⌥⌘T, watcher ⌘⌥K.
         registerChord(keyCode: kVK_ANSI_U, modifiers: cmdKey | optionKey, label: "⌘⌥U") { MainActor.assumeIsolated { glance.summon() } }
