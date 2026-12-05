@@ -168,8 +168,8 @@ enum Demo {
     /// Where ⌘⌥U puts it, as `Glance.frame` says.
     private static func drawPanel(_ glance: Glance, _ glass: NSImage) {
         let frame = Glance.frame(screen: screen, visible: screen)
-        glance.size = frame.insetBy(dx: Glance.margin, dy: Glance.margin).size
-        let renderer = ImageRenderer(content: GlanceView(glance: glance, scrolls: false).environment(\.renderBehind, glass))
+        let size = frame.insetBy(dx: Glance.margin, dy: Glance.margin).size
+        let renderer = ImageRenderer(content: GlanceView(glance: glance, scrolls: false, size: size).environment(\.renderBehind, glass))
         renderer.scale = 2
         renderer.nsImage!.draw(in: frame)
     }

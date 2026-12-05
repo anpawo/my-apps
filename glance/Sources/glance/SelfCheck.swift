@@ -106,6 +106,9 @@ enum SelfCheck {
         let corner = Glance.frame(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), visible: CGRect(x: 0, y: 0, width: 1512, height: 949),
                                   left: true, bottom: true)
         expect([corner.minX, corner.minY], [7, 7], "⌃← and ⌃↓ put it in the bottom left corner")
+        let resized = Glance.frame(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), visible: CGRect(x: 0, y: 0, width: 1512, height: 949),
+                                   left: true, bottom: true, size: CGSize(width: 720, height: 480))
+        expect(resized, CGRect(x: 7, y: 7, width: 722, height: 482), "moving to a corner keeps the resized panel's dimensions")
         let retina = Screen.fit(2940, 1912)
         expect([retina.width, retina.height], [1920, 1249], "a Retina screen comes down to 1920 on its long edge")
         let small = Screen.fit(1280, 800)
@@ -159,12 +162,17 @@ enum SelfCheck {
 
         // In a window never shown, dark as his Mac is: the glass keeps the backdrop it blurs. A render cannot tell, it
         // draws the glass from a picture; the light text once turned the material light, which names its layer otherwise.
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
+        let window = glance.makePanel()
         window.appearance = NSAppearance(named: .darkAqua)
-        window.contentView = NSHostingView(rootView: GlanceView(glance: glance, scrolls: false))
+        expect(window.styleMask.contains(.resizable), true, "the floating panel supports native resizing")
+        window.setContentSize(NSSize(width: 700, height: 300))
         window.displayIfNeeded()
         func glass(_ v: NSView) -> Glass? { (v as? Glass) ?? v.subviews.lazy.compactMap(glass).first }
+        expect(glass(window.contentView!)?.bounds.size, CGSize(width: 698, height: 298), "the panel's view fills its frame")
+        window.setContentSize(NSSize(width: 820, height: 440))
+        window.displayIfNeeded()
         let shown = glass(window.contentView!)
+        expect(shown?.bounds.size, CGSize(width: 818, height: 438), "the panel's view grows with its frame")
         // Unshown, the material builds its layers only when asked to draw.
         shown?.display()
         let layers = shown?.layer?.sublayers?.flatMap { $0.sublayers ?? [] } ?? []
