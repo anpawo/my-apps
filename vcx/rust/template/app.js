@@ -153,6 +153,7 @@
   // Swift's thumbnail trims a screenshot's shadow: the picture is cut to its pixels at least this opaque.
   const OPAQUE_ALPHA = 230;
   const THUMBNAIL_PX = 360;
+  const HOVER_PREVIEW_GAP_PX = 8;
   const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
   const SPARKLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10z"/></svg>';
   const PHOTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>';
@@ -1127,6 +1128,7 @@
     entering = true;
     pinning = pinned;
     apply(message);
+    if (hoveredImage && !hoveredImage.isConnected) hideImageHover();
     entering = false;
     pinning = false;
     if (data.size > before) sent = false;
@@ -1268,7 +1270,57 @@
   }
   // ---- End of effect ----
 
+  const imageHover = make('img', 'image-hover');
+  imageHover.alt = '';
+  imageHover.hidden = true;
+  document.body.append(imageHover);
+  let hoveredImage = null;
+
+  function hideImageHover() {
+    hoveredImage = null;
+    imageHover.hidden = true;
+  }
+
+  function placeImageHover() {
+    if (!hoveredImage?.isConnected || !imageHover.naturalWidth) return;
+    const pill = hoveredImage.getBoundingClientRect();
+    const gap = HOVER_PREVIEW_GAP_PX;
+    imageHover.hidden = false;
+    const { offsetWidth: width, offsetHeight: height } = imageHover;
+    const above = pill.top - height - gap;
+    const top = above >= gap ? above : pill.bottom + gap;
+    const left = (pill.left + pill.right - width) / 2;
+    imageHover.style.top = Math.max(gap, Math.min(top, innerHeight - height - gap)) + 'px';
+    imageHover.style.left = Math.max(gap, Math.min(left, innerWidth - width - gap)) + 'px';
+  }
+
+  function imagePillAt(event) {
+    if (event.target !== $('input')) return event.target.closest('.image-pill[data-src]');
+    if (!event.target.classList.contains('has-attachment-pills')) return null;
+    // Hit-test the marks through the textarea so clicks and selection still belong to the native editor.
+    return [...document.querySelectorAll('.marks .image-pill[data-src]')].find(pill =>
+      [...pill.getClientRects()].some(box => event.clientX >= box.left && event.clientX <= box.right &&
+        event.clientY >= box.top && event.clientY <= box.bottom));
+  }
+
+  imageHover.addEventListener('load', placeImageHover);
+  document.addEventListener('pointermove', event => {
+    if (event.pointerType === 'touch' || event.buttons || !$('preview').hidden) return;
+    const pill = imagePillAt(event) || null;
+    if (pill === hoveredImage) return;
+    hideImageHover();
+    if (!pill) return;
+    hoveredImage = pill;
+    const src = pill.dataset.src;
+    if (imageHover.getAttribute('src') !== src) imageHover.src = src;
+    if (imageHover.complete) placeImageHover();
+  });
+  document.addEventListener('pointerout', event => { if (!event.relatedTarget) hideImageHover(); });
+  for (const event of ['pointerdown', 'keydown', 'scroll']) document.addEventListener(event, hideImageHover, true);
+  for (const event of ['blur', 'resize']) window.addEventListener(event, hideImageHover);
+
   function preview(source) {
+    hideImageHover();
     const overlay = $('preview');
     overlay.querySelector('img').src = source;
     // A close still running is dropped, or its end would hide the popup just opened.
