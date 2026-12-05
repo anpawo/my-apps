@@ -27,7 +27,7 @@ pub fn full(state: &SessionState) -> Value {
     view.insert("rows".into(), Value::Array(
         state.rows.iter().map(|row| row_view(state, row)).collect(),
     ));
-    view.insert("draft".into(), json!(state.draft));
+    view.insert("draft".into(), draft_view(&state.draft));
     view.insert("draftGeneration".into(), json!(state.draft_generation));
     Value::Object(view)
 }
@@ -53,10 +53,25 @@ pub fn patch(state: &SessionState, changes: &Changes) -> Value {
         view.insert("rows".into(), Value::Array(redrawn));
     }
     if changes.draft {
-        view.insert("draft".into(), json!(state.draft));
+        view.insert("draft".into(), draft_view(&state.draft));
         view.insert("draftGeneration".into(), json!(state.draft_generation));
     }
     Value::Object(view)
+}
+
+fn image_source(path: &str) -> String {
+    format!("vcx://image/{}", assets::image(path))
+}
+
+fn draft_view(draft: &[Value]) -> Value {
+    let mut pieces = draft.to_vec();
+    for piece in &mut pieces {
+        let image = piece["type"] == "localImage" || (piece.get("type").is_none() && piece.get("text").is_none());
+        if image && let Some(src) = piece["path"].as_str().map(image_source) {
+            piece["src"] = json!(src);
+        }
+    }
+    Value::Array(pieces)
 }
 
 fn meta(state: &SessionState) -> Value {
@@ -217,7 +232,7 @@ fn content_runs(data: &Object) -> Vec<Value> {
             continue;
         }
         number += 1;
-        let source = text(piece, "path").map(|path| format!("vcx://image/{}", assets::image(path)));
+        let source = text(piece, "path").map(image_source);
         let picture = json!({"title": format!("Image #{number}"), "src": source});
         match runs.last_mut() {
             Some(run) if run["type"] == "pictures" => run["pictures"].as_array_mut().expect("a pictures run holds an array").push(picture),
@@ -327,6 +342,23 @@ mod tests {
         let source = content[1]["pictures"][0]["src"].as_str().unwrap();
         assert_eq!((&content[0]["text"], &content[1]["pictures"][0]["title"], &content[2]["text"]), (&json!("show "), &json!("Image #1"), &json!("this")));
         assert_eq!(assets::image_path(source.strip_prefix("vcx://image/").unwrap()).unwrap().to_str(), Some("/tmp/a.png"));
+    }
+
+    #[test]
+    fn serves_restored_draft_images_without_changing_the_saved_draft() {
+        let mut state = state();
+        let draft = json!([{"type": "localImage", "path": "/tmp/draft.png"}, {"type": "text", "text": " @notes", "path": "/tmp/notes"}]);
+        let update = json!({"draft": draft, "draftGeneration": 1});
+
+        let changes = state.apply_patch(update.as_object().unwrap());
+        let complete = full(&state);
+        let updated = patch(&state, &changes);
+
+        let source = complete["draft"][0]["src"].as_str().unwrap();
+        assert_eq!(assets::image_path(source.strip_prefix("vcx://image/").unwrap()).unwrap().to_str(), Some("/tmp/draft.png"));
+        assert_eq!(complete["draft"], updated["draft"]);
+        assert_eq!(complete["draft"][1], draft[1]);
+        assert_eq!(json!(state.draft), draft);
     }
 
     #[test]

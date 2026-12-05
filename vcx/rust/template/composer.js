@@ -252,7 +252,7 @@
       if (piece.type === 'localImage' || (piece.path && typeof piece.text !== 'string')) {
         images += 1;
         const token = imageChipToken(images);
-        chips.set(token, { kind: 'image', path: piece.path, number: images });
+        chips.set(token, { kind: 'image', path: piece.path, number: images, preview: piece.src });
         text += token;
       } else if (piece.type === 'paste' && typeof piece.text === 'string') {
         const number = piece.number || nextNumber('paste');
@@ -314,6 +314,7 @@
     input.classList.toggle('has-attachment-pills', attachments.length > 0);
     const spans = attachments.map(({ at, token, chip }) => {
       const pill = make('span', 'attachment-pill ' + chip.kind + '-pill');
+      if (chip.kind === 'image' && chip.preview) pill.dataset.src = chip.preview;
       pill.append(make('span', 'bracket', '['), token.slice(1, -1), make('span', 'bracket', ']'));
       return { at, end: at + token.length, node: pill };
     });
@@ -745,7 +746,7 @@
     (prompt ? prompt.images : []).forEach((path, place) => {
       const label = imageToken(place + 1);
       const token = imageChipToken(place + 1);
-      chips.set(token, { kind: 'image', path, number: place + 1 });
+      chips.set(token, { kind: 'image', path, number: place + 1, preview: prompt.pictures[place]?.src });
       text = text.includes(label) ? text.replaceAll(label, token) : text + token;
     });
     setText(text);
@@ -903,7 +904,10 @@
   function noteRow(row) {
     if (row.kind !== 'user') return;
     const item = (row.items || []).find(piece => piece.type === 'userMessage');
-    if (item) prompts.set(row.id, { id: item.id, queued: item.queued, text: item.text || '', images: item.images || [] });
+    if (item) prompts.set(row.id, {
+      id: item.id, queued: item.queued, text: item.text || '', images: item.images || [],
+      pictures: (item.content || []).flatMap(part => part.pictures || []),
+    });
   }
 
   function track(message) {
