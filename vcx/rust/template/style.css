@@ -90,7 +90,7 @@ body { display: flex; flex-direction: column; }
 .attachment-pill.paste-pill { background: rgb(35 108 189 / .13); color: #235788; }
 .message .attachment-pill { display: inline-flex; align-items: center; gap: 5px; margin-inline: 1px; padding: 1px 8px; border: 0;
   white-space: nowrap; font: inherit; line-height: 1.4; cursor: pointer; transition: background-color 200ms ease-out; }
-.message .image-pill { background: rgb(110 59 191 / .13); }
+.message .image-pill { vertical-align: -.2em; background: rgb(110 59 191 / .13); }
 .message .attachment-pill:hover { background: rgb(110 59 191 / .23); }
 .message .paste-pill:hover { background: rgb(35 108 189 / .23); }
 .message .attachment-pill img, .message .attachment-pill .missing { width: 14px; height: 14px; border-radius: 3px; }
