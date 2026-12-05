@@ -2,15 +2,10 @@
 // The page API of a chart frame: vcx.chart, vcx.live, zoom and pan. The frame is sandboxed under its own CSP: it
 // talks to the transcript page by postMessage only, and the core fetches vcx.live's URLs for it.
 window.vcx = (() => {
-  const view = new URLSearchParams(location.search).get('view') || 'inline';
-  document.documentElement.dataset.view = view;
   const MAX_ZOOM = 20;
-  const WHEEL_ZOOM_SPEED = 300;
-  // Wheel events this close together are one gesture: it keeps scrolling or zooming, whichever it started as.
-  const GESTURE_GAP_MS = 200;
   const DEFAULT_LIVE_SECONDS = 30;
   const subs = {};
-  let n = 0, s = 1, x = 0, y = 0, drag = null, mode = null, last = 0, pinch = 1;
+  let n = 0, s = 1, x = 0, y = 0, drag = null, pinch = 1;
   const tell = message => parent.postMessage({ vcx: message.type, ...message }, '*');
   const interactive = target => target instanceof Element && (target.isContentEditable || !!target.closest('input,textarea,select,button,a,label,summary,[role="button"],[role="slider"],[role="spinbutton"],[role="textbox"]'));
   const apply = () => {
@@ -31,7 +26,7 @@ window.vcx = (() => {
   const measure = () => { const h = height(); if (h > 0 && h !== told) { told = h; tell({ type: 'size', height: h }) } };
   const box = e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) };
   const vcx = {
-    view,
+    view: 'inline',
     get scale() { return s },
     measure,
     isInteractive(px, py) { return interactive(document.elementFromPoint(px, py)) },
@@ -53,17 +48,8 @@ window.vcx = (() => {
       tell({ type: 'read', id: m.id, items, data: { ...document.body?.dataset } });
     }
   });
-  // Inline, the transcript scrolls over the chart and only a pinch zooms it; pinned or enlarged, the wheel zooms too.
-  // A page taller than its frame scrolls instead, for each wheel gesture that starts where it can still move.
   addEventListener('wheel', e => setTimeout(() => {
-    if (e.defaultPrevented) return;
-    if (e.ctrlKey) { if (!interactive(e.target)) vcx.zoom(Math.exp(-e.deltaY / 100), e.clientX, e.clientY); return }
-    if (view === 'inline') return;
-    const vertical = Math.abs(e.deltaY) >= Math.abs(e.deltaX), room = document.documentElement.scrollHeight - innerHeight;
-    if (e.timeStamp - last > GESTURE_GAP_MS) mode = null; last = e.timeStamp;
-    mode ??= vertical && s === 1 && e.deltaY && (e.deltaY > 0 ? scrollY < room - 0.5 : scrollY > 0.5) ? 'scroll' : 'zoom';
-    if (mode === 'scroll') { if (vertical) scrollBy(0, e.deltaY) }
-    else if (!interactive(e.target)) { if (vertical) vcx.zoom(Math.exp(-e.deltaY / WHEEL_ZOOM_SPEED), e.clientX, e.clientY); else vcx.pan(-e.deltaX, 0) }
+    if (!e.defaultPrevented && e.ctrlKey && !interactive(e.target)) vcx.zoom(Math.exp(-e.deltaY / 100), e.clientX, e.clientY);
   }), { passive: true });
   // WebKit hands a trackpad pinch to the page as gesture events, with the scale since the pinch began.
   addEventListener('gesturestart', e => { e.preventDefault(); pinch = 1 });
@@ -71,10 +57,7 @@ window.vcx = (() => {
   addEventListener('mousedown', e => { if (s > 1 && e.button === 0 && !interactive(e.target)) { drag = [e.clientX, e.clientY]; e.preventDefault() } }, true);
   addEventListener('mousemove', e => { if (drag) { vcx.pan(e.clientX - drag[0], e.clientY - drag[1]); drag = [e.clientX, e.clientY] } });
   addEventListener('mouseup', () => { drag = null });
-  // A double click on the chart (not on a field or a button) resets its zoom and enlarges it; a right click pins it.
-  addEventListener('dblclick', e => { if (interactive(e.target)) return; vcx.reset(); if (view !== 'enlarged') tell({ type: 'enlarge' }) });
-  addEventListener('contextmenu', e => { if (interactive(e.target)) return; e.preventDefault(); tell({ type: 'pin' }) });
-  addEventListener('keydown', e => { if (e.key === 'Escape') tell({ type: 'escape' }) });
+  addEventListener('dblclick', e => { if (!interactive(e.target)) vcx.reset() });
   // A frame in a window that is not on screen runs no ResizeObserver: the height is also told once loaded and after each chart.
   addEventListener('load', () => { measure(); if (window.ResizeObserver) new ResizeObserver(measure).observe(document.body) });
   addEventListener('DOMContentLoaded', measure);

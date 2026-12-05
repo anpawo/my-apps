@@ -219,10 +219,12 @@ fn code_block(kind: &CodeBlockKind<'_>, code: &str, source: &str) -> String {
     let tags: Vec<String> = info.split_whitespace().map(str::to_lowercase).collect();
     let language = info.split_whitespace().next().unwrap_or_default();
     let (fence, closed) = fence(source);
-    if tags.first().map(String::as_str) == Some("chart") && closed {
+    if tags.first().map(String::as_str) == Some("chart") {
+        if !closed {
+            return String::new();
+        }
         let id = assets::chart(code);
-        let pin = tags.iter().any(|tag| tag == "pin");
-        return format!("<div class=\"chart\" data-chart=\"{id}\" data-pin=\"{pin}\"><iframe sandbox=\"allow-scripts\" src=\"vcx://chart/{id}\" aria-label=\"Chart\"></iframe></div>");
+        return format!("<iframe sandbox=\"allow-scripts\" src=\"vcx://chart/{id}\" title=\"Embedded content\"></iframe>");
     }
     let markdown = matches!(kind, CodeBlockKind::Fenced(_)) && (MARKDOWN_LANGUAGES.contains(&tags.first().map(String::as_str).unwrap_or_default()) || fence > PLAIN_FENCE);
     let label = match (language.is_empty(), markdown) {
@@ -238,7 +240,7 @@ fn code_block(kind: &CodeBlockKind<'_>, code: &str, source: &str) -> String {
     format!("<figure class=\"code\">{head}<pre><code{class}>{}</code></pre></figure>", escape(code))
 }
 
-/// The length of the block's opening fence, and whether a fence closes it: a chart still streaming in stays code.
+/// The length of the block's opening fence and whether a fence closes it.
 fn fence(source: &str) -> (usize, bool) {
     let mut lines = source.lines().map(str::trim).filter(|line| !line.is_empty());
     let Some(first) = lines.next() else { return (0, false) };
@@ -369,20 +371,18 @@ mod tests {
     }
 
     #[test]
-    fn turns_a_closed_chart_block_into_a_sandboxed_frame_served_by_the_core() {
+    fn renders_a_legacy_pinned_chart_as_an_inline_sandboxed_frame() {
         let html = to_html("```chart pin\n<p>chart</p>\n```\n");
 
         let id = assets::chart("<p>chart</p>\n");
-        assert!(html.contains(&format!("<iframe sandbox=\"allow-scripts\" src=\"vcx://chart/{id}\"")), "{html}");
-        assert!(html.contains("data-pin=\"true\""), "{html}");
+        assert_eq!(html, format!("<iframe sandbox=\"allow-scripts\" src=\"vcx://chart/{id}\" title=\"Embedded content\"></iframe>"));
     }
 
     #[test]
-    fn keeps_a_chart_still_streaming_in_as_code() {
-        let html = to_html("```chart\n<p>half");
+    fn waits_for_a_closed_chart_before_rendering_it() {
+        let html = to_html("Before\n\n```chart\n<p>half");
 
-        assert!(!html.contains("<iframe"), "{html}");
-        assert!(html.contains("<span class=\"language\">chart</span>"), "{html}");
+        assert_eq!(html, "<p>Before</p>\n");
     }
 
     #[test]

@@ -166,7 +166,7 @@
   const drawnFrom = new Map();
   const clocks = new Set();
   const sectionNodes = new Map();
-  // The HTML each answer and each of its blocks was drawn from: chart.js may restyle a block, its source stays.
+  // The HTML each answer and each of its blocks was drawn from: chart.js may resize an iframe.
   const sources = new WeakMap();
   // What a closed fold shows once opened, built only then: an action's command and output, a work block's rows.
   const bodies = new WeakMap();
@@ -339,33 +339,6 @@
     return block;
   }
 
-  // A chart tagged `chart pin` pins itself as its answer arrives (chart.js, once its block is drawn). One whose section
-  // is not drawn is pinned from here, and its block, drawn later as the reader scrolls to it, pins nothing again.
-  const PINNED_CHART = /data-chart="([^"]+)" data-pin="true"/g;
-  const pinsOffered = new Set();
-
-  function offerPins(changed) {
-    if (!window.vcxCharts) return;
-    for (const row of changed) {
-      if (row.kind !== 'assistant' || !row.items.some(item => item.html?.includes('data-pin="true"'))) continue;
-      const at = sectionList.findIndex(section => section.rows.includes(row));
-      if (at < 0 || live.has(sectionList[at].id) || !spokenRows(parts(sectionList[at].rows), busyAt(at)).includes(row)) continue;
-      for (const item of row.items) {
-        for (const [, id] of (item.html || '').matchAll(PINNED_CHART)) {
-          if (pinsOffered.has(id)) continue;
-          pinsOffered.add(id);
-          if (vcxCharts.pinned !== id) vcxCharts.toggle(id);
-        }
-      }
-    }
-  }
-
-  function quietPins(root) {
-    for (const block of root.querySelectorAll('.chart[data-pin="true"]')) {
-      if (pinsOffered.has(block.dataset.chart)) block.dataset.pin = 'false';
-    }
-  }
-
   function linkSessions(prose) {
     if (!sessionIds.size) return;
     const walker = document.createTreeWalker(prose, NodeFilter.SHOW_TEXT);
@@ -413,7 +386,6 @@
     fresh.innerHTML = html;
     if (!prose.firstChild) {
       for (const node of fresh.content.children) sources.set(node, node.outerHTML);
-      quietPins(fresh.content);
       linkSessions(fresh.content);
       prose.append(fresh.content);
       return;
@@ -430,7 +402,6 @@
       }
       return was && was.nodeType === node.nodeType && was.data === node.data ? was : node;
     });
-    quietPins(fresh.content);
     for (let index = 0; index < old.length; index++) {
       if (old[index] !== next[index]) old[index].remove();
     }
@@ -1070,7 +1041,6 @@
       order(message.rows.map(row => row.id));
       updateSessionSteps();
       arrange();
-      offerPins(message.rows);
     } else if (message.type === 'patch') {
       const changed = message.rows || [];
       let next = message.order;
@@ -1095,7 +1065,6 @@
       // A debate names this session's own turns after its model.
       if (meta.modelLabel !== label) for (const [id, row] of data) if (row.kind === 'debate') drawnFrom.delete(id);
       arrange();
-      offerPins(changed);
     }
   }
 

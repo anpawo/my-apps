@@ -746,7 +746,7 @@ fn keeps_a_chart_frame_in_place_while_its_answer_streams(page: &Page) -> Result<
 
     let streamed = json!({"type": "patch", "serial": 2, "rows": [{"id": "R2", "kind": "assistant", "items": [{"id": "R2a", "type": "agentMessage", "html": format!("{html}<p>And more.</p>"), "provider": "Claude", "endedTurn": true}]}]});
     page.webview.evaluate_script(&bridge::deliver(&streamed)).map_err(|error| error.to_string())?;
-    let kept = page.until("the streamed text", "(() => { const removed = window.__watch.takeRecords().flatMap(record => [...record.removedNodes]).filter(node => node.nodeType === 1 && (node.matches('.chart, iframe, .answer-item, .prose') || node.querySelector('iframe'))).length; return {same: document.querySelector('[data-row=R2] iframe') === window.__frame, removed, last: document.querySelector('[data-row=R2] .prose').lastElementChild.textContent}; })()", |state| state["last"] == "And more.")?;
+    let kept = page.until("the streamed text", "(() => { const removed = window.__watch.takeRecords().flatMap(record => [...record.removedNodes]).filter(node => node.nodeType === 1 && (node.matches('iframe, .answer-item, .prose') || node.querySelector('iframe'))).length; return {same: document.querySelector('[data-row=R2] iframe') === window.__frame, removed, last: document.querySelector('[data-row=R2] .prose').lastElementChild.textContent}; })()", |state| state["last"] == "And more.")?;
 
     check(kept["same"] == true && kept["removed"] == 0, format!("the chart frame was replaced or moved: {kept}"))
 }
@@ -962,26 +962,9 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
     check(second == json!({"row": "U150", "inside": true, "count": "2 of 2"}), format!("the second match is {second}"))
 }
 
-fn pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to(page: &Page) -> Result<(), String> {
-    let mut thread = far_thread();
-    thread["rows"][4] = assistant("A1", "Here:\n\n```chart pin\n<p>cards</p>\n```\n", true);
-    page.show(thread)?;
-    let loaded = page.until("the chart to pin", "({pinned: window.vcxCharts.pinned, drawn: Boolean(document.querySelector('[data-row=A1]'))})", |state| state["pinned"].is_string())?;
-    page.eval("(window.vcxCharts.toggle(window.vcxCharts.pinned), 0)")?;
-
-    page.eval(SCROLL_TO_TOP)?;
-    page.until("the chart's answer", "Boolean(document.querySelector('[data-row=A1] .chart'))", |drawn| drawn == &json!(true))?;
-    spin();
-    let scrolled = page.eval("window.vcxCharts.pinned")?;
-
-    check(loaded["drawn"] == false, format!("the chart's answer was drawn at the end of the thread: {loaded}"))?;
-    check(scrolled.is_null(), format!("scrolling to the chart he unpinned pinned {scrolled} again"))
-}
-
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 38] = [
-    ("pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to", pins_a_chart_far_up_as_the_session_loads_and_not_again_once_scrolled_to),
+const TESTS: [(&str, Test); 37] = [
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),

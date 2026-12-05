@@ -217,18 +217,12 @@ impl Page {
 
     /// Shows one answer holding `markdown`, as the session hands it over, and waits for its chart frames to say hello.
     fn answer(&self, markdown: &str, frames: usize) -> Result<(), String> {
-        self.turn(None, markdown, frames)
-    }
-
-    /// Shows one turn: `question`, when given, heads it as the user's row, then the answer holding `markdown`.
-    fn turn(&self, question: Option<&str>, markdown: &str, frames: usize) -> Result<(), String> {
         self.serial.set(self.serial.get() + 1);
         let html = vcx_model::markdown::to_html(markdown);
-        let asked = question.map(|text| json!({"id": "R0", "kind": "user", "items": [{"id": "u0", "type": "userMessage", "content": [{"type": "text", "text": text}]}]}));
         let row = json!({"id": "R1", "kind": "assistant", "items": [{"id": "a1", "type": "agentMessage", "html": html, "provider": "Claude", "endedTurn": true}]});
-        let message = json!({"type": "full", "serial": self.serial.get(), "meta": {"ready": true}, "rows": asked.into_iter().chain([row]).collect::<Vec<_>>()});
+        let message = json!({"type": "full", "serial": self.serial.get(), "meta": {"ready": true}, "rows": [row]});
         self.webview.evaluate_script(&bridge::deliver(&message)).map_err(|error| error.to_string())?;
-        self.until("the chart frames to say hello", "document.querySelectorAll('.chart iframe[data-heard]').length", |count| count.as_u64() >= Some(frames as u64)).map(drop)
+        self.until("the chart frames to say hello", "document.querySelectorAll('iframe[src^=\"vcx://chart/\"][data-heard]').length", |count| count.as_u64() >= Some(frames as u64)).map(drop)
     }
 
     /// What the frame `frame` (a selector in the page) shows for `selector`: each element's text and box in page pixels.
@@ -376,7 +370,7 @@ fn inside(inner: [f64; 4], outer: [f64; 4]) -> bool {
     inner[0] >= outer[0] - SLACK && inner[1] >= outer[1] - SLACK && inner[0] + inner[2] <= outer[0] + outer[2] + SLACK && inner[1] + inner[3] <= outer[1] + outer[3] + SLACK
 }
 
-const FRAME: &str = ".prose .chart iframe";
+const FRAME: &str = ".prose > iframe";
 const SERIES: &str = "```chart\n<script>\nconst start = Date.UTC(2026, 0, 5) / 1000;\nvcx.chart({ title: 'Test series', name: 'Close', data: Array.from({ length: 30 }, (_, i) => ({ time: start + i * 86400, value: 100 + i })) })\n  .then(c => { document.body.dataset.x = c.chart.timeScale().timeToCoordinate(start + 12 * 86400); });\n</script>\n```\n";
 
 fn draws_a_time_series(page: &Page) -> Result<(), String> {
@@ -500,8 +494,8 @@ fn lets_a_frame_without_the_policy_reach_the_network(page: &Page) -> Result<(), 
     let base = format!("http://127.0.0.1:{}", page.server.port);
     let markdown = escaping_chart(&base, page.server.port);
     let id = vcx_model::assets::chart(markdown.trim_start_matches("```chart\n").trim_end_matches("```\n"));
-    page.eval(&format!("(() => {{ const block = document.createElement('div'); block.className = 'chart'; block.dataset.chart = '{id}'; const frame = document.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts'); frame.src = 'vcx://chart/{id}?{WITHOUT_POLICY}'; block.append(frame); document.getElementById('rows').append(block); return 0 }})()"))?;
-    page.until("the control frame to say hello", "document.querySelectorAll('.chart iframe[data-heard]').length", |count| count == 1)?;
+    page.eval(&format!("(() => {{ const frame = document.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts'); frame.src = 'vcx://chart/{id}?{WITHOUT_POLICY}'; document.getElementById('rows').append(frame); return 0 }})()"))?;
+    page.until("the control frame to say hello", "document.querySelectorAll('iframe[src^=\"vcx://chart/\"][data-heard]').length", |count| count == 1)?;
 
     page.pause(NETWORK_TRIES);
 
@@ -558,50 +552,32 @@ fn shows_the_value_under_the_pointer(page: &Page) -> Result<(), String> {
     check(items(&shown)[0]["className"].as_str().unwrap_or_default().contains("hover"), "the legend is shown")
 }
 
-fn pins_a_chart_above_the_chat(page: &Page) -> Result<(), String> {
-    page.turn(Some("Pin it"), "```chart pin\n<script>vcx.chart({ kind: 'cards', title: 'Pinned', data: [{ label: 'Open', value: 7 }] })</script>\n```\n", 2)?;
+fn renders_html_in_the_chat_without_a_card_or_overlay(page: &Page) -> Result<(), String> {
+    let markdown = r#"Before
 
-    let pinned = page.read_until("#chart-pin iframe", ".vcx-title", |read| texts(read) == ["Pinned"])?;
-    // The strip slides in (Swift's spring); an unshown window runs no animation, so the slide is brought to its end.
-    page.eval("(() => { document.querySelectorAll('#chart-pin, #chart-pin *').forEach(node => node.getAnimations().forEach(animation => animation.finish())); return 0 })()")?;
-    let strip = page.box_of("#chart-pin")?;
-    let transcript = page.box_of("#transcript")?;
-    let frame = page.box_of("#chart-pin iframe")?;
+```chart pin
+<p id="embed">Embedded HTML</p>
+<script>
+document.addEventListener('dblclick', () => document.body.dataset.clicked = 'yes');
+document.body.dataset.menu = document.getElementById('embed').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+</script>
+```
 
-    check(texts(&pinned) == ["Pinned"], "the pinned frame draws its chart")?;
-    let rows = page.box_of("#rows")?;
-    check((strip[1] - transcript[1]).abs() <= 1.0 && strip[1] + strip[3] <= rows[1] + 1.0 && frame[3] > 40.0 && inside(frame, strip), format!("the pinned chart sits above the chat: strip {strip:?}, frame {frame:?}, transcript {transcript:?}, rows {rows:?}"))?;
-    page.eval("(() => { const transcript = document.getElementById('transcript'); document.getElementById('rows').style.minHeight = '3000px'; transcript.scrollTop = transcript.scrollHeight; return 0 })()")?;
-    let scrolled = page.box_of("#chart-pin")?;
-    check((scrolled[1] - transcript[1]).abs() <= 1.0, format!("the pinned chart stays at the top once the chat scrolls: {scrolled:?}"))?;
-    check(scrolled[2] >= transcript[2] - 1.0, format!("the strip spans the transcript, so the chat scrolls under it, never beside it: strip {scrolled:?}, transcript {transcript:?}"))?;
-    let shadow = page.eval("getComputedStyle(document.querySelector('#chart-pin .chart')).boxShadow")?;
-    check(shadow.as_str().is_some_and(|shadow| shadow != "none"), format!("the pinned block casts its shadow over the chat: {shadow}"))?;
-    // An unshown window runs no animation: the question's entrance (rise, 6 px down) is brought to its end first.
-    page.eval("(() => { document.getElementById('rows').style.minHeight = ''; const transcript = document.getElementById('transcript'); document.querySelector('.turn').style.minHeight = '3000px'; transcript.scrollTop = 600; document.getAnimations().forEach(animation => Number.isFinite(animation.effect.getComputedTiming().endTime) && animation.finish()); return 0 })()")?;
-    let strip = page.box_of("#chart-pin")?;
-    let heading = page.box_of(".turn > .row.heading")?;
-    check((heading[1] - (strip[1] + strip[3])).abs() <= 1.0, format!("the turn's sticky question stops under the pinned chart: heading {heading:?}, strip {strip:?}"))?;
-    page.eval("(() => { document.querySelector('.turn').style.minHeight = ''; document.getElementById('transcript').scrollTop = 0; return 0 })()")?;
-    let button = page.box_of(".prose .chart .chart-button.pin")?;
-    input::click(&page.webview, button[0] + button[2] / 2.0, button[1] + button[3] / 2.0)?;
-    page.until("the pin to come off", "document.getElementById('chart-pin').hidden", |hidden| hidden == true).map(drop)
-}
-
-fn enlarges_a_chart_on_a_double_click(page: &Page) -> Result<(), String> {
-    page.answer("```chart\n<script>vcx.chart({ kind: 'cards', title: 'Big', data: [{ label: 'Open', value: 7 }] })</script>\n```\n", 1)?;
+After
+"#;
+    page.answer(markdown, 1)?;
+    let content = page.read(FRAME, "#embed")?;
     let frame = page.box_of(FRAME)?;
-    page.read_until(FRAME, ".vcx-title", |read| texts(read) == ["Big"])?;
+    let prose = page.box_of(".prose")?;
 
-    page.double_click(frame[0] + frame[2] - 20.0, frame[1] + frame[3] - 10.0)?;
+    page.double_click(frame[0] + frame[2] - 20.0, frame[1] + frame[3] / 2.0)?;
+    let clicked = page.read_until(FRAME, "#embed", |read| read["data"]["clicked"] == "yes")?;
+    let layout = page.eval("(() => { const frame = document.querySelector('.prose > iframe'); const style = getComputedStyle(frame); return {before: frame.previousElementSibling.textContent, after: frame.nextElementSibling.textContent, border: style.borderTopWidth, background: style.backgroundColor, controls: document.querySelectorAll('.chart-button, #chart-pin, .chart-zoom, iframe').length}; })()")?;
 
-    page.until("the enlarged chart", "document.querySelectorAll('#chart-zoom .chart iframe[data-heard]').length", |count| count == 1)?;
-    let enlarged = page.box_of("#chart-zoom .chart")?;
-    check(enlarged[2] > frame[2], format!("the enlarged chart is wider than the inline one: {enlarged:?} {frame:?}"))?;
-    page.read_until("#chart-zoom iframe", ".vcx-title", |read| texts(read) == ["Big"])?;
-    let close = page.box_of("#chart-zoom .chart-button.close")?;
-    input::click(&page.webview, close[0] + close[2] / 2.0, close[1] + close[3] / 2.0)?;
-    page.until("the enlarged chart to zoom out and go", "!document.querySelector('.chart-zoom')", |gone| gone == true).map(drop)
+    check(texts(&content) == ["Embedded HTML"], format!("the HTML rendered: {content}"))?;
+    check(clicked["data"]["menu"] == "true", format!("the context menu gesture was not intercepted: {clicked}"))?;
+    check((frame[0] - prose[0]).abs() <= 1.0 && (frame[2] - prose[2]).abs() <= 1.0, format!("the frame uses the full prose width: {frame:?}, {prose:?}"))?;
+    check(layout == json!({"before": "Before", "after": "After", "border": "0px", "background": "rgba(0, 0, 0, 0)", "controls": 1}), format!("one borderless frame between paragraphs: {layout}"))
 }
 
 /// The Nasdaq symbol chart, its two vcx.live feeds fetched by the core from the live API. It reaches the network,
@@ -622,7 +598,7 @@ type Test = fn(&Page) -> Result<(), String>;
 
 const LIVE_TESTS: [(&str, Test); 1] = [("draws a Nasdaq symbol from the live API", draws_a_nasdaq_symbol_from_the_live_api)];
 
-const TESTS: [(&str, Test); 12] = [
+const TESTS: [(&str, Test); 11] = [
     ("draws a time series", draws_a_time_series),
     ("draws a table", draws_a_table),
     ("fits a padded page without room to scroll", fits_a_padded_page_without_room_to_scroll),
@@ -633,8 +609,7 @@ const TESTS: [(&str, Test); 12] = [
     ("hears a frame that posts to its parent", hears_a_frame_that_posts_to_its_parent),
     ("delivers live data from a local server", delivers_live_data_from_a_local_server),
     ("shows the value under the pointer", shows_the_value_under_the_pointer),
-    ("pins a chart above the chat", pins_a_chart_above_the_chat),
-    ("enlarges a chart on a double click", enlarges_a_chart_on_a_double_click),
+    ("renders HTML in the chat without a card or overlay", renders_html_in_the_chat_without_a_card_or_overlay),
 ];
 
 fn main() -> ExitCode {
