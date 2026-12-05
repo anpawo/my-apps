@@ -55,13 +55,17 @@ enum SelfCheck {
         let call = [H(start: 1, end: 4, text: "Any questions?"),
                     H(start: 6, end: 7, text: "Thank you.")]
         let mic = [H(start: 2, end: 5, text: "Oui, une question.")]
-        expect(Sound.render([(.computer, call), (.microphone, mic)]), "Mac: Any questions?\nMicrophone: Oui, une question.\nMac: Thank you.",
+        let bothSources: Set<Listener.Source> = [.computer, .microphone]
+        let callLines = Sound.lines([(.computer, call), (.microphone, mic)])
+        expect(callLines.map(\.source), [.computer, .microphone, .computer], "each chat line retains its audio source")
+        expect(Sound.render(callLines, sources: bothSources), "Mac: Any questions?\nMicrophone: Oui, une question.\nMac: Thank you.",
                "keeps both sources in order when they speak over each other")
-        expect(Sound.render([(.computer, call)]), "Any questions? Thank you.", "keeps Mac audio when the microphone is off")
-        expect(Sound.words(Sound.render([(.microphone, mic)]), length: 5, sources: [.microphone]),
+        expect(Sound.render(Sound.lines([(.computer, call)]), sources: [.computer]), "Any questions? Thank you.",
+               "keeps Mac audio when the microphone is off")
+        expect(Sound.words(Sound.render(Sound.lines([(.microphone, mic)]), sources: [.microphone]), length: 5, sources: [.microphone]),
                "Microphone audio, 0:05, transcribed:\nMicrophone: Oui, une question.", "sends microphone audio on its own")
-        expect(Sound.render([(.computer, [call[0]]), (.microphone, mic), (.computer, [call[1]])]),
-               "Mac: Any questions?\nMicrophone: Oui, une question.\nMac: Thank you.", "restarting Mac audio keeps the earlier segment")
+        expect(Sound.lines([(.computer, [call[0]]), (.microphone, mic), (.computer, [call[1]])]), callLines,
+               "restarting Mac audio keeps the earlier segment")
         let response = line(#"{"segments":[{"start":0.2,"end":2,"text":" Bonjour, code review. "}]}"#)
         expect(try? WhisperServer.segments(response, offset: 4),
                [H(start: 4.2, end: 6, text: "Bonjour, code review.")], "keeps mixed-language text and offsets its time")
@@ -170,8 +174,62 @@ enum SelfCheck {
         } else {
             print("  skip  the panel's glass: this Mac's material has no backdrop (\(layers.compactMap(\.name)))")
         }
+        for (name, passed) in transcriptScrollChecks(glance, in: window) { expect(passed, true, name) }
 
         print(failures == 0 ? "selftest: all passed" : "selftest: \(failures) failed")
         return failures
+    }
+
+    private static func transcriptScrollChecks(_ glance: Glance, in window: NSWindow) -> [(String, Bool)] {
+        func scroller(in view: NSView) -> NSScrollView? {
+            (view as? NSScrollView) ?? view.subviews.lazy.compactMap { scroller(in: $0) }.first
+        }
+        func settle() {
+            let layoutTime: TimeInterval = 0.1
+            window.displayIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(layoutTime))
+            window.contentView?.layoutSubtreeIfNeeded()
+        }
+        func wheel(_ distance: Int32, in view: NSScrollView) {
+            guard let cgEvent = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: distance, wheel2: 0, wheel3: 0),
+                  let event = NSEvent(cgEvent: cgEvent) else { return }
+            view.scrollWheel(with: event)
+            settle()
+        }
+
+        glance.note = nil
+        glance.turns = []
+        settle()
+        let historySize = 24
+        let line = Sound.Line(source: .computer, text: "A line in the live transcript.")
+        glance.live = Array(repeating: line, count: historySize)
+        settle()
+        guard let scroll = window.contentView.flatMap({ scroller(in: $0) }), let document = scroll.documentView else {
+            return [("the transcript has a native scroll view", false)]
+        }
+        let tolerance: CGFloat = 2
+        let viewport = scroll.contentView
+        let startsAtBottom = abs(document.frame.height - viewport.bounds.maxY) < tolerance && viewport.bounds.minY > 0
+        wheel(180, in: scroll)
+        let historyOffset = viewport.bounds.minY
+        let scrolledUp = viewport.bounds.maxY < document.frame.height - tolerance
+        glance.live.append(line)
+        settle()
+        let staysInHistory = abs(viewport.bounds.minY - historyOffset) < tolerance
+        wheel(-500, in: scroll)
+        glance.live.append(line)
+        settle()
+        let followsAgain = abs(document.frame.height - viewport.bounds.maxY) < tolerance
+        let liveHeight = document.frame.height
+        glance.turns = [.init(question: "Summarize this.", withScreen: false, withSound: true, transcript: glance.live,
+                              answer: "Here is the summary.", done: true)]
+        glance.live = []
+        settle()
+        let keepsFullTranscript = document.frame.height >= liveHeight
+        return [("live transcription opens at the latest line", startsAtBottom),
+                ("a wheel event scrolls up through live transcription", scrolledUp),
+                ("new speech preserves the scroll position while reading history", staysInHistory),
+                ("scrolling back to the latest line resumes following speech", followsAgain),
+                ("sending a question keeps the entire transcript in the scroll view", keepsFullTranscript)]
     }
 }

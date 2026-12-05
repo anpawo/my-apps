@@ -152,9 +152,15 @@ enum Demo {
     }
 
     /// `glance --render <png>`: the demo's screen with its first answer up.
-    static func still(to url: URL) {
+    static func still(to url: URL, transcript: Bool = false) {
         let glance = Glance()
-        glance.turns = [Glance.Turn(question: "", withScreen: true, answer: answers[0], done: true)]
+        if transcript {
+            glance.live = [.init(source: .computer, text: "Can we review the draft today?"),
+                           .init(source: .microphone, text: "Yes. I’ll send the updated version before lunch."),
+                           .init(source: .computer, text: "Thanks. We can go through the changes this afternoon.")]
+        } else {
+            glance.turns = [Glance.Turn(question: "", withScreen: true, answer: answers[0], done: true)]
+        }
         let desk = desktop()
         let pic = canvas { desk.draw(in: screen); drawPanel(glance, behind(desk)) }
         try! pic.representation(using: .png, properties: [:])!.write(to: url)
