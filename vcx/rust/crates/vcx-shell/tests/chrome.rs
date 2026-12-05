@@ -1184,7 +1184,7 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
     let finding = format!("The staging certificate expired.\n\n{task}");
     page.patch(&mut state, json!({"items": [{"id": "answer", "type": "agentMessage", "text": finding}]}))?;
     page.settle()?;
-    let steps = "[...document.querySelectorAll('#session-steps-list button')].map(node => [node.getAttribute('aria-label'), getComputedStyle(node).backgroundColor])";
+    let steps = "[...document.querySelectorAll('#session-steps-list button')].map(node => [node.getAttribute('aria-label'), getComputedStyle(node.parentElement).backgroundColor])";
     same(&page.eval(steps)?, json!([["Delete task: Renew the staging certificate (to do)", "rgb(231, 240, 252)"]]), "the actionable finding in blue")?;
     same(&page.eval("document.querySelector('#session-steps').getBoundingClientRect().left >= document.querySelector('#transcript').getBoundingClientRect().right")?, json!(true), "the panel is to the right of the chat")?;
     let answer = "document.querySelector('#rows [data-row=finding] .prose').textContent.trim()";
@@ -1226,7 +1226,7 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
     same(&page.eval(count)?, json!("To do 1 · Done 1"), "both task counts while a task is open")?;
     same(&page.eval(tasks)?, json!(["todo", "done"]), "open tasks appear first")?;
     same(&page.eval("getComputedStyle(document.getElementById('session-steps-list')).scrollbarWidth")?, json!("none"), "the tasks scrollbar is hidden")?;
-    same(&page.eval("getComputedStyle(document.querySelector('#session-steps-list li span:last-child')).whiteSpace")?, json!("nowrap"), "each task title stays on one line")?;
+    same(&page.eval("getComputedStyle(document.querySelector('#session-steps-list li span:last-of-type')).whiteSpace")?, json!("nowrap"), "each task title stays on one line")?;
     check(page.eval("(() => { const list = document.getElementById('session-steps-list'); list.style.maxHeight = '12px'; list.scrollTop = 10; return list.scrollTop > 0; })()")? == true, "the task list still scrolls")?;
 
     page.patch(&mut state, json!({"items": [{"id": "finished", "type": "agentMessage", "text": format!("{}\n\n✓ Done: The check is finished.", task("done")), "endedTurn": true}],
@@ -1237,16 +1237,18 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
     same(&page.eval(tasks)?, json!(["done", "done"]), "both tasks are complete")
 }
 
-fn clicking_a_task_deletes_it_across_reloads_in_that_conversation(page: &Page) -> Result<(), String> {
+fn only_the_task_cross_deletes_it_across_reloads_in_that_conversation(page: &Page) -> Result<(), String> {
     let mut snapshot = json!({"recordID": format!("delete-task-test-{}", std::process::id()), "rows": [
         {"id": "answer", "kind": "assistant", "items": [{"id": "message", "type": "agentMessage", "endedTurn": true,
             "text": "The check passed.\n\n✓ Done: The check is finished.\n\n```session-tasks\n[{\"id\":\"check\",\"title\":\"Run the check\",\"status\":\"todo\"}]\n```"}]}
     ]});
     page.show(&snapshot)?;
-    let selector = "#session-steps-list button";
     let empty = "document.getElementById('session-steps-list').hidden";
 
-    page.click(selector)?;
+    page.click("#session-steps-list li span:last-of-type")?;
+    same(&page.eval(empty)?, json!(false), "clicking the task title leaves it in the sidebar")?;
+
+    page.eval("document.querySelector('#session-steps-list button').click()")?;
     same(&page.eval(empty)?, json!(true), "the deleted task leaves the sidebar")?;
     same(&page.eval("document.querySelector('#rows p.answer.done')?.textContent")?,
         json!("✓ Done: The check is finished."), "the answer remains visible")?;
@@ -1278,7 +1280,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
 
 const TESTS: [(&str, Test); 68] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
-    ("clicking a task deletes it across reloads in that conversation", clicking_a_task_deletes_it_across_reloads_in_that_conversation),
+    ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
     ("withholds Done and lists open tasks first until all are finished", withholds_done_and_lists_open_tasks_first_until_all_are_finished),
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),

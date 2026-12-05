@@ -11,10 +11,10 @@
     const node = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
+    button.textContent = '×';
     const icon = document.createElement('span');
     icon.setAttribute('aria-hidden', 'true');
-    button.append(icon, document.createElement('span'));
-    node.append(button);
+    node.append(icon, document.createElement('span'), button);
     button.addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
     });
@@ -69,13 +69,13 @@
         node = taskNode(id);
         nodes.set(id, node);
       }
-      const button = node.firstChild;
+      const [icon, title, button] = node.children;
       const done = step.status === 'done';
       if (node.dataset.status !== step.status) {
         node.dataset.status = step.status;
-        button.firstChild.textContent = done ? '✓' : '○';
+        icon.textContent = done ? '✓' : '○';
       }
-      if (button.lastChild.textContent !== step.title) button.lastChild.textContent = step.title;
+      if (title.textContent !== step.title) title.textContent = step.title;
       const label = `Delete task: ${step.title} (${done ? 'done' : 'to do'})`;
       if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
       if (node !== position) list.insertBefore(node, position);
