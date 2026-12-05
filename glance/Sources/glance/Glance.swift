@@ -93,7 +93,7 @@ final class Glance: ObservableObject {
         panel.makeKeyAndOrderFront(nil)
     }
 
-    private func putAway() {
+    func putAway() {
         let restoreFocus = NSApp.isActive
         panel?.orderOut(nil)
         mouse.forEach(NSEvent.removeMonitor)
@@ -505,9 +505,9 @@ struct GlanceView: View {
                 .buttonStyle(Pill(key: "⌘4"))
                 .help(glance.hidden ? "Left out of screenshots and screen shares: click to let them see it"
                                     : "Seen by screenshots and screen shares: click to leave it out")
-                Button { glance.close() } label: { Label("Close", systemImage: "xmark") }
-                    .buttonStyle(Pill(key: "⎋"))
-                    .help("Close Glance and end the conversation")
+                Button { glance.putAway() } label: { Label("Close", systemImage: "xmark") }
+                    .buttonStyle(Pill(key: "⌘⌥U"))
+                    .help("Minimize Glance and keep the conversation and recordings going")
             }
         }
         .fixedSize()
