@@ -644,6 +644,7 @@ struct TranscriptView: View {
 }
 
 struct TurnView: View {
+    private static let replyInset: CGFloat = 40
     let turn: Glance.Turn
 
     var body: some View {
@@ -659,24 +660,34 @@ struct TurnView: View {
             } else if turn.answer.isEmpty {
                 if !turn.done { Text(turn.activity).font(.system(size: 14)) }
             } else {
-                ForEach(Array(Markdown.blocks(turn.answer).enumerated()), id: \.offset) { _, block in
-                    switch block {
-                    case .text(let s):
-                        Text(Markdown.inline(s)).font(.system(size: 14)).lineSpacing(2)
-                    case .code(let s):
-                        Text(s)
-                            .font(.system(size: 12.5, design: .monospaced))
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            // The watch list's rows: a whiter glass, readable over a dark window too.
-                            .background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Glass.line, lineWidth: 1))
-                    }
+                HStack {
+                    Spacer(minLength: Self.replyInset)
+                    reply
                 }
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private var reply: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(Markdown.blocks(turn.answer).enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .text(let s):
+                    Text(Markdown.inline(s)).font(.system(size: 14)).lineSpacing(2)
+                case .code(let s):
+                    Text(s)
+                        .font(.system(size: 12.5, design: .monospaced))
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Glass.line, lineWidth: 1))
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(10)
+        .background(.white, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
