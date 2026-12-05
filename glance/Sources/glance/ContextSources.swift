@@ -69,6 +69,16 @@ enum ContextSources {
         return await local.value + (chat.map { [$0] } ?? [])
     }
 
+    @MainActor
+    static func pinned() async -> [ContextSource] {
+        let defaults = UserDefaults.standard
+        let project = defaults.string(forKey: "contextProject")
+        let discord = defaults.string(forKey: "contextDiscordRoom")
+        let local = Task.detached { project.map { repository($0) } }
+        let chat = if let discord { await oneText(discord, label: "Pinned Discord conversation") } else { nil as ContextSource? }
+        return [await local.value, chat].compactMap { $0 }
+    }
+
     static func repository(_ path: String) -> ContextSource {
         let root = URL(fileURLWithPath: NSString(string: path).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath()
         let name = "Files at \(path)"
@@ -176,8 +186,8 @@ enum ContextSources {
     }
 
     @MainActor
-    private static func oneText(_ name: String) async -> ContextSource {
-        let label = "One Text conversation \(name)"
+    private static func oneText(_ name: String, label pinnedLabel: String? = nil) async -> ContextSource {
+        let label = pinnedLabel ?? "One Text conversation \(name)"
         guard let output = await beeper(["read", "-n", String(messageLimit), "--raw", "--", name]),
               !output.isEmpty else {
             return ContextSource(name: label, content: "Could not read the conversation from One Text's Beeper index.")

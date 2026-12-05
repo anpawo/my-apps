@@ -67,8 +67,12 @@ enum Codex {
 
     private static let timeout: Duration = .seconds(90)
     private static let researchTimeout: Duration = .seconds(35)
-    private static let schema = """
+    private static let chatSchema = """
     {"type":"object","properties":{"answer":{"type":"string"},"lookup":{"type":"string"},"scope":{"type":"string","enum":["none","web","sources"]}},"required":["answer","lookup","scope"],"additionalProperties":false}
+    """
+
+    private static let transcriptSchema = """
+    {"type":"object","properties":{"notes":{"type":"string"},"question":{"type":"string"}},"required":["notes","question"],"additionalProperties":false}
     """
 
     static func run(_ request: Request) async throws -> String {
@@ -105,8 +109,9 @@ enum Codex {
             "-c", "features.codex_hooks=false", "-c", "features.skip_host_skill_discovery=true",
             "-c", "web_search=\"\(web)\"", "-c", "developer_instructions=\(instructions)",
         ]
-        if request.role == .chat {
+        if !request.role.searches {
             let url = directory.appendingPathComponent("response.json")
+            let schema = request.role == .chat ? chatSchema : transcriptSchema
             try schema.write(to: url, atomically: true, encoding: .utf8)
             args += ["--output-schema", url.path]
         }
