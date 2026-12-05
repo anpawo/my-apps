@@ -259,6 +259,8 @@ pub(crate) struct App {
     successor: Option<handoff::Successor>,
     /// The app this one takes the windows over from, until it is gone.
     predecessor: Option<i32>,
+    /// Sessions shown by this build whose older saved window must not override a close during the handoff.
+    handoff_windows: HashSet<String>,
     /// Windows handed over, waiting to be drawn.
     arrivals: HashMap<u64, handoff::Arrival>,
 }
@@ -341,6 +343,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         update_ready: false,
         successor: None,
         predecessor,
+        handoff_windows: HashSet::new(),
         arrivals: HashMap::new(),
     };
     event_loop.run(move |event, target, flow| {
@@ -401,13 +404,12 @@ impl App {
 
     /// Reopens the windows of the last run, and any session its workers still hold that no frontend shows.
     fn restore(&mut self, target: &EventLoopWindowTarget<AppEvent>) {
-        // A successor that becomes the app holds the windows handed over already.
-        let saved: Vec<Saved> = windows::read(&self.homes.windows()).into_iter().filter(|entry| !self.windows.values().any(|win| win.session_id == entry.session_id)).collect();
-        let running = worker::running(&self.homes);
+        let shown = std::mem::take(&mut self.handoff_windows);
+        let saved: Vec<Saved> = windows::read(&self.homes.windows()).into_iter().filter(|entry| !shown.contains(&entry.session_id)).collect();
+        let running: Vec<_> = worker::running(&self.homes).into_iter().filter(|session| !shown.contains(&session.session_id)).collect();
         self.finish_closes(saved.iter().filter(|entry| entry.closing), &running);
         // A detached session comes back on a click only, while its worker runs or its record can resume it.
         let live = |entry: &Saved| running.iter().any(|session| session.session_id == entry.session_id);
-        self.detached.clear();
         for entry in saved.iter().filter(|entry| entry.detached.is_some() && !entry.closing) {
             if entry.linked_to.is_some() && (entry.opening_prompt.is_some() || !gone(&entry.socket)) {
                 self.restore_linked(entry.clone());
@@ -603,6 +605,9 @@ impl App {
             pane.note(notice.clone());
         }
         pane.hold_pages();
+        if self.predecessor.is_some() {
+            self.handoff_windows.insert(session_id.clone());
+        }
         self.keys.insert(window.id(), key);
         self.windows.insert(key, Win { window, pane, session_id, socket: spec.socket, cwd, record_id: spec.record_id, summary: None, arrived: BTreeMap::new(), titlebar, tasks_shown: Value::Null, progress_shown: Value::Null, progress_samples: Vec::new(), desktop: None, scroll: spec.scroll, state_directory: spec.state_directory, carry: spec.carry });
         self.schedule_publish();
@@ -907,7 +912,7 @@ impl App {
         self.save_now();
         self.publish_now();
         self.show_tasks();
-        (self.windows.is_empty() && self.ending.is_empty() && !self.windowless).then(|| self.leave(false))
+        (self.windows.is_empty() && self.ending.is_empty() && self.predecessor.is_none() && !self.windowless).then(|| self.leave(false))
     }
 
     /// Opens a window on a detached session again, on its running worker, or resuming its record if the worker is gone.
@@ -966,7 +971,7 @@ impl App {
             win.pane.release();
             self.detach_links_to(&win.session_id);
             self.save_now();
-            return (self.windows.is_empty() && self.ending.is_empty() && !self.windowless).then(|| self.leave(false));
+            return (self.windows.is_empty() && self.ending.is_empty() && self.predecessor.is_none() && !self.windowless).then(|| self.leave(false));
         };
         win.pane.note(format!("{CANNOT_CLOSE}{problem}"));
         if !self.windowless {

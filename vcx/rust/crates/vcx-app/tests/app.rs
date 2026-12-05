@@ -403,6 +403,46 @@ fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none
 }
 
 #[test]
+fn keeps_a_window_detached_when_the_live_update_finishes() {
+    let Some(worker) = rust_worker() else { return };
+    let mut run = Run::on("handoff-close", &worker);
+    let (idle, busy) = (run.folder("idle"), run.folder("busy"));
+    run.start(&["--cwd", busy.to_str().unwrap(), "fixture:hold"]);
+    let before = run.wait_for(|report| windows(report).iter().any(|win| win["state"] == "working"));
+    let held = &windows(&before)[0]["sessionId"];
+    let closed = open(&run, &idle, "close after moving");
+    run.wait_for(|report| windows(report).iter().any(|win| win["sessionId"] == closed && drew_turns(win, 1)));
+    let pid = run.app.as_ref().unwrap().id();
+    let successor = run.root.join("state/successor.sock");
+    let ask = |body: Value| control::ask(&successor, &body);
+
+    // SAFETY: this is the windowless frontend started by this test.
+    unsafe { libc::kill(pid as i32, libc::SIGUSR1) };
+    let deadline = Instant::now() + WAIT;
+    let presence = loop {
+        if let Some(report) = ask(json!({"report": {}})).filter(|report| windows(report).iter().any(|win| win["sessionId"] == closed && drew_turns(win, 1))) {
+            break run.root.join(format!("state/fleet/{}.json", report["pid"]));
+        }
+        assert!(Instant::now() < deadline, "the idle window did not move to the new build");
+        thread::sleep(POLL);
+    };
+    post_focus(&closed);
+    while !fs::read_to_string(&presence).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).is_some_and(|record| record["sessionId"] == closed) {
+        assert!(Instant::now() < deadline, "the moved window did not take focus");
+        thread::sleep(POLL);
+    }
+    assert_eq!(ask(json!({"menu": {"title": "Close Window"}})), Some(json!({"pressed": "Close Window"})));
+    assert!(ask(json!({"report": {}})).is_some_and(|report| windows(&report).is_empty()));
+    run.ask(&json!({"evaluate": {"to": held, "script": "window.ipc.postMessage(JSON.stringify({type: 'stop'}))"}})).unwrap();
+    assert!(run.wait_for_exit(), "the old build did not finish handing over its windows");
+    let after = run.wait_for(|report| report["pid"] != pid && windows(report).iter().any(|win| win["sessionId"] == *held && win["idle"] == true));
+
+    assert_eq!(windows(&after).len(), 1, "the closed window reopened after the update");
+    let saved: Value = serde_json::from_str(&fs::read_to_string(run.root.join("state/windows.json")).unwrap()).unwrap();
+    assert!(saved.as_array().unwrap().iter().any(|win| win["sessionId"] == closed && win["detached"].is_string()));
+}
+
+#[test]
 fn keeps_its_scroll_details_and_composer_selection_through_a_live_update() {
     let Some(mut run) = Run::new("scrolled") else { return };
     let folder = run.folder("scrolled");
