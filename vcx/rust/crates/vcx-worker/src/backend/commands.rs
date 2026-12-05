@@ -577,6 +577,13 @@ impl SessionBackend {
 
     async fn report(self: &Rc<Self>, verb: &str, argument: &str) -> Result<(), String> {
         let message = match verb {
+            "/skills" if self.session.borrow().provider == "codex" => {
+                if argument == "reload" {
+                    self.refresh_codex_skills().await?;
+                }
+                let session = self.session.borrow();
+                if session.capabilities.skills.is_empty() { "No entries reported for skills.".into() } else { session.capabilities.skills.join("\n") }
+            }
             "/hooks" | "/skills" | "/mcp" | "/instructions" => {
                 let name = &verb[1..];
                 if argument == "reload" {

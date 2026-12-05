@@ -156,7 +156,7 @@ pub fn claude_catalog(catalog: &Value) -> Catalog {
 
 /// What the agent reports it has loaded. Codex lists its own; Claude's comes from its catalog (its hooks are read from
 /// its settings files, not here); agy and Qwen list none, so the notes say where theirs live.
-pub async fn catalog(connection: &Connection, provider: Provider, cwd: &str, thread: &str) -> Result<Catalog, AgentError> {
+pub async fn catalog(connection: &Connection, provider: Provider, thread: &str) -> Result<Catalog, AgentError> {
     match provider {
         Provider::Claude => Ok(claude_catalog(&connection.request("vcx/catalog", json!({}), CLAUDE_CATALOG_TIMEOUT).await?)),
         Provider::Agy => Ok(Catalog {
@@ -175,18 +175,12 @@ pub async fn catalog(connection: &Connection, provider: Provider, cwd: &str, thr
         }),
         Provider::Codex => {
             let unavailable = |error: AgentError| vec![format!("Catalog unavailable: {}", error.message)];
-            let skills = connection.request("skills/list", json!({"cwds": [cwd], "forceReload": true}), CATALOG_TIMEOUT).await.map(|result| {
-                let mut names: Vec<String> = result["data"].as_array().into_iter().flatten().flat_map(|group| group["skills"].as_array().cloned().unwrap_or_default())
-                    .filter(|skill| skill["enabled"] != false).filter_map(|skill| skill["name"].as_str().map(str::to_owned)).collect();
-                names.sort();
-                names
-            });
             let hooks = connection.request("hooks/list", json!({"threadId": thread}), CATALOG_TIMEOUT).await.map(|result| {
                 result["data"].as_array().into_iter().flatten().flat_map(|group| group["hooks"].as_array().cloned().unwrap_or_default())
                     .map(|hook| hook_summary(&hook, hook["eventName"].as_str().unwrap_or("Hook"), None, None)).collect()
             });
             let mcp = mcp_servers(connection, thread).await;
-            Ok(Catalog { skills: skills.unwrap_or_else(unavailable), hooks: hooks.unwrap_or_else(unavailable), mcp: mcp.unwrap_or_else(unavailable), ..Catalog::default() })
+            Ok(Catalog { hooks: hooks.unwrap_or_else(unavailable), mcp: mcp.unwrap_or_else(unavailable), ..Catalog::default() })
         }
     }
 }

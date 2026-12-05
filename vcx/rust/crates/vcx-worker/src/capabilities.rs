@@ -55,7 +55,6 @@ pub struct Skill {
 pub struct Local {
     pub instructions: Vec<String>,
     pub hooks: Vec<String>,
-    pub legacy: BTreeMap<String, String>,
 }
 
 fn skill_insert(provider: &str, name: &str) -> String {
@@ -107,28 +106,26 @@ impl Capabilities {
         }
     }
 
-    /// Any other provider's refresh. Codex's skills come with their files (`listed`, its `skills/list`), and a Claude
-    /// command no skill replaces joins them; agy and Qwen say where theirs live.
-    pub fn agent(&mut self, provider: Provider, local: Local, catalog: Catalog, listed: Option<&Value>) {
+    pub fn agent(&mut self, provider: Provider, local: Local, catalog: Catalog) {
         (self.hooks, self.mcp) = (catalog.hooks, catalog.mcp);
-        if provider != Provider::Codex {
+        if provider == Provider::Codex {
+            let instructions: BTreeSet<String> = local.instructions.into_iter().collect();
+            self.instructions = instructions.into_iter().collect();
+        } else {
             self.skills = catalog.skills;
             self.instructions = catalog.notes;
-            return;
         }
-        self.skills = catalog.skills;
-        if let Some(listed) = listed {
-            let entries: Vec<&Value> = listed["data"].as_array().into_iter().flatten().flat_map(|group| group["skills"].as_array().into_iter().flatten()).filter(|skill| skill["enabled"] != false).collect();
-            self.skill_paths = entries.iter().filter_map(|skill| Some((skill["name"].as_str()?.to_owned(), skill["path"].as_str()?.to_owned()))).rev().collect();
-            self.provider_commands = entries.iter().filter_map(|skill| Some(command(skill["name"].as_str()?, skill["description"].as_str().unwrap_or("Codex skill"), "Codex skill", "codex"))).collect();
-            self.legacy_command_paths = local.legacy.into_iter().filter(|(name, _)| !self.skill_paths.contains_key(name)).collect();
-            let legacy = self.legacy_command_paths.keys().map(|name| command(name, "Claude command translated for Codex", "Claude command", "codex"));
-            self.provider_commands.extend(legacy);
-            let names: BTreeSet<String> = entries.iter().filter_map(|skill| skill["name"].as_str().map(str::to_owned)).chain(self.legacy_command_paths.keys().cloned()).collect();
-            self.skills = names.into_iter().collect();
-        }
-        let instructions: BTreeSet<String> = local.instructions.into_iter().collect();
-        self.instructions = instructions.into_iter().collect();
+    }
+
+    pub fn codex_skills(&mut self, listed: &Value, legacy: BTreeMap<String, String>) {
+        let entries: Vec<&Value> = listed["data"].as_array().into_iter().flatten().flat_map(|group| group["skills"].as_array().into_iter().flatten()).filter(|skill| skill["enabled"] != false).collect();
+        self.skill_paths = entries.iter().filter_map(|skill| Some((skill["name"].as_str()?.to_owned(), skill["path"].as_str()?.to_owned()))).rev().collect();
+        self.provider_commands = entries.iter().filter_map(|skill| Some(command(skill["name"].as_str()?, skill["description"].as_str().unwrap_or("Codex skill"), "Codex skill", "codex"))).collect();
+        self.legacy_command_paths = legacy.into_iter().filter(|(name, _)| !self.skill_paths.contains_key(name)).collect();
+        let legacy = self.legacy_command_paths.keys().map(|name| command(name, "Claude command translated for Codex", "Claude command", "codex"));
+        self.provider_commands.extend(legacy);
+        let names: BTreeSet<String> = entries.iter().filter_map(|skill| skill["name"].as_str().map(str::to_owned)).chain(self.legacy_command_paths.keys().cloned()).collect();
+        self.skills = names.into_iter().collect();
     }
 
     /// The Swift `providerSkill` and its send: a Codex skill goes as `$name` with its skill piece, a Claude command
@@ -175,14 +172,14 @@ impl Local {
         let folders = folders(cwd);
         let tilde = |paths: Vec<PathBuf>| -> Vec<String> { paths.iter().map(|path| path.to_string_lossy().replace(&*home.to_string_lossy(), "~")).collect() };
         match provider {
-            Provider::Claude => Self { instructions: tilde(claude_instructions(base, cwd, home)), hooks: claude_hooks(base, &folders, flags), legacy: BTreeMap::new() },
+            Provider::Claude => Self { instructions: tilde(claude_instructions(base, cwd, home)), hooks: claude_hooks(base, &folders, flags) },
             Provider::Codex => {
                 let native = std::iter::once(base.join("AGENTS.md")).chain(folders.iter().flat_map(|folder| CODEX_INSTRUCTIONS.map(|name| folder.join(name)))).filter(|path| path.exists()).collect();
                 let claude = home.join(".claude");
                 let instructions = tilde(native).into_iter().chain(tilde(claude_instructions(&claude, cwd, home))).collect();
-                Self { instructions, hooks: Vec::new(), legacy: legacy_commands(&claude, cwd) }
+                Self { instructions, hooks: Vec::new() }
             }
-            Provider::Agy | Provider::Qwen => Self { instructions: Vec::new(), hooks: Vec::new(), legacy: BTreeMap::new() },
+            Provider::Agy | Provider::Qwen => Self { instructions: Vec::new(), hooks: Vec::new() },
         }
     }
 }
@@ -234,7 +231,7 @@ fn markdown_files(root: &Path) -> Vec<PathBuf> {
 }
 
 /// `ClaudeCompatibility.commands`: `name` or `group:name` for each command file, a project's over his own.
-fn legacy_commands(claude: &Path, cwd: &Path) -> BTreeMap<String, String> {
+pub(crate) fn legacy_commands(claude: &Path, cwd: &Path) -> BTreeMap<String, String> {
     let roots = std::iter::once(claude.join("commands")).chain(project_folders(cwd).into_iter().map(|folder| folder.join(".claude/commands")));
     let mut commands = BTreeMap::new();
     for root in roots {

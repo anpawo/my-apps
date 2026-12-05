@@ -812,6 +812,12 @@ impl SessionBackend {
             (session.provider.clone(), session.cwd.clone(), session.thread_id.clone().unwrap_or_default())
         };
         let Some(kind) = Provider::named(&provider) else { return };
+        if kind == Provider::Codex {
+            let _ = self.refresh_codex_skills().await;
+            if self.generation.get() != generation {
+                return;
+            }
+        }
         let home = &self.config.errors_home;
         let base = capabilities::provider_home(&self.current_account(), home);
         let local = capabilities::Local::read(kind, &base, home, Path::new(&cwd), &[self.config.settings.join(CLAUDE_SETTINGS)]);
@@ -824,14 +830,34 @@ impl SessionBackend {
                     session.active_mode = mode;
                 }
             }
-        } else if let Ok(catalog) = agent_capabilities::catalog(&agent, kind, &cwd, &thread).await {
-            // The catalog keeps only the skills' names; the palette needs their files and descriptions too.
-            let listed = if kind == Provider::Codex { self.request("skills/list", json!({"cwds": [cwd]}), SKILLS_TIMEOUT).await.ok() } else { None };
+        } else if let Ok(catalog) = agent_capabilities::catalog(&agent, kind, &thread).await {
             if self.generation.get() == generation {
-                self.session.borrow_mut().capabilities.agent(kind, local, catalog, listed.as_ref());
+                self.session.borrow_mut().capabilities.agent(kind, local, catalog);
             }
         }
         self.schedule();
+    }
+
+    async fn refresh_codex_skills(self: &Rc<Self>) -> Result<(), String> {
+        let generation = self.generation.get();
+        let cwd = self.session.borrow().cwd.clone();
+        let listed = self.request("skills/list", json!({"cwds": [cwd], "forceReload": true}), SKILLS_TIMEOUT).await;
+        if self.generation.get() != generation || self.session.borrow().cwd != cwd {
+            return Err("The conversation changed while loading skills.".into());
+        }
+        let mut session = self.session.borrow_mut();
+        let result = listed.map(|listed| {
+            let legacy = capabilities::legacy_commands(&self.config.errors_home.join(".claude"), Path::new(&cwd));
+            session.capabilities.codex_skills(&listed, legacy);
+        });
+        if let Err(error) = &result {
+            if session.capabilities.skills.is_empty() {
+                session.capabilities.skills = vec![format!("Catalog unavailable: {error}")];
+            }
+        }
+        drop(session);
+        self.schedule();
+        result
     }
 
     async fn pump(self: Rc<Self>, incoming: carry::Stream, generation: u64) {
