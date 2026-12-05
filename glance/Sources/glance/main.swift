@@ -82,14 +82,20 @@ if let i = args.firstIndex(of: "--listen"), i + 1 < args.count, let seconds = Do
         do {
             try await recording.start().value
         } catch {
+            recording.stop()
+            await recording.finished?.value
             print("cannot listen: \(error.localizedDescription)")
             exit(1)
         }
-        FileHandle.standardError.write(Data("listening in \(await Transcript.languages().map(\.identifier)), ready in \(String(format: "%.1f", Date().timeIntervalSince(recording.since))) s\n".utf8))
+        FileHandle.standardError.write(Data("listening with \(WhisperServer.model), ready in \(String(format: "%.1f", Date().timeIntervalSince(recording.since))) s\n".utf8))
         try? await Task.sleep(for: .seconds(seconds))
         let start = Date()
         recording.stop()
         await recording.finished?.value
+        if let error = recording.transcript.error {
+            print("cannot transcribe: \(error.localizedDescription)")
+            exit(1)
+        }
         print(Sound.words(AudioRecording.text([recording]), length: seconds, sources: [source]))
         FileHandle.standardError.write(Data(String(format: "last words settled in %.1f s\n", Date().timeIntervalSince(start)).utf8))
         exit(0)
@@ -146,6 +152,10 @@ if let i = args.firstIndex(of: "--render-demo"), i + 1 < args.count {
 @MainActor
 final class App: NSObject, NSApplicationDelegate {
     let glance = Glance()
+
+    func applicationWillTerminate(_ note: Notification) {
+        WhisperServer.shared.shutdown()
+    }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         // An agent with no window is a candidate for automatic termination; that is how it would "crash" unseen.

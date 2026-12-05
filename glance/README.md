@@ -18,13 +18,10 @@ long film sends at most 16, spread over all of it; 9 frames of 20 s came to 780 
 question is typed at the bottom. The screenshot stays in memory and no transcript is kept; the `claude` process takes about 150 MB while
 the panel is up, nothing otherwise.
 
-⌘3, or the Listen button, transcribes Mac audio and your microphone live until ⌘3 again or ↵. In a call,
-the panel labels the other side as Mac and your voice as Microphone. Apple's speech recognizer
-puts it in words on the Mac, once per language (the Mac's first two, as System Settings → General → Language &
-Region lists them), and each sentence is shown in the language it is surer of; a sentence run from one language
-into the other with no pause shows garbled until the pause, then comes right. Only those words go to Claude with
-the question. The sound stays in memory and never leaves the Mac. Speech only: Claude hears no tone and no music,
-only the lyrics. The first ⌘3 in a language downloads its model, about a second.
+Mac Audio (⌘3) and Mic (⌘5) transcribe independently and can run together. In a call, the transcript
+labels Mac audio and your microphone separately. Local Whisper Large v3 transcribes French speech with
+English words and updates the panel as you speak. Each button stops its own source. ↵ stops both and sends
+the transcript with the question. Audio stays on the Mac.
 
 The panel is Watcher's watch list glass, clearer (blurred 5 pt, tinted at 0.1), under white at 0.2, the screen behind it blurred and seen through: a box of the screen's
 shape, 512 pt wide, that scrolls, in a corner of the screen (top right at first; ⌃ and an arrow move it to another,
@@ -39,8 +36,9 @@ anywhere, ⎋ from the panel. Screenshots, screen shares and recordings show it 
 | letters | the question, in French or English: the answer comes in the same |
 | ⌘1 | Photo: a new screenshot for the next question; again, none |
 | ⌘2 | Video: film the screen for the next question; again, stop (↵ stops it too) |
-| ⌘3 | Listen: live transcription of Mac and microphone audio; again, stop (↵ stops it too) |
+| ⌘3 | Mac Audio: toggle live transcription of what the Mac plays |
 | ⌘4 | the eye: Seen or Hidden by screenshots and screen shares |
+| ⌘5 | Mic: toggle live transcription of your microphone |
 | ↵ | ask; with nothing typed, help with the screen, or with what it showed or what was heard |
 | ⌘C | the selection; with nothing selected, the last answer's code block, or the whole answer |
 | ⌘V | paste text into the question |
@@ -50,22 +48,23 @@ anywhere, ⎋ from the panel. Screenshots, screen shares and recordings show it 
 | ⎋ | close, end the conversation, drop what was heard, give the focus back |
 
 The first ⌘⌥U asks for Screen Recording (System Settings → Privacy & Security → Screen & System Audio
-Recording), which also covers Mac audio. Listen asks for Microphone permission to capture your voice.
+Recording), which also covers Mac audio. Mic asks for Microphone permission to capture your voice.
 
 Made after [cue](https://github.com/Blueturboguy07/cue), a free Cluely clone, without its code: cue is Electron
 and GPL, and its downloads send prompts and screenshots through publik's servers by default. Here the sound never
 leaves the Mac, only its words.
 
-Needs macOS 26, for its speech recognizer.
+Needs macOS 26. For transcription, install [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with
+`brew install whisper-cpp` and place [ggml-large-v3-q5_0.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin)
+in `~/.local/share/whisper/`.
 
 ```sh
 ./install.sh   # builds, runs the self-test, copies to ~/apps (else ~/Applications), starts at login
 ```
 
-`glance --selftest` checks what goes to `claude` and back, the keys, the Markdown and how the two languages' words
-are put together;
+`glance --selftest` checks what goes to `claude` and back, the keys, the Markdown and the audio chunks;
 `glance --ask <image> [question] [follow-up…]` runs a conversation on a picture in the terminal, with timings;
-`glance --listen <seconds>` prints the words of what the computer plays as they come, then as ↵ would send them;
+`glance --listen <seconds> [--mic]` prints live Mac or microphone transcription, then the final text;
 `glance --film <seconds> [question]` films the screen as Video does and prints Claude's answer about it;
 `glance --render out.png` draws the panel offscreen, over the demo's screen. `docs/make-demo.sh` draws the GIF again;
 `--ask-again` asks Claude about its screen once more.
