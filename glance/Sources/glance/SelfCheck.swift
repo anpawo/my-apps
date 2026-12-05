@@ -61,8 +61,9 @@ enum SelfCheck {
         expect(Sound.lines([(.computer, [call[0]]), (.microphone, mic), (.computer, [call[1]])]), callLines,
                "restarting Mac audio keeps the earlier segment")
         let response = line(#"{"segments":[{"start":0.2,"end":2,"text":" Bonjour, code review. "}]}"#)
-        expect(try? WhisperServer.segments(response, offset: 4),
-               [H(start: 4.2, end: 6, text: "Bonjour, code review.")], "keeps mixed-language text and offsets its time")
+        let chunks = try? WhisperServer.segments(response, offset: 4)
+        expect(chunks?.map(\.text), ["Bonjour, code review."], "keeps mixed-language text")
+        expect(chunks?.flatMap { [$0.start, $0.end] }, [4.2, 6], "offsets the transcribed segment's time")
 
         var audio = WhisperAudio()
         let silence = [Int16](repeating: 0, count: Listener.rate)
@@ -169,8 +170,26 @@ enum SelfCheck {
             print("  skip  the panel's glass: this Mac's material has no backdrop (\(layers.compactMap(\.name)))")
         }
         for (name, passed) in transcriptScrollChecks(glance, in: window) { expect(passed, true, name) }
+        expect(replyPassages(glance), true, "places a delayed reply under the exact heard line in both live and saved transcripts")
 
         return failures
+    }
+
+    private static func replyPassages(_ glance: Glance) -> Bool {
+        let first = Sound.Line(source: .computer, text: "Can we review this?")
+        let repeated = Sound.Line(source: .computer, text: first.text)
+        let next = Sound.Line(source: .microphone, text: "I have one more question.")
+        glance.turns = []
+        glance.live = [first, repeated, next]
+        glance.receive(.heardQuestion(repeated.text, lineID: repeated.id))
+        glance.receive(.done("Yes, today."))
+        guard let turn = glance.turns.first, let id = turn.replyTo else { return false }
+        let livePassages = TranscriptView(lines: glance.live, replies: [id: [turn]]).passages
+        let saved = Glance.Turn(question: "Summarize", withScreen: false, transcript: glance.live, done: true)
+        let savedPassages = TranscriptView(lines: saved.transcript, replies: [id: [turn]]).passages
+        return id == repeated.id && livePassages.map(\.lines) == [[first, repeated], [next]]
+            && livePassages.map(\.replies) == [[turn], []]
+            && savedPassages.map(\.replies) == livePassages.map(\.replies)
     }
 
     private static func transcriptScrollChecks(_ glance: Glance, in window: NSWindow) -> [(String, Bool)] {
@@ -194,8 +213,8 @@ enum SelfCheck {
         glance.turns = []
         settle()
         let historySize = 24
-        let line = Sound.Line(source: .computer, text: "A line in the live transcript.")
-        glance.live = Array(repeating: line, count: historySize)
+        let text = "A line in the live transcript."
+        glance.live = (0..<historySize).map { _ in Sound.Line(source: .computer, text: text) }
         settle()
         guard let scroll = window.contentView.flatMap({ scroller(in: $0) }), let document = scroll.documentView else {
             return [("the transcript has a native scroll view", false)]
@@ -206,11 +225,11 @@ enum SelfCheck {
         wheel(180, in: scroll)
         let historyOffset = viewport.bounds.minY
         let scrolledUp = viewport.bounds.maxY < document.frame.height - tolerance
-        glance.live.append(line)
+        glance.live.append(Sound.Line(source: .computer, text: text))
         settle()
         let staysInHistory = abs(viewport.bounds.minY - historyOffset) < tolerance
         wheel(-500, in: scroll)
-        glance.live.append(line)
+        glance.live.append(Sound.Line(source: .computer, text: text))
         settle()
         let followsAgain = abs(document.frame.height - viewport.bounds.maxY) < tolerance
         let liveHeight = document.frame.height
@@ -278,6 +297,7 @@ enum SelfCheck {
     static func spokenQuestions() async -> Bool {
         var requests: [Codex.Request] = []
         var events: [Conversation.Event] = []
+        let question = Sound.Line(source: .computer, text: "Who checks the block")
         let sources = [ContextSource(name: "Project files", content: "repository marker"),
                        ContextSource(name: "Discord chat", content: "Discord marker")]
         let seenEvents = await withCheckedContinuation { (complete: CheckedContinuation<[Conversation.Event], Never>) in
@@ -298,11 +318,11 @@ enum SelfCheck {
                 default: break
                 }
             })
-            conversation.hear("The proposer sends the block.")
-            conversation.hear("Who checks the block")
+            conversation.hear(Sound.Line(source: .computer, text: "The proposer sends the block."))
+            conversation.hear(question)
         }
         let passed = requests.map(\.role) == [.transcript, .transcript]
-            && seenEvents == [.heardQuestion("Who checks the block?"), .done("The validator checks it.")]
+            && seenEvents == [.heardQuestion("Who checks the block?", lineID: question.id), .done("The validator checks it.")]
             && requests.allSatisfy { $0.text.contains("repository marker") && $0.text.contains("Discord marker") }
             && requests.last?.text.contains("The proposer sends the block.") == true
             && requests.last?.instructions.contains("in one sentence") == true
