@@ -10,9 +10,9 @@ use vcx_config::Account;
 /// How deep `@` imports are followed from an instruction file, as Claude Code does.
 const IMPORT_DEPTH: usize = 5;
 /// vcx's own commands: a skill of the same bare name is inserted under its provider's namespace.
-const APP_COMMANDS: [&str; 39] = [
+const APP_COMMANDS: [&str; 38] = [
     "model", "account", "perms", "dir", "window", "new", "clear", "resume", "fork", "rename", "plan", "effort", "codex", "fable", "opus",
-    "reconnect", "stop", "settings", "login", "profile", "qwen", "hooks", "skills", "mcp", "instructions", "tokens", "usage", "repo", "status",
+    "reconnect", "stop", "settings", "login", "profile", "hooks", "skills", "mcp", "instructions", "tokens", "usage", "repo", "status",
     "details", "focus", "attach", "preview", "answer", "allow", "decline", "help", "quit", "exit",
 ];
 const CLAUDE_INSTRUCTIONS: [&str; 3] = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"];

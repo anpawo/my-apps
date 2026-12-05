@@ -10,4 +10,4 @@ pub mod usage;
 
 pub use homes::{Homes, WorkerHomes, private_folder, write_private};
 pub use json::{Document, Json, Style};
-pub use settings::{Account, Qwen, Settings, SettingsFile};
+pub use settings::{Account, Settings, SettingsFile};

@@ -108,18 +108,6 @@ class BackgroundTests(unittest.TestCase):
         fallback.assert_not_called()
         self.assertIn('Outcome unknown', result['result'])
 
-    def test_qwen_later_failures_keep_commands_and_never_replay(self):
-        for error in [(0, b'{"error":"Usage limit reached"}', b''), (1, b'', b'')]:
-            runner = self.runner('--provider', 'qwen', '--tools', 'Bash', '--no-session-persistence')
-            runner.prefs['limits'] = {}
-            first = {'message': {'role': 'assistant', 'content': '', 'tool_calls': [{'function': {'name': 'run_command', 'arguments': {'command': 'send_once'}}}]}}
-            responses = [(0, json.dumps(first).encode(), b''), (0, b'Already sent', b''), error]
-            with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', side_effect=responses), patch.object(runner, 'claude') as fallback:
-                result = runner.turn([{'type': 'text', 'text': 'Task'}])
-            fallback.assert_not_called()
-            self.assertTrue(result['is_error'])
-            self.assertIn('send_once', json.dumps(runner.record))
-
     def test_resume_and_fork_use_native_context_without_touching_original(self):
         first = self.runner()
         with patch.object(first, 'claude', return_value={'is_error': False, 'result': 'First reply', 'session_id': 'claude-thread'}):
@@ -161,19 +149,6 @@ class BackgroundTests(unittest.TestCase):
         with patch.object(bg, 'command', return_value=(0, b'{"type":"item.completed","item":{"type":"agent_message","text":"Done"}}', b'')) as command:
             runner.codex({'provider': 'codex'}, [{'type': 'text', 'text': 'Task'}], None)
         self.assertTrue(any(arg.startswith('mcp_servers={"fixture"=') and 'fixture-mcp' in arg for arg in command.call_args.args[0]))
-        with patch.object(bg, 'ensure_qwen') as ensure:
-            with self.assertRaises(bg.ProviderUnavailable):
-                runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Task'}])
-        ensure.assert_not_called()
-
-    def test_qwen_does_not_execute_a_denied_push(self):
-        runner = self.runner('--provider', 'qwen', '--tools', 'Bash', '--disallowedTools', 'Bash(git push:*)', '--no-session-persistence')
-        first = {'message': {'role': 'assistant', 'content': '', 'tool_calls': [{'function': {'name': 'run_command', 'arguments': {'command': 'git push'}}}]}}
-        final = {'message': {'role': 'assistant', 'content': 'Blocked'}}
-        with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', side_effect=[(0, json.dumps(first).encode(), b''), (0, json.dumps(final).encode(), b'')]) as command:
-            result = runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Task'}])
-        self.assertEqual(command.call_count, 2)
-        self.assertEqual(result['result'], 'Blocked')
 
     def test_nonpersistent_followup_keeps_context_without_invalid_resume(self):
         runner = self.runner('--no-session-persistence')
@@ -256,23 +231,6 @@ class BackgroundTests(unittest.TestCase):
         self.assertIn('--strict-mcp-config', args)
         self.assertNotIn('--mcp-config', args)
 
-    def test_qwen_has_no_tools_for_sealed_inputs(self):
-        runner = self.runner('--tools', '', '--no-session-persistence')
-        answer = {'message': {'role': 'assistant', 'content': 'Answer'}}
-        with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', return_value=(0, json.dumps(answer).encode(), b'')) as command:
-            result = runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Untrusted input'}])
-        payload = json.loads(command.call_args.args[1])
-        self.assertNotIn('tools', payload)
-        self.assertEqual(result['result'], 'Answer')
-
-    def test_qwen_honours_a_shell_deny_flag(self):
-        for args in [[], ['--tools', 'Bash']]:
-            runner = self.runner(*args, '--disallowedTools', 'Bash', '--no-session-persistence')
-            answer = {'message': {'role': 'assistant', 'content': 'Answer'}}
-            with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', return_value=(0, json.dumps(answer).encode(), b'')) as command:
-                runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Task'}])
-            self.assertNotIn('tools', json.loads(command.call_args.args[1]))
-
     def test_sealed_strict_codex_does_not_make_incomplete_mcp_entries(self):
         config = self.home / '.codex/config.toml'
         config.parent.mkdir()
@@ -284,144 +242,13 @@ class BackgroundTests(unittest.TestCase):
         self.assertIn('--ignore-user-config', args)
         self.assertNotIn('mcp_servers.lightpanda.enabled=false', args)
 
-    def test_wake_is_only_sent_when_remote_qwen_is_unreachable(self):
-        wake = self.home / '.local/bin/wake-pc'
-        wake.parent.mkdir(parents=True)
-        wake.touch()
-        prefs = dict(qwenURL='http://192.0.2.1:11434/api/chat', qwenProxy='', qwenWake=True)
-        calls = []
-
-        def run(args, **kwargs):
-            calls.append(args)
-            return (1 if len(calls) == 1 else 0, b'', b'')
-
-        bg.ensure_qwen(prefs, run=run, sleep=lambda _: None)
-        self.assertEqual(len(calls), 3)
-        self.assertEqual(calls[1], ['/opt/homebrew/bin/python3', str(wake)])
-        calls.clear()
-        bg.ensure_qwen(prefs, run=lambda args, **kwargs: calls.append(args) or (0, b'', b''))
-        self.assertEqual(len(calls), 1)
-
-    def test_qwen_on_llama_server_speaks_the_openai_api(self):
-        runner = self.runner('--provider', 'qwen', '--tools', 'Bash', '--no-session-persistence')
-        runner.prefs.update(qwenURL='http://192.0.2.1:8080/v1/chat/completions', qwenModel='qwen3.6-35b-a3b')
-        call = {'id': 'call-1', 'type': 'function', 'function': {'name': 'run_command', 'arguments': '{"command": "echo vcx"}'}}
-        first = {'choices': [{'message': {'role': 'assistant', 'content': None, 'tool_calls': [call]}}]}
-        last = {'choices': [{'message': {'role': 'assistant', 'content': 'done'}}]}
-        responses = [(0, json.dumps(first).encode(), b''), (0, b'vcx\n', b''), (0, json.dumps(last).encode(), b'')]
-
-        with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', side_effect=responses) as command:
-            result = runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Task'}])
-
-        self.assertEqual(result['result'], 'done')
-        self.assertEqual(command.call_args_list[1].args[0], ['/bin/zsh', '-lc', 'echo vcx'])
-        body = json.loads(command.call_args_list[2].args[1])
-        self.assertEqual(body['chat_template_kwargs'], {'enable_thinking': False})
-        self.assertNotIn('think', body)
-        self.assertEqual(body['messages'][-2]['tool_calls'][0]['function']['arguments'], '{"command": "echo vcx"}')
-        self.assertEqual(body['messages'][-1], {'role': 'tool', 'tool_call_id': 'call-1', 'content': 'Exit: 0\nvcx\n'})
-
-    def test_a_failed_qwen_request_shows_the_servers_error(self):
-        runner = self.runner('--tools', '', '--no-session-persistence')
-        body = json.dumps({'error': {'code': 500, 'message': 'Jinja Exception:\nUnexpected item type in content.'}}).encode()
-
-        with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', return_value=(22, body, b'')):
-            result = runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Task'}])
-
-        self.assertEqual(result['result'], 'Qwen request failed (22): Jinja Exception: Unexpected item type in content.')
-
-    def pc_answer(self, benches=0, qwen=('', ''), gemma=('', ''), heretic=('', ''), ollama='{"models":[]}'):
-        lines = [str(benches), *qwen, *gemma, *heretic, ollama, '']
-        return lambda args, **kwargs: (0, '\n'.join(lines).encode(), b'')
-
-    def test_pc_is_free_when_its_other_models_sleep_or_are_off(self):
-        prefs = dict(qwenURL='http://100.100.151.8:8080/v1/chat/completions')
-        asleep = ('{"is_sleeping":true}', '')
-        idle = ('{"is_sleeping":false}', '[{"id":0,"is_processing":false}]')
-
-        free = [bg.pc_busy(prefs, run=self.pc_answer(qwen=qwen, gemma=asleep)) for qwen in (asleep, idle, ('', ''))]
-
-        self.assertEqual(free, [None, None, None])
-
-    def test_pc_is_busy_for_benchmarks_research_models_and_another_qwen_request(self):
-        prefs = dict(qwenURL='http://100.100.151.8:8080/v1/chat/completions')
-        idle = ('{"is_sleeping":false}', '[{"id":0,"is_processing":false}]')
-        working = ('{"is_sleeping":false}', '[{"id":0,"is_processing":true}]')
-        loading = ('{"error":{"code":503,"message":"Loading model"}}', '')
-
-        reasons = [bg.pc_busy(prefs, run=run) for run in (self.pc_answer(benches=1), self.pc_answer(gemma=idle), self.pc_answer(heretic=loading),
-                   self.pc_answer(qwen=working), self.pc_answer(ollama='{"models":[{"name":"qwen3.5-9b-abl"}]}'), lambda args, **kwargs: (255, b'', b''))]
-
-        self.assertEqual(reasons, ['a benchmark runs on the PC', 'Gemma (the evolve loop) holds the GPU', 'Qwen3.6 heretic holds the GPU',
-                                   'Qwen3.6 is answering another request', 'ollama holds a model on the GPU', 'VCX could not check that the PC is free'])
-
-    def test_the_9b_on_ollama_needs_every_llama_server_asleep(self):
-        prefs = dict(qwenURL='http://100.100.151.8:11434/api/chat')
-
-        reason = bg.pc_busy(prefs, run=self.pc_answer(qwen=('{"is_sleeping":false}', '[{"id":0,"is_processing":false}]')))
-
-        self.assertEqual(reason, 'Qwen3.6 holds the GPU')
-
-    def test_a_busy_pc_is_reported_and_nothing_else_is_checked_on_other_hosts(self):
-        prefs = dict(qwenURL='http://100.100.151.8:8080/v1/chat/completions', qwenProxy='')
-        answers = iter([lambda args, **kwargs: (0, b'', b''), self.pc_answer(benches=1)])
-
-        with self.assertRaisesRegex(bg.PCBusy, 'benchmark'):
-            bg.ensure_qwen(prefs, run=lambda args, **kwargs: next(answers)(args))
-        self.assertIsNone(bg.pc_busy(dict(qwenURL='http://192.0.2.1:8080/v1/chat/completions')))
-
-    def test_a_pc_that_answers_ssh_is_not_woken_when_its_qwen_server_is_down(self):
-        prefs = dict(qwenURL='http://100.100.151.8:8080/v1/chat/completions', qwenProxy='', qwenWake=True)
-        idle = ('{"is_sleeping":false}', '[{"id":0,"is_processing":false}]')
-        down = lambda args, **kwargs: (7, b'', b'')
-
-        def ensure(gemma):
-            calls = []
-            answers = iter([down, self.pc_answer(gemma=gemma)])
-            try:
-                bg.ensure_qwen(prefs, run=lambda args, **kwargs: calls.append(args) or next(answers)(args))
-            except bg.ProviderUnavailable as error:
-                return type(error), str(error), len(calls)
-
-        held, stopped = ensure(idle), ensure(('', ''))
-
-        self.assertEqual(held, (bg.PCBusy, 'Qwen is not used: Gemma (the evolve loop) holds the GPU, so the PC stays free for research.', 2))
-        self.assertEqual(stopped, (bg.ProviderUnavailable, 'Qwen is unavailable: the PC is on, but its Qwen server is stopped.', 2))
-
-    def test_llama_server_is_probed_on_its_health_route(self):
-        calls = []
-
-        bg.ensure_qwen(dict(qwenURL='http://192.0.2.1:8080/v1/chat/completions', qwenProxy=''), run=lambda args, **kwargs: calls.append(args) or (0, b'', b''))
-
-        self.assertEqual(calls[0][-1], 'http://192.0.2.1:8080/health')
-
-    def test_local_qwen_failure_does_not_wake_windows(self):
-        calls = []
-        with self.assertRaisesRegex(RuntimeError, 'local Qwen'):
-            bg.ensure_qwen(dict(qwenURL='http://127.0.0.1:11434/api/chat', qwenProxy=''), run=lambda args, **kwargs: calls.append(args) or (1, b'', b''))
-        self.assertEqual(len(calls), 1)
-
-    def test_remote_qwen_failure_does_not_wake_without_opt_in(self):
-        calls = []
-        with self.assertRaisesRegex(RuntimeError, 'wake is disabled'):
-            bg.ensure_qwen(dict(qwenURL='http://192.0.2.1:11434/api/chat', qwenProxy=''), run=lambda args, **kwargs: calls.append(args) or (1, b'', b''))
-        self.assertEqual(len(calls), 1)
-
-    def test_unavailable_qwen_falls_back_before_running_a_task(self):
-        runner = self.runner('--provider', 'qwen', '--no-session-persistence')
-        with patch.object(runner, 'qwen', side_effect=bg.ProviderUnavailable('offline')), patch.object(runner, 'claude', return_value={'result': 'Ready', 'is_error': False}) as claude:
-            result = runner.turn([{'type': 'text', 'text': 'Task'}])
-        self.assertEqual(result['provider'], 'claude')
-        claude.assert_called_once()
-
     def test_claude_start_failure_does_not_switch_provider(self):
         for failure in [dict(side_effect=FileNotFoundError()), dict(return_value={'result': 'Not logged in. Please run /login', 'is_error': True})]:
             runner = self.runner('--no-session-persistence')
-            with patch.object(runner, 'claude', **failure), patch.object(runner, 'codex') as codex, patch.object(runner, 'qwen') as qwen:
+            with patch.object(runner, 'claude', **failure), patch.object(runner, 'codex') as codex:
                 result = runner.turn([{'type': 'text', 'text': 'Task'}])
             self.assertTrue(result['is_error'])
             codex.assert_not_called()
-            qwen.assert_not_called()
 
     def test_codex_tool_events_stream_before_completion(self):
         import io
@@ -441,39 +268,6 @@ class BackgroundTests(unittest.TestCase):
         emitted = list(map(json.loads, output.getvalue().splitlines()))
         self.assertEqual([e['type'] for e in emitted], ['assistant', 'user', 'assistant', 'result'])
 
-    def test_qwen_can_discover_project_skills(self):
-        skill = self.home / '.agents/skills/fixture/SKILL.md'
-        skill.parent.mkdir(parents=True)
-        skill.write_text('---\nname: fixture\ndescription: Use for fixture tasks\n---\nRead the fixture.\n')
-        runner = self.runner('--no-session-persistence')
-        answer = {'message': {'role': 'assistant', 'content': 'Answer'}}
-        with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', return_value=(0, json.dumps(answer).encode(), b'')) as command:
-            runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Fixture task'}])
-        system = json.loads(command.call_args.args[1])['messages'][0]['content']
-        self.assertIn(str(skill), system)
-        self.assertIn('Use for fixture tasks', system)
-
-    def test_qwen_returns_only_the_final_answer(self):
-        runner = self.runner('--tools', '', '--no-session-persistence')
-        for content in ['Answer', '<think>Reasoning</think>\nAnswer', 'Reasoning</think>\nAnswer', '<think>Incomplete']:
-            response = {'message': {'role': 'assistant', 'content': content}}
-            with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', return_value=(0, json.dumps(response).encode(), b'')):
-                result = runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Task'}])
-            self.assertEqual(result['is_error'], content == '<think>Incomplete')
-            if not result['is_error']:
-                self.assertEqual(result['result'], 'Answer')
-
-    def test_qwen_permission_hook_blocks_a_command(self):
-        settings = {'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'deny-command'}]}]}}
-        runner = self.runner('--tools', 'Bash', '--settings', json.dumps(settings))
-        responses = [(0, json.dumps({'message': {'role': 'assistant', 'content': '', 'tool_calls': [{'function': {'name': 'run_command', 'arguments': {'command': 'touch forbidden'}}}]}}).encode(), b''),
-                     (2, b'', b'blocked'), (0, json.dumps({'message': {'role': 'assistant', 'content': 'Blocked'}}).encode(), b'')]
-        with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', side_effect=responses) as command:
-            result = runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Run a command'}])
-        self.assertEqual(result['result'], 'Blocked')
-        self.assertEqual(command.call_count, 3)
-        self.assertEqual(command.call_args_list[1].args[0], ['/bin/sh', '-c', 'deny-command'])
-
     def test_codex_retains_the_custom_permission_hook(self):
         settings = {'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'deny-command'}]}]}}
         runner = self.runner('--tools', 'Bash', '--settings', json.dumps(settings))
@@ -492,10 +286,6 @@ class BackgroundTests(unittest.TestCase):
             runner.codex({'provider': 'codex'}, [{'type': 'text', 'text': 'Task'}], None)
         self.assertNotIn('--dangerously-bypass-approvals-and-sandbox', command.call_args.args[0])
         self.assertIn('read-only', command.call_args.args[0])
-        with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command') as command:
-            with self.assertRaisesRegex(ValueError, 'requires command approval'):
-                runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Task'}])
-        command.assert_not_called()
 
     def test_restricted_claude_never_gets_bypass(self):
         for extra, mode in [(['--restricted'], 'auto'), ([], 'bypassPermissions')]:
@@ -533,22 +323,6 @@ class BackgroundTests(unittest.TestCase):
         fallback.assert_called_once()
         self.assertEqual(result['provider'], 'claude')
 
-    def test_qwen_exceptions_keep_completed_or_uncertain_actions(self):
-        first = {'message': {'role': 'assistant', 'content': '', 'tool_calls': [{'function': {'name': 'run_command', 'arguments': {'command': 'send_once'}}}]}}
-        for persist in [True, False]:
-            for late in [subprocess.TimeoutExpired('curl', 125), (0, b'invalid JSON', b''), 'shell-timeout']:
-                runner = self.runner('--provider', 'qwen', '--tools', 'Bash', *([] if persist else ['--no-session-persistence']))
-                responses = [(0, json.dumps(first).encode(), b'')]
-                responses += [subprocess.TimeoutExpired('shell', 120)] if late == 'shell-timeout' else [(0, b'Already sent', b''), late]
-                with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', side_effect=responses), patch.object(runner, 'claude') as fallback:
-                    result = runner.turn([{'type': 'text', 'text': 'Task'}])
-                fallback.assert_not_called()
-                self.assertTrue(result['is_error'])
-                evidence = runner.snapshot().read_text() if persist else result['result']
-                self.assertIn('send_once', evidence)
-                self.assertIn('Outcome unknown' if late == 'shell-timeout' else 'Already sent', evidence)
-                runner.close()
-
     def test_stream_input_accepts_string_content(self):
         import io
         self.addCleanup(os.chdir, os.getcwd())
@@ -571,14 +345,40 @@ class BackgroundTests(unittest.TestCase):
         prefs['accounts'][0]['enabled'] = False
         self.assertEqual([a['provider'] for a in bg.candidates(prefs, bg.options(['-p']))], ['codex'])
 
-    def test_auto_never_falls_back_to_qwen_but_an_explicit_qwen_runs_first(self):
+    def test_resumes_a_saved_qwen_conversation_on_a_supported_provider(self):
+        old = self.runner()
+        thread = 'qwen:' + old.record_id
+        old.record.update(threadId=thread, accountId='qwen', provider='qwen', rows=[
+            {'kind': 'user', 'items': [{'content': [{'type': 'text', 'text': 'Earlier question'}]}]}])
+        bg.write_json(old.snapshot(), old.record)
+        old.close()
+        resumed = self.runner('--provider', 'codex', '--resume', thread, '--no-session-persistence')
+
+        with patch.object(resumed, 'codex', return_value={'result': 'Continued', 'session_id': 'codex-id'}) as codex:
+            result = resumed.turn([{'type': 'text', 'text': 'Keep going'}])
+
+        self.assertEqual(result['result'], 'Continued')
+        _, task, native_resume = codex.call_args.args
+        self.assertIsNone(native_resume)
+        self.assertIn('Earlier question', task[0]['text'])
+
+    def test_retired_qwen_settings_do_not_add_a_candidate(self):
         prefs = bg.preferences()
+        prefs['defaultProvider'] = 'qwen'
+        prefs['accounts'].append({'id': 'qwen', 'provider': 'qwen'})
+        prefs['fallbackOrder'] = ['qwen', 'codex-default']
 
-        auto = [a['provider'] for a in bg.candidates(prefs, bg.options(['-p']))]
-        chosen = [a['provider'] for a in bg.candidates(prefs, bg.options(['-p', '--provider', 'qwen']))]
+        providers = [account['provider'] for account in bg.candidates(prefs, bg.options(['-p']))]
 
-        self.assertEqual(auto, ['claude', 'codex'])
-        self.assertEqual(chosen, ['qwen', 'claude', 'codex'])
+        self.assertEqual(providers, ['codex', 'claude'])
+
+    def test_qwen_requests_fail_before_running_a_provider(self):
+        with patch.object(bg, 'command') as command, patch('sys.stderr'):
+            for args in (['--ensure-qwen'], ['-p', '--provider', 'qwen', 'Task']):
+                with self.assertRaises(SystemExit) as error:
+                    bg.main(args)
+                self.assertEqual(error.exception.code, 2)
+        command.assert_not_called()
 
     def test_schema_and_unknown_flags_fail_before_running(self):
         with self.assertRaises(SystemExit), patch.object(bg, 'command') as command:

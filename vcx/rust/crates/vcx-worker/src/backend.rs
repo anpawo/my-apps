@@ -60,7 +60,7 @@ pub struct Config {
     pub fixture: Option<Vec<String>>,
     /// A test's provider; a fixture without one speaks Codex, as the Swift worker's always does.
     pub provider: Option<String>,
-    /// His settings folder: the default provider, the accounts, the mode and Qwen's endpoint.
+    /// His settings folder: the default provider, accounts and mode.
     pub settings: PathBuf,
     pub store: Store,
     pub state_directory: PathBuf,
@@ -269,7 +269,9 @@ impl SessionBackend {
     }
 
     async fn open_agent(self: &Rc<Self>, params: &Object) -> Result<(), String> {
-        if let Some(named) = self.named_resume(params) {
+        let saved_qwen = self.recovery.borrow().as_ref().filter(|state| text(state, "threadID").is_some_and(|thread| thread.starts_with("qwen:")))
+            .and_then(|state| text(state, "recordID")).filter(|id| !id.is_empty()).map(|id| format!("native:{id}"));
+        if let Some(named) = saved_qwen.filter(|_| self.native_history()).or_else(|| self.named_resume(params)) {
             return self.resume_named(&named).await;
         }
         let settings = self.settings();
@@ -303,7 +305,7 @@ impl SessionBackend {
         self.log_start.set(std::fs::metadata(&log).map_or(0, |meta| meta.len()));
         let mode = self.preferred_mode(settings);
         let claude_settings = self.config.settings.join(CLAUDE_SETTINGS);
-        let start = provider::Start { account, settings, mode: &mode, log, claude_settings, fixture: self.config.fixture.clone(), cwd: &cwd, fleet: &fleet };
+        let start = provider::Start { account, mode: &mode, log, claude_settings, fixture: self.config.fixture.clone(), cwd: &cwd, fleet: &fleet };
         let (agent, incoming) = provider::connect(start).await?;
         // Only Codex is a JSON-RPC server to greet and to ask for its sign-in; the adapters answer the rest themselves.
         if matches!(agent, Connection::Codex(_)) {
@@ -421,8 +423,8 @@ impl SessionBackend {
         let (agent, incoming, version) = self.start_agent(account, &settings).await?;
         let previous = self.session.borrow().account["id"].clone();
         self.session.borrow_mut().flush();
-        // A resumed provider thread already holds the conversation; Qwen keeps none of its own.
-        let handoff = if keep_rows && (resume.is_none() || account.provider == "qwen") { fallback::handoff_context(&self.session.borrow()) } else { String::new() };
+        // A resumed provider thread already holds the conversation.
+        let handoff = if keep_rows && resume.is_none() { fallback::handoff_context(&self.session.borrow()) } else { String::new() };
         self.install(account, agent, incoming, version, self.preferred_mode(&settings));
         self.session.borrow_mut().injected_context = handoff;
         if let Err(error) = self.open(resume.as_deref(), keep_rows).await {
@@ -738,7 +740,7 @@ impl SessionBackend {
     fn resume_target(&self, params: &Object) -> Option<String> {
         let saved = self.recovery.borrow().as_ref().and_then(|state| text(state, "threadID")).map(str::to_owned);
         let named = text(params, "resume").filter(|resume| !resume.is_empty() && !resume.starts_with("native:") && *resume != "last").map(str::to_owned);
-        saved.or(named)
+        saved.or(named).filter(|thread| !thread.starts_with("qwen:"))
     }
 
     async fn open(&self, resume: Option<&str>, keep_rows: bool) -> Result<(), String> {

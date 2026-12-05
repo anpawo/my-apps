@@ -9,21 +9,16 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use vcx_agents::agy::{AgyConnection, AgyOptions};
 use vcx_agents::claude::{ClaudeConnection, ClaudeOptions};
 use vcx_agents::claude_stream::ClaudePaths;
-use vcx_agents::qwen::{self, QwenConnection, QwenOptions};
 use vcx_agents::{Agent, AgentError, Connection, Incoming};
 use vcx_config::{Account, Settings};
 
 const CODEX: [&str; 2] = ["codex", "app-server"];
-/// Agy and Qwen are one built-in account each, never in the saved list.
-const BUILT_IN: [&str; 2] = ["agy", "qwen"];
 const UNSET: [&str; 3] = ["PWD", "OLDPWD", "SHLVL"];
 /// A subscription is what he pays for: an inherited, metered API key must never be used instead.
 const METERED_KEYS: [&str; 4] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"];
 const FIXED_PATH: [&str; 6] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 const BUILD_QUEUE: &str = ".local/lib/build-stack/bin";
 const LOG_LIMIT: u64 = 1024 * 1024;
-/// The wake helper, as the app bundle holds it beside the worker's `Contents/MacOS`.
-const WAKE_HELPER: &str = "../Resources/background.py";
 
 pub fn label(provider: &str) -> String {
     match provider {
@@ -42,7 +37,7 @@ pub fn choose(settings: &Settings, forced: Option<&str>, saved: Option<&str>, no
     if let Some(provider) = forced {
         return settings.candidates(provider).into_iter().find(|account| account.provider == provider).unwrap_or_else(|| built_in(provider));
     }
-    let mut restorable = settings.accounts().into_iter().chain(settings.enabled().into_iter().filter(|account| BUILT_IN.contains(&account.provider.as_str())));
+    let mut restorable = settings.accounts().into_iter().chain(settings.enabled().into_iter().filter(|account| account.provider == "agy"));
     if let Some(account) = saved.and_then(|id| restorable.find(|account| account.id == id)) {
         return account;
     }
@@ -115,21 +110,15 @@ fn open_log(path: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new().create(true).append(true).open(path)
 }
 
-fn wake_command() -> Option<Vec<String>> {
-    let helper = std::env::current_exe().ok()?.parent()?.join(WAKE_HELPER);
-    helper.exists().then(|| vec!["/usr/bin/python3".to_owned(), helper.to_string_lossy().into_owned(), "--ensure-qwen".to_owned()])
-}
-
 pub struct Start<'a> {
     pub account: &'a Account,
-    pub settings: &'a Settings,
     /// `bypass`, or a mode that asks first: his settings' unless the session chose another.
     pub mode: &'a str,
     /// Where the agent's stderr goes, kept per conversation.
     pub log: PathBuf,
     /// VCX's own Claude settings, layered over his when the file exists.
     pub claude_settings: PathBuf,
-    /// A test's agent in place of the provider's command; Qwen has none, it speaks HTTP.
+    /// A test's agent in place of the provider's command.
     pub fixture: Option<Vec<String>>,
     pub cwd: &'a str,
     /// The session's Fleet file, beside which its progress and task files sit.
@@ -153,19 +142,13 @@ pub async fn connect(start: Start<'_>) -> Result<(Connection, UnboundedReceiver<
             let (agy, incoming) = AgyConnection::start(AgyOptions { command: start.fixture, cwd, environment: Some(environment), log: Some(start.log) }).await.map_err(failed)?;
             Ok((Connection::Agy(agy), incoming))
         }
-        "qwen" => {
-            let qwen = start.settings.qwen();
-            // Run whatever qwenWake says: the helper also checks the PC is free, and wakes it only when qwenWake is on.
-            let options = QwenOptions { url: qwen.url, proxy: qwen.proxy, model: qwen.model, mode: start.mode.to_owned(), cwd, environment: Some(environment), wake: wake_command(), home, step_limit: qwen::STEP_LIMIT };
-            let (qwen, incoming) = QwenConnection::start(options).await.map_err(failed)?;
-            Ok((Connection::Qwen(qwen), incoming))
-        }
-        _ => {
+        "codex" => {
             let command = codex_command(&environment, start.fixture.unwrap_or_else(|| CODEX.map(str::to_owned).into()));
             let log = open_log(&start.log).map_err(|error| format!("Cannot open the agent log: {error}"))?;
             let (agent, incoming) = Agent::spawn(&command, Path::new(&start.cwd), Stdio::from(log)).map_err(|error| format!("Cannot start the agent: {error}"))?;
             Ok((Connection::Codex(agent), incoming))
         }
+        _ => Err("This provider is unavailable in VCX.".into()),
     }
 }
 
@@ -195,9 +178,9 @@ mod tests {
 
     #[test]
     fn reopens_the_account_a_checkpoint_names_even_a_built_in_one() {
-        let chosen = choose(&settings(r#"{"defaultProvider": "codex"}"#), None, Some("qwen"), NOW);
+        let chosen = choose(&settings(r#"{"defaultProvider": "codex"}"#), None, Some("agy"), NOW);
 
-        assert_eq!((chosen.id.as_str(), chosen.provider.as_str()), ("qwen", "qwen"));
+        assert_eq!((chosen.id.as_str(), chosen.provider.as_str()), ("agy", "agy"));
     }
 
     #[test]

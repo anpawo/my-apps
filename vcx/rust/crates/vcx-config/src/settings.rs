@@ -11,17 +11,9 @@ use std::path::{Path, PathBuf};
 
 pub const DEFAULT_PROVIDER: &str = "auto";
 pub const DEFAULT_MODE: &str = "bypass";
-pub const QWEN_URL: &str = "http://100.100.151.8:8080/v1/chat/completions";
-pub const QWEN_PROXY: &str = "socks5h://127.0.0.1:1056";
-pub const QWEN_MODEL: &str = "qwen3.6-35b-a3b";
-/// The PC's models and the server each is on: Qwen3.6 with MTP on llama-server (the default, 3x the 9B's decode
-/// speed), and the weaker 9B abliterated one on Ollama, still there to pick.
-pub const QWEN_PC_MODELS: [(&str, &str); 2] = [(QWEN_MODEL, QWEN_URL), ("qwen3.5-9b-abl", "http://100.100.151.8:11434/api/chat")];
-/// The `/qwen` host: the PC through the tailnet's SOCKS (on the server of its model); the Mac runs no model.
-pub const QWEN_HOSTS: [(&str, &str, &str); 1] = [("pc", QWEN_URL, QWEN_PROXY)];
 /// The Swift app's fallback order; `background.py` leaves agy out.
-pub const PROVIDERS: [&str; 4] = ["claude", "codex", "qwen", "agy"];
-/// What `auto` and a fallback may pick: his precise tasks need Claude or Codex; Qwen and agy run only when chosen.
+pub const PROVIDERS: [&str; 3] = ["claude", "codex", "agy"];
+/// What `auto` and a fallback may pick: his precise tasks need Claude or Codex; agy runs only when chosen.
 pub const FALLBACK_PROVIDERS: [&str; 2] = ["claude", "codex"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,27 +24,6 @@ pub struct Account {
     /// The provider's home (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`); none for the default one.
     pub home: Option<String>,
     pub enabled: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Qwen {
-    pub url: String,
-    pub proxy: String,
-    pub model: String,
-    pub wake: bool,
-}
-
-impl Qwen {
-    /// `pc`, or `custom` for any other endpoint.
-    pub fn host(&self) -> &'static str {
-        let on_pc = |name: &str| name == "pc" && QWEN_PC_MODELS.iter().any(|(_, url)| *url == self.url);
-        QWEN_HOSTS.iter().find(|(name, url, proxy)| (*url == self.url || on_pc(name)) && *proxy == self.proxy).map_or("custom", |host| host.0)
-    }
-}
-
-/// The PC server `model` is on, or the default one for a model it does not serve.
-fn pc_url(model: &str) -> &'static str {
-    QWEN_PC_MODELS.iter().find(|(name, _)| *name == model).map_or(QWEN_URL, |(_, url)| url)
 }
 
 impl Account {
@@ -131,7 +102,8 @@ impl Settings {
     /// `auto` or a provider; the key is `defaultProvider`, since workers of older builds wrote a session's pick
     /// into `provider`.
     pub fn default_provider(&self) -> String {
-        self.text("defaultProvider", DEFAULT_PROVIDER)
+        let provider = self.text("defaultProvider", DEFAULT_PROVIDER);
+        if provider == "qwen" { DEFAULT_PROVIDER.to_owned() } else { provider }
     }
 
     pub fn set_default_provider(&mut self, provider: &str) {
@@ -149,7 +121,7 @@ impl Settings {
 
     pub fn accounts(&self) -> Vec<Account> {
         match self.get("accounts").and_then(Json::as_array) {
-            Some(items) => items.iter().filter_map(Account::from_json).collect(),
+            Some(items) => items.iter().filter_map(Account::from_json).filter(|account| account.provider != "qwen").collect(),
             None => default_accounts(),
         }
     }
@@ -214,48 +186,6 @@ impl Settings {
         Ok(())
     }
 
-    pub fn qwen(&self) -> Qwen {
-        Qwen {
-            url: self.text("qwenURL", QWEN_URL),
-            proxy: self.text("qwenProxy", QWEN_PROXY),
-            model: self.text("qwenModel", QWEN_MODEL),
-            wake: self.get("qwenWake").and_then(Json::as_bool).unwrap_or(false),
-        }
-    }
-
-    /// Writes only the fields that differ, so an untouched field keeps its bytes.
-    pub fn set_qwen(&mut self, qwen: &Qwen) {
-        let current = self.qwen();
-        if qwen.url != current.url {
-            self.set("qwenURL", Json::from(qwen.url.as_str()));
-        }
-        if qwen.proxy != current.proxy {
-            self.set("qwenProxy", Json::from(qwen.proxy.as_str()));
-        }
-        if qwen.model != current.model {
-            self.set("qwenModel", Json::from(qwen.model.as_str()));
-        }
-        if qwen.wake != current.wake {
-            self.set("qwenWake", Json::from(qwen.wake));
-        }
-    }
-
-    /// Points Qwen at `pc`; returns whether the host is known.
-    pub fn set_qwen_host(&mut self, host: &str) -> bool {
-        let Some((_, url, proxy)) = QWEN_HOSTS.iter().find(|(name, _, _)| *name == host) else { return false };
-        let current = self.qwen();
-        let url = if host == "pc" { pc_url(&current.model) } else { url };
-        self.set_qwen(&Qwen { url: url.into(), proxy: (*proxy).into(), ..current });
-        true
-    }
-
-    /// Picks `model`; on the PC, Qwen moves to the server that model is on.
-    pub fn set_qwen_model(&mut self, model: &str) {
-        let current = self.qwen();
-        let url = if current.host() == "pc" && QWEN_PC_MODELS.iter().any(|(name, _)| *name == model) { pc_url(model).to_owned() } else { current.url.clone() };
-        self.set_qwen(&Qwen { url, model: model.to_owned(), ..current });
-    }
-
     /// His fallback order, as account ids (`fallbackOrder`); none until he reorders them in Settings.
     pub fn fallback_order(&self) -> Vec<String> {
         let Some(ids) = self.get("fallbackOrder").and_then(Json::as_array) else { return Vec::new() };
@@ -266,12 +196,11 @@ impl Settings {
         self.set("fallbackOrder", Json::Array(ids.iter().map(|id| Json::from(id.as_str())).collect()));
     }
 
-    /// Every account, disabled ones and the built-in Qwen and agy included, in his fallback order; one the order
+    /// Every account, disabled ones and built-in Antigravity included, in his fallback order; one the order
     /// does not name comes after those it names, in the Swift app's order (`PROVIDERS`, then the file's).
     pub fn ordered(&self) -> Vec<Account> {
         let accounts = self.accounts();
         let mut all: Vec<Account> = PROVIDERS.into_iter().flat_map(|name| match name {
-            "qwen" => vec![Account::new("qwen", "Qwen", "qwen")],
             "agy" => vec![Account::new("agy", "Antigravity", "agy")],
             _ => accounts.iter().filter(|account| account.provider == name).cloned().collect(),
         }).collect();
@@ -288,7 +217,7 @@ impl Settings {
         first
     }
 
-    /// Every enabled account, the built-in Qwen and agy included, in his fallback order.
+    /// Every enabled account, built-in Antigravity included, in his fallback order.
     pub fn enabled(&self) -> Vec<Account> {
         self.ordered().into_iter().filter(|account| account.enabled).collect()
     }
@@ -304,14 +233,12 @@ impl Settings {
             let after = self.limit(&account.id).filter(|reset| *reset > now);
             serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider, "enabled": account.enabled, "availableAfter": after})
         }).collect();
-        let qwen = self.qwen();
         serde_json::json!({
             "type": "settings",
             "provider": self.default_provider(),
             "mode": self.mode(),
             "accounts": accounts,
             "fallbackOrder": order,
-            "qwen": {"host": qwen.host(), "url": qwen.url, "proxy": qwen.proxy, "model": qwen.model, "wake": qwen.wake},
         })
     }
 
@@ -430,37 +357,6 @@ mod tests {
         assert_eq!(page["accounts"][0]["availableAfter"], 2000.0);
         assert!(page["accounts"][1]["availableAfter"].is_null());
         assert_eq!((page["accounts"][1]["provider"].as_str(), page["accounts"][1]["enabled"].as_bool()), (Some("codex"), Some(true)));
-        assert_eq!(page["qwen"], serde_json::json!({"host": "custom", "url": "http://localhost:11434/api/chat", "proxy": "", "model": QWEN_MODEL, "wake": false}));
-    }
-
-    #[test]
-    fn moves_qwen_to_the_pc_server_of_the_model_picked() {
-        let mut settings = Settings::parse(b"").unwrap();
-
-        settings.set_qwen_model("qwen3.5-9b-abl");
-        let small = settings.qwen();
-        settings.set_qwen_model(QWEN_MODEL);
-
-        assert_eq!((small.url.as_str(), small.host()), ("http://100.100.151.8:11434/api/chat", "pc"));
-        assert_eq!((settings.qwen().url.as_str(), settings.qwen().model.as_str()), (QWEN_URL, QWEN_MODEL));
-    }
-
-    #[test]
-    fn keeps_a_custom_endpoint_when_a_model_is_picked() {
-        let mut settings = Settings::parse(br#"{"qwenURL":"http:\/\/box:9000\/api\/chat"}"#).unwrap();
-
-        settings.set_qwen_model("qwen3.5-9b-abl");
-
-        assert_eq!((settings.qwen().url.as_str(), settings.qwen().host()), ("http://box:9000/api/chat", "custom"));
-    }
-
-    #[test]
-    fn points_the_pc_host_at_the_server_of_the_current_model() {
-        let mut settings = Settings::parse(br#"{"qwenURL":"http:\/\/localhost:11434\/api\/chat","qwenProxy":"","qwenModel":"qwen3.5-9b-abl"}"#).unwrap();
-
-        settings.set_qwen_host("pc");
-
-        assert_eq!((settings.qwen().url.as_str(), settings.qwen().proxy.as_str()), ("http://100.100.151.8:11434/api/chat", QWEN_PROXY));
     }
 
     #[test]
@@ -469,8 +365,6 @@ mod tests {
 
         assert_eq!((settings.default_provider().as_str(), settings.mode().as_str()), ("auto", "bypass"));
         assert_eq!(settings.accounts(), default_accounts());
-        assert_eq!(settings.qwen(), Qwen { url: QWEN_URL.into(), proxy: QWEN_PROXY.into(), model: QWEN_MODEL.into(), wake: false });
-        assert_eq!(settings.qwen().host(), "pc");
         assert!(settings.limits().is_empty());
     }
 
@@ -482,7 +376,20 @@ mod tests {
         let ids = |accounts: Vec<Account>| accounts.into_iter().map(|account| account.id).collect::<Vec<_>>();
 
         assert_eq!(ids(settings.candidates("auto")), ["claude-default", "codex-default"]);
-        assert_eq!(ids(settings.candidates("qwen")), ["qwen", "claude-default", "codex-default"]);
+        assert_eq!(ids(settings.candidates("agy")), ["agy", "claude-default", "codex-default"]);
+    }
+
+    #[test]
+    fn ignores_qwen_default_and_account_in_old_settings() {
+        let settings = Settings::parse(br#"{"defaultProvider":"qwen","fallbackOrder":["qwen","codex-default"],"accounts":[{"id":"qwen","provider":"qwen"},{"id":"codex-default","provider":"codex"}]}"#).unwrap();
+
+        let page = settings.page(0.0);
+
+        assert_eq!(page["provider"], "auto");
+        assert_eq!(page["fallbackOrder"].as_array().unwrap().len(), 2);
+        assert!(settings.account("qwen").is_none());
+        assert_eq!(settings.candidates(&settings.default_provider())[0].id, "codex-default");
+        assert!(page.get("qwen").is_none());
     }
 
     #[test]
@@ -493,10 +400,10 @@ mod tests {
 
         let ids = |accounts: Vec<Account>| accounts.into_iter().map(|account| account.id).collect::<Vec<_>>();
 
-        assert_eq!(ids(settings.ordered()), ["agy", "c2", "codex-default", "claude-default", "qwen"]);
+        assert_eq!(ids(settings.ordered()), ["agy", "c2", "codex-default", "claude-default"]);
         assert_eq!(ids(settings.candidates("auto")), ["codex-default", "claude-default"]);
         assert_eq!(ids(settings.candidates("claude")), ["claude-default", "codex-default"]);
-        assert_eq!(ids(settings.enabled()), ["agy", "codex-default", "claude-default", "qwen"]);
+        assert_eq!(ids(settings.enabled()), ["agy", "codex-default", "claude-default"]);
         assert_eq!(settings.page(0.0)["fallbackOrder"][1], serde_json::json!({"id": "c2", "name": "Second", "provider": "claude", "enabled": false, "availableAfter": null}));
     }
 
@@ -519,17 +426,6 @@ mod tests {
 
         assert_eq!(settings.accounts()[1], Account { enabled: false, ..default_accounts()[1].clone() });
         assert!(!settings.set_account_enabled("missing", false));
-    }
-
-    #[test]
-    fn names_a_qwen_endpoint_off_the_pc_custom_and_refuses_a_mac_host() {
-        let mut settings = Settings::default();
-
-        assert!(settings.set_qwen_host("pc"));
-        let pc = settings.qwen().host();
-        settings.set_qwen(&Qwen { url: "http://localhost:11434/api/chat".into(), ..settings.qwen() });
-
-        assert_eq!((pc, settings.qwen().host(), settings.set_qwen_host("mac")), ("pc", "custom", false));
     }
 
     #[test]

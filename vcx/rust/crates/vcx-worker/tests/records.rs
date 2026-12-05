@@ -110,6 +110,32 @@ fn a_saved_conversation_comes_back_with_its_rows_in_a_worker_started_after_a_kil
 }
 
 #[test]
+fn reopens_an_old_qwen_conversation_on_a_supported_provider() {
+    let worker = worker("records-qwen");
+    let mut first = Held::open(&target(&worker));
+    let original = answered_record(&worker, &mut first, "keep this earlier message");
+    let mut old = saved(&worker, &original, |_| true);
+    let id = uuid::Uuid::new_v4().to_string().to_uppercase();
+    old["recordID"] = json!(id);
+    old["threadId"] = json!(format!("qwen:{id}"));
+    old["accountId"] = json!("qwen");
+    old["provider"] = json!("qwen");
+    old["providerChoice"] = json!("qwen");
+    old["nativeSources"] = json!([]);
+    std::fs::write(snapshot(&state_folder(&worker), worker.directory.to_str().unwrap(), &id), old.to_string()).unwrap();
+
+    let mut request = request_for(&target(&worker), &session_id());
+    request.resume = Some(format!("native:{id}"));
+    let mut restored = Held::attach(vcx_conformance::peer::Peer::greeted(&target(&worker)), &request);
+    restored.follow(|state| meta(state, "ready") == &json!(true) && state.rows.iter().any(|row| row.kind == "assistant"));
+
+    let state = restored.replica.state().unwrap();
+    assert_eq!(meta(state, "recordID"), &json!(id));
+    assert_eq!(meta(state, "providerLabel"), "Codex");
+    assert!(state.items.values().any(|item| item["content"][0]["text"] == "keep this earlier message"));
+}
+
+#[test]
 fn a_second_window_is_refused_the_record_another_holds_and_shows_the_connection_failed() {
     let worker = worker("records-lock");
     let mut first = Held::open(&target(&worker));

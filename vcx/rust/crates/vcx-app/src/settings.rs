@@ -1,5 +1,5 @@
 //! The app's settings file (`settings.json` in its config folder). The Swift worker's own preferences (accounts,
-//! provider, Qwen) live in the worker's config folder, in the shape the worker writes.
+//! provider) live in the worker's config folder, in the shape the worker writes.
 
 use serde_json::Value;
 use std::fs;
