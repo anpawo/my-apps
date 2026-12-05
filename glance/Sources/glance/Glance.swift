@@ -12,6 +12,7 @@ final class Glance: ObservableObject {
         var withFilm = false
         var transcript: [Sound.Line] = []
         var answer = ""
+        var activity = "Looking…"
         var error: String?
         var done = false
     }
@@ -80,7 +81,6 @@ final class Glance: ObservableObject {
             (draft, turns, note) = ("", [], nil)
             capture()
             let conversation = Conversation { [weak self] in self?.receive($0) }
-            conversation.start()
             self.conversation = conversation
             let screen = NSScreen.underMouse
             let frame = Self.frame(screen: screen.frame, visible: screen.visibleFrame, left: left, bottom: bottom, size: panel.preferredSize)
@@ -236,9 +236,8 @@ final class Glance: ObservableObject {
                 }
             }
             let images = image.map { [$0] } ?? frames.map(\.jpeg)
-            conversation.send(Conversation.question(typed, app: images.isEmpty ? nil : app, heard: words,
-                                                    filmed: frames.isEmpty ? nil : Film.words(frames, length: filmed)),
-                              images: images)
+            conversation.send(typed, app: images.isEmpty ? nil : app, heard: words,
+                              filmed: frames.isEmpty ? nil : Film.words(frames, length: filmed), images: images)
         }
     }
 
@@ -248,10 +247,9 @@ final class Glance: ObservableObject {
             return
         }
         switch event {
-        case .text(let t): turns[i].answer += t
-        case .done(let whole):
-            if turns[i].answer.isEmpty { turns[i].answer = whole }
-            turns[i].done = true
+        case .progress(let activity): turns[i].activity = activity
+        case .text(let text): turns[i].answer += text
+        case .done(let answer): (turns[i].answer, turns[i].done) = (answer, true)
         case .failed(let why): (turns[i].error, turns[i].done) = (why, true)
         }
     }
@@ -645,7 +643,7 @@ struct TurnView: View {
             if let error = turn.error {
                 Text(error).font(.system(size: 14)).foregroundStyle(.red)
             } else if turn.answer.isEmpty {
-                Text("Looking…").font(.system(size: 14))
+                Text(turn.activity).font(.system(size: 14))
             } else {
                 ForEach(Array(Markdown.blocks(turn.answer).enumerated()), id: \.offset) { _, block in
                     switch block {
