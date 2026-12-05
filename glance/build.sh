@@ -6,9 +6,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 APP="dist/glance.app"
 swift build -c release --product glance
-rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
+rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/glance" "$APP/Contents/MacOS/glance"
 cp Resources/Info.plist "$APP/Contents/"
+cp Resources/Glimpse.md "$APP/Contents/Resources/"
 "$APP/Contents/MacOS/glance" --selftest
 # Not a pipe into grep: under pipefail, grep -q closing early fails the test and the build falls back to ad-hoc.
 if [[ "$(security find-identity -v -p codesigning)" == *"Shot Self-Signed"* ]]; then

@@ -14,6 +14,12 @@ struct ContextSource: Codable, Equatable, Sendable {
 }
 
 enum ContextSources {
+    static let blockchainMemo: ContextSource? = {
+        guard let url = Bundle.main.url(forResource: "Glimpse", withExtension: "md"),
+              let content = read(url) else { return nil }
+        return ContextSource(name: "Glimpse project memo", content: content, origin: .project(url.path))
+    }()
+
     private static let maximumEntries = 1_000
     private static let maximumFiles = 36
     private static let maximumFilesInListing = 140
@@ -76,7 +82,7 @@ enum ContextSources {
         let discord = defaults.string(forKey: "contextDiscordRoom")
         let local = Task.detached { project.map { repository($0) } }
         let chat = if let discord { await oneText(discord, label: "Pinned Discord conversation") } else { nil as ContextSource? }
-        return [await local.value, chat].compactMap { $0 }
+        return [blockchainMemo, await local.value, chat].compactMap { $0 }
     }
 
     static func repository(_ path: String) -> ContextSource {
