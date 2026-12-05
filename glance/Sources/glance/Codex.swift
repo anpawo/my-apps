@@ -72,7 +72,7 @@ enum Codex {
     """
 
     private static let transcriptSchema = """
-    {"type":"object","properties":{"notes":{"type":"string"},"question":{"type":"string"}},"required":["notes","question"],"additionalProperties":false}
+    {"type":"object","properties":{"notes":{"type":"string"},"question":{"type":"string"},"reply":\(chatSchema)},"required":["notes","question","reply"],"additionalProperties":false}
     """
 
     static func run(_ request: Request) async throws -> String {

@@ -232,7 +232,7 @@ enum SelfCheck {
         let conversation = Conversation(run: { request in
             requests.append(request)
             switch request.role {
-            case .transcript: return #"{"notes":"analysis token","question":""}"#
+            case .transcript: return #"{"notes":"analysis token","question":"","reply":{"answer":"","lookup":"","scope":"none"}}"#
             case .webResearch: return "public citation"
             case .sourceResearch: return "source citation"
             case .chat:
@@ -284,9 +284,10 @@ enum SelfCheck {
             var conversation: Conversation!
             conversation = Conversation(run: { request in
                 requests.append(request)
-                if request.role == .chat { return #"{"answer":"The validator checks the block.","lookup":"","scope":"none"}"# }
-                if requests.count == 1 { return #"{"notes":"A statement.","question":""}"# }
-                return #"{"notes":"A question about the validator.","question":"Who checks the block?"}"#
+                if requests.count == 1 {
+                    return #"{"notes":"A statement.","question":"","reply":{"answer":"","lookup":"","scope":"none"}}"#
+                }
+                return #"{"notes":"A question.","question":"Who checks the block?","reply":{"answer":"The validator checks it.","lookup":"","scope":"none"}}"#
             }, loadPinned: { sources }, onEvent: { event in
                 events.append(event)
                 switch event {
@@ -300,12 +301,13 @@ enum SelfCheck {
             conversation.hear("The proposer sends the block.")
             conversation.hear("Who checks the block")
         }
-        let passed = requests.map(\.role) == [.transcript, .transcript, .chat]
-            && seenEvents == [.heardQuestion("Who checks the block?"), .progress("Answering…"), .done("The validator checks the block.")]
+        let passed = requests.map(\.role) == [.transcript, .transcript]
+            && seenEvents == [.heardQuestion("Who checks the block?"), .done("The validator checks it.")]
             && requests.allSatisfy { $0.text.contains("repository marker") && $0.text.contains("Discord marker") }
             && requests.last?.text.contains("The proposer sends the block.") == true
-        print(passed ? "  ok    answers a spoken question with pinned sources and stays quiet for a statement"
-                     : "  FAIL  answers a spoken question with pinned sources and stays quiet for a statement")
+            && requests.last?.instructions.contains("in one sentence") == true
+        print(passed ? "  ok    answers a spoken question briefly in one request and stays quiet for a statement"
+                     : "  FAIL  answers a spoken question briefly in one request and stays quiet for a statement")
         return passed
     }
 }

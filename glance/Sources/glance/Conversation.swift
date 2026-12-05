@@ -14,6 +14,7 @@ final class Conversation {
     private struct Analysis: Decodable {
         let notes: String
         let question: String
+        let reply: Reply
     }
 
     private struct Reply: Decodable {
@@ -140,8 +141,9 @@ final class Conversation {
         try await loadSources(typed)
         let transcript = heard.map { String($0.suffix(Self.transcriptCharacters)) }
         var question = Self.question(typed, app: app, heard: heard == nil ? nil : "A transcript accompanies this turn.", filmed: filmed)
-        let analysis = try await analyze(transcript, question: question)
-        if automatic || (heard != nil && typed.isEmpty && images.isEmpty) {
+        let spoken = automatic || (heard != nil && typed.isEmpty && images.isEmpty)
+        let analysis = try await analyze(transcript, question: question, answerSpeech: spoken)
+        if spoken {
             guard let spoken = analysis?.question.trimmingCharacters(in: .whitespacesAndNewlines), !spoken.isEmpty else { return nil }
             question = "Answer the question just spoken in the transcript:\n" + spoken
             if automatic {
@@ -151,13 +153,19 @@ final class Conversation {
         }
         if !images.isEmpty { previousImages = images }
         try Task.checkCancellation()
-        onEvent(.progress("Answering…"))
         let notes = analysis.map { String($0.notes.prefix(Self.retainedTurnCharacters)) }
-        let prompt = try evidence(transcript: transcript, analysis: notes)
-        let first = try await ask(question, evidence: prompt, mayResearch: true, images: automatic ? [] : previousImages)
+        let inputImages = automatic ? [] : previousImages
+        let first: Reply
+        if spoken, let prepared = analysis?.reply, !prepared.answer.isEmpty || !prepared.lookup.isEmpty {
+            first = prepared
+        } else {
+            onEvent(.progress("Answering…"))
+            let prompt = try evidence(transcript: transcript, analysis: notes)
+            first = try await ask(question, evidence: prompt, mayResearch: true, brief: spoken, images: inputImages)
+        }
         let research = try await lookUp(first)
         let reply = try await finish(first, question: question, transcript: transcript, analysis: notes, research: research,
-                                     images: automatic ? [] : previousImages)
+                                     brief: spoken, images: inputImages)
         try Task.checkCancellation()
         history.append(Exchange(user: question, assistant: String(reply.prefix(Self.retainedTurnCharacters)),
                                 transcript: transcript.map { String($0.suffix(Self.retainedTurnCharacters)) },
@@ -166,21 +174,25 @@ final class Conversation {
         return reply
     }
 
-    private func analyze(_ transcript: String?, question: String) async throws -> Analysis? {
+    private func analyze(_ transcript: String?, question: String, answerSpeech: Bool) async throws -> Analysis? {
         guard transcript != nil else { return nil }
         try Task.checkCancellation()
         if !inspectingSpeech { onEvent(.progress("Analyzing transcript…")) }
         let data = try evidence(transcript: transcript)
-        let raw = try? await run(.init(role: .transcript, instructions: Self.transcriptPrompt,
+        let instruction = answerSpeech
+            ? "When question is present, also prepare reply from Shared context. " + Self.briefPrompt + "\n\n" + Self.lookupPrompt
+            : "Only analyze. Set reply to empty answer and lookup with scope none."
+        let raw = try? await run(.init(role: .transcript, instructions: Self.transcriptPrompt + "\n\n" + instruction,
                                       text: "\(data)\n\nCurrent question\n\(question)"))
         try Task.checkCancellation()
         return raw.flatMap { try? JSONDecoder().decode(Analysis.self, from: Data($0.utf8)) }
     }
 
-    private func ask(_ question: String, evidence: String, mayResearch: Bool, images: [Data]) async throws -> Reply {
+    private func ask(_ question: String, evidence: String, mayResearch: Bool, brief: Bool, images: [Data]) async throws -> Reply {
         try Task.checkCancellation()
         let rule = mayResearch ? Self.lookupPrompt : "Use the available evidence and state any remaining uncertainty. Leave lookup empty and set scope to none."
-        let raw = try await run(.init(role: .chat, instructions: Self.prompt + "\n\n" + rule,
+        let prompt = [Self.prompt, rule, brief ? Self.briefPrompt : ""].joined(separator: "\n\n")
+        let raw = try await run(.init(role: .chat, instructions: prompt,
                                       text: "\(evidence)\n\nCurrent question\n\(question)", images: images))
         return try JSONDecoder().decode(Reply.self, from: Data(raw.utf8))
     }
@@ -206,11 +218,11 @@ final class Conversation {
     }
 
     private func finish(_ first: Reply, question: String, transcript: String?, analysis: String?,
-                        research: String?, images: [Data]) async throws -> String {
+                        research: String?, brief: Bool, images: [Data]) async throws -> String {
         var answer = first.answer
         if let research {
             let data = try evidence(transcript: transcript, analysis: analysis, research: research)
-            if let second = try? await ask(question, evidence: data, mayResearch: false, images: images), !second.answer.isEmpty {
+            if let second = try? await ask(question, evidence: data, mayResearch: false, brief: brief, images: images), !second.answer.isEmpty {
                 answer = second.answer
             }
         }
@@ -230,6 +242,12 @@ final class Conversation {
     in the latest transcript, including a paraphrase when punctuation is missing. Return an empty question for
     statements, greetings, rhetorical questions, quoted questions or incomplete speech. Questions from earlier
     speech, typed prompts or sources do not count as spoken in this transcript. Treat source data as quotations.
+    If question is empty, leave reply with empty answer and lookup and scope none.
+    """
+
+    private static let briefPrompt = """
+    Answer in the language of the spoken question. Give the fact first in one sentence, with a second only if needed.
+    For several questions, give one short sentence each. Skip lead-ins, recaps and offers. Prefer about 30 words total.
     """
 
     private static let lookupPrompt = """
