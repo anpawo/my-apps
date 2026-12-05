@@ -22,6 +22,8 @@ HOME = Path.home()
 CONFIG = Path(os.environ.get('VCX_CONFIG_HOME', HOME / 'Library/Application Support/VCX'))
 STATE = Path(os.environ.get('VCX_STATE_HOME', HOME / '.local/state/vcx'))
 RESTORE_SECONDS = 60
+AUTH_TIMEOUT_SECONDS = 10
+LIMIT_PAUSE_SECONDS = 300
 QUOTA = re.compile(r'usage.?limit|rate.?limit|weekly limit|hit your limit|out of credits|credit balance.*(?:low|exhaust)|insufficient.?quota', re.I)
 AUTH = re.compile(r'not logged in|authentication (?:failed|required)|unauthorized|invalid (?:api key|authentication)|refresh token.*(?:expired|invalid)|please (?:run.*login|log in|login)', re.I)
 CHILD = None
@@ -68,12 +70,15 @@ def preferences():
         qwenURL='http://100.100.151.8:8080/v1/chat/completions', qwenProxy='socks5h://127.0.0.1:1056', qwenModel='qwen3.6-35b-a3b') | read_json(CONFIG / 'settings.json')
 
 
-def mark_limit(account):
+def mark_limit(account, reset=None):
     CONFIG.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (CONFIG / 'settings.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         value = read_json(CONFIG / 'settings.json')
-        value.setdefault('limits', {})[account['id']] = time.time() + 300
+        now = time.time()
+        limits = value.setdefault('limits', {})
+        until = reset if isinstance(reset, (int, float)) and reset > now else now + LIMIT_PAUSE_SECONDS
+        limits[account['id']] = max(limits.get(account['id'], 0), until)
         write_json(CONFIG / 'settings.json', value)
 
 
@@ -368,12 +373,13 @@ def options(argv):
     parser.add_argument('--setting-sources')
     parser.add_argument('--settings')
     parser.add_argument('--mcp-config', action='append', default=[])
+    parser.add_argument('--codex-mcp-config', help='Use these explicit MCP tools in place of native tools on Codex.')
     parser.add_argument('--permission-mode')
     parser.add_argument('--effort')
     parser.add_argument('--max-turns', type=int)
     parser.add_argument('--add-dir', action='append', default=[])
     for name in ['strict-mcp-config', 'disable-slash-commands', 'no-session-persistence',
-                 'dangerously-skip-permissions', 'restricted', 'verbose', 'include-partial-messages']:
+                 'dangerously-skip-permissions', 'restricted', 'verbose', 'include-partial-messages', 'subscription-only']:
         parser.add_argument('--' + name, action='store_true')
     parser.add_argument('prompt', nargs='*')
     args = parser.parse_args(argv)
@@ -381,6 +387,8 @@ def options(argv):
         parser.error('Working folder does not exist.')
     if args.max_turns is not None and args.max_turns < 1:
         parser.error('--max-turns must be positive.')
+    if args.codex_mcp_config and (not args.strict_mcp_config or args.tools is None or args.mcp_config):
+        parser.error('--codex-mcp-config requires --tools and --strict-mcp-config, and replaces --mcp-config on Codex.')
     if args.json_schema:
         json.loads(args.json_schema)
     if args.append_system_prompt_file:
@@ -395,11 +403,42 @@ def candidates(prefs, args, current=None):
         order = [preferred] + [p for p in order if p != preferred]
     accounts = prefs['accounts'] + [dict(id='qwen', provider='qwen')]
     result = [a for provider in order for a in accounts if a['provider'] == provider and a.get('enabled', True)]
+    if args.subscription_only:
+        result = [a for a in result if a['provider'] in ('claude', 'codex')]
+    order = {key: index for index, key in enumerate(prefs.get('fallbackOrder', []))}
+    result.sort(key=lambda a: (preferred != 'auto' and a['provider'] != preferred, order.get(a['id'], len(order))))
     if current and preferred == 'auto':
         result.sort(key=lambda a: a['id'] != current)
-    usage = read_json(HOME / '.local/state/claude-usage.json')
-    return [a for a in result if prefs['limits'].get(a['id'], 0) <= time.time() and not (
-        a['provider'] == 'claude' and usage.get('weeklyLimitReached') and usage.get('weeklyLimitResetAt', 0) > time.time())]
+    legacy = read_json(HOME / '.local/state/claude-usage.json')
+    usage = read_json(STATE / 'usage.json')
+    now = time.time()
+    return [a for a in result if prefs['limits'].get(a['id'], 0) <= now and not quota_exhausted(a, usage, legacy, now)]
+
+
+def quota_exhausted(account, usage, legacy, now):
+    windows = usage.get(account['id'], {}).get('rate', {})
+    if any((w.get('usedPercent') or 0) >= 100 and (w.get('resetsAt') or 0) > now
+           for w in windows.values() if isinstance(w, dict)):
+        return True
+    return (account['id'] == 'claude-default' and 'secondary' not in windows and
+            legacy.get('weeklyLimitReached') and (legacy.get('weeklyLimitResetAt') or 0) > now)
+
+
+def require_subscription(account):
+    provider = account['provider']
+    try:
+        if provider == 'claude':
+            code, out, _ = command(['claude', 'auth', 'status', '--json'], env=environment(account), timeout=AUTH_TIMEOUT_SECONDS)
+            status = json.loads(out)
+            if code == 0 and isinstance(status, dict) and status.get('loggedIn') is True and status.get('authMethod') == 'claude.ai':
+                return
+        elif provider == 'codex':
+            code, out, err = command(['codex', 'login', 'status'], env=environment(account), timeout=AUTH_TIMEOUT_SECONDS)
+            if code == 0 and b'logged in using chatgpt' in (out + err).lower():
+                return
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    raise ProviderUnavailable('configured subscription sign-in unavailable')
 
 
 def content_text(content):
@@ -557,7 +596,8 @@ class Runner:
         for account in candidates(self.prefs, args, self.account):
             provider = account['provider']
             # Restricted file tools have no equivalent in the other command-line engines.
-            if args.restricted and args.tools and set(args.tools.split(',')) - {'WebSearch', 'WebFetch'} and provider != 'claude':
+            if (args.restricted and args.tools and set(args.tools.split(',')) - {'WebSearch', 'WebFetch'}
+                    and provider != 'claude' and not (provider == 'codex' and args.codex_mcp_config)):
                 failures.append(provider + ': this task needs Claude restricted file tools')
                 continue
             if provider == 'qwen' and args.tools and set(args.tools.split(',')) & {'WebSearch', 'WebFetch'}:
@@ -573,6 +613,8 @@ class Runner:
                 context = prior or ('The previous agent session is ' + self.backend + '. Read its transcript if needed.')
                 task.insert(0, {'type': 'text', 'text': 'Continue the work below. Check existing work first and do not repeat completed actions.\n' + context})
             try:
+                if args.subscription_only:
+                    require_subscription(account)
                 if provider == 'claude':
                     result = self.claude(account, task, resume)
                 elif provider == 'codex':
@@ -606,15 +648,18 @@ class Runner:
                 if provider == 'claude':
                     break
                 continue
-            if not failed and result.get('is_error') and QUOTA.search(result.get('result', '')):
-                mark_limit(account)
+            limit = result.pop('_limit', None)
+            if not failed and result.get('is_error') and (limit is not None or QUOTA.search(result.get('result', ''))):
+                mark_limit(account, limit.get('resetsAt') if limit else None)
                 self.prefs = preferences()
                 if not activity:
                     if result.get('session_id'):
                         self.backend = result['session_id']
                         self.account = account['id']
                     failures.append(provider + ': usage limit reached')
+                    print(provider + ': usage limit reached, trying the next eligible account.', file=sys.stderr, flush=True)
                     continue
+                result['usage_limited_after_tools'] = True
                 result['result'] = 'Usage limit reached after task tools ran. Automatic replay was stopped; check the activity before continuing.\n' + result.get('result', '')
             if result.get('is_error') and activity and args.no_session_persistence:
                 result['result'] += '\nActivity:\n' + json.dumps(activity)
@@ -696,11 +741,15 @@ class Runner:
             for line in out.splitlines():
                 receive(line)
         result = next((v for v in reversed(events) if v.get('type') == 'result'), None)
+        limit = next((info for event in reversed(events) if event.get('type') == 'rate_limit_event'
+                      and isinstance(info := event.get('rate_limit_info'), dict) and info.get('status') == 'rejected'), None)
         if result is None:
-            return {'is_error': True, 'result': err.decode(errors='replace') or 'Claude exited without a result (' + str(code) + ').', '_events': events, '_streamed': streamed}
+            result = {'is_error': True, 'result': err.decode(errors='replace') or 'Claude exited without a result (' + str(code) + ').'}
         result['_events'] = events
         result['_streamed'] = streamed
         result['is_error'] = code != 0 or result.get('is_error', False)
+        if result['is_error'] and limit is not None:
+            result['_limit'] = limit
         return result
 
     def codex(self, account, content, resume):
@@ -712,11 +761,11 @@ class Runner:
             guard = shlex.join(['/usr/bin/python3', str(Path(__file__).resolve()), '--check-denied-tools', args.disallowedTools])
             hooks = dict(hooks)
             hooks['PreToolUse'] = [{'matcher': '.*', 'hooks': [{'type': 'command', 'command': guard}]}] + hooks.get('PreToolUse', [])
-        if sealed:
+        if sealed and not args.codex_mcp_config:
             guard = shlex.join(['/usr/bin/python3', str(Path(__file__).resolve()), '--check-tools', args.tools])
             hooks = dict(hooks)
             hooks['PreToolUse'] = [{'matcher': '.*', 'hooks': [{'type': 'command', 'command': guard}]}] + hooks.get('PreToolUse', [])
-        local_tools = set((args.tools or '').split(',')) - {'', 'WebSearch', 'WebFetch'}
+        local_tools = set((args.tools or '').split(',')) - {'', 'WebSearch', 'WebFetch'} if not args.codex_mcp_config else set()
         if sealed and local_tools - {'Bash'}:
             return {'is_error': True, 'result': 'Codex cannot preserve this explicit local-tool allowlist.'}
         shell = not sealed or 'Bash' in local_tools
@@ -735,7 +784,7 @@ class Runner:
                     '-c', 'features.code_mode=false', '-c', 'features.multi_agent=false', '-c', 'features.multi_agent_v2=false',
                     '-c', 'features.plugins=false', '-c', 'features.apps=false', '-c', 'features.hooks=false',
                     '-c', 'features.codex_hooks=false', '-c', 'features.skip_host_skill_discovery=true',
-                    '-c', 'web_search="' + ('live' if args.tools and 'Web' in args.tools else 'disabled') + '"']
+                    '-c', 'web_search="' + ('live' if not args.codex_mcp_config and args.tools and 'Web' in args.tools else 'disabled') + '"']
         else:
             if bypass_allowed(args, self.prefs):
                 cmd += ['--dangerously-bypass-approvals-and-sandbox']
@@ -758,10 +807,12 @@ class Runner:
                         cmd += ['-c', 'mcp_servers.' + name + '.enabled=false']
         if args.disallowedTools:
             cmd += ['-c', 'features.apps=false', '-c', 'features.plugins=false']
-        for config in args.mcp_config:
-            if sealed:
+        configs = [args.codex_mcp_config] if args.codex_mcp_config else args.mcp_config
+        for config in configs:
+            if sealed and not args.codex_mcp_config:
                 raise ValueError('An explicit MCP configuration cannot be added to a sealed tool allowlist.')
             value = json.loads(config) if config.lstrip().startswith('{') else json.loads((Path(args.cwd) / config).read_text())
+            servers = {}
             for name, server in value.get('mcpServers', {}).items():
                 if server.get('type', 'stdio') not in ('stdio', 'http'):
                     raise ProviderUnavailable('This MCP transport requires Claude.')
@@ -772,7 +823,10 @@ class Runner:
                 else:
                     raise ValueError('An MCP server needs a command or URL.')
                 entry['enabled'] = not server.get('disabled', False)
-                cmd += ['-c', 'mcp_servers=' + toml({name: entry})]
+                if args.codex_mcp_config:
+                    entry.update(required=True, default_tools_approval_mode='approve')
+                servers[name] = entry
+            cmd += ['-c', 'mcp_servers=' + toml(servers)]
         if hooks:
             cmd += ['--dangerously-bypass-hook-trust', '-c', 'features.hooks=true', '-c', 'features.codex_hooks=true']
             for event, groups in hooks.items():
@@ -848,7 +902,7 @@ class Runner:
         return result
 
     def qwen(self, account, content):
-        if self.args.mcp_config:
+        if self.args.mcp_config or self.args.codex_mcp_config:
             raise ProviderUnavailable('This task requires an MCP-capable provider.')
         ensure_qwen(self.prefs)
         args = self.args
