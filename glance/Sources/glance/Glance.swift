@@ -167,6 +167,12 @@ final class Glance: ObservableObject {
                 recording.stop()
             }
         }
+        recording.transcript.onSettled = { [weak self, weak recording] heard in
+            guard let self, let recording, self.audio.contains(where: { $0 === recording }) else { return }
+            let lines = Sound.lines([(source, heard)])
+            let text = Sound.render(lines, sources: Set(self.audio.map(\.source)))
+            if !text.isEmpty { self.conversation?.hear(text) }
+        }
         let starting = recording.start()
         Task {
             do { try await starting.value } catch {
@@ -209,6 +215,7 @@ final class Glance: ObservableObject {
     func send() {
         guard !answering, let conversation else { return }
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        conversation.discardPendingSpeech()
         stopListening()
         if filming != nil { stopFilming() }
         let frames = films ? film?.frames ?? [] : []
@@ -231,22 +238,29 @@ final class Glance: ObservableObject {
                 if let failure = sound.first(where: { $0.transcript.error != nil }), let error = failure.transcript.error {
                     note = "\(failure.source.rawValue): \(error.localizedDescription)"
                 }
-                if !lines.isEmpty || sound.allSatisfy({ $0.transcript.error == nil }) {
+                if !lines.isEmpty {
                     words = Sound.words(Sound.render(lines, sources: sources), length: end.timeIntervalSince(first.since), sources: sources)
                 }
             }
             let images = image.map { [$0] } ?? frames.map(\.jpeg)
+            guard !typed.isEmpty || words != nil || !images.isEmpty else { turns.remove(at: index); return }
             conversation.send(typed, app: images.isEmpty ? nil : app, heard: words,
                               filmed: frames.isEmpty ? nil : Film.words(frames, length: filmed), images: images)
         }
     }
 
     func receive(_ event: Conversation.Event) {
+        if case .heardQuestion(let question) = event {
+            turns.append(Turn(question: question, withScreen: false, withSound: true))
+            return
+        }
         guard let i = turns.indices.last, !turns[i].done else {
             if case .failed(let why) = event { note = why }
             return
         }
         switch event {
+        case .heardQuestion: break
+        case .noQuestion: turns[i].done = true
         case .progress(let activity): turns[i].activity = activity
         case .text(let text): turns[i].answer += text
         case .done(let answer): (turns[i].answer, turns[i].done) = (answer, true)
@@ -643,7 +657,7 @@ struct TurnView: View {
             if let error = turn.error {
                 Text(error).font(.system(size: 14)).foregroundStyle(.red)
             } else if turn.answer.isEmpty {
-                Text(turn.activity).font(.system(size: 14))
+                if !turn.done { Text(turn.activity).font(.system(size: 14)) }
             } else {
                 ForEach(Array(Markdown.blocks(turn.answer).enumerated()), id: \.offset) { _, block in
                     switch block {

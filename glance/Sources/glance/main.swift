@@ -27,7 +27,8 @@ if args.contains("--selftest") {
     Task { @MainActor in
         let failures = SelfCheck.run()
         let conversationPassed = await SelfCheck.conversation()
-        let passed = failures == 0 && conversationPassed
+        let speechPassed = await SelfCheck.spokenQuestions()
+        let passed = failures == 0 && conversationPassed && speechPassed
         print(passed ? "selftest: all passed" : "selftest: failed")
         exit(passed ? 0 : 1)
     }
@@ -51,7 +52,8 @@ if let i = args.firstIndex(of: "--ask"), i + 1 < args.count {
             switch event {
             case .progress(let activity):
                 FileHandle.standardError.write(Data("\(activity)\n".utf8))
-            case .text: break
+            case .text, .heardQuestion: break
+            case .noQuestion: exit(0)
             case .done(let answer):
                 print(answer + "\n")
                 let elapsed = String(format: "%.1f s", Date().timeIntervalSince(start))
@@ -130,7 +132,8 @@ if let i = args.firstIndex(of: "--film"), i + 1 < args.count, let seconds = Doub
         FileHandle.standardError.write(Data("\(frames.count) frames at \(frames.map { Sound.clock($0.at) }.joined(separator: " ")), \(frames.map(\.jpeg.count).reduce(0, +) / 1024) KB\n".utf8))
         conversation = Conversation { event in
             switch event {
-            case .progress, .text: break
+            case .progress, .text, .heardQuestion: break
+            case .noQuestion: exit(0)
             case .done(let answer): print(answer); exit(0)
             case .failed(let why): FileHandle.standardError.write(Data("failed: \(why)\n".utf8)); exit(1)
             }

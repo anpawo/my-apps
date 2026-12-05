@@ -232,7 +232,7 @@ enum SelfCheck {
         let conversation = Conversation(run: { request in
             requests.append(request)
             switch request.role {
-            case .transcript: return "analysis token"
+            case .transcript: return #"{"notes":"analysis token","question":""}"#
             case .webResearch: return "public citation"
             case .sourceResearch: return "source citation"
             case .chat:
@@ -247,11 +247,11 @@ enum SelfCheck {
             case "scan discussion": return [ContextSource(name: "One Text", content: "discussion token")]
             default: return []
             }
-        }, onEvent: { event in
+        }, loadPinned: { [] }, onEvent: { event in
             switch event {
-            case .progress, .text: break
+            case .progress, .text, .heardQuestion: break
             case .done(let answer): completion?.resume(returning: answer)
-            case .failed: completion?.resume(returning: nil)
+            case .failed, .noQuestion: completion?.resume(returning: nil)
             }
         })
         func ask(_ typed: String, heard: String? = nil, images: [Data] = []) async -> String? {
@@ -272,6 +272,40 @@ enum SelfCheck {
             && requests[5].text.contains("public citation") && requests[5].images == [image] && answer == "answer token"
         print(passed ? "  ok    both assistants share sources and use one research result"
                      : "  FAIL  both assistants share sources and use one research result")
+        return passed
+    }
+
+    static func spokenQuestions() async -> Bool {
+        var requests: [Codex.Request] = []
+        var events: [Conversation.Event] = []
+        let sources = [ContextSource(name: "Project files", content: "repository marker"),
+                       ContextSource(name: "Discord chat", content: "Discord marker")]
+        let seenEvents = await withCheckedContinuation { (complete: CheckedContinuation<[Conversation.Event], Never>) in
+            var conversation: Conversation!
+            conversation = Conversation(run: { request in
+                requests.append(request)
+                if request.role == .chat { return #"{"answer":"The validator checks the block.","lookup":"","scope":"none"}"# }
+                if requests.count == 1 { return #"{"notes":"A statement.","question":""}"# }
+                return #"{"notes":"A question about the validator.","question":"Who checks the block?"}"#
+            }, loadPinned: { sources }, onEvent: { event in
+                events.append(event)
+                switch event {
+                case .done, .failed, .noQuestion:
+                    conversation?.stop()
+                    conversation = nil
+                    complete.resume(returning: events)
+                default: break
+                }
+            })
+            conversation.hear("The proposer sends the block.")
+            conversation.hear("Who checks the block")
+        }
+        let passed = requests.map(\.role) == [.transcript, .transcript, .chat]
+            && seenEvents == [.heardQuestion("Who checks the block?"), .progress("Answering…"), .done("The validator checks the block.")]
+            && requests.allSatisfy { $0.text.contains("repository marker") && $0.text.contains("Discord marker") }
+            && requests.last?.text.contains("The proposer sends the block.") == true
+        print(passed ? "  ok    answers a spoken question with pinned sources and stays quiet for a statement"
+                     : "  FAIL  answers a spoken question with pinned sources and stays quiet for a statement")
         return passed
     }
 }

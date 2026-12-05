@@ -11,6 +11,7 @@ final class Transcript: @unchecked Sendable {
     }
 
     @MainActor var onChange: () -> Void = {}
+    @MainActor var onSettled: ([Heard]) -> Void = { _ in }
     @MainActor private(set) var error: Error?
     @MainActor private var settled: [Heard] = []
     @MainActor private var live: [Heard] = []
@@ -83,6 +84,7 @@ final class Transcript: @unchecked Sendable {
         if final { settled += heard }
         live = final ? [] : heard
         onChange()
+        if final, !heard.isEmpty { onSettled(heard) }
     }
 
     @MainActor
@@ -164,6 +166,7 @@ struct WhisperAudio {
 final class WhisperServer: @unchecked Sendable {
     static let shared = WhisperServer()
     static let model = "ggml-large-v3-q5_0.bin"
+    private static let voiceModel = "ggml-silero-v5.1.2.bin"
     private static let startupTimeout = Duration.seconds(15)
     private static let startupPollInterval: TimeInterval = 0.05
     private static let inferenceTimeout = 30
@@ -213,15 +216,18 @@ final class WhisperServer: @unchecked Sendable {
         let files = FileManager.default
         guard let executable = ["/opt/homebrew/bin/whisper-server", "/usr/local/bin/whisper-server"]
             .first(where: files.isExecutableFile(atPath:)) else { throw Failure.missingServer }
-        let model = files.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/whisper/\(Self.model)")
-        guard files.isReadableFile(atPath: model.path) else { throw Failure.missingModel }
+        let models = files.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/whisper", isDirectory: true)
+        let model = models.appendingPathComponent(Self.model).path
+        let voiceModel = models.appendingPathComponent(Self.voiceModel).path
+        guard files.isReadableFile(atPath: model) else { throw Failure.missingModel }
+        guard files.isReadableFile(atPath: voiceModel) else { throw Failure.missingVoiceModel }
         // Keep the address short enough for macOS sockaddr_un and accessible only to this user.
         let dir = URL(fileURLWithPath: "/tmp/glance-whisper-\(UUID().uuidString)", isDirectory: true)
         try files.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         directory = dir
         let socket = dir.appendingPathComponent("model.sock").path
         do {
-            let process = try launch(executable, model: model.path, socket: socket)
+            let process = try launch(executable, model: model, voiceModel: voiceModel, socket: socket)
             let deadline = ContinuousClock.now + Self.startupTimeout
             while process.isRunning && ContinuousClock.now < deadline {
                 if files.fileExists(atPath: socket) { return }
@@ -234,7 +240,7 @@ final class WhisperServer: @unchecked Sendable {
         }
     }
 
-    private func launch(_ executable: String, model: String, socket: String) throws -> Process {
+    private func launch(_ executable: String, model: String, voiceModel: String, socket: String) throws -> Process {
         let process = Process(), lifetime = Pipe()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         // EOF also stops the server if Glance exits without running its termination handler.
@@ -256,7 +262,7 @@ final class WhisperServer: @unchecked Sendable {
             /bin/rmdir "${socket%/*}" 2>/dev/null
             exit "$status"
             """, "glance-whisper", socket, executable, "--host", socket, "-m", model, "-l", "fr", "-t", "4",
-            "--no-fallback", "--suppress-nst", "--no-language-probabilities"]
+            "--no-fallback", "--suppress-nst", "--no-language-probabilities", "--vad", "--vad-model", voiceModel]
         process.standardInput = lifetime
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -312,12 +318,13 @@ final class WhisperServer: @unchecked Sendable {
     }
 
     enum Failure: LocalizedError {
-        case missingServer, missingModel, unavailable, inference
+        case missingServer, missingModel, missingVoiceModel, unavailable, inference
 
         var errorDescription: String? {
             switch self {
             case .missingServer: return "Whisper is missing. Install it with brew install whisper-cpp."
             case .missingModel: return "Whisper needs \(WhisperServer.model) in ~/.local/share/whisper/."
+            case .missingVoiceModel: return "Whisper needs \(WhisperServer.voiceModel) in ~/.local/share/whisper/ to detect speech."
             case .unavailable: return "The local Whisper server could not start or stopped unexpectedly."
             case .inference: return "The local Whisper transcription failed."
             }
