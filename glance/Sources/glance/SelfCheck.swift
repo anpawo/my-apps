@@ -2,8 +2,6 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-/// `glance --selftest`: what goes to `claude` and what comes back, the keys, the Markdown, the image size. Runs
-/// headless, with no `claude` and no screen, before every install. `--ask` is the check of the path to Claude itself.
 @MainActor
 enum SelfCheck {
     static func run() -> Int {
@@ -14,26 +12,22 @@ enum SelfCheck {
                 failures += 1
             }
         }
-        func line(_ s: String) -> Data { Data(s.utf8) }
+        func line(_ value: String) -> Data { Data(value.utf8) }
 
-        typealias E = Conversation.Event
-        expect(Conversation.event(line(#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"len"}}}"#)),
-               E.text("len"), "a text delta is text")
-        expect(Conversation.event(line(#"{"type":"stream_event","event":{"type":"content_block_start","index":0}}"#)), nil, "other stream events are nothing")
-        expect(Conversation.event(line(#"{"type":"result","subtype":"success","is_error":false,"result":"All of it"}"#)),
-               E.done("All of it"), "a result ends the turn with the whole answer")
-        expect(Conversation.event(line(#"{"type":"result","subtype":"success","is_error":true,"result":"Claude usage limit reached"}"#)),
-               E.failed("Claude usage limit reached"), "an error result says why")
-        expect(Conversation.event(line(#"{"type":"system","subtype":"init"}"#)), nil, "the init line is nothing")
-        expect(Conversation.event(line("not json")), nil, "a stray line is nothing")
-
-        let sent = try? JSONSerialization.jsonObject(with: Conversation.message("hi", images: [Data([1, 2, 3])])) as? [String: Any]
-        let content = (sent?["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
-        expect(content.map { $0["type"] as? String ?? "" }, ["image", "text"], "the screenshot goes before the words")
-        let filmed = try? JSONSerialization.jsonObject(with: Conversation.message("hi", images: [Data([1]), Data([2])])) as? [String: Any]
-        expect(((filmed?["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []).map { $0["type"] as? String ?? "" },
-               ["image", "image", "text"], "a film's frames go in order before the words")
-        expect((content.first?["source"] as? [String: String])?["data"], "AQID", "the screenshot as base64")
+        let codexResponse = """
+        {"type":"item.completed","item":{"type":"agent_message","text":"Earlier message"}}
+        {"type":"item.completed","item":{"type":"agent_message","text":"Final response"}}
+        {"type":"turn.completed"}
+        """
+        expect(try? Codex.answer(in: line(codexResponse)), "Final response", "uses the completed Codex answer")
+        expect(try? Codex.answer(in: Data(#"{"type":"turn.failed"}"#.utf8)), nil, "rejects a failed Codex turn")
+        expect(ContextSources.paths(in: "scan ce dossier: ~/projects/ledger puis `~/my notes`"),
+               ["~/projects/ledger", "~/my notes"], "finds explicit project paths with or without quotes")
+        expect(ContextSources.chat(in: "scan la discussion Projet Ledger dans onetext"), "Projet Ledger",
+               "finds the named One Text conversation in French")
+        expect(ContextSources.chat(in: "Read the Developers thread in One Text"), "Developers",
+               "finds the named One Text conversation in English")
+        expect(ContextSources.chat(in: "I use One Text"), nil, "a mention of One Text does not read a conversation")
         expect(Conversation.question("", app: "Safari"), "In front: Safari.\n\n(Nothing typed: help with what is on the screen.)",
                "nothing typed asks for help with the screen, naming the app")
         expect(Conversation.question("why?", app: nil), "why?", "a follow-up without a screen is the words alone")
@@ -176,7 +170,6 @@ enum SelfCheck {
         }
         for (name, passed) in transcriptScrollChecks(glance, in: window) { expect(passed, true, name) }
 
-        print(failures == 0 ? "selftest: all passed" : "selftest: \(failures) failed")
         return failures
     }
 
@@ -231,5 +224,54 @@ enum SelfCheck {
                 ("new speech preserves the scroll position while reading history", staysInHistory),
                 ("scrolling back to the latest line resumes following speech", followsAgain),
                 ("sending a question keeps the entire transcript in the scroll view", keepsFullTranscript)]
+    }
+
+    static func conversation() async -> Bool {
+        var requests: [Codex.Request] = []
+        var completion: CheckedContinuation<String?, Never>?
+        let conversation = Conversation(run: { request in
+            requests.append(request)
+            switch request.role {
+            case .transcript: return "analysis token"
+            case .webResearch: return "public citation"
+            case .sourceResearch: return "source citation"
+            case .chat:
+                if request.text.contains("research: now") && !request.text.contains("public citation") {
+                    return #"{"answer":"","lookup":"public question","scope":"web"}"#
+                }
+                return #"{"answer":"answer token","lookup":"","scope":"none"}"#
+            }
+        }, load: { typed in
+            switch typed {
+            case "scan folder": return [ContextSource(name: "Files", content: "repository token")]
+            case "scan discussion": return [ContextSource(name: "One Text", content: "discussion token")]
+            default: return []
+            }
+        }, onEvent: { event in
+            switch event {
+            case .progress, .text: break
+            case .done(let answer): completion?.resume(returning: answer)
+            case .failed: completion?.resume(returning: nil)
+            }
+        })
+        func ask(_ typed: String, heard: String? = nil, images: [Data] = []) async -> String? {
+            await withCheckedContinuation { continuation in
+                completion = continuation
+                conversation.send(typed, heard: heard, images: images)
+            }
+        }
+        let image = Data([1])
+        _ = await ask("scan folder", images: [image])
+        _ = await ask("scan discussion")
+        let answer = await ask("research: now", heard: "transcript token")
+        let shared = requests.filter { $0.role != .webResearch }.suffix(3).allSatisfy {
+            ["repository token", "discussion token", "transcript token"].allSatisfy($0.text.contains)
+        }
+        let passed = requests.map(\.role) == [.chat, .chat, .transcript, .chat, .webResearch, .chat] && shared
+            && requests[3].text.contains("analysis token") && requests[4].text == "public question"
+            && requests[5].text.contains("public citation") && requests[5].images == [image] && answer == "answer token"
+        print(passed ? "  ok    both assistants share sources and use one research result"
+                     : "  FAIL  both assistants share sources and use one research result")
+        return passed
     }
 }

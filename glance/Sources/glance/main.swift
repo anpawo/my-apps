@@ -23,40 +23,49 @@ func registerChord(keyCode: Int, modifiers: Int, label: String, _ action: @escap
 
 let args = CommandLine.arguments
 
-if args.contains("--selftest") { MainActor.assumeIsolated { exit(SelfCheck.run() == 0 ? 0 : 1) } }
+if args.contains("--selftest") {
+    Task { @MainActor in
+        let failures = SelfCheck.run()
+        let conversationPassed = await SelfCheck.conversation()
+        let passed = failures == 0 && conversationPassed
+        print(passed ? "selftest: all passed" : "selftest: failed")
+        exit(passed ? 0 : 1)
+    }
+    dispatchMain()
+}
 
-// `--ask <image> [question] [follow-up…]`: a conversation on a picture, the way ↵ sends the screen, the answers printed as
-// they come. Never a window: this is how the path to Claude is checked.
+// `--ask <image> [question] [follow-up…]`: the same conversation as the panel, without a window.
 if let i = args.firstIndex(of: "--ask"), i + 1 < args.count {
     guard let image = NSImage(contentsOfFile: args[i + 1])?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
         print("cannot read \(args[i + 1])")
         exit(1)
     }
-    var questions = Array(args[(i + 2)...]), start = Date(), first: TimeInterval?
-    var conversation: Conversation!
-    func ask(_ typed: String, _ image: Data?) {
-        print("> \(typed.isEmpty ? "(nothing typed)" : typed)\n")
-        conversation.send(Conversation.question(typed, app: image == nil ? nil : "Terminal"), images: image.map { [$0] } ?? [])
-    }
-    func seconds(_ t: TimeInterval?) -> String { t.map { String(format: "%.1f s", $0) } ?? "none" }
-    conversation = Conversation { event in
-        switch event {
-        case .text(let t):
-            if first == nil { first = Date().timeIntervalSince(start) }
-            print(t, terminator: "")
-            fflush(stdout)
-        case .done:
-            print("\n")
-            FileHandle.standardError.write(Data("\n\nfirst word \(seconds(first)), whole \(seconds(Date().timeIntervalSince(start)))\n".utf8))
-            guard !questions.isEmpty else { exit(0) }
-            (start, first) = (Date(), nil)
-            ask(questions.removeFirst(), nil)
-        case .failed(let why):
-            FileHandle.standardError.write(Data("failed: \(why)\n".utf8))
-            exit(1)
+    Task { @MainActor in
+        var questions = Array(args[(i + 2)...]), start = Date()
+        var conversation: Conversation!
+        @MainActor func ask(_ typed: String, _ image: Data?) {
+            print("> \(typed.isEmpty ? "(nothing typed)" : typed)\n")
+            conversation.send(typed, app: image == nil ? nil : "Terminal", images: image.map { [$0] } ?? [])
         }
+        conversation = Conversation { event in
+            switch event {
+            case .progress(let activity):
+                FileHandle.standardError.write(Data("\(activity)\n".utf8))
+            case .text: break
+            case .done(let answer):
+                print(answer + "\n")
+                let elapsed = String(format: "%.1f s", Date().timeIntervalSince(start))
+                FileHandle.standardError.write(Data("whole \(elapsed)\n".utf8))
+                guard !questions.isEmpty else { exit(0) }
+                start = Date()
+                ask(questions.removeFirst(), nil)
+            case .failed(let reason):
+                FileHandle.standardError.write(Data("failed: \(reason)\n".utf8))
+                exit(1)
+            }
+        }
+        ask(questions.isEmpty ? "" : questions.removeFirst(), Screen.jpeg(image))
     }
-    ask(questions.isEmpty ? "" : questions.removeFirst(), Screen.jpeg(image))
     dispatchMain()
 }
 
@@ -121,12 +130,12 @@ if let i = args.firstIndex(of: "--film"), i + 1 < args.count, let seconds = Doub
         FileHandle.standardError.write(Data("\(frames.count) frames at \(frames.map { Sound.clock($0.at) }.joined(separator: " ")), \(frames.map(\.jpeg.count).reduce(0, +) / 1024) KB\n".utf8))
         conversation = Conversation { event in
             switch event {
-            case .text(let t): print(t, terminator: ""); fflush(stdout)
-            case .done: print(); exit(0)
+            case .progress, .text: break
+            case .done(let answer): print(answer); exit(0)
             case .failed(let why): FileHandle.standardError.write(Data("failed: \(why)\n".utf8)); exit(1)
             }
         }
-        conversation?.send(Conversation.question(i + 2 < args.count ? args[i + 2] : "", app: nil, filmed: Film.words(frames, length: seconds)),
+        conversation?.send(i + 2 < args.count ? args[i + 2] : "", filmed: Film.words(frames, length: seconds),
                            images: frames.map(\.jpeg))
     }
     dispatchMain()
