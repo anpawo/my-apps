@@ -132,7 +132,7 @@ fn reopens_an_old_qwen_conversation_on_a_supported_provider() {
     let state = restored.replica.state().unwrap();
     assert_eq!(meta(state, "recordID"), &json!(id));
     assert_eq!(meta(state, "providerLabel"), "Codex");
-    assert!(state.items.values().any(|item| item["content"][0]["text"] == "keep this earlier message"));
+    assert!(state.items.values().any(|item| item.get("content").is_some_and(|content| content[0]["text"] == "keep this earlier message")));
 }
 
 #[test]
