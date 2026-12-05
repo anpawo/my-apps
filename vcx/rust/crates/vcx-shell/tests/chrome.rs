@@ -493,7 +493,7 @@ fn opens_a_model_picker_from_the_model_chip_with_the_one_in_use_marked(page: &Pa
 
     let shown = page.dump()?["popover"]["text"].clone();
     let lines: Vec<&str> = shown.as_str().unwrap_or_default().lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    same(&json!(lines), json!(["PROVIDER", "Claude", "Codex", "Qwen", "Antigravity", "MODEL", "Opus 5.5", "opus", "Fable 5.2", "fable", "claude-sonnet-5-5", "EFFORT", "low", "high", "max"]), "the picker")?;
+    same(&json!(lines), json!(["PROVIDER", "Claude", "Codex", "Antigravity", "MODEL", "Opus 5.5", "opus", "Fable 5.2", "fable", "claude-sonnet-5-5", "EFFORT", "low", "high", "max"]), "the picker")?;
     same(&pressed(page)?, json!(["Claude", "Opus 5.5opus", "high"]), "what is in use")?;
     let covered = page.eval("[...document.querySelectorAll('#popover button')].filter(node => { const box = node.getBoundingClientRect(); return !document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('#popover'); }).map(node => node.textContent)")?;
     same(&covered, json!([]), "the picker's buttons drawn over the chat")?;
@@ -563,10 +563,10 @@ fn offers_the_switch_to_a_provider_whose_models_no_session_has_listed(page: &Pag
     page.open_popover("model", "model")?;
 
     page.click("#popover .choices .choice:nth-of-type(3)")?;
-    same(&page.eval("document.querySelector('#popover .model-row .name').textContent")?, json!("Switch to Qwen"), "the offered switch")?;
+    same(&page.eval("document.querySelector('#popover .model-row .name').textContent")?, json!("Switch to Antigravity"), "the offered switch")?;
     page.click("#popover .model-row")?;
 
-    same(&page.wait_post("command")?["text"], json!("/model qwen"), "the provider command")
+    same(&page.wait_post("command")?["text"], json!("/model agy"), "the provider command")
 }
 
 fn puts_the_perms_command_in_the_composer_from_the_mode_chip(page: &Page) -> Result<(), String> {
@@ -993,11 +993,9 @@ fn settings() -> Value {
         "provider": "claude", "mode": "bypass",
         "fallbackOrder": [{"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "availableAfter": null},
             {"id": "codex-default", "name": "Default Codex", "provider": "codex", "enabled": false, "availableAfter": 4_102_444_800_u64},
-            {"id": "qwen", "name": "Qwen", "provider": "qwen", "enabled": true, "availableAfter": null},
             {"id": "agy", "name": "Antigravity", "provider": "agy", "enabled": true, "availableAfter": null}],
         "accounts": [{"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "home": "~/.claude-work", "availableAfter": null},
-            {"id": "codex-default", "name": "Default Codex", "provider": "codex", "enabled": false, "home": null, "availableAfter": 4_102_444_800_u64}],
-        "qwen": {"host": "pc", "url": "http://pc.local:11434/api/chat", "proxy": "", "model": "qwen3.5-9b-abl", "wake": false}})
+            {"id": "codex-default", "name": "Default Codex", "provider": "codex", "enabled": false, "home": null, "availableAfter": 4_102_444_800_u64}]})
 }
 
 fn settings_row(page: &Page, name: &str) -> Result<(), String> {
@@ -1022,7 +1020,7 @@ fn opens_the_settings_on_the_session_tab_and_asks_the_core_for_the_rest(page: &P
     same(&shown["rows"], json!([["Provider", "Claude"], ["Model", "Fable 5.2"], ["Effort", "high"], ["Permissions", "Ask for approval"], ["Working directory", "/Users/demo/projects/vcx"]]), "the session's settings")
 }
 
-fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String> {
+fn shows_the_accounts_the_core_sends(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
     settings_row(page, "Session")?;
     let waiting = tab(page, "Accounts")?["rows"].clone();
@@ -1031,12 +1029,10 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
 
     let shown = tab(page, "Accounts")?;
     let (accounts, parts) = (shown["rows"].clone(), shown["parts"].clone());
-    let qwen = tab(page, "Qwen")?["rows"].clone();
     same(&waiting[0], json!(["Reading the accounts…"]), "the accounts before the core answers")?;
     same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Add"]]), "each account's block and its state")?;
     same(&names(&accounts), json!(["Provider", "Profile", "Provider", "Available after", "Add account", "Import profile"]), "the accounts")?;
-    same(&json!([&accounts[0][1], &accounts[1][1], &accounts[2][1]]), json!(["Claude", "~/.claude-work", "Codex"]), "each account's line")?;
-    same(&qwen, json!([["Runs on", "Windows PC"], ["Endpoint", "http://pc.local:11434/api/chat"], ["Proxy", "None"], ["Model", "qwen3.5-9b-abl"]]), "the Qwen settings")
+    same(&json!([&accounts[0][1], &accounts[1][1], &accounts[2][1]]), json!(["Claude", "~/.claude-work", "Codex"]), "each account's line")
 }
 
 fn says_what_runs_in_the_background_and_on_which_account(page: &Page) -> Result<(), String> {
@@ -1125,15 +1121,15 @@ fn reorders_the_fallback_accounts_by_drag_and_saves_the_order(page: &Page) -> Re
     let order = "[...document.querySelectorAll('#settings .panel.on .rank .item b')].map(name => name.textContent)";
     let before = page.eval(order)?;
 
-    drag_fallback(page, 3, -2)?;
+    drag_fallback(page, 2, -1)?;
 
-    same(&page.wait_post("command")?, json!({"type": "command", "text": "/fallback claude-work agy codex-default qwen"}), "the order sent to the worker")?;
+    same(&page.wait_post("command")?, json!({"type": "command", "text": "/fallback claude-work agy codex-default"}), "the order sent to the worker")?;
     page.settle()?;
     let after = page.eval(order)?;
     page.deliver(settings())?;
-    same(&before, json!(["Work Claude", "Default Codex", "Qwen", "Antigravity"]), "the order the core sent")?;
-    same(&after, json!(["Work Claude", "Antigravity", "Default Codex", "Qwen"]), "the order once dropped")?;
-    same(&page.eval(order)?, json!(["Work Claude", "Antigravity", "Default Codex", "Qwen"]), "the dropped order over a read the worker has not written yet")
+    same(&before, json!(["Work Claude", "Default Codex", "Antigravity"]), "the order the core sent")?;
+    same(&after, json!(["Work Claude", "Antigravity", "Default Codex"]), "the order once dropped")?;
+    same(&page.eval(order)?, json!(["Work Claude", "Antigravity", "Default Codex"]), "the dropped order over a read the worker has not written yet")
 }
 
 fn opens_the_settings_with_command_comma_and_closes_them_on_escape(page: &Page) -> Result<(), String> {
@@ -1364,7 +1360,7 @@ const TESTS: [(&str, Test); 70] = [
     ("opens the settings on the tab whose row is clicked and leaves the head inert", opens_the_settings_on_the_tab_whose_row_is_clicked_and_leaves_the_head_inert),
     ("keeps the side bar in place whatever the panel holds", keeps_the_side_bar_in_place_whatever_the_panel_holds),
     ("reorders the fallback accounts by drag and saves the order", reorders_the_fallback_accounts_by_drag_and_saves_the_order),
-    ("shows the accounts and Qwen the core sends", shows_the_accounts_and_qwen_the_core_sends),
+    ("shows the accounts the core sends", shows_the_accounts_the_core_sends),
     ("says what runs in the background and on which account", says_what_runs_in_the_background_and_on_which_account),
     ("lists the keyboard shortcuts", lists_the_keyboard_shortcuts),
     ("puts a settings command in the composer and closes", puts_a_settings_command_in_the_composer_and_closes),

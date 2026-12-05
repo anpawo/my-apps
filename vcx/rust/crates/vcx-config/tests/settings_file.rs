@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 use vcx_config::homes::home_directory;
 use vcx_config::json::Json;
-use vcx_config::{Account, Qwen, SettingsFile, Style};
+use vcx_config::{Account, SettingsFile, Style};
 
 const SWIFT: &[u8] = include_bytes!("fixtures/swift-settings.json");
 const PYTHON: &[u8] = include_bytes!("fixtures/python-settings.json");
@@ -67,7 +67,6 @@ fn writes_a_swift_written_file_back_byte_for_byte() {
     assert_eq!(settings.accounts()[2].name, "Compte é \"deux\" 🚀\tTab");
     assert!(!settings.accounts()[2].enabled);
     assert_eq!(settings.limit("claude-default"), Some(1764095623.512978));
-    assert!(settings.qwen().wake);
 }
 
 #[test]
@@ -197,7 +196,7 @@ fn leaves_a_broken_file_as_it_is() {
 fn makes_a_missing_file_in_the_swift_style() {
     let scratch = Scratch::new(None);
 
-    scratch.file().update(|settings| settings.set_qwen(&Qwen { url: "http://localhost:11434/api/chat".into(), proxy: String::new(), ..settings.qwen() })).unwrap();
+    scratch.file().update(|settings| { settings.set("qwenURL", "http://localhost:11434/api/chat".into()); settings.set("qwenProxy", "".into()); }).unwrap();
 
     assert_eq!(String::from_utf8(scratch.bytes()).unwrap(), r#"{"qwenURL":"http:\/\/localhost:11434\/api\/chat","qwenProxy":""}"#);
 }

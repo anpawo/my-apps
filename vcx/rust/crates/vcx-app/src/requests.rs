@@ -17,8 +17,8 @@ const QUEUE_LIFE: Duration = Duration::from_secs(3600);
 pub(crate) const ID_PREFIX_CHARS: usize = 4;
 /// The longest stall a windowless check of the freeze watchdog may ask for.
 const STALL_LIMIT: Duration = Duration::from_secs(10);
-const PROVIDERS: [&str; 4] = ["claude", "codex", "qwen", "agy"];
-const CHOICES: [&str; 5] = ["auto", "claude", "codex", "qwen", "agy"];
+const PROVIDERS: [&str; 3] = ["claude", "codex", "agy"];
+const CHOICES: [&str; 4] = ["auto", "claude", "codex", "agy"];
 
 pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, request: Request) -> Option<i32> {
     let body = &request.body;

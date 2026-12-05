@@ -27,7 +27,7 @@
   const PICTURES_SHOW_MS = 250;
   // The address pills' glide, template 32.
   const PILL_GLIDE_MS = 300;
-  const PROVIDERS = ['claude', 'codex', 'qwen', 'agy'];
+  const PROVIDERS = ['claude', 'codex', 'agy'];
   // Their values run as soon as they are chosen; the others go into the composer to be read before Return.
   const RUN_AT_ONCE = ['/model ', '/provider ', '/perms ', '/resume '];
   // Swift runs `/attach <image path>` in the window: the picture becomes a chip in the draft, never a message.
@@ -44,7 +44,7 @@
     ['effort', 'Set reasoning effort for the active model', true], ['reconnect', 'Reconnect the current conversation', false],
     ['stop', 'Interrupt the current response', false], ['settings', 'Show configuration and available settings commands', false],
     ['login', 'Add a Claude or Codex subscription, or cancel sign-in', true], ['profile', 'Import an existing account: claude|codex <folder>', true],
-    ['qwen', 'Configure url, proxy, or model', true], ['hooks', 'List provider hooks; add reload to refresh', false],
+    ['hooks', 'List provider hooks; add reload to refresh', false],
     ['skills', 'List provider skills; add reload to refresh', false], ['mcp', 'List Model Context Protocol servers; add reload to refresh', false],
     ['instructions', 'List discovered instruction files', false], ['tokens', 'Show reported token and context usage', false],
     ['usage', 'Refresh subscription usage', false], ['repo', 'Show repository and branch', false], ['status', 'Show the current session', false],

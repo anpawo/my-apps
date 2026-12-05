@@ -627,7 +627,7 @@ fn opens_the_menu_the_worker_answers_to_a_command_run_with_return(page: &Page) -
 
     page.deliver(json!({"type": "commandQuery", "text": "/model "}))?;
 
-    let menu = page.state("the provider menu", |state| state["palette"]["options"] == json!(["Claude", "Codex", "Qwen", "Antigravity"]))?;
+    let menu = page.state("the provider menu", |state| state["palette"]["options"] == json!(["Claude", "Codex", "Antigravity"]))?;
     check(menu["value"] == "/model " && menu["focused"] == true, format!("the composer did not take the menu's query: {menu}"))
 }
 

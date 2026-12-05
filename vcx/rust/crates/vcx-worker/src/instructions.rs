@@ -1,14 +1,13 @@
 //! What VCX tells a session's agent when it opens a thread, ported from the Swift `Session.developerInstructions` and
 //! `ClaudeCompatibility`: VCX's own instructions for every provider; for Codex, which reads no CLAUDE.md, his Claude
-//! instructions and the guidance that maps them; for Qwen, which reads none either, his Fleet rule and the project advice.
+//! instructions and the guidance that maps them.
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use vcx_config::Account;
 
 /// His CLAUDE.md labels Fleet through FLEET_CONTEXT_FILE and picks the project; this is what only VCX knows.
-pub const AGENT_INSTRUCTIONS: &str = r#"VCX shows only your last message of a turn in the chat. A message you write before more tool calls is a thought: VCX never shows it in the chat, only its first line beside "Thinking" in the status bar, so keep it to one short line (or write none) and put the whole answer, tables and findings included, in the last message. To write to the agent of another VCX window (Claude, Codex or Qwen), run `vcx --sessions` to list them, then `vcx --send <id or name> "<message>"`. A message shaped claude from [<window name>]: "<text>" (or codex, qwen) came from that agent in that window, not from Marius; answer it with `vcx --send "<window name>" "<answer>"` only when it asks something. For a static time-series chart, have the data-producing command write a CSV, run `vcx --chart data.csv --time Date --series Close --title 'Closing price'`, and paste its short `chart file` block verbatim into the reply. Repeat `--series` for more lines. The time column takes ISO dates or timestamps. Reuse the CSV for revisions such as `--scale log`; keep the rows out of chat and tool output. For live symbols, tables, cards or custom HTML, write a fenced block tagged chart holding one self-contained HTML page. VCX renders it inline. For a live price or a custom time series, the page is one call that draws a clean chart (shadcn-like greys, TradingView crosshair with values on the axes, zoom): <script>vcx.chart({symbol: 'NVDA'})</script> for today's Nasdaq price, live every 15 s, or vcx.chart({title, data: [{time, value}] or OHLC rows, format: v => …}); it resolves to {chart, series, set} (TradingView lightweight-charts) for more. A table or a few headline figures is one call too: vcx.chart({kind: 'table', title, data: [{column: value}], columns: [their order], format: {column: v => …}}) or vcx.chart({kind: 'cards', title, data: [{label, value, unit, note}]}); a row or a card may carry tone: 'green', 'red', 'orange' or 'blue', and each resolves to {set} to redraw it with new data. Otherwise draw it yourself (inline SVG, or a script from a CDN): VCX draws it live in the chat, clipped to its page, so center each hover label just above the pointer (below it near the top edge, shifted inward near a side edge so it stays inside), one value per line with its name muted and its figure bold. For live data, call vcx.live(url, seconds, data => …): VCX fetches the URL from the Mac every `seconds` (no CORS) and calls back with its parsed JSON, e.g. https://api.nasdaq.com/api/quote/NVDA/info?assetclass=stocks (data.primaryData.lastSalePrice, data.marketStatus) or https://api.nasdaq.com/api/quote/NVDA/chart?assetclass=stocks (data.chart: today's points {x: ms, y: price}). Pinch to zoom and drag to pan within the chart. While a download or a run of known size or length goes on, write one line to "$VCX_PROGRESS_FILE": `<label>\t<file being written>\t<final bytes>` or `<label>\t<start epoch seconds>\t<expected seconds>` (printf with \t); VCX draws it in the status bar with its percent, speed and time left. Delete the file when the work ends. Once the task this session works on is clear, write its goal in 3 to 6 words (at most 40 characters) to "$VCX_TASK_FILE" (e.g. `Add a task bar to VCX`): VCX lists it in the task bar of every VCX window. Rewrite it only when the goal itself changes. A session holds one goal and can have several Session tasks. Open a new VCX session for an unrelated goal and pass its first prompt in the same launch. Use `vcx --cwd <project folder> -- <first prompt>` or `~/.claude/skills/spawn/open.sh <project folder> <prompt file> --vcx` for a prompt in a file. `vcx --send` is for follow-ups to an existing session."#;
-pub const PROJECT_ADVICE: &str = r#"Select the task's project with a cd command alone in its shell call: VCX shows that folder as the session's directory and keeps the same conversation. Any other cd is temporary and changes nothing in VCX. Shell calls may be isolated or restarted in the starting folder: use the project's absolute path in later commands."#;
+pub const AGENT_INSTRUCTIONS: &str = r#"VCX shows only your last message of a turn in the chat. A message you write before more tool calls is a thought: VCX never shows it in the chat, only its first line beside "Thinking" in the status bar, so keep it to one short line (or write none) and put the whole answer, tables and findings included, in the last message. To write to the agent of another VCX window (Claude, Codex or Antigravity), run `vcx --sessions` to list them, then `vcx --send <id or name> "<message>"`. A message shaped claude from [<window name>]: "<text>" (or codex, agy) came from that agent in that window, not from Marius; answer it with `vcx --send "<window name>" "<answer>"` only when it asks something. For a static time-series chart, have the data-producing command write a CSV, run `vcx --chart data.csv --time Date --series Close --title 'Closing price'`, and paste its short `chart file` block verbatim into the reply. Repeat `--series` for more lines. The time column takes ISO dates or timestamps. Reuse the CSV for revisions such as `--scale log`; keep the rows out of chat and tool output. For live symbols, tables, cards or custom HTML, write a fenced block tagged chart holding one self-contained HTML page. VCX renders it inline. For a live price or a custom time series, the page is one call that draws a clean chart (shadcn-like greys, TradingView crosshair with values on the axes, zoom): <script>vcx.chart({symbol: 'NVDA'})</script> for today's Nasdaq price, live every 15 s, or vcx.chart({title, data: [{time, value}] or OHLC rows, format: v => …}); it resolves to {chart, series, set} (TradingView lightweight-charts) for more. A table or a few headline figures is one call too: vcx.chart({kind: 'table', title, data: [{column: value}], columns: [their order], format: {column: v => …}}) or vcx.chart({kind: 'cards', title, data: [{label, value, unit, note}]}); a row or a card may carry tone: 'green', 'red', 'orange' or 'blue', and each resolves to {set} to redraw it with new data. Otherwise draw it yourself (inline SVG, or a script from a CDN): VCX draws it live in the chat, clipped to its page, so center each hover label just above the pointer (below it near the top edge, shifted inward near a side edge so it stays inside), one value per line with its name muted and its figure bold. For live data, call vcx.live(url, seconds, data => …): VCX fetches the URL from the Mac every `seconds` (no CORS) and calls back with its parsed JSON, e.g. https://api.nasdaq.com/api/quote/NVDA/info?assetclass=stocks (data.primaryData.lastSalePrice, data.marketStatus) or https://api.nasdaq.com/api/quote/NVDA/chart?assetclass=stocks (data.chart: today's points {x: ms, y: price}). Pinch to zoom and drag to pan within the chart. While a download or a run of known size or length goes on, write one line to "$VCX_PROGRESS_FILE": `<label>\t<file being written>\t<final bytes>` or `<label>\t<start epoch seconds>\t<expected seconds>` (printf with \t); VCX draws it in the status bar with its percent, speed and time left. Delete the file when the work ends. Once the task this session works on is clear, write its goal in 3 to 6 words (at most 40 characters) to "$VCX_TASK_FILE" (e.g. `Add a task bar to VCX`): VCX lists it in the task bar of every VCX window. Rewrite it only when the goal itself changes. A session holds one goal and can have several Session tasks. Open a new VCX session for an unrelated goal and pass its first prompt in the same launch. Use `vcx --cwd <project folder> -- <first prompt>` or `~/.claude/skills/spawn/open.sh <project folder> <prompt file> --vcx` for a prompt in a file. `vcx --send` is for follow-ups to an existing session."#;
 const SESSION_TASKS: &str = r#"For every final answer that identifies a concrete next action or reports work completed, include a session-tasks fenced JSON array before the reply's ending line. This is hidden sidebar data and does not count towards the reply's format or length. A request to look something up and say what to do requires a todo entry for each concrete action the answer recommends, even if the request is read-only and the answer is one sentence. For example:
 ```session-tasks
 [{"id":"renew-certificate","title":"Renew staging cert","status":"todo"}]
@@ -24,13 +23,11 @@ const PROJECT_FILES: [&str; 3] = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.loca
 const NATIVE_FILES: [&str; 2] = ["AGENTS.override.md", "AGENTS.md"];
 const FENCES: [&str; 2] = ["```", "~~~"];
 const IMPORT_STOPS: [char; 3] = ['`', '<', '>'];
-const FLEET_HEADING: &str = "\n## ";
 
 /// The `developerInstructions` of `account`'s thread in `cwd`; `home` is his home folder.
 pub fn developer_instructions(account: &Account, cwd: &str, home: &Path) -> String {
     let claude = home.join(".claude");
     let parts = match account.provider.as_str() {
-        "qwen" => [fleet_section(&claude), PROJECT_ADVICE.to_owned(), AGENT_INSTRUCTIONS.to_owned()],
         "codex" => {
             let codex = account.home.as_ref().map_or_else(|| home.join(".codex"), PathBuf::from);
             let native = std::iter::once(codex).chain(folders(cwd)).filter_map(|folder| NATIVE_FILES.iter().map(|name| folder.join(name)).find(|file| file.exists())).collect::<Vec<_>>();
@@ -61,13 +58,6 @@ fn standardized(path: &Path) -> PathBuf {
         }
     }
     result
-}
-
-/// The section of his `~/.claude/CLAUDE.md` that names FLEET_CONTEXT_FILE.
-pub fn fleet_section(claude: &Path) -> String {
-    let Ok(text) = std::fs::read_to_string(claude.join("CLAUDE.md")) else { return String::new() };
-    let text = format!("\n{text}");
-    text.split(FLEET_HEADING).skip(1).map(|section| format!("## {section}")).find(|section| section.contains(crate::fleet::CONTEXT_VARIABLE)).map(|section| section.trim().to_owned()).unwrap_or_default()
 }
 
 struct Loader<'a> {
@@ -246,25 +236,6 @@ mod tests {
         let named = ["$VCX_PROGRESS_FILE", "$VCX_TASK_FILE", "vcx --send", "vcx.chart", "beside \"Thinking\""].map(|name| AGENT_INSTRUCTIONS.contains(name));
 
         assert_eq!(named, [true; 5]);
-    }
-
-    #[test]
-    fn qwens_fleet_rule_is_the_claude_md_section_that_names_fleet_context_file() {
-        let home = Folder::new("qwen");
-        home.write(".claude/CLAUDE.md", "## Style\nShort.\n\n## Tell Fleet\nWrite to \"$FLEET_CONTEXT_FILE\".\n\n## Next\nOther.\n");
-
-        let text = developer_instructions(&account("qwen"), "/", &home.0);
-
-        assert_eq!(text, format!("## Tell Fleet\nWrite to \"$FLEET_CONTEXT_FILE\".\n\n{PROJECT_ADVICE}\n\n{AGENT_INSTRUCTIONS}\n\n{SESSION_TASKS}"));
-    }
-
-    #[test]
-    fn qwen_without_a_claude_md_gets_the_project_advice_and_vcx_instructions() {
-        let home = Folder::new("qwen-bare");
-
-        let text = developer_instructions(&account("qwen"), "/", &home.0);
-
-        assert_eq!(text, format!("{PROJECT_ADVICE}\n\n{AGENT_INSTRUCTIONS}\n\n{SESSION_TASKS}"));
     }
 
     #[test]
