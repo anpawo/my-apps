@@ -35,4 +35,4 @@ cat > "$PLIST" <<EOF
 </plist>
 EOF
 launchctl bootstrap "gui/$UID" "$PLIST"
-echo "⌘⌥J opens it."
+echo "⌘⌥U opens it."
