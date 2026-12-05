@@ -105,8 +105,6 @@ final class Glance: ObservableObject {
 
     func close() {
         putAway()
-        conversation?.stop()
-        conversation = nil
         shot?.cancel()
         (shot, seesScreen) = (nil, false)
         dropFilm()

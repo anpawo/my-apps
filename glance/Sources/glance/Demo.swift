@@ -142,7 +142,7 @@ enum Demo {
         frame(3.2)
         press(["⌘", "C"], { glance.copied = true }, hold: 1.0, says: "copies the code")
         glance.copied = false
-        press(["⎋"], { up = false }, hold: 1.2, says: "closes, and the conversation ends")
+        press(["⎋"], { up = false }, hold: 1.2, says: "hides the panel and keeps the conversation")
         (caps, note) = ([], nil)
         frame(0.8)
         // The concat demuxer drops the last frame's duration unless the frame comes again.

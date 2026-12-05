@@ -45,7 +45,7 @@ anywhere, ⎋ from the panel. Screenshots, screen shares and recordings show it 
 | ⌫, ⌥⌫, ⌘⌫ | take a letter, a word, all of it |
 | ⌃←, ⌃→, ⌃↑, ⌃↓ | move it to that side of the screen: to a corner, where it opens from then on; two together, as ⌃↑ and →, to the corner between |
 | ⌃, over it | it follows the mouse until ⌃ is let go |
-| ⎋ | close, end the conversation, drop what was heard, give the focus back |
+| ⎋ | hide the panel, keep the conversation, give the focus back |
 
 The first ⌘⌥U asks for Screen Recording (System Settings → Privacy & Security → Screen & System Audio
 Recording), which also covers Mac audio. Mic asks for Microphone permission to capture your voice.
