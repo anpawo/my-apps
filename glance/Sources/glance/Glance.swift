@@ -19,6 +19,7 @@ final class Glance: ObservableObject {
     }
 
     static let width: CGFloat = 512
+    private static let minimumHeight: CGFloat = 160
     /// Room around the box for its outer rim, drawn just outside it. No shadow: a soft one needs a clear band around the
     /// box, and its edge showed where the band ended (27/10/2026); the watch list has none either.
     static let margin: CGFloat = 1
@@ -49,8 +50,6 @@ final class Glance: ObservableObject {
     }
     @Published var note: String?
     @Published var copied = false
-    /// The box's size: the screen's shape.
-    @Published var size = CGSize(width: width, height: width * 10 / 16)
     private var shot: Task<Data?, Never>?
     private var film: Film?
     private var filmedFor: TimeInterval = 0
@@ -85,8 +84,8 @@ final class Glance: ObservableObject {
         self.conversation = conversation
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        let screen = NSScreen.underMouse, frame = Self.frame(screen: screen.frame, visible: screen.visibleFrame, left: left, bottom: bottom)
-        size = frame.insetBy(dx: Self.margin, dy: Self.margin).size
+        let screen = NSScreen.underMouse
+        let frame = Self.frame(screen: screen.frame, visible: screen.visibleFrame, left: left, bottom: bottom, size: panel.preferredSize)
         panel.setFrame(frame, display: true)
         followMouse()
         // It takes the focus, his pick (27/10/2026): the app behind goes inactive, and gets it back on ⎋.
@@ -297,8 +296,10 @@ final class Glance: ObservableObject {
     }
 
     /// The panel: a box of the screen's shape in a corner, under the menu bar at the top (his pick, 27/10/2026).
-    static func frame(screen: CGRect, visible: CGRect, left: Bool = false, bottom: Bool = false) -> CGRect {
-        let size = CGSize(width: width, height: (width * screen.height / screen.width).rounded())
+    static func frame(screen: CGRect, visible: CGRect, left: Bool = false, bottom: Bool = false, size preferredSize: CGSize? = nil) -> CGRect {
+        let size = preferredSize.map {
+            CGSize(width: min($0.width, visible.width - 2 * gap), height: min($0.height, visible.height - 2 * gap))
+        } ?? CGSize(width: width, height: (width * screen.height / screen.width).rounded())
         return CGRect(x: left ? visible.minX + gap : visible.maxX - gap - size.width,
                       y: bottom ? visible.minY + gap : visible.maxY - gap - size.height, width: size.width, height: size.height)
             .insetBy(dx: -margin, dy: -margin)
@@ -314,8 +315,8 @@ final class Glance: ObservableObject {
         dragged = false
         UserDefaults.standard.set(self.left, forKey: "left")
         UserDefaults.standard.set(self.bottom, forKey: "bottom")
-        let frame = Self.frame(screen: screen.frame, visible: visible, left: self.left, bottom: self.bottom)
-        size = frame.insetBy(dx: Self.margin, dy: Self.margin).size
+        let size = panel.frame.insetBy(dx: Self.margin, dy: Self.margin).size
+        let frame = Self.frame(screen: screen.frame, visible: visible, left: self.left, bottom: self.bottom, size: size)
         panel.animator().setFrame(frame, display: true)
     }
 
@@ -338,8 +339,10 @@ final class Glance: ObservableObject {
 
     /// Non-activating: after a click in the app behind, a click on it takes the keys without taking that app away
     /// (⌘⌥U is what takes the focus). On every Space and over full-screen apps.
-    private func makePanel() -> GlancePanel {
-        let panel = GlancePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    func makePanel() -> GlancePanel {
+        let panel = GlancePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
+        panel.contentMinSize = CGSize(width: Self.width + 2 * Self.margin, height: Self.minimumHeight + 2 * Self.margin)
+        panel.delegate = panel
         panel.level = .floating
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -361,10 +364,15 @@ final class Host<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-final class GlancePanel: NSPanel {
+final class GlancePanel: NSPanel, NSWindowDelegate {
     var onKey: (NSEvent) -> Bool = { _ in false }
+    private(set) var preferredSize: CGSize?
 
     override var canBecomeKey: Bool { true }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        preferredSize = frame.insetBy(dx: Glance.margin, dy: Glance.margin).size
+    }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, onKey(event) { return }
@@ -418,6 +426,7 @@ struct GlanceView: View {
     @ObservedObject var glance: Glance
     /// Off offscreen: ImageRenderer draws a ScrollView as nothing.
     var scrolls = true
+    var size: CGSize? = nil
     @Environment(\.renderBehind) private var renderBehind
 
     var body: some View {
@@ -441,7 +450,8 @@ struct GlanceView: View {
             Divider()
             field
         }
-        .frame(width: glance.size.width, height: glance.size.height, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(width: size?.width, height: size?.height, alignment: .top)
         // Light text whatever the system's mode: it sits on a light glass. The text alone: a light material hides the
         // backdrop the glass blurs, and the panel turns clear. All of it black, his pick (27/10/2026).
         .environment(\.colorScheme, .light)
