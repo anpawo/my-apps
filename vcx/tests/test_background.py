@@ -78,6 +78,7 @@ class BackgroundTests(unittest.TestCase):
                 result = runner.turn([{'type': 'text', 'text': 'Send once'}])
             fallback.assert_not_called()
             self.assertTrue(result['is_error'])
+            self.assertTrue(result['usage_limited_after_tools'])
             self.assertIn('Automatic replay was stopped', result['result'])
             self.assertIn('Already sent', runner.snapshot().read_text())
             runner.close()
@@ -194,6 +195,66 @@ class BackgroundTests(unittest.TestCase):
         self.assertNotIn('--dangerously-bypass-approvals-and-sandbox', args)
         self.assertNotEqual(command.call_args.kwargs['cwd'], str(self.home))
         self.assertFalse(result['is_error'])
+
+    def test_quota_skips_the_capped_account_without_skipping_other_accounts(self):
+        runner = self.runner('--provider', 'claude', '--subscription-only', '--no-session-persistence')
+        runner.prefs['accounts'].insert(1, {'id': 'claude-other', 'provider': 'claude'})
+        runner.prefs['fallbackOrder'] = ['codex-default', 'claude-other']
+        bg.write_json(bg.STATE / 'usage.json', {'claude-default': {
+            'rate': {'secondary': {'usedPercent': 100, 'resetsAt': bg.time.time() + 60}}}})
+
+        accounts = bg.candidates(runner.prefs, runner.args)
+
+        self.assertEqual([a['id'] for a in accounts], ['claude-other', 'codex-default'])
+
+    def test_claude_rejection_uses_provider_reset_and_falls_back_to_sealed_codex_mcp(self):
+        config = json.dumps({'mcpServers': {'review': {'command': 'fixture-mcp'}}})
+        runner = self.runner('--tools', 'Bash,Read,Write,Glob,Grep', '--strict-mcp-config',
+                             '--codex-mcp-config', config, '--no-session-persistence')
+        reset = bg.time.time() + 600
+        denied = {'type': 'rate_limit_event', 'rate_limit_info': {'status': 'rejected', 'resetsAt': reset}}
+        answer = {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'Review done'}}
+
+        with patch.object(bg, 'command', side_effect=[
+                (1, json.dumps(denied).encode(), b''), (0, json.dumps(answer).encode(), b'')]) as run:
+            result = runner.turn([{'type': 'text', 'text': 'Review the fixture.'}])
+
+        self.assertEqual(result['provider'], 'codex')
+        self.assertEqual(bg.preferences()['limits']['claude-default'], reset)
+        cmd = run.call_args.args[0]
+        self.assertIn('features.shell_tool=false', cmd)
+        self.assertIn('sandbox_mode="read-only"', cmd)
+        self.assertIn('web_search="disabled"', cmd)
+        self.assertTrue(any(arg.startswith('mcp_servers={"review"=') for arg in cmd))
+        self.assertNotIn('--dangerously-bypass-hook-trust', cmd)
+
+    def test_subscription_only_skips_api_billing_before_sending_the_prompt(self):
+        runner = self.runner('--subscription-only', '--no-session-persistence')
+        login = b'{"loggedIn":true,"authMethod":"console"}'
+        with patch.object(bg, 'command', side_effect=[(0, login, b''), (0, b'', b'Logged in using ChatGPT')]), \
+                patch.object(runner, 'claude') as claude, patch.object(runner, 'codex', return_value={'result': 'Done'}):
+            result = runner.turn([{'type': 'text', 'text': 'Review the fixture.'}])
+
+        claude.assert_not_called()
+        self.assertEqual(result['provider'], 'codex')
+
+    def test_available_claude_keeps_the_native_browser_permissions(self):
+        config = json.dumps({'mcpServers': {'review': {'command': 'fixture-mcp'}}})
+        allowed = 'Bash(playwright-cli:*),Read,Write,Glob,Grep'
+        runner = self.runner('--provider', 'claude', '--model', 'sonnet', '--permission-mode', 'default',
+                             '--tools', 'Bash,Read,Write,Glob,Grep', '--allowedTools', allowed,
+                             '--strict-mcp-config', '--codex-mcp-config', config, '--no-session-persistence')
+        answer = {'type': 'result', 'result': 'Review done'}
+
+        with patch.object(bg, 'command', return_value=(0, json.dumps(answer).encode(), b'')) as run:
+            result = runner.turn([{'type': 'text', 'text': 'Review the fixture.'}])
+
+        self.assertEqual(result['provider'], 'claude')
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index('--allowedTools') + 1], allowed)
+        self.assertEqual(args[args.index('--permission-mode') + 1], 'default')
+        self.assertIn('--strict-mcp-config', args)
+        self.assertNotIn('--mcp-config', args)
 
     def test_qwen_has_no_tools_for_sealed_inputs(self):
         runner = self.runner('--tools', '', '--no-session-persistence')
