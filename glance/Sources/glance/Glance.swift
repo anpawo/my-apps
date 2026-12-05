@@ -162,6 +162,11 @@ final class Glance: ObservableObject {
         recording.transcript.onChange = { [weak self, weak recording] in
             guard let self, let recording, self.audio.contains(where: { $0 === recording }) else { return }
             self.live = AudioRecording.text(self.audio)
+            if let error = recording.transcript.error {
+                if self.listening[source] === recording { self.listening[source] = nil }
+                self.note = "\(source.rawValue): \(error.localizedDescription)"
+                recording.stop()
+            }
         }
         let starting = recording.start()
         Task {
@@ -224,7 +229,12 @@ final class Glance: ObservableObject {
             if let first = sound.first, let end = sound.compactMap(\.ended).max() {
                 let text = AudioRecording.text(sound)
                 turns[index].transcript = text
-                words = Sound.words(text, length: end.timeIntervalSince(first.since), sources: Set(sound.map(\.source)))
+                if let failure = sound.first(where: { $0.transcript.error != nil }), let error = failure.transcript.error {
+                    note = "\(failure.source.rawValue): \(error.localizedDescription)"
+                }
+                if !text.isEmpty || sound.allSatisfy({ $0.transcript.error == nil }) {
+                    words = Sound.words(text, length: end.timeIntervalSince(first.since), sources: Set(sound.map(\.source)))
+                }
             }
             let images = image.map { [$0] } ?? frames.map(\.jpeg)
             conversation.send(Conversation.question(typed, app: images.isEmpty ? nil : app, heard: words,
