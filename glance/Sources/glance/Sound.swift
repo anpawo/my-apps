@@ -136,17 +136,26 @@ final class AudioRecording {
         }
     }
 
-    static func text(_ recordings: [AudioRecording]) -> String {
-        Sound.render(recordings.map { ($0.source, $0.transcript.utterances) })
+    static func lines(_ recordings: [AudioRecording]) -> [Sound.Line] {
+        Sound.lines(recordings.map { ($0.source, $0.transcript.utterances) })
     }
 }
 
 enum Sound {
-    static func render(_ recordings: [(source: Listener.Source, utterances: [Transcript.Heard])]) -> String {
-        let utterances = recordings.flatMap { recording in recording.utterances.map { (source: recording.source, said: $0) } }
+    struct Line: Equatable {
+        let source: Listener.Source
+        let text: String
+    }
+
+    static func lines(_ recordings: [(source: Listener.Source, utterances: [Transcript.Heard])]) -> [Line] {
+        recordings.flatMap { recording in recording.utterances.map { (source: recording.source, said: $0) } }
             .sorted { $0.said.start < $1.said.start }
-        if recordings.allSatisfy({ $0.source == .computer }) { return utterances.map(\.said.text).joined(separator: " ") }
-        return utterances.map { "\($0.source.rawValue): \($0.said.text)" }.joined(separator: "\n")
+            .map { Line(source: $0.source, text: $0.said.text) }
+    }
+
+    static func render(_ lines: [Line], sources: Set<Listener.Source>) -> String {
+        if sources == [.computer] { return lines.map(\.text).joined(separator: " ") }
+        return lines.map { "\($0.source.rawValue): \($0.text)" }.joined(separator: "\n")
     }
 
     /// The paragraph that goes before the question.

@@ -76,7 +76,7 @@ if let i = args.firstIndex(of: "--listen"), i + 1 < args.count, let seconds = Do
         let recording = AudioRecording(source)
         recording.transcript.onChange = { [weak recording] in
             guard let recording else { return }
-            let text = AudioRecording.text([recording])
+            let text = Sound.render(AudioRecording.lines([recording]), sources: [source])
             FileHandle.standardError.write(Data(String(format: "%5.1f  %@\n", Date().timeIntervalSince(recording.since), text).utf8))
         }
         do {
@@ -96,7 +96,8 @@ if let i = args.firstIndex(of: "--listen"), i + 1 < args.count, let seconds = Do
             print("cannot transcribe: \(error.localizedDescription)")
             exit(1)
         }
-        print(Sound.words(AudioRecording.text([recording]), length: seconds, sources: [source]))
+        let text = Sound.render(AudioRecording.lines([recording]), sources: [source])
+        print(Sound.words(text, length: seconds, sources: [source]))
         FileHandle.standardError.write(Data(String(format: "last words settled in %.1f s\n", Date().timeIntervalSince(start)).utf8))
         exit(0)
     }
@@ -135,7 +136,7 @@ if let i = args.firstIndex(of: "--film"), i + 1 < args.count, let seconds = Doub
 if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
     MainActor.assumeIsolated {
         _ = NSApplication.shared
-        Demo.still(to: URL(fileURLWithPath: args[i + 1]))
+        Demo.still(to: URL(fileURLWithPath: args[i + 1]), transcript: args.contains("--transcript"))
         exit(0)
     }
 }

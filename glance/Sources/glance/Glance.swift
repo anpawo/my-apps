@@ -10,8 +10,7 @@ final class Glance: ObservableObject {
         var withScreen: Bool
         var withSound = false
         var withFilm = false
-        /// What was heard, as the live text showed it.
-        var transcript: String?
+        var transcript: [Sound.Line] = []
         var answer = ""
         var error: String?
         var done = false
@@ -35,7 +34,7 @@ final class Glance: ObservableObject {
     @Published var films = false
     @Published private var listening: [Listener.Source: AudioRecording] = [:]
     /// The words heard so far, live.
-    @Published var live = ""
+    @Published var live: [Sound.Line] = []
     /// Out of screenshots, screen shares and recordings; his switch, the eye in the panel. Glance's own shot leaves the
     /// panel out either way, by its filter.
     @Published var hidden = UserDefaults.standard.bool(forKey: "hidden") {
@@ -111,7 +110,7 @@ final class Glance: ObservableObject {
         (shot, seesScreen) = (nil, false)
         dropFilm()
         stopListening()
-        (audio, live) = ([], "")
+        (audio, live) = ([], [])
     }
 
     /// ⌘1 or the Photo button: a new screenshot goes with the next question, in place of a film; again, none.
@@ -161,7 +160,7 @@ final class Glance: ObservableObject {
         note = nil
         recording.transcript.onChange = { [weak self, weak recording] in
             guard let self, let recording, self.audio.contains(where: { $0 === recording }) else { return }
-            self.live = AudioRecording.text(self.audio)
+            self.live = AudioRecording.lines(self.audio)
             if let error = recording.transcript.error {
                 if self.listening[source] === recording { self.listening[source] = nil }
                 self.note = "\(source.rawValue): \(error.localizedDescription)"
@@ -216,8 +215,8 @@ final class Glance: ObservableObject {
         guard !typed.isEmpty || shot != nil || hears || !frames.isEmpty else { return }
         let pending = shot, sound = audio, filmed = filmedFor, app = self.app
         turns.append(Turn(question: typed, withScreen: pending != nil, withSound: hears, withFilm: !frames.isEmpty,
-                          transcript: hears ? live : nil))
-        (shot, seesScreen, audio, draft, note, live) = (nil, false, [], "", nil, "")
+                          transcript: live))
+        (shot, seesScreen, audio, draft, note, live) = (nil, false, [], "", nil, [])
         (film, films) = (nil, false)
         let index = turns.count - 1
         Task {
@@ -227,13 +226,13 @@ final class Glance: ObservableObject {
             if image == nil { turns[index].withScreen = false }
             var words: String?
             if let first = sound.first, let end = sound.compactMap(\.ended).max() {
-                let text = AudioRecording.text(sound)
-                turns[index].transcript = text
+                let lines = AudioRecording.lines(sound), sources = Set(sound.map(\.source))
+                turns[index].transcript = lines
                 if let failure = sound.first(where: { $0.transcript.error != nil }), let error = failure.transcript.error {
                     note = "\(failure.source.rawValue): \(error.localizedDescription)"
                 }
-                if !text.isEmpty || sound.allSatisfy({ $0.transcript.error == nil }) {
-                    words = Sound.words(text, length: end.timeIntervalSince(first.since), sources: Set(sound.map(\.source)))
+                if !lines.isEmpty || sound.allSatisfy({ $0.transcript.error == nil }) {
+                    words = Sound.words(Sound.render(lines, sources: sources), length: end.timeIntervalSince(first.since), sources: sources)
                 }
             }
             let images = image.map { [$0] } ?? frames.map(\.jpeg)
@@ -433,10 +432,12 @@ enum Markdown {
 }
 
 struct GlanceView: View {
+    private static let bottomTolerance: CGFloat = 2
     @ObservedObject var glance: Glance
     /// Off offscreen: ImageRenderer draws a ScrollView as nothing.
     var scrolls = true
     var size: CGSize? = nil
+    @State private var scrollPosition = ScrollPosition(edge: .top)
     @Environment(\.renderBehind) private var renderBehind
 
     var body: some View {
@@ -446,11 +447,7 @@ struct GlanceView: View {
             Divider()
             Group {
                 if scrolls {
-                    ScrollViewReader { proxy in
-                        ScrollView { thread }
-                            .onChange(of: glance.turns.count) { proxy.scrollTo(glance.turns.last?.id, anchor: .top) }
-                            .onChange(of: glance.live) { proxy.scrollTo("live", anchor: .bottom) }
-                    }
+                    scrollableThread
                 } else {
                     thread
                 }
@@ -481,6 +478,26 @@ struct GlanceView: View {
         // glance stands on the screen as it is, a white window often, where the white rim alone does not show.
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Glass.ink.opacity(0.4), lineWidth: 1).padding(-1))
         .padding(Glance.margin)
+    }
+
+    private var showsLiveTranscript: Bool { glance.isListening || !glance.live.isEmpty }
+
+    private var scrollableThread: some View {
+        ScrollView { thread }
+            .scrollPosition($scrollPosition)
+            .defaultScrollAnchor(scrollPosition.edge == .bottom ? .bottom : .top, for: .sizeChanges)
+            .onChange(of: showsLiveTranscript) { _, visible in
+                if visible { scrollPosition.scrollTo(edge: .bottom) }
+            }
+            .onChange(of: glance.turns.count) {
+                if let turn = glance.turns.last { scrollPosition.scrollTo(id: turn.id, anchor: .top) }
+                else { scrollPosition.scrollTo(edge: .top) }
+            }
+            .onScrollGeometryChange(for: Bool.self) { scroll in
+                scroll.visibleRect.maxY >= scroll.contentSize.height - Self.bottomTolerance
+            } action: { _, atBottom in
+                if atBottom, showsLiveTranscript, scrollPosition.isPositionedByUser { scrollPosition.scrollTo(edge: .bottom) }
+            }
     }
 
     /// Each with its key, shown on it (his pick, 27/10/2026). Blue: what goes with the next question; red: recording.
@@ -571,23 +588,46 @@ struct GlanceView: View {
         VStack(alignment: .leading, spacing: 18) {
             if let note = glance.note { Text(note).font(.system(size: 13)).foregroundStyle(.orange) }
             ForEach(glance.turns) { turn in
+                if !turn.transcript.isEmpty { TranscriptView(lines: turn.transcript) }
                 TurnView(turn: turn).id(turn.id)
             }
-            if glance.hears {
+            if showsLiveTranscript {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(glance.isListening ? "Listening" : "Heard, ↵ to ask about it", systemImage: "waveform")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(glance.isListening ? Color.red : .black)
-                    Text(glance.live.isEmpty ? "Nothing said yet." : glance.live)
-                        .font(.system(size: 14))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if glance.live.isEmpty { Text("Nothing said yet.").font(.system(size: 14)) }
+                    else { TranscriptView(lines: glance.live) }
                 }
-                .id("live")
             }
         }
+        .scrollTargetLayout()
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct TranscriptView: View {
+    let lines: [Sound.Line]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(lines.indices, id: \.self) { index in
+                let line = lines[index]
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(line.source == .microphone ? "Mic" : "Mac Audio")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text(line.text)
+                        .font(.system(size: 14))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+        .textSelection(.enabled)
     }
 }
 
@@ -602,14 +642,6 @@ struct TurnView: View {
                                            : turn.question)
             }
             .font(.system(size: 13, weight: .medium))
-            // Its end: the question is mostly about the last thing said.
-            if let transcript = turn.transcript, !transcript.isEmpty {
-                Text(transcript)
-                    .font(.system(size: 13))
-                    .lineLimit(3)
-                    .truncationMode(.head)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             if let error = turn.error {
                 Text(error).font(.system(size: 14)).foregroundStyle(.red)
             } else if turn.answer.isEmpty {
