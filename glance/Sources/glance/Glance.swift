@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import Carbon.HIToolbox
 import SwiftUI
 
@@ -19,7 +18,7 @@ final class Glance: ObservableObject {
     }
 
     static let width: CGFloat = 512
-    private static let minimumHeight: CGFloat = 160
+    private static let minimumHeight: CGFloat = 200
     /// Room around the box for its outer rim, drawn just outside it. No shadow: a soft one needs a clear band around the
     /// box, and its edge showed where the band ended (27/10/2026); the watch list has none either.
     static let margin: CGFloat = 1
@@ -34,10 +33,7 @@ final class Glance: ObservableObject {
     @Published var filming: Date?
     /// The film's frames wait to go with the next question.
     @Published var films = false
-    /// Listening since then.
-    @Published var listening: Date?
-    /// What was heard waits to go with the next question.
-    @Published var hears = false
+    @Published private var listening: [Listener.Source: AudioRecording] = [:]
     /// The words heard so far, live.
     @Published var live = ""
     /// Out of screenshots, screen shares and recordings; his switch, the eye in the panel. Glance's own shot leaves the
@@ -53,12 +49,7 @@ final class Glance: ObservableObject {
     private var shot: Task<Data?, Never>?
     private var film: Film?
     private var filmedFor: TimeInterval = 0
-    private var listener: Listener?
-    private var transcript: AudioTranscript?
-    private var starting: Task<Void, Error>?
-    /// The last words, settled from the moment listening stops, not from ↵.
-    private var heard: Task<(words: String, includesMicrophone: Bool), Never>?
-    private var heardFor: TimeInterval = 0
+    private var audio: [AudioRecording] = []
     private var app: String?
     private var before: NSRunningApplication?
     private var conversation: Conversation?
@@ -73,41 +64,54 @@ final class Glance: ObservableObject {
     private var dragged = false
 
     var answering: Bool { turns.last.map { !$0.done } ?? false }
+    var isListening: Bool { !listening.isEmpty }
+    var hears: Bool { !audio.isEmpty }
 
-    /// ⌘⌥U. Hidden: a new conversation on the screen as it is. Up: put away, wherever the focus is.
+    enum ShortcutAction { case focus, minimize }
+
+    static func shortcutAction(visible: Bool, key: Bool) -> ShortcutAction {
+        visible && key ? .minimize : .focus
+    }
+
     func summon() {
-        if let panel, panel.isVisible { return hide() }
-        (draft, turns, note) = ("", [], nil)
-        capture()
-        let conversation = Conversation { [weak self] in self?.receive($0) }
-        conversation.start()
-        self.conversation = conversation
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        let screen = NSScreen.underMouse
-        let frame = Self.frame(screen: screen.frame, visible: screen.visibleFrame, left: left, bottom: bottom, size: panel.preferredSize)
-        panel.setFrame(frame, display: true)
+        if Self.shortcutAction(visible: panel.isVisible, key: panel.isKeyWindow) == .minimize { return putAway() }
+        if conversation == nil {
+            (draft, turns, note) = ("", [], nil)
+            capture()
+            let conversation = Conversation { [weak self] in self?.receive($0) }
+            conversation.start()
+            self.conversation = conversation
+            let screen = NSScreen.underMouse
+            let frame = Self.frame(screen: screen.frame, visible: screen.visibleFrame, left: left, bottom: bottom, size: panel.preferredSize)
+            panel.setFrame(frame, display: true)
+        }
         followMouse()
-        // It takes the focus, his pick (27/10/2026): the app behind goes inactive, and gets it back on ⎋.
-        before = NSWorkspace.shared.frontmostApplication
+        if let front = NSWorkspace.shared.frontmostApplication, front != NSRunningApplication.current { before = front }
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
     }
 
-    func hide() {
+    private func putAway() {
+        let restoreFocus = NSApp.isActive
         panel?.orderOut(nil)
         mouse.forEach(NSEvent.removeMonitor)
         (mouse, grab) = ([], nil)
         // Only when glance still has it: a click in another app since then chose where the focus goes.
-        if NSApp.isActive { before?.activate(options: []) }
+        if restoreFocus { before?.activate(options: []) }
         before = nil
+    }
+
+    func close() {
+        putAway()
         conversation?.stop()
         conversation = nil
         shot?.cancel()
         (shot, seesScreen) = (nil, false)
         dropFilm()
-        if listening != nil { stopListening() }
-        (transcript, heard, hears, live) = (nil, nil, false, "")
+        stopListening()
+        (audio, live) = ([], "")
     }
 
     /// ⌘1 or the Photo button: a new screenshot goes with the next question, in place of a film; again, none.
@@ -143,46 +147,37 @@ final class Glance: ObservableObject {
     /// The app he works in: the one behind glance once glance has the focus.
     private var front: String? { (NSApp.isActive ? before : NSWorkspace.shared.frontmostApplication)?.localizedName }
 
-    func listen() {
-        if listening != nil { return stopListening() }
-        guard CGPreflightScreenCaptureAccess() else {
+    func listeningSince(_ source: Listener.Source) -> Date? { listening[source]?.since }
+
+    func listen(_ source: Listener.Source) {
+        if let recording = listening.removeValue(forKey: source) { return recording.stop() }
+        if source == .computer, !CGPreflightScreenCaptureAccess() {
             note = "glance cannot hear the computer: turn it on in System Settings → Privacy & Security → Screen & System Audio Recording."
             return
         }
-        let transcript = AudioTranscript()
-        transcript.onChange = { [weak self, weak transcript] text in
-            if let self, self.transcript === transcript { self.live = text }
+        let recording = audio.first.map { AudioRecording(source, origin: $0.origin) } ?? AudioRecording(source)
+        audio.append(recording)
+        listening[source] = recording
+        note = nil
+        recording.transcript.onChange = { [weak self, weak recording] in
+            guard let self, let recording, self.audio.contains(where: { $0 === recording }) else { return }
+            self.live = AudioRecording.text(self.audio)
         }
-        let listener = Listener(hear: transcript.feed)
-        let starting = Task {
-            let microphone = await AVCaptureDevice.requestAccess(for: .audio)
-            try Task.checkCancellation()
-            if !microphone { note = "Mac audio only. Allow Glance in System Settings → Privacy & Security → Microphone to hear your voice." }
-            try await transcript.start(microphone: microphone)
-            try await listener.start(microphone: microphone)
-        }
-        (self.listener, self.transcript, self.starting) = (listener, transcript, starting)
-        (listening, heard, hears, note, live) = (Date(), nil, false, nil, "")
+        let starting = recording.start()
         Task {
             do { try await starting.value } catch {
-                guard self.listener === listener else { return }
-                (self.listener, self.transcript, listening, note) = (nil, nil, nil, "No sound: \(error.localizedDescription)")
-                await listener.stop()
-                _ = await transcript.finish()
+                guard listening[source] === recording else { return }
+                listening[source] = nil
+                audio.removeAll { $0 === recording }
+                note = "\(source.rawValue): \(error.localizedDescription)"
+                recording.stop()
             }
         }
     }
 
     private func stopListening() {
-        guard let listener, let transcript, let since = listening else { return }
-        let starting = self.starting
-        starting?.cancel()
-        (heardFor, self.listener, self.starting, listening, hears) = (Date().timeIntervalSince(since), nil, nil, nil, true)
-        heard = Task {
-            _ = try? await starting?.value
-            await listener.stop()
-            return (await transcript.finish(), transcript.includesMicrophone)
-        }
+        for recording in listening.values { recording.stop() }
+        listening.removeAll()
     }
 
     private func capture() {
@@ -210,23 +205,28 @@ final class Glance: ObservableObject {
     func send() {
         guard !answering, let conversation else { return }
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if listening != nil { stopListening() }
+        stopListening()
         if filming != nil { stopFilming() }
         let frames = films ? film?.frames ?? [] : []
-        guard !typed.isEmpty || shot != nil || heard != nil || !frames.isEmpty else { return }
-        let pending = shot, sound = heard, length = heardFor, filmed = filmedFor, app = self.app
-        turns.append(Turn(question: typed, withScreen: pending != nil, withSound: sound != nil, withFilm: !frames.isEmpty,
-                          transcript: sound == nil ? nil : live))
-        (shot, seesScreen, heard, hears, draft, note, transcript, live) = (nil, false, nil, false, "", nil, nil, "")
+        guard !typed.isEmpty || shot != nil || hears || !frames.isEmpty else { return }
+        let pending = shot, sound = audio, filmed = filmedFor, app = self.app
+        turns.append(Turn(question: typed, withScreen: pending != nil, withSound: hears, withFilm: !frames.isEmpty,
+                          transcript: hears ? live : nil))
+        (shot, seesScreen, audio, draft, note, live) = (nil, false, [], "", nil, "")
         (film, films) = (nil, false)
         let index = turns.count - 1
         Task {
             let image = await pending?.value
+            for recording in sound { await recording.finished?.value }
+            guard self.conversation === conversation else { return }
             if image == nil { turns[index].withScreen = false }
-            let audio = await sound?.value
-            if let audio { turns[index].transcript = audio.words }
+            var words: String?
+            if let first = sound.first, let end = sound.compactMap(\.ended).max() {
+                let text = AudioRecording.text(sound)
+                turns[index].transcript = text
+                words = Sound.words(text, length: end.timeIntervalSince(first.since), sources: Set(sound.map(\.source)))
+            }
             let images = image.map { [$0] } ?? frames.map(\.jpeg)
-            let words = audio.map { Sound.words($0.words, length: length, includesMicrophone: $0.includesMicrophone) }
             conversation.send(Conversation.question(typed, app: images.isEmpty ? nil : app, heard: words,
                                                     filmed: frames.isEmpty ? nil : Film.words(frames, length: filmed)),
                               images: images)
@@ -264,18 +264,18 @@ final class Glance: ObservableObject {
     func key(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         switch Int(event.keyCode) {
-        case kVK_Escape: hide()
+        case kVK_Escape: close()
         case kVK_Return, kVK_ANSI_KeypadEnter: send()
         case kVK_Delete where flags.contains(.command): draft = ""
         case kVK_Delete where flags.contains(.option): draft = Self.dropWord(draft)
         case kVK_Delete: draft = String(draft.dropLast())
         case kVK_ANSI_V where flags.contains(.command): draft += NSPasteboard.general.string(forType: .string) ?? ""
         case kVK_ANSI_C where flags.contains(.command): copy()
-        // The buttons in their order, ⌘1 to ⌘4 (his pick, 27/10/2026).
         case kVK_ANSI_1 where flags.contains(.command): photo()
         case kVK_ANSI_2 where flags.contains(.command): filmScreen()
-        case kVK_ANSI_3 where flags.contains(.command): listen()
+        case kVK_ANSI_3 where flags.contains(.command): listen(.computer)
         case kVK_ANSI_4 where flags.contains(.command): hidden.toggle()
+        case kVK_ANSI_5 where flags.contains(.command): listen(.microphone)
         case kVK_LeftArrow where flags.contains(.control): move(left: true)
         case kVK_RightArrow where flags.contains(.control): move(left: false)
         case kVK_UpArrow where flags.contains(.control): move(bottom: false)
@@ -299,7 +299,7 @@ final class Glance: ObservableObject {
     static func frame(screen: CGRect, visible: CGRect, left: Bool = false, bottom: Bool = false, size preferredSize: CGSize? = nil) -> CGRect {
         let size = preferredSize.map {
             CGSize(width: min($0.width, visible.width - 2 * gap), height: min($0.height, visible.height - 2 * gap))
-        } ?? CGSize(width: width, height: (width * screen.height / screen.width).rounded())
+        } ?? CGSize(width: width, height: max(minimumHeight, (width * screen.height / screen.width).rounded()))
         return CGRect(x: left ? visible.minX + gap : visible.maxX - gap - size.width,
                       y: bottom ? visible.minY + gap : visible.maxY - gap - size.height, width: size.width, height: size.height)
             .insetBy(dx: -margin, dy: -margin)
@@ -475,45 +475,60 @@ struct GlanceView: View {
 
     /// Each with its key, shown on it (his pick, 27/10/2026). Blue: what goes with the next question; red: recording.
     private var buttons: some View {
-        HStack(spacing: 8) {
-            Button { glance.photo() } label: { Label("Photo", systemImage: "camera") }
-                .buttonStyle(Pill(key: "⌘1", fill: glance.seesScreen ? .accentColor : nil))
-                .help(glance.seesScreen ? "The screenshot goes with the next question: click to send none"
-                                        : "Take a screenshot to send with the next question")
-            Button { glance.filmScreen() } label: {
-                if let since = glance.filming {
-                    TimelineView(.periodic(from: since, by: 1)) { context in
-                        Label(Sound.clock(context.date.timeIntervalSince(since)), systemImage: "stop.fill")
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
+                Button { glance.photo() } label: { Label("Photo", systemImage: "camera") }
+                    .buttonStyle(Pill(key: "⌘1", fill: glance.seesScreen ? .accentColor : nil))
+                    .help(glance.seesScreen ? "The screenshot goes with the next question: click to send none"
+                                            : "Take a screenshot to send with the next question")
+                Button { glance.filmScreen() } label: {
+                    if let since = glance.filming {
+                        TimelineView(.periodic(from: since, by: 1)) { context in
+                            Label(Sound.clock(context.date.timeIntervalSince(since)), systemImage: "stop.fill")
+                        }
+                        .monospacedDigit()
+                    } else {
+                        Label("Video", systemImage: "video")
                     }
-                    .monospacedDigit()
-                } else {
-                    Label("Video", systemImage: "video")
                 }
+                .buttonStyle(Pill(key: "⌘2", fill: glance.filming != nil ? .red : glance.films ? .accentColor : nil))
+                .help(glance.filming != nil ? "Stop filming" : "Film the screen, a frame a second, to send with the next question")
             }
-            .buttonStyle(Pill(key: "⌘2", fill: glance.filming != nil ? .red : glance.films ? .accentColor : nil))
-            .help(glance.filming != nil ? "Stop filming" : "Film the screen, a frame a second, to send with the next question")
-            Button { glance.listen() } label: {
-                if let since = glance.listening {
-                    TimelineView(.periodic(from: since, by: 1)) { context in
-                        Label(Sound.clock(context.date.timeIntervalSince(since)), systemImage: "stop.fill")
-                    }
-                    .monospacedDigit()
-                } else {
-                    Label("Listen", systemImage: "waveform")
+            GridRow {
+                audioButton(.computer, title: "Mac Audio", icon: "waveform", key: "⌘3")
+                audioButton(.microphone, title: "Mic", icon: "mic", key: "⌘5")
+            }
+            GridRow {
+                Button { glance.hidden.toggle() } label: {
+                    Label(glance.hidden ? "Hidden" : "Seen", systemImage: glance.hidden ? "eye.slash" : "eye")
                 }
+                .buttonStyle(Pill(key: "⌘4"))
+                .help(glance.hidden ? "Left out of screenshots and screen shares: click to let them see it"
+                                    : "Seen by screenshots and screen shares: click to leave it out")
+                Button { glance.close() } label: { Label("Close", systemImage: "xmark") }
+                    .buttonStyle(Pill(key: "⎋"))
+                    .help("Close Glance and end the conversation")
             }
-            .buttonStyle(Pill(key: "⌘3", fill: glance.listening != nil ? .red : nil))
-            .help(glance.listening != nil ? "Stop listening" : "Transcribe Mac and microphone audio live")
-            Button { glance.hidden.toggle() } label: {
-                Label(glance.hidden ? "Hidden" : "Seen", systemImage: glance.hidden ? "eye.slash" : "eye")
-            }
-            .buttonStyle(Pill(key: "⌘4"))
-            .help(glance.hidden ? "Left out of screenshots and screen shares: click to let them see it"
-                                : "Seen by screenshots and screen shares: click to leave it out")
         }
         .fixedSize()
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    private func audioButton(_ source: Listener.Source, title: String, icon: String, key: String) -> some View {
+        let since = glance.listeningSince(source)
+        return Button { glance.listen(source) } label: {
+            if let since {
+                TimelineView(.periodic(from: since, by: 1)) { context in
+                    Label("\(title) \(Sound.clock(context.date.timeIntervalSince(since)))", systemImage: "stop.fill")
+                }
+                .monospacedDigit()
+            } else {
+                Label(title, systemImage: icon)
+            }
+        }
+        .buttonStyle(Pill(key: key, fill: since == nil ? nil : .red))
+        .help(since == nil ? "Transcribe \(source.rawValue) audio live" : "Stop transcribing \(source.rawValue) audio")
     }
 
     private var field: some View {
@@ -535,7 +550,7 @@ struct GlanceView: View {
 
     private var placeholder: String {
         if glance.filming != nil { return " Filming the screen, ↵ to ask about it" }
-        if glance.listening != nil { return " Listening, ↵ to ask about what was said" }
+        if glance.isListening { return " Listening, ↵ to ask about what was said" }
         if glance.films { return " Ask about what the screen showed" }
         if glance.hears { return " Ask about what was heard" }
         if glance.seesScreen { return " Ask about your screen" }
@@ -548,11 +563,11 @@ struct GlanceView: View {
             ForEach(glance.turns) { turn in
                 TurnView(turn: turn).id(turn.id)
             }
-            if glance.listening != nil || glance.hears {
+            if glance.hears {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(glance.listening != nil ? "Listening" : "Heard, ↵ to ask about it", systemImage: "waveform")
+                    Label(glance.isListening ? "Listening" : "Heard, ↵ to ask about it", systemImage: "waveform")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(glance.listening != nil ? Color.red : .black)
+                        .foregroundStyle(glance.isListening ? Color.red : .black)
                     Text(glance.live.isEmpty ? "Nothing said yet." : glance.live)
                         .font(.system(size: 14))
                         .textSelection(.enabled)

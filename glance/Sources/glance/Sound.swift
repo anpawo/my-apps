@@ -5,29 +5,31 @@ import Speech
 
 final class Listener: NSObject, SCStreamOutput, @unchecked Sendable {
     static let rate = 16_000
+    private static let microphoneBufferFrames: AVAudioFrameCount = 1024
 
     enum Source: String {
         case computer = "Mac"
         case microphone = "Microphone"
     }
 
-    /// Called on `queue`, a piece at a time.
-    private let hear: (AVAudioPCMBuffer, Source, CMTime) -> Void
+    private let hear: (AVAudioPCMBuffer, CMTime) -> Void
     private let queue = DispatchQueue(label: "com.mr.glance.listener")
     /// On the main thread.
     private var stream: SCStream?
+    private var engine: AVAudioEngine?
     private var stopped = false
 
-    init(hear: @escaping (AVAudioPCMBuffer, Source, CMTime) -> Void) { self.hear = hear }
+    init(hear: @escaping (AVAudioPCMBuffer, CMTime) -> Void) { self.hear = hear }
 
     @MainActor
-    func start(microphone: Bool = false) async throws {
+    func start(_ source: Source) async throws {
+        try Task.checkCancellation()
+        if source == .microphone { return try startMicrophone() }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         try Task.checkCancellation()
         guard let display = content.displays.first else { throw Screen.Failure.noDisplay }
         let config = SCStreamConfiguration()
         config.capturesAudio = true
-        config.captureMicrophone = microphone
         config.excludesCurrentProcessAudio = true
         config.sampleRate = Self.rate
         config.channelCount = 1
@@ -36,7 +38,6 @@ final class Listener: NSObject, SCStreamOutput, @unchecked Sendable {
         config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
         let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: config, delegate: nil)
         try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
-        if microphone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue) }
         // Taken and dropped: without a screen output SCStream logs every frame it has nowhere to send.
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
@@ -46,70 +47,99 @@ final class Listener: NSObject, SCStreamOutput, @unchecked Sendable {
     }
 
     @MainActor
+    private func startMicrophone() throws {
+        let engine = AVAudioEngine()
+        let input = engine.inputNode, format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.noMicrophone }
+        input.installTap(onBus: 0, bufferSize: Self.microphoneBufferFrames, format: format) { [weak self] buffer, time in
+            guard let self else { return }
+            let timestamp = time.isHostTimeValid ? CMClockMakeHostTimeFromSystemUnits(time.hostTime) : .invalid
+            self.queue.sync { self.hear(buffer, timestamp) }
+        }
+        self.engine = engine
+        try engine.start()
+    }
+
+    @MainActor
     func stop() async {
         stopped = true
+        engine?.stop()
+        engine?.inputNode.removeTap(onBus: 0)
+        engine = nil
         try? await stream?.stopCapture()
         stream = nil
         queue.sync {}
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .audio || type == .microphone, buffer.isValid, buffer.numSamples > 0,
+        guard type == .audio, buffer.isValid, buffer.numSamples > 0,
               let description = buffer.formatDescription else { return }
         let format = AVAudioFormat(cmAudioFormatDescription: description)
         let count = AVAudioFrameCount(buffer.numSamples)
         guard let piece = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) else { return }
         piece.frameLength = count
         guard CMSampleBufferCopyPCMDataIntoAudioBufferList(buffer, at: 0, frameCount: Int32(count), into: piece.mutableAudioBufferList) == noErr else { return }
-        hear(piece, type == .audio ? .computer : .microphone, buffer.presentationTimeStamp)
+        hear(piece, buffer.presentationTimeStamp)
+    }
+
+    enum Failure: LocalizedError {
+        case microphonePermission, noMicrophone
+
+        var errorDescription: String? {
+            switch self {
+            case .microphonePermission: return "Allow Glance in System Settings → Privacy & Security → Microphone."
+            case .noMicrophone: return "No microphone input is available."
+            }
+        }
     }
 }
 
-final class AudioTranscript: @unchecked Sendable {
-    private let computer = Transcript()
-    private let microphone = Transcript()
-    private(set) var includesMicrophone = false
-    private var firstSample: CMTime?
-    var onChange: @MainActor (String) -> Void = { _ in }
+@MainActor
+final class AudioRecording {
+    let source: Listener.Source
+    let origin: CMTime
+    let since = Date()
+    let transcript: Transcript
+    private let listener: Listener
+    private var starting: Task<Void, Error>?
+    private(set) var ended: Date?
+    private(set) var finished: Task<Void, Never>?
 
-    @MainActor
-    func start(microphone: Bool = false) async throws {
-        includesMicrophone = microphone
-        for transcript in microphone ? [computer, self.microphone] : [computer] {
-            transcript.onChange = { [weak self] in
-                if let self { self.onChange(self.text) }
-            }
+    init(_ source: Listener.Source, origin: CMTime = CMClockGetTime(CMClockGetHostTimeClock())) {
+        let transcript = Transcript()
+        self.source = source
+        self.origin = origin
+        self.transcript = transcript
+        listener = Listener { piece, timestamp in
+            transcript.feed(piece, start: timestamp.isNumeric ? CMTimeMaximum(.zero, timestamp - origin) : nil)
+        }
+    }
+
+    func start() -> Task<Void, Error> {
+        let starting = Task { [listener, transcript, source] in
+            try Task.checkCancellation()
+            if source == .microphone, !(await AVCaptureDevice.requestAccess(for: .audio)) { throw Listener.Failure.microphonePermission }
+            try Task.checkCancellation()
             try await transcript.start()
+            try await listener.start(source)
+        }
+        self.starting = starting
+        return starting
+    }
+
+    func stop() {
+        guard finished == nil else { return }
+        ended = Date()
+        starting?.cancel()
+        finished = Task { [starting, listener, transcript] in
+            _ = try? await starting?.value
+            await listener.stop()
+            await transcript.finish()
         }
     }
 
-    func feed(_ piece: AVAudioPCMBuffer, source: Listener.Source, at timestamp: CMTime) {
-        // Each source has its own recognizer timeline, aligned at the first captured sample.
-        if firstSample == nil, timestamp.isNumeric { firstSample = timestamp }
-        let start = firstSample.flatMap { timestamp.isNumeric ? CMTimeMaximum(.zero, timestamp - $0) : nil }
-        switch source {
-        case .computer: computer.feed(piece, start: start)
-        case .microphone: microphone.feed(piece, start: start)
-        }
-    }
-
-    @MainActor
-    func finish() async -> String {
-        async let mac: Void = computer.finish()
-        async let mic: Void = microphone.finish()
-        _ = await (mac, mic)
-        return text
-    }
-
-    @MainActor
-    private var text: String { Self.render(computer.utterances, microphone: includesMicrophone ? microphone.utterances : nil) }
-
-    static func render(_ computer: [Transcript.Heard], microphone: [Transcript.Heard]?) -> String {
-        guard let microphone else { return computer.map(\.text).joined(separator: " ") }
-        let mac = computer.map { (said: $0, source: Listener.Source.computer) }
-        let mic = microphone.map { (said: $0, source: Listener.Source.microphone) }
-        return (mac + mic).sorted { $0.said.start < $1.said.start }
-            .map { "\($0.source.rawValue): \($0.said.text)" }.joined(separator: "\n")
+    static func text(_ recordings: [AudioRecording]) -> String {
+        Sound.render(recordings.map { ($0.source, $0.transcript.utterances) })
     }
 }
 
@@ -325,9 +355,21 @@ final class Transcript: @unchecked Sendable {
 }
 
 enum Sound {
+    static func render(_ recordings: [(source: Listener.Source, utterances: [Transcript.Heard])]) -> String {
+        let utterances = recordings.flatMap { recording in recording.utterances.map { (source: recording.source, said: $0) } }
+            .sorted { $0.said.start < $1.said.start }
+        if recordings.allSatisfy({ $0.source == .computer }) { return utterances.map(\.said.text).joined(separator: " ") }
+        return utterances.map { "\($0.source.rawValue): \($0.said.text)" }.joined(separator: "\n")
+    }
+
     /// The paragraph that goes before the question.
-    static func words(_ text: String, length: TimeInterval, includesMicrophone: Bool = false) -> String {
-        let source = includesMicrophone ? "Mac and microphone audio" : "Sound from the computer"
+    static func words(_ text: String, length: TimeInterval, sources: Set<Listener.Source> = [.computer]) -> String {
+        let source: String
+        switch sources {
+        case [.microphone]: source = "Microphone audio"
+        case [.computer, .microphone]: source = "Mac and microphone audio"
+        default: source = "Sound from the computer"
+        }
         let head = "\(source), \(clock(length))"
         return text.isEmpty ? head + ": no speech in it." : head + ", transcribed:\n" + text
     }
