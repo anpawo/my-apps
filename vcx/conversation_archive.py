@@ -665,12 +665,14 @@ def notify_history(path, record_id=None):
     if not any(path.is_relative_to(root) for root in roots) or not script.is_file():
         return
     args = [str(path)] + ([record_id] if record_id else [])
+    environment = dict(os.environ)
+    environment.pop('CLAUDE_PID', None)
     try:
         logs = state / 'dream'
         logs.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (logs / 'dream.log').open('a') as log:
             subprocess.Popen(['/usr/bin/python3', '-u', '-I', str(script), 'sync-vcx', *args],
-                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=environment, start_new_session=True)
     except OSError:
         pass  # The scheduled history import retries after a missed notification.
 
