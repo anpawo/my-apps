@@ -115,7 +115,11 @@
       range = matches[current];
     }
     if (!(range instanceof Range)) return;
-    const bubble = range.startContainer.parentElement && range.startContainer.parentElement.closest('.bubble.long');
+    for (const node of [range.startContainer, range.endContainer]) {
+      const paste = node.parentElement?.closest('.paste-text');
+      if (paste) paste.parentElement.open = true;
+    }
+    const bubble = range.startContainer.parentElement?.closest('.bubble.long, .row.heading.stuck .bubble');
     if (bubble) bubble.classList.add('open');
     const box = range.getBoundingClientRect();
     const view = transcript.getBoundingClientRect();

@@ -6,6 +6,40 @@ use std::collections::BTreeSet;
 
 const IMAGE_TAG: &str = "[Image #";
 
+pub fn paste_ranges(text: &str, draft: &[Value]) -> Vec<(usize, usize, u64)> {
+    if !draft.iter().any(|piece| piece["type"] == "paste") {
+        return Vec::new();
+    }
+    let mut expanded = String::new();
+    let mut images = 0;
+    let mut ranges = Vec::new();
+    for piece in draft {
+        if piece["type"] == "localImage" {
+            images += 1;
+            expanded.push_str(&format!("{IMAGE_TAG}{images}]"));
+        } else if let Some(value) = piece["text"].as_str() {
+            let start = expanded.len();
+            expanded.push_str(value);
+            if piece["type"] == "paste" {
+                ranges.push((start, expanded.len(), piece["number"].as_u64().unwrap_or(ranges.len() as u64 + 1)));
+            }
+        }
+    }
+    // The composer trims like JavaScript and can prepend edited code blocks before sending.
+    let js_space = |c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}';
+    let without_leading = expanded.trim_start_matches(js_space);
+    let trimmed = without_leading.trim_end_matches(js_space);
+    let Some(prefix) = text.strip_suffix(trimmed).filter(|prefix| prefix.is_empty() || prefix.ends_with("\n\n")) else {
+        return Vec::new();
+    };
+    let first = expanded.len() - without_leading.len();
+    let last = first + trimmed.len();
+    ranges.into_iter().filter_map(|(start, end, number)| {
+        let (start, end) = (start.max(first), end.min(last));
+        (start < end).then(|| (prefix.len() + start - first, prefix.len() + end - first, number))
+    }).collect()
+}
+
 fn text_piece(pieces: &mut Vec<Value>, text: &str) {
     if !text.is_empty() {
         pieces.push(json!({"type": "text", "text": text}));

@@ -248,10 +248,16 @@ impl Drop for Page {
 
 fn shows_a_pasted_picture_served_by_the_core_and_previews_it(page: &Page) -> Result<(), String> {
     let picture = page.picture();
-    let item = json!({"id": "u1", "type": "userMessage", "content": [{"type": "text", "text": "look "}, {"type": "localImage", "path": picture}, {"type": "localImage", "path": "/no/such.png"}]});
+    let text = "look [Image #1] then pasted\nlines";
+    let item = json!({"id": "u1", "type": "userMessage", "content": [
+        {"type": "text", "text": text}, {"type": "localImage", "path": picture}, {"type": "localImage", "path": "/no/such.png"}
+    ], "pasteRanges": [[text.find("pasted").unwrap(), text.len(), 1]]});
     page.show(json!({"rows": [{"id": "R1", "kind": "user", "items": [item]}]}))?;
 
-    let drawn = page.until("the picture to load", "[...document.querySelectorAll('.picture')].map(p => ({text: p.innerText.trim(), loaded: p.querySelector('img') ? p.querySelector('img').naturalWidth : -1}))", |pictures| pictures[0]["loaded"] == 1 && pictures[1]["loaded"] == -1)?;
+    let drawn = page.until("the picture pills to load", "[...document.querySelectorAll('.picture.image-pill')].map(p => ({text: p.innerText.trim(), loaded: p.querySelector('img') ? p.querySelector('img').naturalWidth : -1}))", |pictures| pictures[0]["loaded"] == 1 && pictures[1]["loaded"] == -1)?;
+    let collapsed = page.eval("document.querySelector('.message').innerText")?;
+    page.click(".paste-pill")?;
+    let expanded = page.eval("document.querySelector('.paste-attachment[open] .paste-text')?.innerText")?;
     page.click(".picture")?;
     page.eval(FINISH_MOTION)?;
     let opened = page.eval("({shown: !document.getElementById('preview').hidden, glass: document.querySelector('#preview .glass').classList.contains('open'), src: document.querySelector('#preview img').src})")?;
@@ -265,7 +271,8 @@ fn shows_a_pasted_picture_served_by_the_core_and_previews_it(page: &Page) -> Res
     page.show(json!({"rows": [{"id": "R2", "kind": "user", "items": [{"id": "u2", "type": "userMessage", "text": "no picture"}]}]}))?;
     let none = page.eval("vcx.previewLast()")?;
 
-    check(drawn[0]["text"] == "Image #1\nClick to preview" && drawn[1]["text"].as_str().is_some_and(|text| text.contains("Image #2")), format!("the pictures read {drawn}"))?;
+    check(drawn[0]["text"] == "Image #1" && drawn[1]["text"] == "Image #2", format!("the pictures read {drawn}"))?;
+    check(collapsed.as_str().is_some_and(|text| text.starts_with("look Image #1 then ") && text.contains("Paste #1") && !text.contains("pasted")) && expanded == "pasted\nlines", format!("collapsed: {collapsed}, expanded: {expanded}"))?;
     check(drawn[1]["loaded"] == -1, "a picture with no file shows its placeholder")?;
     check(opened["shown"] == true && opened["glass"] == true && opened["src"].as_str().is_some_and(|src| src.starts_with("vcx://image/")), format!("the preview is {opened}"))?;
     check(over_sidebar == true, "the preview covers the session sidebar")?;

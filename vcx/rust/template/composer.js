@@ -184,7 +184,9 @@
   // Swift's `commandWordPattern`: a "/" word not inside a path or a URL.
   const COMMAND_WORD = /(?<![\w/:.\-])\/([\w\-]+(?::[\w\-]+)*)(?![\w/\-]|[.:]\w)/g;
   const imageToken = number => `[Image #${number}]`;
-  const pasteToken = number => `[Paste #${number}]`;
+  // The text area and its marks must wrap each pill as a unit.
+  const imageChipToken = number => imageToken(number).replace(' ', '\u00a0');
+  const pasteToken = number => `[Paste\u00a0#${number}]`;
   const mentionToken = (path, folder) => {
     const shown = folder && !path.endsWith('/') ? `${path}/` : path;
     return /\s/.test(shown) ? `@"${shown}"` : `@${shown}`;
@@ -249,8 +251,9 @@
     for (const piece of draft || []) {
       if (piece.type === 'localImage' || (piece.path && typeof piece.text !== 'string')) {
         images += 1;
-        chips.set(imageToken(images), { kind: 'image', path: piece.path, number: images });
-        text += imageToken(images);
+        const token = imageChipToken(images);
+        chips.set(token, { kind: 'image', path: piece.path, number: images });
+        text += token;
       } else if (piece.type === 'paste' && typeof piece.text === 'string') {
         const number = piece.number || nextNumber('paste');
         chips.set(pasteToken(number), { kind: 'paste', text: piece.text, number });
@@ -307,13 +310,23 @@
   function drawMarks() {
     const text = input.value;
     const words = text.includes('/') ? commandWords() : null;
-    const nodes = [];
-    let at = 0;
+    const attachments = placed(text).filter(isAttachment);
+    input.classList.toggle('has-attachment-pills', attachments.length > 0);
+    const spans = attachments.map(({ at, token, chip }) => {
+      const pill = make('span', 'attachment-pill ' + chip.kind + '-pill');
+      pill.append(make('span', 'bracket', '['), token.slice(1, -1), make('span', 'bracket', ']'));
+      return { at, end: at + token.length, node: pill };
+    });
     for (const match of words ? text.matchAll(COMMAND_WORD) : []) {
       if (!words.has(match[1])) continue;
       const end = match.index + match[0].length;
-      nodes.push(text.slice(at, match.index), make('span', /\s/.test(text[end] || '') ? 'locked' : 'command', match[0]));
-      at = end;
+      spans.push({ at: match.index, end, node: make('span', /\s/.test(text[end] || '') ? 'locked' : 'command', match[0]) });
+    }
+    const nodes = [];
+    let at = 0;
+    for (const span of spans.sort((a, b) => a.at - b.at)) {
+      nodes.push(text.slice(at, span.at), span.node);
+      at = span.end;
     }
     // A text ending on a new line needs one more line under it, as the text area draws one.
     nodes.push(`${text.slice(at)}\n`);
@@ -730,9 +743,10 @@
     chips.clear();
     let text = prompt ? prompt.text : '';
     (prompt ? prompt.images : []).forEach((path, place) => {
-      const token = imageToken(place + 1);
+      const label = imageToken(place + 1);
+      const token = imageChipToken(place + 1);
       chips.set(token, { kind: 'image', path, number: place + 1 });
-      if (!text.includes(token)) text += token;
+      text = text.includes(label) ? text.replaceAll(label, token) : text + token;
     });
     setText(text);
     history = !withdraw && index < sent.length ? index : null;
@@ -765,15 +779,17 @@
     replace(input.selectionStart, input.selectionEnd, `${pasteToken(number)} `);
   }
 
-  // The caret never stands inside an "[Image #N]" token. A key steps it over the token the way it moved; a click puts it
+  const isAttachment = ({ chip }) => chip.kind === 'image' || chip.kind === 'paste';
+
+  // The caret never stands inside an attachment token. A key steps it over the token the way it moved; a click puts it
   // at the nearest edge, and a selection grows to take the whole token.
   let selectionWas = [0, 0];
   let pointing = false;
-  function stepOverImages() {
+  function stepOverAttachments() {
     if (document.activeElement !== input) return;
-    const images = placed().filter(place => place.chip.kind === 'image');
+    const attachments = placed().filter(isAttachment);
     const edge = (at, was, still) => {
-      const place = images.find(place => at > place.at && at < place.at + place.token.length);
+      const place = attachments.find(place => at > place.at && at < place.at + place.token.length);
       if (!place) return at;
       const after = place.at + place.token.length;
       if (!pointing && was <= place.at) return after;
@@ -787,11 +803,10 @@
     if (from !== start || to !== end) input.setSelectionRange(from, to, direction);
   }
 
-  // Backspace right after an "[Image #N]" token takes the whole image, as it cannot take half of it.
-  function deleteImageBefore() {
+  function deleteAttachmentBefore() {
     const caret = input.selectionStart;
     if (caret !== input.selectionEnd) return false;
-    const place = placed().find(place => place.chip.kind === 'image' && place.at + place.token.length === caret);
+    const place = placed().find(place => isAttachment(place) && place.at + place.token.length === caret);
     if (!place) return false;
     replace(place.at, caret, '');
     return true;
@@ -819,7 +834,7 @@
           putBackDraft();
           return true;
         case 'Backspace':
-          return deleteImageBefore();
+          return deleteAttachmentBefore();
         case 'ArrowUp':
         case 'ArrowDown':
           if (event.shiftKey || event.altKey) return false;
@@ -866,9 +881,10 @@
       if (!item || typeof item.path !== 'string') continue;
       if (item.kind === 'image') {
         const number = nextNumber('image');
-        chips.set(imageToken(number), { kind: 'image', path: item.path, number, preview: previews.get(item.id) || item.src });
+        const token = imageChipToken(number);
+        chips.set(token, { kind: 'image', path: item.path, number, preview: previews.get(item.id) || item.src });
         previews.delete(item.id);
-        insert(`${imageToken(number)} `);
+        insert(`${token} `);
       } else {
         const folder = item.kind === 'folder';
         const token = mentionToken(item.relative || item.path, folder);
@@ -1113,7 +1129,7 @@
     pointing = true;
     canRestoreSelection = false;
   });
-  document.addEventListener('selectionchange', stepOverImages);
+  document.addEventListener('selectionchange', stepOverAttachments);
   input.addEventListener('paste', paste);
   input.addEventListener('input', () => {
     if (!applying) history = null;

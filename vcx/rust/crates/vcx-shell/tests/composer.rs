@@ -49,7 +49,7 @@ const STATE: &str = r#"(() => {
   const panel = document.getElementById('palette');
   const strip = document.getElementById('attachments');
   return {
-    value: input.value,
+    value: input.value.replace(/\[(Image|Paste)\u00a0#/g, '[$1 #'),
     focused: document.activeElement === input,
     selection: [input.selectionStart, input.selectionEnd],
     chips: strip.hidden ? [] : [...strip.querySelectorAll('.attachment-label')].map(chip => chip.textContent),
@@ -492,6 +492,7 @@ fn folds_a_long_paste_into_a_chip_and_sends_its_text(page: &Page) -> Result<(), 
     check(folded, "the long paste was left to WebKit")?;
     let state = page.value("see [Paste #1] ")?;
     check(state["chips"] == json!(["Paste #1 · 3 lines"]), format!("chips {}", state["chips"]))?;
+    check(page.eval("!!document.querySelector('.marks .paste-pill') && getComputedStyle(document.querySelector('#input')).color === 'rgba(0, 0, 0, 0)'")? == true, "the paste is rendered as a pill")?;
     page.press(Key::Return, NONE)?;
     let sent = page.next("send")?;
     check(sent["text"] == format!("see {LONG_PASTE}"), format!("sent {}", sent["text"]))?;
@@ -721,6 +722,7 @@ fn pastes_an_image_through_the_core_and_shows_it_in_its_chip(page: &Page) -> Res
     page.deliver(json!({"type": "attach", "items": [{"kind": "image", "id": image["id"], "path": "/attachments/shot.png"}]}))?;
 
     let state = page.value("[Image #1] ")?;
+    check(page.eval("!!document.querySelector('.marks .image-pill')")? == true, "the image is rendered as a pill")?;
     check(state["chips"] == json!(["Image #1 · shot.png"]) && state["previews"] == 1, format!("{state}"))
 }
 

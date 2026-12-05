@@ -663,6 +663,7 @@ impl Session {
         let Some(mut item) = self.items.get(id).cloned() else { return };
         if let Some(first) = item.get_mut("content").and_then(Value::as_array_mut).and_then(|content| content.first_mut()) {
             first["text"] = json!(typed);
+            item.remove("pasteRanges");
             self.set_item(id, item);
         }
     }
@@ -698,6 +699,9 @@ impl Session {
                 if let Some(value) = existing.get(key).filter(|_| !source.contains_key(key)) {
                     data.insert(key.into(), value.clone());
                 }
+            }
+            if existing.get("content") == data.get("content") && let Some(ranges) = existing.get("pasteRanges") {
+                data.insert("pasteRanges".into(), ranges.clone());
             }
             self.set_item(&id, data);
             return;
@@ -1289,7 +1293,12 @@ impl Session {
         self.seen.insert(id.clone());
         self.group = None;
         if !retry {
-            self.set_item(&id, json!({"id": id, "type": "userMessage", "content": content, "sentAt": sent_at}).as_object().cloned().unwrap_or_default());
+            let mut item = json!({"id": id, "type": "userMessage", "content": content, "sentAt": sent_at}).as_object().cloned().unwrap_or_default();
+            let pastes = draft::paste_ranges(text, &saved_draft);
+            if !pastes.is_empty() {
+                item.insert("pasteRanges".into(), json!(pastes));
+            }
+            self.set_item(&id, item);
             let index = self.rows.len();
             self.insert_row(index, "user", vec![id.clone()]);
             if self.draft_generation == generation && self.draft == saved_draft {
@@ -1560,6 +1569,26 @@ mod tests {
         session.event(&event(json!({"method": "item/completed", "params": {"threadId": "T", "item": {"id": "u", "type": "userMessage", "clientId": outgoing.id, "content": []}}})));
 
         assert_eq!(kinds(&session), ["user"]);
+    }
+
+    #[test]
+    fn keeps_paste_positions_for_the_transcript_and_sends_the_expanded_prompt() {
+        let mut session = opened();
+        let draft = vec![
+            json!({"type": "text", "text": " é "}),
+            json!({"type": "localImage", "path": "/tmp/image.png"}),
+            json!({"type": "paste", "text": "pasted\nlines  ", "number": 2}),
+        ];
+        let text = "Edited code\n\né [Image #1]pasted\nlines";
+
+        let outgoing = session.begin_send(text, &["/tmp/image.png".into()], Some(draft), None, false).unwrap();
+        let message = session.item(&outgoing.id).unwrap();
+        let start = text.find("pasted").unwrap();
+
+        assert_eq!(message["pasteRanges"], json!([[start, text.len(), 2]]));
+        assert_eq!(outgoing.params["input"], json!([
+            {"type": "text", "text": text}, {"type": "localImage", "path": "/tmp/image.png"}
+        ]));
     }
 
     #[test]

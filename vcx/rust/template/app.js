@@ -156,7 +156,6 @@
   const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
   const SPARKLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10z"/></svg>';
   const PHOTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>';
-  const EXPAND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
   const CLOCK_MS = 1000;
   const SECONDS_PER_MINUTE = 60;
   // The Swift `debateColor`: each model keeps its colour in every round.
@@ -206,7 +205,7 @@
     const item = row.items[0];
     const parts = item.content;
     if (item.from || item.queued ||
-        (parts && (parts.length !== 1 || parts[0].type === 'pictures'))) return false;
+        (parts && (parts.length !== 1 || parts[0].type !== 'text'))) return false;
 
     const text = parts ? parts[0].text : item.text || '';
     if (typeof text !== 'string' || needsQuestionMeasurement(text)) return false;
@@ -228,11 +227,12 @@
     if (item.from) bubble.append(make('span', 'from', `from ${item.from}`));
     const message = make('div', 'message');
     message.dataset.find = item.id;
-    for (const part of item.content || [{ type: 'text', text: item.text || '' }]) {
-      message.append(part.type === 'pictures' ? pictures(part.pictures) : part.text);
+    const parts = userParts(item);
+    for (const part of parts) {
+      message.append(typeof part === 'string' ? part : part.type === 'paste' ? pastePill(part) : picturePill(part));
     }
     bubble.append(message);
-    if (needsQuestionMeasurement(message.textContent)) bubble.dataset.measure = 'true';
+    if (needsQuestionMeasurement(parts.map(part => typeof part === 'string' ? part : part.title).join(''))) bubble.dataset.measure = 'true';
     bubble.append(unfoldButton.cloneNode(true));
     const column = make('div', 'question');
     column.append(bubble);
@@ -246,31 +246,49 @@
     return hint;
   }
 
-  function pictures(list) {
-    const strip = make('span', 'pictures');
-    for (const picture of list) {
-      const button = make('button', 'picture');
-      button.type = 'button';
-      if (picture.src) {
-        button.dataset.src = picture.src;
-        const image = make('img');
-        image.alt = picture.title;
-        // A file gone since it was pasted shows the placeholder, as in the Swift `PictureView`.
-        image.addEventListener('error', () => image.replaceWith(missingPicture()), { once: true });
-        image.addEventListener('load', () => trimShadow(image), { once: true });
-        image.src = picture.src;
-        button.append(image);
-      } else {
-        button.append(missingPicture());
+  function userParts(item) {
+    const parts = item.content || [{ type: 'text', text: item.text || '' }];
+    const named = new Map(parts.flatMap(part => part.pictures || []).map(picture => ['[' + picture.title + ']', picture]));
+    const result = parts.flatMap(part => {
+      if (part.type !== 'text') return [part];
+      if (!named.size) return [part.text];
+      let start = 0;
+      const inline = [];
+      for (const match of part.text.matchAll(/\[Image #\d+\]/g)) {
+        const picture = named.get(match[0]);
+        if (!picture) continue;
+        named.delete(match[0]);
+        inline.push(part.text.slice(start, match.index), picture);
+        start = match.index + match[0].length;
       }
-      const words = make('span', 'words');
-      words.append(make('span', 'name', picture.title), make('span', 'hint', 'Click to preview'));
-      const expand = make('span', 'expand');
-      expand.innerHTML = EXPAND;
-      button.append(words, expand);
-      strip.append(button);
+      return [...inline, part.text.slice(start)];
+    });
+    return result.flatMap(part => part.type === 'pictures' ? part.pictures.filter(picture => named.has('[' + picture.title + ']')) : [part]);
+  }
+
+  function picturePill(picture) {
+    const button = make('button', 'picture attachment-pill image-pill');
+    button.type = 'button';
+    if (picture.src) {
+      button.dataset.src = picture.src;
+      const image = make('img');
+      image.alt = '';
+      image.addEventListener('error', () => image.replaceWith(missingPicture()), { once: true });
+      image.addEventListener('load', () => trimShadow(image), { once: true });
+      image.src = picture.src;
+      button.append(image);
+    } else {
+      button.append(missingPicture());
+      button.disabled = true;
     }
-    return strip;
+    button.append(picture.title);
+    return button;
+  }
+
+  function pastePill(part) {
+    const details = make('details', 'paste-attachment');
+    details.append(make('summary', 'attachment-pill paste-pill', part.title), make('span', 'paste-text', part.text));
+    return details;
   }
 
   function missingPicture() {
@@ -858,9 +876,7 @@
   }
 
   function questionText(item) {
-    return (item.content || [{ type: 'text', text: item.text || '' }])
-      .map(part => part.type === 'pictures' ? part.pictures.map(picture => `${picture.title ?? ''}Click to preview`).join('') : String(part.text))
-      .join('');
+    return userParts(item).map(part => typeof part === 'string' ? part : part.title + (part.text || '')).join('');
   }
 
   function answerText(item) {
@@ -1310,7 +1326,9 @@
       preview(picture.dataset.src);
     } else if (shown) {
       preview(shown.getAttribute('src'));
-    } else if (pinned && !String(getSelection())) {
+    } else if (pinned && event.target.closest('.paste-attachment > summary') && !pinned.classList.contains('open')) {
+      togglePinned(pinned);
+    } else if (pinned && !event.target.closest('.paste-attachment') && !String(getSelection())) {
       togglePinned(pinned);
     } else if (event.target.closest('#preview')) {
       closePreview();
