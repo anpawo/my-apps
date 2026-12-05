@@ -65,6 +65,19 @@ class ArchiveTests(unittest.TestCase):
                                  "pruneProviders": list(self.homes), "syntheticFixtureRoot": str(self.root),
                                  "clientVersions": {name: "fixture-version" for name in self.homes}, **values})
 
+    def test_history_notification_can_read_the_committed_archive(self):
+        self.fixture('codex')
+
+        def verify(path, record_id):
+            self.assertEqual(record_id, self.key)
+            with sqlite3.connect(path) as connection:
+                self.assertEqual(connection.execute('SELECT status FROM conversations').fetchone(), ('archived',))
+
+        with patch.object(archive, 'notify_history', side_effect=verify) as notify:
+            self.call('archive')
+
+        notify.assert_called_once()
+
     def test_closed_native_files_are_removed_only_after_verified_sqlite_capture(self):
         main = self.fixture()
         original = main.read_bytes()
