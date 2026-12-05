@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Carbon.HIToolbox
 import SwiftUI
 
@@ -32,7 +33,7 @@ final class Glance: ObservableObject {
     @Published var filming: Date?
     /// The film's frames wait to go with the next question.
     @Published var films = false
-    /// Listening to the computer since then.
+    /// Listening since then.
     @Published var listening: Date?
     /// What was heard waits to go with the next question.
     @Published var hears = false
@@ -54,10 +55,10 @@ final class Glance: ObservableObject {
     private var film: Film?
     private var filmedFor: TimeInterval = 0
     private var listener: Listener?
-    private var transcript: Transcript?
+    private var transcript: AudioTranscript?
     private var starting: Task<Void, Error>?
     /// The last words, settled from the moment listening stops, not from ↵.
-    private var heard: Task<String, Never>?
+    private var heard: Task<(words: String, includesMicrophone: Bool), Never>?
     private var heardFor: TimeInterval = 0
     private var app: String?
     private var before: NSRunningApplication?
@@ -143,22 +144,23 @@ final class Glance: ObservableObject {
     /// The app he works in: the one behind glance once glance has the focus.
     private var front: String? { (NSApp.isActive ? before : NSWorkspace.shared.frontmostApplication)?.localizedName }
 
-    /// ⌘3 or the Listen button. The computer's sound from now on, in words as it plays, goes with the next question;
-    /// again stops listening, so does ↵.
     func listen() {
         if listening != nil { return stopListening() }
         guard CGPreflightScreenCaptureAccess() else {
             note = "glance cannot hear the computer: turn it on in System Settings → Privacy & Security → Screen & System Audio Recording."
             return
         }
-        let transcript = Transcript()
+        let transcript = AudioTranscript()
         transcript.onChange = { [weak self, weak transcript] text in
             if let self, self.transcript === transcript { self.live = text }
         }
         let listener = Listener(hear: transcript.feed)
         let starting = Task {
-            try await transcript.start()
-            try await listener.start()
+            let microphone = await AVCaptureDevice.requestAccess(for: .audio)
+            try Task.checkCancellation()
+            if !microphone { note = "Mac audio only. Allow Glance in System Settings → Privacy & Security → Microphone to hear your voice." }
+            try await transcript.start(microphone: microphone)
+            try await listener.start(microphone: microphone)
         }
         (self.listener, self.transcript, self.starting) = (listener, transcript, starting)
         (listening, heard, hears, note, live) = (Date(), nil, false, nil, "")
@@ -166,6 +168,8 @@ final class Glance: ObservableObject {
             do { try await starting.value } catch {
                 guard self.listener === listener else { return }
                 (self.listener, self.transcript, listening, note) = (nil, nil, nil, "No sound: \(error.localizedDescription)")
+                await listener.stop()
+                _ = await transcript.finish()
             }
         }
     }
@@ -173,11 +177,12 @@ final class Glance: ObservableObject {
     private func stopListening() {
         guard let listener, let transcript, let since = listening else { return }
         let starting = self.starting
+        starting?.cancel()
         (heardFor, self.listener, self.starting, listening, hears) = (Date().timeIntervalSince(since), nil, nil, nil, true)
         heard = Task {
             _ = try? await starting?.value
             await listener.stop()
-            return await transcript.finish()
+            return (await transcript.finish(), transcript.includesMicrophone)
         }
     }
 
@@ -219,10 +224,11 @@ final class Glance: ObservableObject {
         Task {
             let image = await pending?.value
             if image == nil { turns[index].withScreen = false }
-            let words = await sound?.value
-            if let words { turns[index].transcript = words }
+            let audio = await sound?.value
+            if let audio { turns[index].transcript = audio.words }
             let images = image.map { [$0] } ?? frames.map(\.jpeg)
-            conversation.send(Conversation.question(typed, app: images.isEmpty ? nil : app, heard: words.map { Sound.words($0, length: length) },
+            let words = audio.map { Sound.words($0.words, length: length, includesMicrophone: $0.includesMicrophone) }
+            conversation.send(Conversation.question(typed, app: images.isEmpty ? nil : app, heard: words,
                                                     filmed: frames.isEmpty ? nil : Film.words(frames, length: filmed)),
                               images: images)
         }
@@ -487,7 +493,7 @@ struct GlanceView: View {
                 }
             }
             .buttonStyle(Pill(key: "⌘3", fill: glance.listening != nil ? .red : nil))
-            .help(glance.listening != nil ? "Stop listening" : "Listen to the computer's sound and write it out live")
+            .help(glance.listening != nil ? "Stop listening" : "Transcribe Mac and microphone audio live")
             Button { glance.hidden.toggle() } label: {
                 Label(glance.hidden ? "Hidden" : "Seen", systemImage: glance.hidden ? "eye.slash" : "eye")
             }
@@ -519,7 +525,7 @@ struct GlanceView: View {
 
     private var placeholder: String {
         if glance.filming != nil { return " Filming the screen, ↵ to ask about it" }
-        if glance.listening != nil { return " Listening to the computer, ↵ to ask about it" }
+        if glance.listening != nil { return " Listening, ↵ to ask about what was said" }
         if glance.films { return " Ask about what the screen showed" }
         if glance.hears { return " Ask about what was heard" }
         if glance.seesScreen { return " Ask about your screen" }

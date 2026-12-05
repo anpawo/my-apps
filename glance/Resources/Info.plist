@@ -20,5 +20,7 @@
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Glance transcribes your voice alongside Mac audio when you turn on Listen.</string>
 </dict>
 </plist>

@@ -37,9 +37,9 @@ final class Conversation: @unchecked Sendable {
     and give it: the answer to a question or exercise shown, the fix for an error, a reply to the message he is \
     reading, what to say next in a conversation, the next step of what he is doing.
 
-    A message may also carry what the computer played while he listened (a call, a meeting, a video, a song), put in \
-    words on his Mac by Apple's speech recognizer, in French or English sentence by sentence: speech only, so names \
-    can be misheard, nobody is marked as the speaker, and music comes through as its lyrics or not at all. When he types nothing after listening, help with what was heard: \
+    A message may also carry audio transcribed locally in French or English (a call, a meeting, a video, a song). \
+    Microphone lines come from his microphone. Mac lines come from apps and can include several speakers. Names may \
+    be misheard, and music comes through as its lyrics or not at all. When he types nothing after listening, help with what was heard: \
     answer the question asked in it, say what to reply, give the gist and what it asks of him, name the song from \
     its lyrics.
 

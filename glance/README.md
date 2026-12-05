@@ -18,8 +18,8 @@ long film sends at most 16, spread over all of it; 9 frames of 20 s came to 780 
 question is typed at the bottom. The screenshot stays in memory and no transcript is kept; the `claude` process takes about 150 MB while
 the panel is up, nothing otherwise.
 
-⌘3, or the Listen button, listens to the computer's sound (every app but glance; not the microphone) until ⌘3
-again or ↵, and writes what is said in the panel as it is said, about a second behind. Apple's speech recognizer
+⌘3, or the Listen button, transcribes Mac audio and your microphone live until ⌘3 again or ↵. In a call,
+the panel labels the other side as Mac and your voice as Microphone. Apple's speech recognizer
 puts it in words on the Mac, once per language (the Mac's first two, as System Settings → General → Language &
 Region lists them), and each sentence is shown in the language it is surer of; a sentence run from one language
 into the other with no pause shows garbled until the pause, then comes right. Only those words go to Claude with
@@ -39,7 +39,7 @@ anywhere, ⎋ from the panel. Screenshots, screen shares and recordings show it 
 | letters | the question, in French or English: the answer comes in the same |
 | ⌘1 | Photo: a new screenshot for the next question; again, none |
 | ⌘2 | Video: film the screen for the next question; again, stop (↵ stops it too) |
-| ⌘3 | Listen: the computer's sound, its words written as they are said; again, stop (↵ stops it too) |
+| ⌘3 | Listen: live transcription of Mac and microphone audio; again, stop (↵ stops it too) |
 | ⌘4 | the eye: Seen or Hidden by screenshots and screen shares |
 | ↵ | ask; with nothing typed, help with the screen, or with what it showed or what was heard |
 | ⌘C | the selection; with nothing selected, the last answer's code block, or the whole answer |
@@ -50,7 +50,7 @@ anywhere, ⎋ from the panel. Screenshots, screen shares and recordings show it 
 | ⎋ | close, end the conversation, drop what was heard, give the focus back |
 
 The first ⌘⌥U asks for Screen Recording (System Settings → Privacy & Security → Screen & System Audio
-Recording), which also covers the sound; without it, questions still work, without the screen or the sound.
+Recording), which also covers Mac audio. Listen asks for Microphone permission to capture your voice.
 
 Made after [cue](https://github.com/Blueturboguy07/cue), a free Cluely clone, without its code: cue is Electron
 and GPL, and its downloads send prompts and screenshots through publik's servers by default. Here the sound never
