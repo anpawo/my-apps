@@ -242,6 +242,11 @@ final class Inbox: NSObject, ObservableObject {
     /// Opened is handled: the line is set aside as done once its terminal has started.
     private func openCurrent() {
         guard let item = current else { return }
+        if item.kind == "sweeper" {
+            hide()
+            SweepReview.open(id: item.id)
+            return
+        }
         if !item.opens || openSession(item) { take(item) }
     }
 
@@ -551,7 +556,8 @@ struct InboxView: View {
                 let colour = ask.map { _ in Self.yes }
                 let needs = ask == nil && inbox.current?.kind == "needs"
                 let done = ask == nil && inbox.current?.kind == "done"
-                key("return", ask != nil ? "yes" : inbox.current?.opens == false ? "ok" : "open", kVK_Return, tint: colour, icon: needs ? Self.open : nil)
+                let action = inbox.current?.kind == "sweeper" ? "review" : inbox.current?.opens == false ? "ok" : "open"
+                key("return", ask != nil ? "yes" : action, kVK_Return, tint: colour, icon: needs ? Self.open : nil)
                 key("checkmark", ask == nil ? "done" : "sure?", kVK_DownArrow,
                     tint: ask == nil ? nil : Self.yes, icon: done ? Self.done : nil)
                 key("gearshape", "settings", kVK_ANSI_S)

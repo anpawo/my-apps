@@ -91,6 +91,7 @@ enum SelfCheck {
             }
         }
         expect(launch(), 0, "Notifications open the VCX app")
+        sweeper(expect)
         inbox(expect, headless: headless)
         glass(expect)
         let at = { (h: Int, m: Int) in Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: Date())! }
@@ -99,6 +100,18 @@ enum SelfCheck {
         if headless { expect(NSApplication.shared.windows.allSatisfy { !$0.isVisible }, true, "headless checks never display a window") }
         print(failures == 0 ? "\nall ok" : "\n\(failures) FAILED")
         return failures
+    }
+
+    private static func sweeper(_ expect: (Bool, Bool, String) -> Void) {
+        let json = """
+        {"id":"sweeper-fixture","rows":[
+          {"key":"copy","kind":"Copy","path":"/tmp/copy.txt","size":12,"keep":"/tmp/original.txt"},
+          {"key":"linked","kind":"Worktree","path":"/tmp/linked","size":0,"blocked":"Locked worktree"}
+        ],"unreadable":1}
+        """
+        let report = try? JSONDecoder().decode(SweepReport.self, from: Data(json.utf8))
+        expect(report?.rows.first?.detail == "Keep /tmp/original.txt", true, "Sweeper shows which copy will be kept")
+        expect(report?.rows.map(\.selectable) == [true, false], true, "Sweeper prevents selection of protected worktrees")
     }
 
     /// The checks' glass, in a window never shown: its backdrop takes the site's filters and the material's tints
