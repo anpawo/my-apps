@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Carbon.HIToolbox
 import SwiftUI
 
@@ -59,31 +60,37 @@ if let i = args.firstIndex(of: "--ask"), i + 1 < args.count {
     dispatchMain()
 }
 
-// `--listen <seconds>`: the computer's sound for that long, its words live on stderr as the panel shows them, then as ↵
+// `--listen <seconds> [--mic]`: words live on stderr as the panel shows them, then as ↵
 // would send them. Never a window, never the permission prompt.
 if let i = args.firstIndex(of: "--listen"), i + 1 < args.count, let seconds = Double(args[i + 1]) {
-    guard CGPreflightScreenCaptureAccess() else {
+    let source: Listener.Source = args.contains("--mic") ? .microphone : .computer
+    if source == .computer, !CGPreflightScreenCaptureAccess() {
         print("no Screen & System Audio Recording permission")
         exit(1)
     }
+    if source == .microphone, AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
+        print("no Microphone permission")
+        exit(1)
+    }
     Task { @MainActor in
-        let transcript = AudioTranscript(), began = Date()
-        transcript.onChange = { text in
-            FileHandle.standardError.write(Data(String(format: "%5.1f  %@\n", Date().timeIntervalSince(began), text).utf8))
+        let recording = AudioRecording(source)
+        recording.transcript.onChange = { [weak recording] in
+            guard let recording else { return }
+            let text = AudioRecording.text([recording])
+            FileHandle.standardError.write(Data(String(format: "%5.1f  %@\n", Date().timeIntervalSince(recording.since), text).utf8))
         }
-        let listener = Listener(hear: transcript.feed)
         do {
-            try await transcript.start()
-            try await listener.start()
+            try await recording.start().value
         } catch {
             print("cannot listen: \(error.localizedDescription)")
             exit(1)
         }
-        FileHandle.standardError.write(Data("listening in \(await Transcript.languages().map(\.identifier)), ready in \(String(format: "%.1f", Date().timeIntervalSince(began))) s\n".utf8))
+        FileHandle.standardError.write(Data("listening in \(await Transcript.languages().map(\.identifier)), ready in \(String(format: "%.1f", Date().timeIntervalSince(recording.since))) s\n".utf8))
         try? await Task.sleep(for: .seconds(seconds))
-        await listener.stop()
         let start = Date()
-        print(Sound.words(await transcript.finish(), length: seconds))
+        recording.stop()
+        await recording.finished?.value
+        print(Sound.words(AudioRecording.text([recording]), length: seconds, sources: [source]))
         FileHandle.standardError.write(Data(String(format: "last words settled in %.1f s\n", Date().timeIntervalSince(start)).utf8))
         exit(0)
     }

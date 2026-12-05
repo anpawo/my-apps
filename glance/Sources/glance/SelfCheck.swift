@@ -73,9 +73,13 @@ enum SelfCheck {
         let call = [H(language: "en_US", start: 1, end: 4, text: "Any questions?", confidence: 0.94),
                     H(language: "en_US", start: 6, end: 7, text: "Thank you.", confidence: 0.94)]
         let mic = [H(language: "fr_FR", start: 2, end: 5, text: "Oui, une question.", confidence: 0.94)]
-        expect(AudioTranscript.render(call, microphone: mic), "Mac: Any questions?\nMicrophone: Oui, une question.\nMac: Thank you.",
+        expect(Sound.render([(.computer, call), (.microphone, mic)]), "Mac: Any questions?\nMicrophone: Oui, une question.\nMac: Thank you.",
                "keeps both sources in order when they speak over each other")
-        expect(AudioTranscript.render(call, microphone: nil), "Any questions? Thank you.", "keeps Mac audio when the microphone is unavailable")
+        expect(Sound.render([(.computer, call)]), "Any questions? Thank you.", "keeps Mac audio when the microphone is off")
+        expect(Sound.words(Sound.render([(.microphone, mic)]), length: 5, sources: [.microphone]),
+               "Microphone audio, 0:05, transcribed:\nMicrophone: Oui, une question.", "sends microphone audio on its own")
+        expect(Sound.render([(.computer, [call[0]]), (.microphone, mic), (.computer, [call[1]])]),
+               "Mac: Any questions?\nMicrophone: Oui, une question.\nMac: Thank you.", "restarting Mac audio keeps the earlier segment")
         var said = AttributedString("Les fonds.") + AttributedString(" So the question")
         func at(_ a: Double, _ b: Double) -> CMTimeRange { CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 1000), end: CMTime(seconds: b, preferredTimescale: 1000)) }
         said[said.range(of: "Les fonds.")!].audioTimeRange = at(10, 14.3)
@@ -109,6 +113,9 @@ enum SelfCheck {
         let resized = Glance.frame(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), visible: CGRect(x: 0, y: 0, width: 1512, height: 949),
                                    left: true, bottom: true, size: CGSize(width: 720, height: 480))
         expect(resized, CGRect(x: 7, y: 7, width: 722, height: 482), "moving to a corner keeps the resized panel's dimensions")
+        expect(Glance.shortcutAction(visible: false, key: false), .focus, "the shortcut shows a hidden panel")
+        expect(Glance.shortcutAction(visible: true, key: false), .focus, "the shortcut focuses an unfocused panel")
+        expect(Glance.shortcutAction(visible: true, key: true), .minimize, "the shortcut minimizes a focused panel")
         let retina = Screen.fit(2940, 1912)
         expect([retina.width, retina.height], [1920, 1249], "a Retina screen comes down to 1920 on its long edge")
         let small = Screen.fit(1280, 800)
