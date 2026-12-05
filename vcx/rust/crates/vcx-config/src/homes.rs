@@ -123,6 +123,10 @@ impl Homes {
         self.state.join("windows.json")
     }
 
+    pub fn chart_pages(&self) -> PathBuf {
+        self.state.join("chart-pages")
+    }
+
     /// The task bar's card places, so a card keeps its place across closes and launches.
     pub fn task_places(&self) -> PathBuf {
         self.state.join("task-places.json")

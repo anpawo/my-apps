@@ -74,6 +74,7 @@ window.vcx = (() => {
   // A zoom never shows fewer bars than this.
   const MIN_BARS = 4;
   const DAY_SECONDS = 86400;
+  const LINE_COLORS = ['#2563eb', '#dc2626', '#0d9488', '#7c3aed', '#b45309'];
   let loading;
   const load = () => loading ??= new Promise((ok, fail) => {
     const script = document.createElement('script'); script.src = LIBRARY; script.onload = () => ok(window.LightweightCharts); script.onerror = fail; document.head.appendChild(script);
@@ -230,7 +231,7 @@ window.vcx = (() => {
       height: plot.clientHeight,
       layout: { background: { color: 'transparent' }, textColor: '#71717a', fontSize: 11, fontFamily: '-apple-system, system-ui, Inter, sans-serif', attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: '#f4f4f5' } },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.08 } },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.08 }, mode: o.scale === 'log' ? L.PriceScaleMode.Logarithmic : L.PriceScaleMode.Normal },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true },
       crosshair: { mode: L.CrosshairMode.Normal, vertLine: { color: '#a1a1aa', labelBackgroundColor: '#18181b' }, horzLine: { color: '#a1a1aa', labelBackgroundColor: '#18181b' } },
       localization: { priceFormatter: fmt },
@@ -240,6 +241,11 @@ window.vcx = (() => {
     const series = candles
       ? chart.addSeries(L.CandlestickSeries, { upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false, priceLineVisible: false, lastValueVisible: false })
       : chart.addSeries(L.AreaSeries, { lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    const lines = (o.lines ?? []).map(({ name, data }, i) => {
+      const line = chart.addSeries(L.LineSeries, { color: LINE_COLORS[i % LINE_COLORS.length], lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      line.setData(data);
+      return { name, line };
+    });
     // A page that feeds OHLC rows to series.setData itself (written when they drew candles) still draws their close.
     if (!candles) { const own = series.setData.bind(series); series.setData = rows => own(rows.map(r => r.value === undefined && r.close !== undefined ? { time: r.time, value: +r.close } : r)) }
     const tint = c => { plot.style.setProperty('--line', c); if (!candles) series.applyOptions({ lineColor: c, topColor: c + '29', bottomColor: c + '00' }) };
@@ -256,21 +262,34 @@ window.vcx = (() => {
     const time = t => t instanceof Date ? Math.round(t / 1000) : typeof t === 'number' && t > 1e11 ? Math.round(t / 1000) : t;
     let fitted = false;
     const set = rows => {
-      const data = rows.map(r => candles ? { ...r, time: time(r.time) } : { time: time(r.time ?? r.x), value: +(r.value ?? r.close ?? r.y) })
+      const data = rows.map(r => {
+        const t = time(r.time ?? r.x), value = r.value ?? r.close ?? r.y;
+        if (candles) return { ...r, time: t };
+        return value === undefined ? { time: t } : { time: t, value: +value };
+      })
         .sort((a, b) => (a.time > b.time ? 1 : -1)).filter((r, i, all) => !i || r.time !== all[i - 1].time);
       series.setData(data);
       if (!fitted && data.length) { chart.timeScale().fitContent(); fitted = true }
       days();
-      if (!o.symbol && data.length) { const first = data[0].value ?? data[0].close, end = data.at(-1).value ?? data.at(-1).close; show(end, end - first, (end - first) / first * 100) }
+      if (!o.symbol && data.length) {
+        const hasValue = r => r.value !== undefined || r.close !== undefined;
+        const first = data.find(hasValue), end = data.findLast(hasValue);
+        if (first && end) {
+          const a = first.value ?? first.close, b = end.value ?? end.close;
+          show(b, b - a, (b - a) / a * 100);
+        }
+      }
       vcx.measure();
     };
     // Like TradingView: the crosshair's price and time sit on the axes, the hovered bar's values in a legend at the top left.
     chart.subscribeCrosshairMove(p => {
       const d = p.point && p.time !== undefined ? p.seriesData.get(series) : null;
-      if (!d) { plot.classList.remove('hover'); return }
-      const rows = d.open !== undefined ? [['O', d.open], ['H', d.high], ['L', d.low], ['C', d.close]] : [[o.name || o.symbol || '', d.value]];
-      const move = d.open !== undefined ? d.close - d.open : NaN, tone = move >= 0 ? 'vcx-up' : 'vcx-down';
-      legend.replaceChildren(...rows.flatMap(([name, v]) => [make('span', { className: 'n', textContent: name }), ' ', make('b', { textContent: fmt(v) })]));
+      const rows = d?.open !== undefined ? [['O', d.open], ['H', d.high], ['L', d.low], ['C', d.close]] : [[o.name || o.symbol || '', d?.value]];
+      for (const { name, line } of lines) rows.push([name, p.point ? p.seriesData.get(line)?.value : undefined]);
+      const visible = rows.filter(([, value]) => value !== undefined);
+      if (!visible.length) { plot.classList.remove('hover'); return }
+      const move = d?.open !== undefined ? d.close - d.open : NaN, tone = move >= 0 ? 'vcx-up' : 'vcx-down';
+      legend.replaceChildren(...visible.flatMap(([name, v]) => [make('span', { className: 'n', textContent: name }), ' ', make('b', { textContent: fmt(v) })]));
       if (isFinite(move)) legend.append(' ', make('b', { className: tone, textContent: `${move >= 0 ? '+' : '−'}${fmt(Math.abs(move))} (${(move / d.open * 100).toFixed(2)}%)` }));
       plot.classList.add('hover');
     });

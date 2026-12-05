@@ -74,6 +74,7 @@ if (( ${#binaries[@]} )); then
     if named app; then
         cp rust/target/release/vcx-rust "$app/Contents/MacOS/vcx-rust"
         cp background.py "$app/Contents/Resources/background.py"
+        cp chart_csv.py "$app/Contents/Resources/chart_csv.py"
         rm -rf "$app/Contents/Resources/template"
         ditto rust/template "$app/Contents/Resources/template"
         # The Swift app's icon, as its build drew it (`VCX --icon`): the Swift sources go, the picture stays.

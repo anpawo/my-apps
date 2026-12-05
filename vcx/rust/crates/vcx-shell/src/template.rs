@@ -120,6 +120,7 @@ fn collect(root: &Path, folder: &Path, files: &mut HashMap<String, Vec<u8>>, tot
 /// The template on screen and the last one whose page reported ready.
 pub struct Store {
     folder: Option<PathBuf>,
+    pub(crate) chart_pages: Option<PathBuf>,
     current: RwLock<Arc<Template>>,
     good: Mutex<Arc<Template>>,
     /// A page edit read but not loaded yet: the page on screen keeps being served its own files until `promote`.
@@ -135,7 +136,7 @@ impl Store {
             Some(Err(problem)) => (built_in.clone(), Some(problem)),
             None => (built_in.clone(), None),
         };
-        (Self { folder: folder.map(Path::to_owned), current: RwLock::new(current), good: Mutex::new(built_in), next: Mutex::new(None) }, problem)
+        (Self { folder: folder.map(Path::to_owned), chart_pages: None, current: RwLock::new(current), good: Mutex::new(built_in), next: Mutex::new(None) }, problem)
     }
 
     pub fn current(&self) -> Arc<Template> {
@@ -186,7 +187,7 @@ impl Store {
 
     pub fn respond(&self, host: Option<&str>, path: &str) -> Response<Cow<'static, [u8]>> {
         match host {
-            Some(chart::HOST) => return chart::respond(path),
+            Some(chart::HOST) => return chart::respond(path, self.chart_pages.as_deref()),
             Some(IMAGE_HOST) => return picture(path),
             _ => {}
         }

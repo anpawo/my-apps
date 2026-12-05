@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// The most entries of each kind kept; the oldest goes first. A thread of thousands of rows keeps its last charts.
 const MAX_ENTRIES: usize = 512;
+const CHART_FILE_ID_LENGTH: usize = 64;
 
 struct Registry<T> {
     entries: HashMap<String, T>,
@@ -60,6 +61,10 @@ pub fn chart(html: &str) -> String {
 
 pub fn chart_page(id: &str) -> Option<Arc<str>> {
     charts().lock().unwrap().get(id)
+}
+
+pub fn is_chart_file_id(id: &str) -> bool {
+    id.len() == CHART_FILE_ID_LENGTH && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Registers a picture the user attached and gives the name it is served under, `vcx://image/<name>`.
