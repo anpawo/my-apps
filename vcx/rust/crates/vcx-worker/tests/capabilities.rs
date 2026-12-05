@@ -46,7 +46,8 @@ fn open(name: &str) -> (RustWorker, PathBuf, Held) {
 
 #[test]
 fn lists_the_skill_hook_and_instruction_file_of_its_home() {
-    let (_worker, skill, held) = open("capabilities");
+    let (_worker, skill, mut held) = open("capabilities");
+    held.follow(|state| meta(state, "hooks") == &json!([HOOK]));
 
     let state = held.replica.state().unwrap();
 
@@ -55,6 +56,25 @@ fn lists_the_skill_hook_and_instruction_file_of_its_home() {
     assert_eq!(meta(state, "skillPaths"), &json!({SKILL: skill}));
     let command = json!({"name": format!("/{SKILL}"), "detail": "Fixture skill", "source": "Codex skill", "insert": format!("/{SKILL} "), "isCurrent": false});
     assert_eq!(meta(state, "providerCommands"), &json!([command]));
+}
+
+#[test]
+fn reloads_codex_skills_without_reconnecting_the_thread() {
+    let (_worker, skill, mut held) = open("skill-reload");
+    let thread = meta(held.replica.state().unwrap(), "threadID").clone();
+    write(&skill, "---\nname: reloaded-skill\ndescription: Reloaded skill\n---\nSay done.\n");
+
+    held.lease.perform(&held.peer.client, "command", json!({"text": "/skills reload"})).unwrap();
+    held.follow(|state| state.items.values().any(|item| item["type"] == "notice" &&
+        matches!(item["text"].as_str(), Some("reloaded-skill" | "No entries reported for skills."))));
+
+    let state = held.replica.state().unwrap();
+    assert!(state.items.values().any(|item| item["type"] == "notice" && item["text"] == "reloaded-skill"));
+    assert!(!state.items.values().any(|item| item["type"] == "notice" &&
+        item["text"].as_str().is_some_and(|text| text.starts_with("Reconnected to Codex"))));
+    assert_eq!(meta(state, "threadID"), &thread);
+    assert_eq!(meta(state, "ready"), &json!(true));
+    assert_eq!(meta(state, "providerCommands")[0]["name"], "/reloaded-skill");
 }
 
 #[test]
