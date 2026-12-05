@@ -205,9 +205,15 @@ fn user_view(data: &Object, view: &mut Object) {
 fn content_runs(data: &Object) -> Vec<Value> {
     let mut runs: Vec<Value> = Vec::new();
     let mut number = 0;
+    let mut paste_ranges = data.get("pasteRanges").cloned().and_then(|value| serde_json::from_value(value).ok());
     for piece in data.get("content").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object) {
         if text(piece, "type") == Some("text") {
-            runs.push(json!({"type": "text", "text": text(piece, "text").unwrap_or_default()}));
+            let value = text(piece, "text").unwrap_or_default();
+            if let Some(ranges) = paste_ranges.take() {
+                paste_runs(&mut runs, value, ranges);
+            } else {
+                runs.push(json!({"type": "text", "text": value}));
+            }
             continue;
         }
         number += 1;
@@ -219,6 +225,21 @@ fn content_runs(data: &Object) -> Vec<Value> {
         }
     }
     runs
+}
+
+fn paste_runs(runs: &mut Vec<Value>, value: &str, ranges: Vec<(usize, usize, u64)>) {
+    let mut at = 0;
+    for (start, end, number) in ranges {
+        let (Some(before), Some(paste)) = (value.get(at..start), value.get(start..end)) else { continue };
+        if !before.is_empty() {
+            runs.push(json!({"type": "text", "text": before}));
+        }
+        runs.push(json!({"type": "paste", "title": format!("Paste #{number}"), "text": paste}));
+        at = end;
+    }
+    if at < value.len() {
+        runs.push(json!({"type": "text", "text": &value[at..]}));
+    }
 }
 
 struct AgentMessage<'a> {

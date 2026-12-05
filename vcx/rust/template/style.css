@@ -85,7 +85,21 @@ body { display: flex; flex-direction: column; }
 .unread kbd { display: inline-grid; place-items: center; min-width: 15px; min-height: 15px; padding: 0 3px; border: 0.5px solid rgb(0 0 0 / 0.2); border-radius: 4px; background: rgb(0 0 0 / 0.04); font: 500 9px/15px inherit; }
 .unread kbd.apart { margin-left: 6px; }
 
-.pictures { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; white-space: normal; }
+.attachment-pill { border-radius: 999px; background: rgb(110 59 191 / .13); color: #512e91; }
+.attachment-pill.paste-pill { background: rgb(35 108 189 / .13); color: #235788; }
+.message .attachment-pill { display: inline-flex; align-items: center; gap: 5px; margin-inline: 1px; padding: 1px 8px; border: 0;
+  white-space: nowrap; font: inherit; line-height: 1.4; cursor: pointer; transition: background-color 200ms ease-out; }
+.message .image-pill { background: rgb(110 59 191 / .13); }
+.message .attachment-pill:hover { background: rgb(110 59 191 / .23); }
+.message .paste-pill:hover { background: rgb(35 108 189 / .23); }
+.message .attachment-pill img, .message .attachment-pill .missing { width: 14px; height: 14px; border-radius: 3px; }
+.message .attachment-pill .missing svg { width: 11px; height: 11px; }
+.message .paste-attachment { display: inline; }
+.message .paste-attachment:not([open]) { display: inline-block; }
+.message .paste-attachment > summary::-webkit-details-marker { display: none; }
+.message .paste-text { display: block; margin-block: 4px; }
+@media (prefers-reduced-motion: reduce) { .message .attachment-pill { transition: none; } }
+
 .picture { display: flex; align-items: center; gap: 12px; padding: 8px; border: 0; border-radius: 11px; background: rgb(0 0 0 / 0.1); color: inherit; font: inherit; text-align: left; cursor: zoom-in; }
 .picture img, .picture .missing { width: 64px; height: 52px; border-radius: 7px; object-fit: cover; }
 .picture .missing { display: grid; place-items: center; background: rgb(0 0 0 / 0.1); }
