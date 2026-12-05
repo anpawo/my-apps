@@ -223,7 +223,7 @@ fn shows_ready_and_the_status_bar_of_a_connected_session(page: &Page) -> Result<
     same(chip(&dump, "directory"), json!("~/projects/vcx"), "the directory")?;
     same(chip(&dump, "model"), json!("Fable 5.2 - high"), "the model and effort")?;
     same(chip(&dump, "mode"), json!("ask"), "the mode")?;
-    same(chip(&dump, "tokens"), json!("42K - 200K tokens"), "the context")?;
+    same(chip(&dump, "tokens"), json!("42K tokens"), "the consumed tokens")?;
     same(chip(&dump, "repo"), json!("@main"), "the repository")?;
     same(&dump["chips"][0]["color"], json!("rgb(71 92 179)"), "the directory's colour")
 }
@@ -250,9 +250,18 @@ fn wraps_the_status_bar_when_the_window_is_narrow(page: &Page) -> Result<(), Str
     same(&wide?, json!({"rows": 1, "fits": true}), "the wide status bar")
 }
 
+fn hides_the_mode_in_bypass_and_the_branch_outside_a_repository(page: &Page) -> Result<(), String> {
+    let mut state = page.show(&demo()?)?;
+
+    page.patch(&mut state, json!({"meta": {"activeMode": "bypass", "branch": ""}}))?;
+
+    same(&kinds(&page.dump()?), json!(["directory", "model", "tokens"]), "the remaining chips")?;
+    same(&page.eval("document.querySelectorAll('#chips .sep').length")?, json!(2), "the remaining separators")
+}
+
 fn updating_tokens_keeps_the_status_bar_height(page: &Page) -> Result<(), String> {
     let mut snapshot = demo()?;
-    snapshot["contextUsed"] = json!(9);
+    snapshot["contextUsed"] = json!(100000);
     let mut state = page.show(&snapshot)?;
     let height = "document.getElementById('chips').offsetHeight";
     page.eval("(() => {
@@ -262,10 +271,11 @@ fn updating_tokens_keeps_the_status_bar_height(page: &Page) -> Result<(), String
         const width = children.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0);
         bar.style.width = `${Math.ceil(width + (children.length - 1) * parseFloat(style.columnGap) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight))}px`;
     })()")?;
+    page.patch(&mut state, json!({"meta": {"contextUsed": 9}}))?;
     let before = page.eval(height)?;
 
     page.patch(&mut state, json!({"meta": {"contextUsed": 100000}}))?;
-    same(chip(&page.dump()?, "tokens"), json!("100K - 200K tokens"), "the new count without a transition delay")?;
+    same(chip(&page.dump()?, "tokens"), json!("100K tokens"), "the new count without a transition delay")?;
     page.settle()?;
 
     same(&page.eval(height)?, before, "the status bar height after the token count grows")
@@ -299,6 +309,20 @@ fn shows_no_tooltip_on_the_chips_or_the_sidebar(page: &Page) -> Result<(), Strin
 
     let titled = page.eval("[...document.querySelectorAll('[title]')].map(node => node.outerHTML.slice(0, 80))")?;
     same(&titled, json!([]), "the elements with a tooltip")
+}
+
+fn moves_the_weekly_reset_to_the_usage_tooltip(page: &Page) -> Result<(), String> {
+    let mut snapshot = demo()?;
+    snapshot["usage"] = json!("63% wk - reset Thu 17h26 - 18% usage - reset 2h50m");
+    let mut state = page.show(&snapshot)?;
+    let title = "document.querySelector('[data-chip=usage]').getAttribute('title')";
+
+    same(chip(&page.dump()?, "usage"), json!("63% wk - 18% usage - reset 2h50m"), "the visible usage")?;
+    same(&page.eval(title)?, json!("reset Thu 17h26"), "the tooltip")?;
+
+    page.patch(&mut state, json!({"meta": {"usage": "63% wk"}}))?;
+
+    same(&page.eval(title)?, Value::Null, "the tooltip after the reset is cleared")
 }
 
 fn names_the_window_after_its_folder_and_tells_the_core(page: &Page) -> Result<(), String> {
@@ -1278,7 +1302,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 68] = [
+const TESTS: [(&str, Test); 70] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1291,9 +1315,11 @@ const TESTS: [(&str, Test); 68] = [
     ("shows the whole update while the pointer is on its chip", shows_the_whole_update_while_the_pointer_is_on_its_chip),
     ("shows ready and the status bar of a connected session", shows_ready_and_the_status_bar_of_a_connected_session),
     ("wraps the status bar when the window is narrow", wraps_the_status_bar_when_the_window_is_narrow),
+    ("hides the mode in bypass and the branch outside a repository", hides_the_mode_in_bypass_and_the_branch_outside_a_repository),
     ("updating tokens keeps the status bar height", updating_tokens_keeps_the_status_bar_height),
     ("keeps pills the same height with long labels and progress", keeps_pills_the_same_height_with_long_labels_and_progress),
     ("shows no tooltip on the chips or the sidebar", shows_no_tooltip_on_the_chips_or_the_sidebar),
+    ("moves the weekly reset to the usage tooltip", moves_the_weekly_reset_to_the_usage_tooltip),
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
     ("shows thinking, what runs and the elapsed time during a turn", shows_thinking_what_runs_and_the_elapsed_time_during_a_turn),
     ("shows the first line of the newest thought beside thinking", shows_the_first_line_of_the_newest_thought_beside_thinking),
