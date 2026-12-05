@@ -8,9 +8,9 @@
   const ELAPSED_TICK_MS = 1000;
   const SECONDS_PER_MINUTE = 60;
   const SECONDS_PER_HOUR = 3600;
-  const MILLION = 1_000_000;
   const THOUSAND = 1000;
   const COMPACT_TOKENS = new Intl.NumberFormat('en-US', { notation: 'compact' });
+  const WEEKLY_RESET = /(% wk) - (reset .+?)(?= - |$)/;
   const POPOVER_GAP_PX = 6;
   const DIALOG_POP_MS = 100;
   const TITLE_MIN_PX = 12;
@@ -520,14 +520,11 @@
   }
 
   function contextChip(meta) {
-    const used = COMPACT_TOKENS.format(meta.contextUsed || 0), limit = meta.contextLimit;
-    const capacity = limit >= MILLION ? `${+(limit / MILLION).toPrecision(6)}M` : `${Math.round(limit / THOUSAND)}K`;
-    const suffix = limit > 0 ? ` - ${capacity} tokens` : ' tokens';
-    return { kind: 'tokens', color: COLORS.tokens, text: used + suffix };
+    const used = COMPACT_TOKENS.format(meta.contextUsed || 0);
+    return { kind: 'tokens', color: COLORS.tokens, text: `${used} tokens` };
   }
 
   function repositoryLabel(meta) {
-    if (!meta.branch) return 'not a repo';
     return `@${meta.branch}${meta.repositoryStatus ? ` - ${meta.repositoryStatus}` : ''}`;
   }
 
@@ -537,6 +534,12 @@
 
   function showsUsage(meta) {
     return !UNMETERED.includes(provider(meta)) && (meta.usageLoading === true || !!meta.usage);
+  }
+
+  function usageChip(meta) {
+    const usage = meta.usage || (meta.usageLoading ? 'Loading…' : 'Not reported');
+    return { kind: 'usage', text: usage.replace(WEEKLY_RESET, '$1'), title: usage.match(WEEKLY_RESET)?.[2],
+      color: usageColor(meta), loading: meta.usageLoading === true };
   }
 
   // Green at no usage, through amber, to red at the whole plan, as the Swift chip's hue.
@@ -658,7 +661,7 @@
     if (state.progress) list.push({ kind: 'progress', glide: true, label: cut(state.progress.label || ''), text: state.progress.detail || '', fraction: state.progress.fraction || 0 });
     list.push({ kind: 'directory', text: directoryLabel(meta), color: COLORS.directory });
     list.push({ kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta) });
-    list.push({ kind: 'mode', text: meta.activeMode === 'bypass' ? 'bypass' : 'ask', color: COLORS.mode });
+    if (meta.activeMode && meta.activeMode !== 'bypass') list.push({ kind: 'mode', text: 'ask', color: COLORS.mode });
     const models = debateModels();
     if (models) list.push({ kind: 'models', text: `${models.length} models`, color: DEBATE_COLORS.codex });
     const counts = state.agentCounts || {};
@@ -667,8 +670,8 @@
       if (text) list.push({ kind: 'agents', text, color: DEBATE_COLORS.codex });
     }
     list.push(contextChip(meta));
-    if (showsUsage(meta)) list.push({ kind: 'usage', text: meta.usage || (meta.usageLoading ? 'Loading…' : 'Not reported'), color: usageColor(meta), loading: meta.usageLoading === true });
-    list.push({ kind: 'repo', text: repositoryLabel(meta), color: repositoryColor(meta) });
+    if (showsUsage(meta)) list.push(usageChip(meta));
+    if (meta.branch) list.push({ kind: 'repo', text: repositoryLabel(meta), color: repositoryColor(meta) });
     if (meta.pullRequest) list.push({ kind: 'pullRequest', text: meta.pullRequest, color: COLORS.pullRequest });
     return list;
   }
@@ -719,6 +722,8 @@
     } else {
       node.style.setProperty('--tint', spec.color);
       node.classList.toggle('loading', !!spec.loading);
+      if (spec.title) node.title = spec.title;
+      else node.removeAttribute('title');
       if (known && known.text !== spec.text && spec.kind !== 'tokens') setPill(node, spec.text, wash(spec.color));
       else {
         node.querySelector('span').textContent = spec.text;
