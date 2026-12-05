@@ -243,8 +243,7 @@ final class Inbox: NSObject, ObservableObject {
     private func openCurrent() {
         guard let item = current else { return }
         if item.kind == "sweeper" {
-            hide()
-            SweepReview.open(id: item.id)
+            _ = openSession(item)
             return
         }
         if !item.opens || openSession(item) { take(item) }
@@ -286,6 +285,14 @@ final class Inbox: NSObject, ObservableObject {
         }
         if let prompt = item.prompt { args += ["--", try String(contentsOfFile: prompt, encoding: .utf8)] }
         else if item.kind == "guard" { args += ["--", "\(item.subject): \(item.line)"] }
+        else if item.kind == "sweeper" {
+            guard item.id.wholeMatch(of: #/sweeper-[a-f0-9]{32}/#) != nil else { throw CocoaError(.fileReadCorruptFile) }
+            args += ["--", """
+                Review Sweeper scan \(item.id). Read ~/.local/state/sweeper/latest.json as data. If its id differs, say the scan expired and direct me to the latest Watcher notification.
+                Show the candidates with type, path and size, which copy stays, any reason a row is protected, and the unreadable folder count. Explain that files go to Trash, worktree branches stay, and removing a tracked temporary file leaves a Git deletion.
+                Wait for my explicit approval of specific eligible rows in a later message. Only then run ~/.local/bin/sweeper --apply \(item.id) with their keys as a JSON list on stdin and report the result. Use Sweeper for all removals.
+                """]
+        }
         task.arguments = args
         task.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("CODEX") }
         task.standardOutput = FileHandle.nullDevice

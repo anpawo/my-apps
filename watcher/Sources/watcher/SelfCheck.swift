@@ -103,15 +103,27 @@ enum SelfCheck {
     }
 
     private static func sweeper(_ expect: (Bool, Bool, String) -> Void) {
-        let json = """
-        {"id":"sweeper-fixture","rows":[
-          {"key":"copy","kind":"Copy","path":"/tmp/copy.txt","size":12,"keep":"/tmp/original.txt"},
-          {"key":"linked","kind":"Worktree","path":"/tmp/linked","size":0,"blocked":"Locked worktree"}
-        ],"unreadable":1}
-        """
-        let report = try? JSONDecoder().decode(SweepReport.self, from: Data(json.utf8))
-        expect(report?.rows.first?.detail == "Keep /tmp/original.txt", true, "Sweeper shows which copy will be kept")
-        expect(report?.rows.map(\.selectable) == [true, false], true, "Sweeper prevents selection of protected worktrees")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "watcher-sweeper-\(UUID())")
+        let id = "sweeper-0123456789abcdef0123456789abcdef"
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            try Data(#"{"id":"\#(id)","at":1,"kind":"sweeper","subject":"Sweeper","line":"1 eligible","dir":"/","options":[]}"#.utf8)
+                .write(to: folder.appending(path: "\(id).json"))
+            let inbox = Inbox(folder: folder)
+            var launched: [String] = []
+            inbox.launch = { item in
+                let task = try? Inbox.launchProcess(item)
+                if task?.executableURL?.path == NSHomeDirectory() + "/.local/bin/vcx",
+                   task?.arguments?.last?.contains(id) == true { launched.append(item.id) }
+                return true
+            }
+            let opened = inbox.openNotification(line: id, check: nil)
+            expect(opened && launched == [id], true, "Sweeper notification opens its scan in VCX")
+            _ = inbox.key(UInt16(kVK_Return))
+            expect(launched == [id, id], true, "Sweeper review opens its scan in VCX")
+            expect(inbox.current?.id == id, true, "Opening Sweeper keeps the scan available for review")
+        } catch { expect(false, true, "Sweeper notification fixture: \(error)") }
     }
 
     /// The checks' glass, in a window never shown: its backdrop takes the site's filters and the material's tints

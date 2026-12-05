@@ -184,8 +184,7 @@ struct InboxItem: Codable, Equatable {
         options.firstIndex(of: "--resume").flatMap { options.indices.contains($0 + 1) ? options[$0 + 1] : nil }
     }
 
-    /// A session to resume, a task to start again, or mac-guard's line handed to a new session.
-    var opens: Bool { session != nil || prompt != nil || kind == "guard" }
+    var opens: Bool { session != nil || prompt != nil || kind == "guard" || kind == "sweeper" }
 }
 
 /// One thing the hourly checker watches or watched: still waiting (`checks/<id>.json`), arrived (`fired/`), or dropped
