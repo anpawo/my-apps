@@ -17,6 +17,9 @@ import time
 import urllib.parse
 import uuid
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from conversation_archive import notify_history
+
 
 HOME = Path.home()
 CONFIG = Path(os.environ.get('VCX_CONFIG_HOME', HOME / 'Library/Application Support/VCX'))
@@ -681,7 +684,10 @@ class Runner:
             self.record['title'] = self.record.get('title') or content_text(content)[:100]
             self.record.setdefault('draft', [])
             if not args.no_session_persistence:
-                write_json(self.snapshot(), self.record)
+                self.record.update(provider=provider, background=True)
+                snapshot = self.snapshot()
+                write_json(snapshot, self.record)
+                notify_history(snapshot)
                 result['session_id'] = self.record_id if args.session_id_format == 'uuid' else 'native:' + self.record_id
             result['provider'] = provider
             result.setdefault('type', 'result')

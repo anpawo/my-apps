@@ -657,6 +657,24 @@ def read_dispatch(request):
                 "source": alias_source(request["id"], key, value)}
 
 
+def notify_history(path, record_id=None):
+    home = Path.home()
+    state = home / '.local/state'
+    roots = (state / 'vcx', state / 'vcx-rust/worker')
+    script = home / 'self/my-setup/macos/dream/dream.py'
+    if not any(path.is_relative_to(root) for root in roots) or not script.is_file():
+        return
+    args = [str(path)] + ([record_id] if record_id else [])
+    try:
+        logs = state / 'dream'
+        logs.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (logs / 'dream.log').open('a') as log:
+            subprocess.Popen(['/usr/bin/python3', '-u', '-I', str(script), 'sync-vcx', *args],
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    except OSError:
+        pass  # The scheduled history import retries after a missed notification.
+
+
 def dispatch(request):
     if request["action"] == "sourceFiles":
         return {"paths": sorted({str(path) for source in request["sources"] for path in native_files(source)})}
@@ -675,7 +693,9 @@ def dispatch(request):
                 connection.execute("INSERT OR REPLACE INTO provider_verifications (provider,adapter_revision,verified_at,client_version) VALUES (?,?,?,?)", (provider, ADAPTER_REVISION, int(time.time() * 1000), version))
             return {"certified": True, "adapterRevision": ADAPTER_REVISION}
         if action == "archive":
-            return archive(connection, request)
+            result = archive(connection, request)
+            notify_history(Path(request['state']) / 'conversations.sqlite', Path(request['recordPath']).stem)
+            return result
         if action == "backup":
             return backup_database(connection, Path(request["destination"]))
         key = resolve(connection, request["id"])
