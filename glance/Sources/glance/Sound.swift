@@ -142,15 +142,20 @@ final class AudioRecording {
 }
 
 enum Sound {
-    struct Line: Equatable {
+    struct Line: Identifiable, Equatable {
+        let id: UUID
         let source: Listener.Source
         let text: String
+
+        init(id: UUID = UUID(), source: Listener.Source, text: String) {
+            (self.id, self.source, self.text) = (id, source, text)
+        }
     }
 
     static func lines(_ recordings: [(source: Listener.Source, utterances: [Transcript.Heard])]) -> [Line] {
         recordings.flatMap { recording in recording.utterances.map { (source: recording.source, said: $0) } }
             .sorted { $0.said.start < $1.said.start }
-            .map { Line(source: $0.source, text: $0.said.text) }
+            .map { Line(id: $0.said.id, source: $0.source, text: $0.said.text) }
     }
 
     static func render(_ lines: [Line], sources: Set<Listener.Source>) -> String {

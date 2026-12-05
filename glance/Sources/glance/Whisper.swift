@@ -4,10 +4,13 @@ import Foundation
 final class Transcript: @unchecked Sendable {
     private static let pollInterval = Duration.milliseconds(150)
 
-    struct Heard: Decodable, Equatable {
+    struct Heard: Decodable {
+        let id = UUID()
         var start: Double
         var end: Double
         var text: String
+
+        private enum CodingKeys: String, CodingKey { case start, end, text }
     }
 
     @MainActor var onChange: () -> Void = {}

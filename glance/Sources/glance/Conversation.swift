@@ -3,7 +3,7 @@ import Foundation
 @MainActor
 final class Conversation {
     enum Event: Equatable {
-        case heardQuestion(String)
+        case heardQuestion(String, lineID: UUID)
         case noQuestion
         case progress(String)
         case text(String)
@@ -53,7 +53,7 @@ final class Conversation {
     private var previousImages: [Data] = []
     private var task: Task<Void, Never>?
     private var inspectingSpeech = false
-    private var pendingSpeech = ""
+    private var pendingSpeech: [Sound.Line] = []
     private var precedingSpeech = ""
     private let run: (Codex.Request) async throws -> String
     private let load: (String) async -> [ContextSource]
@@ -72,16 +72,16 @@ final class Conversation {
     func send(_ typed: String, app: String? = nil, heard: String? = nil, filmed: String? = nil, images: [Data] = []) {
         discardPendingSpeech()
         guard task == nil else { return }
-        submit(typed, app: app, heard: heard, filmed: filmed, images: images, automatic: false)
+        submit(typed, app: app, heard: heard, filmed: filmed, images: images)
     }
 
-    func hear(_ transcript: String) {
-        pendingSpeech = String((pendingSpeech + "\n" + transcript).suffix(Self.transcriptCharacters))
+    func hear(_ line: Sound.Line) {
+        pendingSpeech.append(line)
         processPendingSpeech()
     }
 
     func discardPendingSpeech() {
-        pendingSpeech = ""
+        pendingSpeech.removeAll()
         if inspectingSpeech { stop() }
     }
 
@@ -89,22 +89,23 @@ final class Conversation {
         task?.cancel()
         task = nil
         inspectingSpeech = false
-        pendingSpeech = ""
+        pendingSpeech.removeAll()
     }
 
     private func processPendingSpeech() {
         guard task == nil, !pendingSpeech.isEmpty else { return }
-        let speech = pendingSpeech
-        pendingSpeech = ""
-        submit("", app: nil, heard: speech, filmed: nil, images: [], automatic: true)
+        let line = pendingSpeech.removeFirst()
+        let speech = "\(line.source.rawValue): \(line.text)"
+        submit("", app: nil, heard: speech, filmed: nil, images: [], replyTo: line.id)
     }
 
-    private func submit(_ typed: String, app: String?, heard: String?, filmed: String?, images: [Data], automatic: Bool) {
+    private func submit(_ typed: String, app: String?, heard: String?, filmed: String?, images: [Data], replyTo: UUID? = nil) {
+        let automatic = replyTo != nil
         inspectingSpeech = automatic
         task = Task {
             let event: Event?
             do {
-                let reply = try await answer(typed, app: app, heard: heard, filmed: filmed, images: images, automatic: automatic)
+                let reply = try await answer(typed, app: app, heard: heard, filmed: filmed, images: images, replyTo: replyTo)
                 event = reply.map(Event.done) ?? (automatic ? nil : .noQuestion)
             } catch {
                 event = inspectingSpeech ? nil : .failed(error.localizedDescription)
@@ -137,7 +138,8 @@ final class Conversation {
         sources = Array(sources.suffix(Self.retainedSources))
     }
 
-    private func answer(_ typed: String, app: String?, heard: String?, filmed: String?, images: [Data], automatic: Bool) async throws -> String? {
+    private func answer(_ typed: String, app: String?, heard: String?, filmed: String?, images: [Data], replyTo: UUID?) async throws -> String? {
+        let automatic = replyTo != nil
         try await loadSources(typed)
         let transcript = heard.map { String($0.suffix(Self.transcriptCharacters)) }
         var question = Self.question(typed, app: app, heard: heard == nil ? nil : "A transcript accompanies this turn.", filmed: filmed)
@@ -146,9 +148,9 @@ final class Conversation {
         if spoken {
             guard let spoken = analysis?.question.trimmingCharacters(in: .whitespacesAndNewlines), !spoken.isEmpty else { return nil }
             question = "Answer the question just spoken in the transcript:\n" + spoken
-            if automatic {
+            if let replyTo {
                 inspectingSpeech = false
-                onEvent(.heardQuestion(spoken))
+                onEvent(.heardQuestion(spoken, lineID: replyTo))
             }
         }
         if !images.isEmpty { previousImages = images }

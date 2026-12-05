@@ -10,6 +10,7 @@ final class Glance: ObservableObject {
         var withScreen: Bool
         var withSound = false
         var withFilm = false
+        var replyTo: UUID?
         var transcript: [Sound.Line] = []
         var answer = ""
         var activity = "Looking…"
@@ -169,9 +170,7 @@ final class Glance: ObservableObject {
         }
         recording.transcript.onSettled = { [weak self, weak recording] heard in
             guard let self, let recording, self.audio.contains(where: { $0 === recording }) else { return }
-            let lines = Sound.lines([(source, heard)])
-            let text = Sound.render(lines, sources: Set(self.audio.map(\.source)))
-            if !text.isEmpty { self.conversation?.hear(text) }
+            for line in Sound.lines([(source, heard)]) { self.conversation?.hear(line) }
         }
         let starting = recording.start()
         Task {
@@ -250,8 +249,8 @@ final class Glance: ObservableObject {
     }
 
     func receive(_ event: Conversation.Event) {
-        if case .heardQuestion(let question) = event {
-            turns.append(Turn(question: question, withScreen: false, withSound: true))
+        if case .heardQuestion(let question, let lineID) = event {
+            turns.append(Turn(question: question, withScreen: false, withSound: true, replyTo: lineID))
             return
         }
         guard let i = turns.indices.last, !turns[i].done else {
@@ -501,9 +500,9 @@ struct GlanceView: View {
             .onChange(of: showsLiveTranscript) { _, visible in
                 if visible { scrollPosition.scrollTo(edge: .bottom) }
             }
-            .onChange(of: glance.turns.count) {
-                if let turn = glance.turns.last { scrollPosition.scrollTo(id: turn.id, anchor: .top) }
-                else { scrollPosition.scrollTo(edge: .top) }
+            .onChange(of: glance.turns.last(where: { $0.replyTo == nil })?.id) { _, id in
+                if let id { scrollPosition.scrollTo(id: id, anchor: .top) }
+                else if !showsLiveTranscript { scrollPosition.scrollTo(edge: .top) }
             }
             .onScrollGeometryChange(for: Bool.self) { scroll in
                 scroll.visibleRect.maxY >= scroll.contentSize.height - Self.bottomTolerance
@@ -597,10 +596,13 @@ struct GlanceView: View {
     }
 
     private var thread: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        let replies = glance.turns.reduce(into: [UUID: [Glance.Turn]]()) { replies, turn in
+            if let id = turn.replyTo { replies[id, default: []].append(turn) }
+        }
+        return VStack(alignment: .leading, spacing: 18) {
             if let note = glance.note { Text(note).font(.system(size: 13)).foregroundStyle(.orange) }
-            ForEach(glance.turns) { turn in
-                if !turn.transcript.isEmpty { TranscriptView(lines: turn.transcript) }
+            ForEach(glance.turns.filter { $0.replyTo == nil }) { turn in
+                if !turn.transcript.isEmpty { TranscriptView(lines: turn.transcript, replies: replies) }
                 TurnView(turn: turn).id(turn.id)
             }
             if showsLiveTranscript {
@@ -609,7 +611,7 @@ struct GlanceView: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(glance.isListening ? Color.red : .black)
                     if glance.live.isEmpty { Text("Nothing said yet.").font(.system(size: 14)) }
-                    else { TranscriptView(lines: glance.live) }
+                    else { TranscriptView(lines: glance.live, replies: replies) }
                 }
             }
         }
@@ -620,12 +622,41 @@ struct GlanceView: View {
 }
 
 struct TranscriptView: View {
+    struct Passage: Identifiable {
+        var id: UUID { lines[0].id }
+        let lines: [Sound.Line]
+        let replies: [Glance.Turn]
+    }
+
     let lines: [Sound.Line]
+    let replies: [UUID: [Glance.Turn]]
+
+    var passages: [Passage] {
+        var start = lines.startIndex
+        var result: [Passage] = []
+        for index in lines.indices {
+            guard let answers = replies[lines[index].id] else { continue }
+            result.append(Passage(lines: Array(lines[start...index]), replies: answers))
+            start = index + 1
+        }
+        if start < lines.endIndex { result.append(Passage(lines: Array(lines[start...]), replies: [])) }
+        return result
+    }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(passages) { passage in
+                card(passage.lines)
+                ForEach(passage.replies) { turn in
+                    TurnView(turn: turn).id(turn.id)
+                }
+            }
+        }
+    }
+
+    private func card(_ lines: [Sound.Line]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(lines.indices, id: \.self) { index in
-                let line = lines[index]
+            ForEach(lines) { line in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(line.source == .microphone ? "Mic" : "Mac Audio")
                         .font(.system(size: 11, weight: .semibold))
@@ -649,12 +680,14 @@ struct TurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if turn.withSound { Image(systemName: "waveform") }
-                Text(turn.question.isEmpty ? (turn.withSound ? "What was heard" : turn.withFilm ? "What the screen showed" : "What's on screen")
-                                           : turn.question)
+            if turn.replyTo == nil {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if turn.withSound { Image(systemName: "waveform") }
+                    Text(turn.question.isEmpty ? (turn.withSound ? "What was heard" : turn.withFilm ? "What the screen showed" : "What's on screen")
+                                               : turn.question)
+                }
+                .font(.system(size: 13, weight: .medium))
             }
-            .font(.system(size: 13, weight: .medium))
             if let error = turn.error {
                 Text(error).font(.system(size: 14)).foregroundStyle(.red)
             } else if turn.answer.isEmpty {

@@ -155,9 +155,11 @@ enum Demo {
     static func still(to url: URL, transcript: Bool = false) {
         let glance = Glance()
         if transcript {
-            glance.live = [.init(source: .computer, text: "Can we review the draft today?"),
-                           .init(source: .microphone, text: "Yes. I’ll send the updated version before lunch."),
+            let question = Sound.Line(source: .computer, text: "Can we review the draft today?")
+            glance.live = [question, .init(source: .microphone, text: "Yes. I’ll send the updated version before lunch."),
                            .init(source: .computer, text: "Thanks. We can go through the changes this afternoon.")]
+            glance.receive(.heardQuestion(question.text, lineID: question.id))
+            glance.receive(.done("Yes. Review it after lunch once the updated draft is ready."))
         } else {
             glance.turns = [Glance.Turn(question: "", withScreen: true, answer: answers[0], done: true)]
         }
