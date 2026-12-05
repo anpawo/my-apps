@@ -60,7 +60,7 @@ enum SelfCheck {
                                  H(language: "fr_FR", start: 4.1, end: 6, text: "S the question", confidence: 0.73),
                                  H(language: "en_US", start: 4, end: 5, text: "So the", confidence: 0.94),
                                  H(language: "en_US", start: 5, end: 6.2, text: "question", confidence: 0.94),
-                                 H(language: "fr_FR", start: 7, end: 8, text: "Merci.", confidence: 0.5)]),
+                                 H(language: "fr_FR", start: 7, end: 8, text: "Merci.", confidence: 0.5)]).map(\.text),
                ["Si tu as pu regarder", "So the", "question", "Merci."],
                "each stretch heard is said in the language surer of it, in order")
         // A French clip then an English one with no pause, as the recognizers settled them (27/10/2026).
@@ -68,8 +68,14 @@ enum SelfCheck {
                                  H(language: "en_US", start: 8.34, end: 13.02, text: "Il fautre quon le signe.", confidence: 0.07),
                                  H(language: "en_US", start: 13.02, end: 20.12, text: "So the question is", confidence: 0.89),
                                  H(language: "fr_FR", start: 2.22, end: 13.50, text: "Bonjour, je voulais savoir, les fonds.", confidence: 0.95),
-                                 H(language: "fr_FR", start: 13.50, end: 20.04, text: "what time complexity", confidence: 0.80)]),
+                                 H(language: "fr_FR", start: 13.50, end: 20.04, text: "what time complexity", confidence: 0.80)]).map(\.text),
                ["Bonjour, je voulais savoir, les fonds.", "So the question is"], "French then English with no pause: each sentence in its own")
+        let call = [H(language: "en_US", start: 1, end: 4, text: "Any questions?", confidence: 0.94),
+                    H(language: "en_US", start: 6, end: 7, text: "Thank you.", confidence: 0.94)]
+        let mic = [H(language: "fr_FR", start: 2, end: 5, text: "Oui, une question.", confidence: 0.94)]
+        expect(AudioTranscript.render(call, microphone: mic), "Mac: Any questions?\nMicrophone: Oui, une question.\nMac: Thank you.",
+               "keeps both sources in order when they speak over each other")
+        expect(AudioTranscript.render(call, microphone: nil), "Any questions? Thank you.", "keeps Mac audio when the microphone is unavailable")
         var said = AttributedString("Les fonds.") + AttributedString(" So the question")
         func at(_ a: Double, _ b: Double) -> CMTimeRange { CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 1000), end: CMTime(seconds: b, preferredTimescale: 1000)) }
         said[said.range(of: "Les fonds.")!].audioTimeRange = at(10, 14.3)

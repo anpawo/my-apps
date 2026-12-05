@@ -67,7 +67,7 @@ if let i = args.firstIndex(of: "--listen"), i + 1 < args.count, let seconds = Do
         exit(1)
     }
     Task { @MainActor in
-        let transcript = Transcript(), began = Date()
+        let transcript = AudioTranscript(), began = Date()
         transcript.onChange = { text in
             FileHandle.standardError.write(Data(String(format: "%5.1f  %@\n", Date().timeIntervalSince(began), text).utf8))
         }

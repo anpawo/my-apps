@@ -3,27 +3,31 @@ import NaturalLanguage
 import ScreenCaptureKit
 import Speech
 
-/// The computer's sound while it runs (calls, videos, music: every app but glance), 16 kHz mono, handed on as it comes.
-/// It rides on Screen Recording, the permission the screenshot already has. Never kept.
 final class Listener: NSObject, SCStreamOutput, @unchecked Sendable {
     static let rate = 16_000
-    static let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1)!
+
+    enum Source: String {
+        case computer = "Mac"
+        case microphone = "Microphone"
+    }
 
     /// Called on `queue`, a piece at a time.
-    private let hear: (AVAudioPCMBuffer) -> Void
+    private let hear: (AVAudioPCMBuffer, Source, CMTime) -> Void
     private let queue = DispatchQueue(label: "com.mr.glance.listener")
     /// On the main thread.
     private var stream: SCStream?
     private var stopped = false
 
-    init(hear: @escaping (AVAudioPCMBuffer) -> Void) { self.hear = hear }
+    init(hear: @escaping (AVAudioPCMBuffer, Source, CMTime) -> Void) { self.hear = hear }
 
     @MainActor
-    func start() async throws {
+    func start(microphone: Bool = false) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        try Task.checkCancellation()
         guard let display = content.displays.first else { throw Screen.Failure.noDisplay }
         let config = SCStreamConfiguration()
         config.capturesAudio = true
+        config.captureMicrophone = microphone
         config.excludesCurrentProcessAudio = true
         config.sampleRate = Self.rate
         config.channelCount = 1
@@ -32,6 +36,7 @@ final class Listener: NSObject, SCStreamOutput, @unchecked Sendable {
         config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
         let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: config, delegate: nil)
         try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+        if microphone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue) }
         // Taken and dropped: without a screen output SCStream logs every frame it has nowhere to send.
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
@@ -45,19 +50,66 @@ final class Listener: NSObject, SCStreamOutput, @unchecked Sendable {
         stopped = true
         try? await stream?.stopCapture()
         stream = nil
+        queue.sync {}
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .audio, buffer.isValid else { return }
-        // Float32, one buffer a channel: one channel was asked for.
-        try? buffer.withAudioBufferList { list, _ in
-            guard let b = list.first, let data = b.mData else { return }
-            let count = AVAudioFrameCount(Int(b.mDataByteSize) / MemoryLayout<Float>.size)
-            guard count > 0, let piece = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: count) else { return }
-            piece.frameLength = count
-            memcpy(piece.floatChannelData![0], data, Int(b.mDataByteSize))
-            hear(piece)
+        guard type == .audio || type == .microphone, buffer.isValid, buffer.numSamples > 0,
+              let description = buffer.formatDescription else { return }
+        let format = AVAudioFormat(cmAudioFormatDescription: description)
+        let count = AVAudioFrameCount(buffer.numSamples)
+        guard let piece = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) else { return }
+        piece.frameLength = count
+        guard CMSampleBufferCopyPCMDataIntoAudioBufferList(buffer, at: 0, frameCount: Int32(count), into: piece.mutableAudioBufferList) == noErr else { return }
+        hear(piece, type == .audio ? .computer : .microphone, buffer.presentationTimeStamp)
+    }
+}
+
+final class AudioTranscript: @unchecked Sendable {
+    private let computer = Transcript()
+    private let microphone = Transcript()
+    private(set) var includesMicrophone = false
+    private var firstSample: CMTime?
+    var onChange: @MainActor (String) -> Void = { _ in }
+
+    @MainActor
+    func start(microphone: Bool = false) async throws {
+        includesMicrophone = microphone
+        for transcript in microphone ? [computer, self.microphone] : [computer] {
+            transcript.onChange = { [weak self] in
+                if let self { self.onChange(self.text) }
+            }
+            try await transcript.start()
         }
+    }
+
+    func feed(_ piece: AVAudioPCMBuffer, source: Listener.Source, at timestamp: CMTime) {
+        // Each source has its own recognizer timeline, aligned at the first captured sample.
+        if firstSample == nil, timestamp.isNumeric { firstSample = timestamp }
+        let start = firstSample.flatMap { timestamp.isNumeric ? CMTimeMaximum(.zero, timestamp - $0) : nil }
+        switch source {
+        case .computer: computer.feed(piece, start: start)
+        case .microphone: microphone.feed(piece, start: start)
+        }
+    }
+
+    @MainActor
+    func finish() async -> String {
+        async let mac: Void = computer.finish()
+        async let mic: Void = microphone.finish()
+        _ = await (mac, mic)
+        return text
+    }
+
+    @MainActor
+    private var text: String { Self.render(computer.utterances, microphone: includesMicrophone ? microphone.utterances : nil) }
+
+    static func render(_ computer: [Transcript.Heard], microphone: [Transcript.Heard]?) -> String {
+        guard let microphone else { return computer.map(\.text).joined(separator: " ") }
+        let mac = computer.map { (said: $0, source: Listener.Source.computer) }
+        let mic = microphone.map { (said: $0, source: Listener.Source.microphone) }
+        return (mac + mic).sorted { $0.said.start < $1.said.start }
+            .map { "\($0.source.rawValue): \($0.said.text)" }.joined(separator: "\n")
     }
 }
 
@@ -73,25 +125,28 @@ final class Transcript: @unchecked Sendable {
         var confidence: Double
     }
 
-    /// Called on the main thread with the whole text so far, at each change.
-    var onChange: @MainActor (String) -> Void = { _ in }
-    /// The rest on the main thread; `converter` and `inputs` on the listener's queue once started. Sentences by language,
-    /// settled and still being heard.
+    var onChange: @MainActor () -> Void = {}
     private var finals: [String: [Heard]] = [:]
     private var pending: [String: [Heard]] = [:]
     private var analyzers: [SpeechAnalyzer] = []
     private var readers: [Task<Void, Never>] = []
     private var inputs: [AsyncStream<AnalyzerInput>.Continuation] = []
+    private var format: AVAudioFormat?
     private var converter: AVAudioConverter?
+    private var hasInput = false
 
     @MainActor
-    var text: String { Self.shown(finals: Array(finals.values.joined()), pending: Array(pending.values)) }
+    var utterances: [Heard] { Self.utterances(finals: Array(finals.values.joined()), pending: Array(pending.values)) }
 
     /// The whole sentences, settled or not, each in the language surer of it; then the one being said, from the language
     /// whose take reads best among those that do not go back over what is shown. Words still being heard are one piece
     /// since the last pause, with one time: run from French into English, the English take's piece starts with its
     /// garbled French and would replace the French shown (measured 27/10/2026).
     static func shown(finals: [Heard], pending: [[Heard]]) -> String {
+        utterances(finals: finals, pending: pending).map(\.text).joined(separator: " ")
+    }
+
+    private static func utterances(finals: [Heard], pending: [[Heard]]) -> [Heard] {
         var whole = finals, open: [Heard] = []
         for said in pending {
             if let last = said.last, let mark = last.text.last, !".?!…".contains(mark) {
@@ -103,7 +158,7 @@ final class Transcript: @unchecked Sendable {
         }
         let covered = whole.map(\.end).max() ?? -.infinity
         let tail = open.filter { covered - $0.start <= 0.5 * ($0.end - $0.start) }.max { $0.confidence < $1.confidence }
-        return (merge(whole) + (tail.map { [$0.text] } ?? [])).joined(separator: " ")
+        return merge(whole) + (tail.map { [$0] } ?? [])
     }
 
     /// His languages, as the recognizer has them: English and French here.
@@ -128,6 +183,7 @@ final class Transcript: @unchecked Sendable {
     func start() async throws {
         var format: AVAudioFormat?
         for locale in await Self.languages() {
+            try Task.checkCancellation()
             let module = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults],
                                            attributeOptions: [.transcriptionConfidence, .audioTimeRange])
             if let install = try await AssetInventory.assetInstallationRequest(supporting: [module]) { try await install.downloadAndInstall() }
@@ -144,12 +200,14 @@ final class Transcript: @unchecked Sendable {
             analyzers.append(analyzer)
             inputs.append(input)
         }
-        guard let format, let converter = AVAudioConverter(from: Listener.format, to: format) else { throw Failure.noFormat }
-        self.converter = converter
+        guard let format else { throw Failure.noFormat }
+        self.format = format
     }
 
     /// On the listener's queue: the piece, as the recognizer reads sound (16-bit), to every language.
-    func feed(_ piece: AVAudioPCMBuffer) {
+    func feed(_ piece: AVAudioPCMBuffer, start: CMTime?) {
+        guard let format else { return }
+        if converter?.inputFormat != piece.format { converter = AVAudioConverter(from: piece.format, to: format) }
         guard let converter else { return }
         let ratio = converter.outputFormat.sampleRate / converter.inputFormat.sampleRate
         guard let out = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: AVAudioFrameCount(Double(piece.frameLength) * ratio) + 32)
@@ -162,16 +220,20 @@ final class Transcript: @unchecked Sendable {
             return piece
         }
         guard out.frameLength > 0 else { return }
-        for input in inputs { input.yield(AnalyzerInput(buffer: out)) }
+        let input = AnalyzerInput(buffer: out, bufferStartTime: hasInput ? nil : start)
+        hasInput = true
+        for continuation in inputs { continuation.yield(input) }
     }
 
     /// The text once every language has said its last word.
     @MainActor
-    func finish() async -> String {
+    func finish() async {
         inputs.forEach { $0.finish() }
-        for analyzer in analyzers { try? await analyzer.finalizeAndFinishThroughEndOfInput() }
+        for analyzer in analyzers {
+            if hasInput { try? await analyzer.finalizeAndFinishThroughEndOfInput() }
+            else { await analyzer.cancelAndFinishNow() }
+        }
         for reader in readers { await reader.value }
-        return text
     }
 
     @MainActor
@@ -183,7 +245,7 @@ final class Transcript: @unchecked Sendable {
         } else {
             pending[language] = said
         }
-        onChange(text)
+        onChange()
     }
 
     /// A result cut at its sentence ends, each with its time and how sure the recognizer is of it: a result can run
@@ -238,13 +300,13 @@ final class Transcript: @unchecked Sendable {
     /// Both languages hear the same sound: sentences that overlap are one stretch, said in the language surer of it.
     /// Overlapping by less than half the shorter one, they are apart: the languages do not end a sentence on the same
     /// instant (half a second between them, measured).
-    static func merge(_ finals: [Heard]) -> [String] {
-        var out: [String] = [], stretch: [Heard] = []
+    static func merge(_ finals: [Heard]) -> [Heard] {
+        var out: [Heard] = [], stretch: [Heard] = []
         func close() {
             func sure(_ hs: [Heard]) -> Double {
                 hs.map { $0.confidence * Double($0.text.count) }.reduce(0, +) / max(1, Double(hs.map(\.text.count).reduce(0, +)))
             }
-            if let best = Dictionary(grouping: stretch, by: \.language).values.max(by: { sure($0) < sure($1) }) { out += best.map(\.text) }
+            if let best = Dictionary(grouping: stretch, by: \.language).values.max(by: { sure($0) < sure($1) }) { out += best }
             stretch = []
         }
         for h in finals.sorted(by: { $0.start < $1.start }) {
@@ -264,8 +326,9 @@ final class Transcript: @unchecked Sendable {
 
 enum Sound {
     /// The paragraph that goes before the question.
-    static func words(_ text: String, length: TimeInterval) -> String {
-        let head = "Sound from the computer, \(clock(length))"
+    static func words(_ text: String, length: TimeInterval, includesMicrophone: Bool = false) -> String {
+        let source = includesMicrophone ? "Mac and microphone audio" : "Sound from the computer"
+        let head = "\(source), \(clock(length))"
         return text.isEmpty ? head + ": no speech in it." : head + ", transcribed:\n" + text
     }
 
