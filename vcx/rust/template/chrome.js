@@ -11,7 +11,6 @@
   const MILLION = 1_000_000;
   const THOUSAND = 1000;
   const COMPACT_TOKENS = new Intl.NumberFormat('en-US', { notation: 'compact' });
-  const TOKEN_COUNT_COLUMNS = 4;
   const POPOVER_GAP_PX = 6;
   const DIALOG_POP_MS = 100;
   const TITLE_MIN_PX = 12;
@@ -524,7 +523,7 @@
     const used = COMPACT_TOKENS.format(meta.contextUsed || 0), limit = meta.contextLimit;
     const capacity = limit >= MILLION ? `${+(limit / MILLION).toPrecision(6)}M` : `${Math.round(limit / THOUSAND)}K`;
     const suffix = limit > 0 ? ` - ${capacity} tokens` : ' tokens';
-    return { kind: 'tokens', color: COLORS.tokens, text: used + suffix, columns: TOKEN_COUNT_COLUMNS + suffix.length };
+    return { kind: 'tokens', color: COLORS.tokens, text: used + suffix };
   }
 
   function repositoryLabel(meta) {
@@ -720,7 +719,6 @@
     } else {
       node.style.setProperty('--tint', spec.color);
       node.classList.toggle('loading', !!spec.loading);
-      if (spec.kind === 'tokens') node.firstElementChild.style.minInlineSize = `${spec.columns}ch`;
       if (known && known.text !== spec.text && spec.kind !== 'tokens') setPill(node, spec.text, wash(spec.color));
       else {
         node.querySelector('span').textContent = spec.text;
