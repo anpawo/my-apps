@@ -110,8 +110,8 @@ final class Glance: ObservableObject {
         shot?.cancel()
         (shot, seesScreen) = (nil, false)
         dropFilm()
-        stopListening()
-        (audio, live) = ([], [])
+        audio.removeAll { recording in !listening.values.contains { $0 === recording } }
+        live = AudioRecording.lines(audio)
     }
 
     /// ⌘1 or the Photo button: a new screenshot goes with the next question, in place of a film; again, none.
