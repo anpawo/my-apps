@@ -59,43 +59,6 @@ enum SelfCheck {
         expect(press(kVK_F5, "\u{F708}"), false, "nor a function key")
         expect(Catalog.apps().contains { $0.name == "Finder" }, true, "Finder is listed")
         expect(Catalog.apps().contains { $0.name == "Opener" }, false, "Opener does not list itself")
-        expect(Catalog.apps().last, Trash.entry, "the Trash is listed among the apps")
-
-        let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("opener-selftest-\(ProcessInfo.processInfo.processIdentifier)")
-        let bin = root.appendingPathComponent(".Trash")
-        defer { try? fm.removeItem(at: root) }
-        try? fm.createDirectory(at: bin, withIntermediateDirectories: true)
-        let trashedName = "a 12.00.01.txt"
-        let store = Data("Bud1".utf8) + Trash.record(trashedName) + Data("ptbLustr".utf8) + Trash.record("was/here/")
-            + Trash.record(trashedName) + Data("ptbNustr".utf8) + Trash.record("a.txt")
-        try? store.write(to: bin.appendingPathComponent(Trash.storeName))
-        let trashedPath = bin.appendingPathComponent(trashedName).path
-        fm.createFile(atPath: trashedPath, contents: Data("x".utf8))
-        fm.createFile(atPath: bin.appendingPathComponent("stray").path, contents: nil)
-        expect(Trash.origin(of: trashedName, in: store), "was/here/a.txt", "where an item came from is read in the Trash's .DS_Store")
-        expect(Trash.origin(of: "stray", in: store), nil, "no record, no origin")
-        expect(Trash.items(in: bin)?.map(\.name).sorted(), [trashedName, "stray"], "the Trash lists its items, not its .DS_Store")
-        expect(Trash.items(in: root.appendingPathComponent("missing")) == nil, true, "a Trash that cannot be read is not an empty one")
-        let home = root.appendingPathComponent("was/here/a.txt").path
-        expect(try? Trash.putBack(trashedPath, root: root.path), home, "an item is put back where it came from")
-        expect([fm.fileExists(atPath: home), fm.fileExists(atPath: trashedPath)], [true, false], "and leaves the Trash")
-        fm.createFile(atPath: trashedPath, contents: nil)
-        var refusal: Trash.Failure?
-        do { _ = try Trash.putBack(trashedPath, root: root.path) } catch { refusal = error as? Trash.Failure }
-        expect(refusal, .taken(home), "nothing is put back over a file already there")
-        expect([Trash.delete([AppEntry(path: trashedPath, name: trashedName)]), fm.fileExists(atPath: trashedPath) ? 1 : 0], [0, 0],
-               "emptying deletes for good")
-
-        opener.showTrash([AppEntry(path: "/t/one", name: "one"), AppEntry(path: "/t/two", name: "two")])
-        expect(opener.results.map(\.name), ["one", "two"], "the Trash entry lists what the Trash holds, as given")
-        expect(opener.note, "2 items · ↵ puts back · ⇧⌘⌫ empties", "with its keys under the list")
-        press(kVK_Delete, "\u{7F}", [.command, .shift])
-        expect([opener.emptyArmed, opener.trashed?.count == 2], [true, true], "⇧⌘⌫ once only asks")
-        press(kVK_ANSI_T, "t")
-        expect([opener.emptyArmed, opener.results.map(\.name) == ["two"]], [false, true], "typing filters the Trash and calls the emptying off")
-        opener.showTrash(nil)
-        expect(opener.note, "Opener needs Full Disk Access to read the Trash", "a Trash it may not read says what it needs")
         return failures
     }
 }

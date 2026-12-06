@@ -104,13 +104,12 @@ let args = CommandLine.arguments
 
 if args.contains("--selftest") { MainActor.assumeIsolated { exit(SelfCheck.run() == 0 ? 0 : 1) } }
 
-// `--render <png> [query] [--dark] [--trash]`: the panel offscreen, on the apps (or the Trash) of this Mac. Never a window.
+// `--render <png> [query] [--dark]`: the panel offscreen, on the apps of this Mac. Never a window.
 if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
     MainActor.assumeIsolated {
         _ = NSApplication.shared
         let opener = Opener()
         opener.apps = Catalog.apps()
-        if args.contains("--trash") { opener.showTrash() }
         opener.type(i + 2 < args.count && !args[i + 2].hasPrefix("--") ? args[i + 2] : "")
         let backdrop = LinearGradient(colors: [Color(red: 0.55, green: 0.70, blue: 0.85), Color(red: 0.85, green: 0.82, blue: 0.70)],
                                       startPoint: .top, endPoint: .bottom)
