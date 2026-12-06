@@ -32,17 +32,25 @@ pub fn developer_instructions(account: &Account, cwd: &str, home: &Path) -> Stri
             let codex = account.home.as_ref().map_or_else(|| home.join(".codex"), PathBuf::from);
             std::iter::once(codex).chain(folders(cwd)).filter_map(|folder| NATIVE_FILES.iter().map(|name| folder.join(name)).find(|file| file.exists())).collect()
         }
-        "agy" => agy_instruction_paths(home, cwd),
+        "agy" => agy_instruction_paths(home, Path::new(cwd)),
         _ => return [AGENT_INSTRUCTIONS, SESSION_TASKS].join(SEPARATOR),
     };
     let mapped = claude_instructions(cwd, &claude, home, &native);
     [mapped.as_str(), GUIDANCE, AGENT_INSTRUCTIONS, SESSION_TASKS].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(SEPARATOR)
 }
 
-pub fn agy_instruction_paths(home: &Path, cwd: &str) -> Vec<PathBuf> {
+pub fn agy_workspace_folders(cwd: &Path) -> Vec<PathBuf> {
+    let cwd = standardized(cwd);
+    let Some(root) = cwd.ancestors().find(|folder| folder.join(".git").exists()) else { return vec![cwd] };
+    let mut paths: Vec<_> = cwd.ancestors().take_while(|folder| *folder != root).chain([root]).map(Path::to_path_buf).collect();
+    paths.reverse();
+    paths
+}
+
+pub fn agy_instruction_paths(home: &Path, cwd: &Path) -> Vec<PathBuf> {
     let global = home.join(".gemini");
     [global.clone(), global.join("config")].into_iter()
-        .chain(folders(cwd).into_iter().flat_map(|folder| [folder.clone(), folder.join(".agents")]))
+        .chain(agy_workspace_folders(cwd).into_iter().flat_map(|folder| [folder.clone(), folder.join(".agents")]))
         .flat_map(|folder| ["AGENTS.md", "GEMINI.md"].map(|name| folder.join(name)))
         .filter(|file| file.is_file()).collect()
 }
@@ -277,13 +285,16 @@ mod tests {
         let global = home.write(".claude/CLAUDE.md", "Native global.\n@import.md");
         home.write(".claude/import.md", "Imported rule.");
         home.write("project/CLAUDE.local.md", "Local rule.");
+        home.write("project/.git", "gitdir: worktree");
+        let parent_rule = home.write("CLAUDE.md", "Rule above checkout.");
+        std::os::unix::fs::symlink(parent_rule, home.0.join("AGENTS.md")).unwrap();
         home.write("project/.claude/rules/rust.md", "---\npaths: [src/**/*.rs]\n---\nRust rule.");
         std::fs::create_dir_all(home.0.join(".gemini")).unwrap();
         std::os::unix::fs::symlink(global, home.0.join(".gemini/GEMINI.md")).unwrap();
 
         let text = developer_instructions(&account("agy"), &home.0.join("project").to_string_lossy(), &home.0);
 
-        for rule in ["Imported rule.", "Local rule.", "paths: [src/**/*.rs]", "Rust rule."] {
+        for rule in ["Imported rule.", "Local rule.", "paths: [src/**/*.rs]", "Rust rule.", "Rule above checkout."] {
             assert_eq!(text.matches(rule).count(), 1);
         }
         assert!(!text.contains("Native global."));

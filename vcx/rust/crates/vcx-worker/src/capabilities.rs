@@ -1,7 +1,7 @@
 //! The command palette's and the sidebar's lists, ported from `Capabilities.swift` and `ClaudeCompatibility.swift`:
 //! skills, commands, hooks, MCP servers and instruction files, and what a typed skill sends to the agent.
 
-use crate::instructions::agy_instruction_paths;
+use crate::instructions::{agy_instruction_paths, agy_workspace_folders};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -122,7 +122,7 @@ impl Capabilities {
         self.instructions = local.instructions;
         self.hooks = local.hooks;
         let config = home.join(".gemini/config");
-        let project_configs: Vec<_> = project_folders(cwd).into_iter().map(|folder| folder.join(".agents")).collect();
+        let project_configs: Vec<_> = agy_workspace_folders(cwd).into_iter().map(|folder| folder.join(".agents")).collect();
         let configs = std::iter::once(config.clone()).chain(project_configs.iter().cloned());
         let servers: BTreeMap<String, bool> = configs.filter_map(|root| read_json(&root.join("mcp_config.json")))
             .filter_map(|config| config["mcpServers"].as_object().cloned())
@@ -203,12 +203,12 @@ impl Local {
                 Self { instructions, hooks: Vec::new() }
             }
             Provider::Agy => {
-                let paths = agy_instruction_paths(home, &cwd.to_string_lossy()).into_iter()
+                let paths = agy_instruction_paths(home, cwd).into_iter()
                     .chain(claude_instructions(&home.join(".claude"), cwd, home));
                 let mut seen = HashSet::new();
                 let instructions = tilde(paths.filter(|path| seen.insert(std::fs::canonicalize(path).unwrap_or_else(|_| path.clone()))).collect());
                 let configs = std::iter::once(home.join(".gemini/config/hooks.json"))
-                    .chain(folders.iter().map(|folder| folder.join(".agents/hooks.json")));
+                    .chain(agy_workspace_folders(cwd).into_iter().map(|folder| folder.join(".agents/hooks.json")));
                 let hooks = configs.filter_map(|file| read_json(&file)).flat_map(|config| agy_hooks(&config)).collect();
                 Self { instructions, hooks }
             }
