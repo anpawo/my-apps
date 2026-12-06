@@ -59,6 +59,22 @@ fn lists_the_skill_hook_and_instruction_file_of_its_home() {
 }
 
 #[test]
+fn slash_commands_show_the_loaded_hook_skill_and_instruction_catalogs() {
+    let (_worker, _skill, mut held) = open("capability-commands");
+    held.follow(|state| meta(state, "hooks") == &json!([HOOK]));
+
+    for text in ["/hooks", "/skills", "/instructions"] {
+        held.lease.perform(&held.peer.client, "command", json!({"text": text})).unwrap();
+    }
+    held.follow(|state| state.items.values().any(|item| item["type"] == "notice" && item["text"] == "~/.codex/AGENTS.md"));
+
+    let state = held.replica.state().unwrap();
+    for entry in [HOOK, SKILL, "~/.codex/AGENTS.md"] {
+        assert!(state.items.values().any(|item| item["type"] == "notice" && item["text"] == entry));
+    }
+}
+
+#[test]
 fn reloads_codex_skills_without_reconnecting_the_thread() {
     let (_worker, skill, mut held) = open("skill-reload");
     let thread = meta(held.replica.state().unwrap(), "threadID").clone();
