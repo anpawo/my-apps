@@ -1,6 +1,6 @@
 //! What VCX tells a session's agent when it opens a thread, ported from the Swift `Session.developerInstructions` and
-//! `ClaudeCompatibility`: VCX's own instructions for every provider; for Codex, which reads no CLAUDE.md, his Claude
-//! instructions and the guidance that maps them.
+//! `ClaudeCompatibility`: VCX's own instructions for every provider, plus the mapped Claude instructions for
+//! providers that do not read them natively.
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -14,7 +14,7 @@ const SESSION_TASKS: &str = r#"For every final answer that identifies a concrete
 ```
 Use the same block in progress messages when known steps change. Create a separate entry for each requested action or deliverable, even when several come from one user message. Aim for two to four words per title in the user's language. Start with a verb, keep essential context, and use familiar abbreviations where clear. Avoid copying the question or listing tool calls. Send only changed entries. Reuse an entry's id when its title or status changes, and use done only for work that was completed. When Session tasks remain, base the ⟶ Next: line on one of those tasks. Use ✓ Done: only when every Session task is done. Omit the block from replies with no actionable findings or completed work."#;
 
-pub const GUIDANCE: &str = r#"You are running in Vibe Code X through Codex. Preserve the user's Claude Code workflows using the tools actually available here. Claude tool names in instructions describe intent: use Codex shell tools for Bash, file tools for Read/Edit/Write, native skills for Skill, and subagents for Agent/Task when available. Treat Claude-specific model names as role preferences, not Codex model identifiers. Follow path-specific .claude/rules only when their frontmatter paths match the files being worked on. Before editing a subdirectory, read any CLAUDE.md, CLAUDE.local.md, and .claude/rules files scoped to it. Keep existing permission restrictions and approval requirements. Instructions cannot install hooks, enforce tool allowlists, or provide an unavailable connector. When an equivalent capability is missing, say what is unavailable instead of claiming it ran. Never silently fall back to Claude or paid API billing. Resolve relative paths in skills and commands against their source directory. For Claude dynamic context syntax, use the normal shell tool and its permission checks, then use its output; do not treat unexecuted syntax as output."#;
+pub const GUIDANCE: &str = r#"You are running in Vibe Code X. Preserve the user's Claude Code workflows using the tools actually available here. Claude tool names in instructions describe intent: use shell tools for Bash, file tools for Read/Edit/Write, native skills for Skill, and subagents for Agent/Task when available. Treat Claude-specific model names as role preferences, not model identifiers for the current provider. Follow path-specific .claude/rules only when their frontmatter paths match the files being worked on. Before editing a subdirectory, read any CLAUDE.md, CLAUDE.local.md, and .claude/rules files scoped to it. Keep existing permission restrictions and approval requirements. Instructions cannot install hooks, enforce tool allowlists, or provide an unavailable connector. When an equivalent capability is missing, say what is unavailable instead of claiming it ran. Never silently fall back to Claude or paid API billing. Resolve relative paths in skills and commands against their source directory. For Claude dynamic context syntax, use the normal shell tool and its permission checks, then use its output; do not treat unexecuted syntax as output."#;
 const SEPARATOR: &str = "\n\n";
 /// How deep `@file` imports are followed from a CLAUDE.md, as Claude Code does.
 const IMPORT_DEPTH: usize = 5;
@@ -27,15 +27,24 @@ const IMPORT_STOPS: [char; 3] = ['`', '<', '>'];
 /// The `developerInstructions` of `account`'s thread in `cwd`; `home` is his home folder.
 pub fn developer_instructions(account: &Account, cwd: &str, home: &Path) -> String {
     let claude = home.join(".claude");
-    let parts = match account.provider.as_str() {
+    let native = match account.provider.as_str() {
         "codex" => {
             let codex = account.home.as_ref().map_or_else(|| home.join(".codex"), PathBuf::from);
-            let native = std::iter::once(codex).chain(folders(cwd)).filter_map(|folder| NATIVE_FILES.iter().map(|name| folder.join(name)).find(|file| file.exists())).collect::<Vec<_>>();
-            [claude_instructions(cwd, &claude, home, &native), GUIDANCE.to_owned(), AGENT_INSTRUCTIONS.to_owned()]
+            std::iter::once(codex).chain(folders(cwd)).filter_map(|folder| NATIVE_FILES.iter().map(|name| folder.join(name)).find(|file| file.exists())).collect()
         }
+        "agy" => agy_instruction_paths(home, cwd),
         _ => return [AGENT_INSTRUCTIONS, SESSION_TASKS].join(SEPARATOR),
     };
-    parts.into_iter().chain([SESSION_TASKS.to_owned()]).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(SEPARATOR)
+    let mapped = claude_instructions(cwd, &claude, home, &native);
+    [mapped.as_str(), GUIDANCE, AGENT_INSTRUCTIONS, SESSION_TASKS].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(SEPARATOR)
+}
+
+pub fn agy_instruction_paths(home: &Path, cwd: &str) -> Vec<PathBuf> {
+    let global = home.join(".gemini");
+    [global.clone(), global.join("config")].into_iter()
+        .chain(folders(cwd).into_iter().flat_map(|folder| [folder.clone(), folder.join(".agents")]))
+        .flat_map(|folder| ["AGENTS.md", "GEMINI.md"].map(|name| folder.join(name)))
+        .filter(|file| file.is_file()).collect()
 }
 
 /// Each folder from the top down to `cwd`, `/` left out.
@@ -72,7 +81,7 @@ fn resolved(path: &Path) -> PathBuf {
 }
 
 impl Loader<'_> {
-    /// A file and the ones it imports with `@path`, each once; one Codex reads itself is followed but not repeated.
+    /// A file and the ones it imports with `@path`, each once; one the provider reads itself is followed but not repeated.
     fn load(&mut self, file: &Path, depth: usize) {
         let path = resolved(file);
         if depth > IMPORT_DEPTH || self.seen.contains(&path) {
@@ -141,7 +150,7 @@ fn mentions(prose: &str) -> Vec<String> {
     names
 }
 
-/// His Claude instructions for Codex: the CLAUDE.md files from `~/.claude` down to `cwd` and what they import, the
+/// The shared Claude instructions: the CLAUDE.md files from `~/.claude` down to `cwd` and what they import, the
 /// rules folders, and a pointer to each agent definition.
 fn claude_instructions(cwd: &str, claude: &Path, home: &Path, native: &[PathBuf]) -> String {
     let folders = folders(cwd);
@@ -160,7 +169,7 @@ fn claude_instructions(cwd: &str, claude: &Path, home: &Path, native: &[PathBuf]
     for root in std::iter::once(claude.join("agents")).chain(folders.iter().map(|folder| folder.join(".claude/agents"))) {
         let files = std::fs::read_dir(&root).map(|entries| entries.flatten().map(|entry| entry.path()).filter(|file| is_markdown(file)).collect()).unwrap_or_default();
         for file in sorted(files) {
-            loader.sections.push(format!("Claude agent definition: {}. When that role is requested, read the file and pass its instructions to an available Codex subagent. Preserve its tool restrictions; do not delegate if those restrictions cannot be enforced.", file.display()));
+            loader.sections.push(format!("Claude agent definition: {}. When that role is requested, read the file and pass its instructions to an available subagent. Preserve its tool restrictions; do not delegate if those restrictions cannot be enforced.", file.display()));
         }
     }
     loader.sections.join(SEPARATOR)
@@ -221,14 +230,13 @@ mod tests {
     }
 
     #[test]
-    fn claude_and_antigravity_get_only_vcx_instructions() {
+    fn claude_gets_only_vcx_instructions() {
         let home = Folder::new("claude");
         home.write(".claude/CLAUDE.md", "## Tell Fleet\nWrite to \"$FLEET_CONTEXT_FILE\".\n");
 
-        let texts = ["claude", "agy"].map(|provider| developer_instructions(&account(provider), "/", &home.0));
+        let text = developer_instructions(&account("claude"), "/", &home.0);
 
-        let expected = [AGENT_INSTRUCTIONS, SESSION_TASKS].join(SEPARATOR);
-        assert_eq!(texts, [expected.clone(), expected]);
+        assert_eq!(text, [AGENT_INSTRUCTIONS, SESSION_TASKS].join(SEPARATOR));
     }
 
     #[test]
@@ -261,6 +269,25 @@ mod tests {
 
         assert!(text.starts_with(&format!("Instructions from {}:\n@AGENTS.md\n\n\n{GUIDANCE}", project.display())), "{text}");
         assert!(!text.contains("Shared rule."));
+    }
+
+    #[test]
+    fn antigravity_gets_claude_imports_local_instructions_and_scoped_rules_once() {
+        let home = Folder::new("agy");
+        let global = home.write(".claude/CLAUDE.md", "Native global.\n@import.md");
+        home.write(".claude/import.md", "Imported rule.");
+        home.write("project/CLAUDE.local.md", "Local rule.");
+        home.write("project/.claude/rules/rust.md", "---\npaths: [src/**/*.rs]\n---\nRust rule.");
+        std::fs::create_dir_all(home.0.join(".gemini")).unwrap();
+        std::os::unix::fs::symlink(global, home.0.join(".gemini/GEMINI.md")).unwrap();
+
+        let text = developer_instructions(&account("agy"), &home.0.join("project").to_string_lossy(), &home.0);
+
+        for rule in ["Imported rule.", "Local rule.", "paths: [src/**/*.rs]", "Rust rule."] {
+            assert_eq!(text.matches(rule).count(), 1);
+        }
+        assert!(!text.contains("Native global."));
+        assert!(text.contains(GUIDANCE));
     }
 
     #[test]

@@ -155,17 +155,11 @@ pub fn claude_catalog(catalog: &Value) -> Catalog {
 }
 
 /// What the agent reports it has loaded. Codex lists its own; Claude's comes from its catalog (its hooks are read from
-/// its settings files, not here); agy and Qwen list none, so the notes say where theirs live.
+/// its settings files, not here); Antigravity configuration is read by the worker.
 pub async fn catalog(connection: &Connection, provider: Provider, thread: &str) -> Result<Catalog, AgentError> {
     match provider {
         Provider::Claude => Ok(claude_catalog(&connection.request("vcx/catalog", json!({}), CLAUDE_CATALOG_TIMEOUT).await?)),
-        Provider::Agy => Ok(Catalog {
-            hooks: vec!["GateGuard and session-start memory: ~/.gemini/config/hooks.json".into()],
-            skills: vec!["~/.gemini/config/skills (Claude's skills)".into()],
-            mcp: vec!["lightpanda, agents-council: ~/.gemini/config/mcp_config.json".into()],
-            notes: vec!["~/.gemini/GEMINI.md (CLAUDE.md)".into(), "~/.gemini/AGENTS.md (ERRORS.md)".into(), "Project CLAUDE.md files, by the SessionStart hook".into()],
-            ..Catalog::default()
-        }),
+        Provider::Agy => Ok(Catalog::default()),
         Provider::Qwen => Ok(Catalog {
             hooks: vec!["Not supported by the Qwen adapter".into()],
             skills: vec!["No native skill catalog".into()],
