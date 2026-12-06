@@ -524,23 +524,27 @@ impl SessionBackend {
 
     async fn report(self: &Rc<Self>, verb: &str, argument: &str) -> Result<(), String> {
         let message = match verb {
-            "/skills" if self.session.borrow().provider == "codex" => {
-                if argument == "reload" {
-                    self.refresh_codex_skills().await?;
-                }
-                let session = self.session.borrow();
-                if session.capabilities.skills.is_empty() { "No entries reported for skills.".into() } else { session.capabilities.skills.join("\n") }
-            }
             "/hooks" | "/skills" | "/mcp" | "/instructions" => {
                 let name = &verb[1..];
                 if argument == "reload" {
-                    self.idle()?;
-                    if let Err(error) = self.reconnect(&format!("{name} reloaded")).await {
-                        self.session.borrow_mut().notice(&error);
+                    if verb == "/skills" && self.session.borrow().provider == "codex" {
+                        self.refresh_codex_skills().await?;
+                    } else {
+                        self.idle()?;
+                        match self.reconnect(&format!("{name} reloaded")).await {
+                            Ok(()) => self.refresh_capabilities().await,
+                            Err(error) => self.session.borrow_mut().notice(&error),
+                        }
                     }
                 }
-                // The worker reads none of these catalogs yet: Swift's answer for an empty one.
-                format!("No entries reported for {name}.")
+                let session = self.session.borrow();
+                let entries = match verb {
+                    "/hooks" => &session.capabilities.hooks,
+                    "/skills" => &session.capabilities.skills,
+                    "/mcp" => &session.capabilities.mcp,
+                    _ => &session.capabilities.instructions,
+                };
+                if entries.is_empty() { format!("No entries reported for {name}.") } else { entries.join("\n") }
             }
             "/tokens" => {
                 let session = self.session.borrow();
