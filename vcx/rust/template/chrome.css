@@ -60,7 +60,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 #chips button.pill { cursor: pointer; transition: background-color var(--dur, 300ms) ease-out, scale 80ms ease-out; }
 #chips button.pill:focus-visible { outline: 2px solid #4c90f0; outline-offset: 1px; }
 #chips button.pill[aria-expanded=true]::after { background: rgb(0 0 0 / .1); }
-/* Swift's mini spinner before the words while the model or the usage loads. */
+/* Swift's mini spinner before the words while the model loads. */
 #chips .pill.loading > span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; vertical-align: -1px;
   border: 1.5px solid rgb(0 0 0 / .15); border-top-color: rgb(0 0 0 / .55); border-radius: 50%; animation: spin 800ms linear infinite; }
 @keyframes spin { to { rotate: 1turn; } }

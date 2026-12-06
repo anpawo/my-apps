@@ -9,7 +9,7 @@ use std::path::Path;
 use vcx_conformance::Target;
 use vcx_conformance::peer::{Held, answered, prompt};
 use vcx_model::SessionState;
-use vcx_testkit::RustWorker;
+use vcx_testkit::{RUNTIME, RustWorker};
 
 const PROMPT: &str = "Run the shell command `echo vcx` once, then reply with the single word: done.";
 
@@ -66,6 +66,21 @@ fn runs_a_replayed_claude_turn_through_the_worker() {
     run_turn(&mut held);
 
     assert_ran(&held, "Claude", "claude");
+}
+
+#[test]
+fn new_chats_show_the_shared_weekly_usage_before_a_turn() {
+    let worker = worker("shared-usage", "claude", &replay("claude-turn.jsonl"), json!({"mode": "ask"}));
+    let state = worker.directory.join(RUNTIME).join("test-state");
+    let rate = json!({"secondary": {"usedPercent": 42.0, "windowDurationMins": 10080}});
+    vcx_config::usage::record(&state, "claude-default", &rate, 1.0);
+
+    let first = Held::open(&target(&worker));
+    let second = Held::open(&target(&worker));
+
+    for chat in [first, second] {
+        assert_eq!(meta(chat.replica.state().unwrap(), "usage"), "42% wk");
+    }
 }
 
 #[test]

@@ -42,7 +42,8 @@ impl SessionBackend {
             return;
         }
         self.session.borrow_mut().usage_loading = false;
-        let rest = read.ok().and_then(|result| self.session.borrow_mut().rate_limits(&object(result["rateLimits"].clone())));
+        let limits = read.ok().map(|result| object(result["rateLimits"].clone())).filter(|limits| crate::usage::percent(limits).is_some());
+        let rest = limits.and_then(|limits| self.session.borrow_mut().rate_limits(&limits));
         if let Some(Effect::Rest(reset)) = rest {
             self.rest_current(reset);
         }
