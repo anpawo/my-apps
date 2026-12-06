@@ -128,7 +128,7 @@ pub struct Start<'a> {
 pub async fn connect(start: Start<'_>) -> Result<(Connection, UnboundedReceiver<Incoming>), String> {
     let failed = |error: AgentError| error.message;
     let home = vcx_config::homes::home_directory();
-    let environment = environment(start.account, &home, start.fleet);
+    let mut environment = environment(start.account, &home, start.fleet);
     let cwd = start.cwd.to_owned();
     match start.account.provider.as_str() {
         "claude" => {
@@ -139,6 +139,7 @@ pub async fn connect(start: Start<'_>) -> Result<(Connection, UnboundedReceiver<
             Ok((Connection::Claude(claude), incoming))
         }
         "agy" => {
+            environment.push(("VCX_AGY_MAPPED_INSTRUCTIONS".into(), "1".into()));
             let (agy, incoming) = AgyConnection::start(AgyOptions { command: start.fixture, cwd, environment: Some(environment), log: Some(start.log) }).await.map_err(failed)?;
             Ok((Connection::Agy(agy), incoming))
         }

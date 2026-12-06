@@ -1,6 +1,7 @@
 //! The command palette's and the sidebar's lists, ported from `Capabilities.swift` and `ClaudeCompatibility.swift`:
 //! skills, commands, hooks, MCP servers and instruction files, and what a typed skill sends to the agent.
 
+use crate::instructions::agy_instruction_paths;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -67,7 +68,7 @@ fn command(name: &str, detail: &str, source: &str, provider: &str) -> Command {
 
 /// `/claude:skill:sm` and `/codex:sm` name the skill `/sm` names.
 fn without_namespace(text: &str) -> String {
-    ["/claude:", "/codex:"].iter().find_map(|prefix| text.strip_prefix(prefix)).map_or_else(|| text.to_owned(), |rest| format!("/{}", rest.strip_prefix("skill:").unwrap_or(rest)))
+    ["/claude:", "/codex:", "/agy:"].iter().find_map(|prefix| text.strip_prefix(prefix)).map_or_else(|| text.to_owned(), |rest| format!("/{}", rest.strip_prefix("skill:").unwrap_or(rest)))
 }
 
 fn unavailable(error: &str) -> Vec<String> {
@@ -117,6 +118,28 @@ impl Capabilities {
         }
     }
 
+    pub fn agy(&mut self, local: Local, home: &Path, cwd: &Path) {
+        self.instructions = local.instructions;
+        self.hooks = local.hooks;
+        let config = home.join(".gemini/config");
+        let project_configs: Vec<_> = project_folders(cwd).into_iter().map(|folder| folder.join(".agents")).collect();
+        let configs = std::iter::once(config.clone()).chain(project_configs.iter().cloned());
+        let servers: BTreeMap<String, bool> = configs.filter_map(|root| read_json(&root.join("mcp_config.json")))
+            .filter_map(|config| config["mcpServers"].as_object().cloned())
+            .flat_map(|servers| servers.into_iter().map(|(name, server)| (name, server["disabled"] == true))).collect();
+        self.mcp = servers.into_iter().map(|(name, disabled)| format!("{name} · {}", if disabled { "disabled" } else { "configured" })).collect();
+        let skill_roots = [home.join(".gemini/skills"), config.join("skills"), home.join(".gemini/antigravity-cli/skills")]
+            .into_iter().chain(project_configs.iter().map(|folder| folder.join("skills")));
+        let skills: BTreeSet<String> = skill_roots.flat_map(|root| std::fs::read_dir(root).into_iter().flatten().flatten())
+            .filter(|entry| entry.path().join("SKILL.md").is_file())
+            .filter_map(|entry| entry.file_name().into_string().ok()).collect();
+        self.legacy_command_paths = legacy_commands(&home.join(".claude"), cwd).into_iter().filter(|(name, _)| !skills.contains(name)).collect();
+        self.provider_commands = skills.iter().map(|name| command(name, "Antigravity skill", "Antigravity", "agy"))
+            .chain(self.legacy_command_paths.keys().map(|name| command(name, "Claude command", "Claude command", "agy"))).collect();
+        self.skills = skills.into_iter().chain(self.legacy_command_paths.keys().cloned()).collect();
+        self.skills.sort();
+    }
+
     pub fn codex_skills(&mut self, listed: &Value, legacy: BTreeMap<String, String>) {
         let entries: Vec<&Value> = listed["data"].as_array().into_iter().flatten().flat_map(|group| group["skills"].as_array().into_iter().flatten()).filter(|skill| skill["enabled"] != false).collect();
         self.skill_paths = entries.iter().filter_map(|skill| Some((skill["name"].as_str()?.to_owned(), skill["path"].as_str()?.to_owned()))).rev().collect();
@@ -141,7 +164,7 @@ impl Capabilities {
         let name = &found.name[1..];
         let shown = without_namespace(source);
         if let Some(path) = self.legacy_command_paths.get(name) {
-            let text = format!("Run the Claude command /{name} from {path} using the available Codex tools. Read the complete command file first. Substitute $ARGUMENTS with the following arguments, and $1, $2, etc. with their positional values. Preserve the command's restrictions and use normal approval checks for shell commands. If an instruction cannot be enforced, stop and explain it.\nArguments: {argument}");
+            let text = format!("Run the Claude command /{name} from {path} using the available tools. Read the complete command file first. Substitute $ARGUMENTS with the following arguments, and $1, $2, etc. with their positional values. Preserve the command's restrictions and use normal approval checks for shell commands. If an instruction cannot be enforced, stop and explain it.\nArguments: {argument}");
             return Some(Skill { text, piece: None, shown });
         }
         let prefix = if provider == "codex" { "$" } else { "/" };
@@ -179,7 +202,17 @@ impl Local {
                 let instructions = tilde(native).into_iter().chain(tilde(claude_instructions(&claude, cwd, home))).collect();
                 Self { instructions, hooks: Vec::new() }
             }
-            Provider::Agy | Provider::Qwen => Self { instructions: Vec::new(), hooks: Vec::new() },
+            Provider::Agy => {
+                let paths = agy_instruction_paths(home, &cwd.to_string_lossy()).into_iter()
+                    .chain(claude_instructions(&home.join(".claude"), cwd, home));
+                let mut seen = HashSet::new();
+                let instructions = tilde(paths.filter(|path| seen.insert(std::fs::canonicalize(path).unwrap_or_else(|_| path.clone()))).collect());
+                let configs = std::iter::once(home.join(".gemini/config/hooks.json"))
+                    .chain(folders.iter().map(|folder| folder.join(".agents/hooks.json")));
+                let hooks = configs.filter_map(|file| read_json(&file)).flat_map(|config| agy_hooks(&config)).collect();
+                Self { instructions, hooks }
+            }
+            Provider::Qwen => Self { instructions: Vec::new(), hooks: Vec::new() },
         }
     }
 }
@@ -326,6 +359,14 @@ fn hook_summaries(config: &Value, plugin: Option<&str>) -> Vec<String> {
     }).collect()
 }
 
+fn agy_hooks(config: &Value) -> Vec<String> {
+    let events = config.as_object().into_iter().flatten().flat_map(|(_, group)| group.as_object().into_iter().flatten());
+    events.flat_map(|(event, groups)| groups.as_array().into_iter().flatten().flat_map(move |group| {
+        let hooks = group["hooks"].as_array().map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(group));
+        hooks.iter().map(move |hook| hook_summary(hook, event, group["matcher"].as_str(), None))
+    })).collect()
+}
+
 /// The Swift `claudeHooks`: his settings, each project folder's, vcx's own layered over them, then enabled plugins'.
 fn claude_hooks(claude: &Path, folders: &[PathBuf], flags: &[PathBuf]) -> Vec<String> {
     let mut paths: Vec<PathBuf> = Vec::new();
@@ -431,6 +472,26 @@ mod tests {
         let names: Vec<&str> = capabilities.provider_commands.iter().map(|command| command.name.as_str()).collect();
         assert_eq!(names, ["/review", "/rv", "/compact"]);
         assert_eq!((capabilities.skills, capabilities.builtin_commands, capabilities.mcp, mode), (vec!["review".into()], vec!["compact".into()], vec!["kept".into()], Some("ask".into())));
+    }
+
+    #[test]
+    fn lists_antigravity_hooks_skills_and_servers_from_configuration() {
+        let root = folder("agy");
+        let config = root.join(".gemini/config");
+        write(&config.join("hooks.json"), r#"{"bridge":{"SessionStart":[{"type":"command","command":"python3 bridge.py session"}]}}"#);
+        write(&config.join("mcp_config.json"), r#"{"mcpServers":{"my-rag":{"serverUrl":"http://localhost:47311"},"off":{"disabled":true}}}"#);
+        write(&config.join("skills/sm/SKILL.md"), "");
+        write(&root.join(".claude/commands/review.md"), "");
+        let local = Local::read(Provider::Agy, &config, &root, &root, &[]);
+        let mut capabilities = Capabilities::default();
+
+        capabilities.agy(local, &root, &root);
+
+        assert!(capabilities.hooks[0].starts_with("bridge.py · SessionStart"));
+        assert_eq!(capabilities.mcp, ["my-rag · configured", "off · disabled"]);
+        assert_eq!(capabilities.skills, ["review", "sm"]);
+        assert_eq!(capabilities.skill("agy", "/agy:skill:sm").unwrap().text, "/sm");
+        assert!(capabilities.skill("agy", "/review branch").unwrap().text.ends_with("Arguments: branch"));
     }
 
     #[test]

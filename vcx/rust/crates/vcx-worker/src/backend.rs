@@ -832,6 +832,8 @@ impl SessionBackend {
                     session.active_mode = mode;
                 }
             }
+        } else if kind == Provider::Agy {
+            self.session.borrow_mut().capabilities.agy(local, home, Path::new(&cwd));
         } else if let Ok(catalog) = agent_capabilities::catalog(&agent, kind, &thread).await {
             if self.generation.get() == generation {
                 self.session.borrow_mut().capabilities.agent(kind, local, catalog);
