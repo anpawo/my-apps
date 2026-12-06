@@ -255,9 +255,9 @@ fn shows_a_pasted_picture_served_by_the_core_and_previews_it(page: &Page) -> Res
     page.show(json!({"rows": [{"id": "R1", "kind": "user", "items": [item]}]}))?;
 
     let drawn = page.until("the picture pills to load", "[...document.querySelectorAll('.picture.image-pill')].map(p => ({text: p.innerText.trim(), loaded: p.querySelector('img') ? p.querySelector('img').naturalWidth : -1}))", |pictures| pictures[0]["loaded"] == 1 && pictures[1]["loaded"] == -1)?;
-    let collapsed = page.eval("document.querySelector('.message').innerText")?;
-    page.click(".paste-pill")?;
     let expanded = page.eval("document.querySelector('.paste-attachment[open] .paste-text')?.innerText")?;
+    page.click(".paste-pill")?;
+    let collapsed = page.eval("document.querySelector('.message').innerText")?;
     page.click(".picture")?;
     page.eval(FINISH_MOTION)?;
     let opened = page.eval("({shown: !document.getElementById('preview').hidden, glass: document.querySelector('#preview .glass').classList.contains('open'), src: document.querySelector('#preview img').src})")?;

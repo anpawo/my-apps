@@ -288,6 +288,7 @@
 
   function pastePill(part) {
     const details = make('details', 'paste-attachment');
+    details.open = true;
     details.append(make('summary', 'attachment-pill paste-pill', part.title), make('span', 'paste-text', part.text));
     return details;
   }
