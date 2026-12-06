@@ -75,7 +75,9 @@ final class Inbox: NSObject, ObservableObject {
         items = Store.fused(Store.lines(in: folder))
         index = items.firstIndex { $0.id == was } ?? min(index, max(items.count - 1, 0))
         status?.button?.image = Self.badge(items.count)
-        if loaded { items.filter { $0.kind != "guard" && !known.contains($0.id) }.forEach { notify?($0) } }
+        if loaded {
+            items.filter { $0.kind != "guard" && $0.kind != "sweeper" && !known.contains($0.id) }.forEach { notify?($0) }
+        }
         loaded = true
     }
 
