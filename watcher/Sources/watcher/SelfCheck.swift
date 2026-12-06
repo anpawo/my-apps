@@ -108,9 +108,14 @@ enum SelfCheck {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }
+            let inbox = Inbox(folder: folder)
+            var announced: [String] = []
+            inbox.notify = { announced.append($0.id) }
+            inbox.refresh(force: true)
             try Data(#"{"id":"\#(id)","at":1,"kind":"sweeper","subject":"Sweeper","line":"1 eligible","dir":"/","options":[]}"#.utf8)
                 .write(to: folder.appending(path: "\(id).json"))
-            let inbox = Inbox(folder: folder)
+            inbox.refresh(force: true)
+            expect(inbox.current?.id == id && announced.isEmpty, true, "Sweeper scans appear in Watcher without a banner")
             var launched: [String] = []
             inbox.launch = { item in
                 let task = try? Inbox.launchProcess(item)
