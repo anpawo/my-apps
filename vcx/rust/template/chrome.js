@@ -532,13 +532,12 @@
   }
 
   function showsUsage(meta) {
-    return !UNMETERED.includes(provider(meta)) && (meta.usageLoading === true || !!meta.usage);
+    return !UNMETERED.includes(provider(meta)) && !!meta.usage;
   }
 
   function usageChip(meta) {
-    const usage = meta.usage || (meta.usageLoading ? 'Loading…' : 'Not reported');
-    return { kind: 'usage', text: usage.replace(WEEKLY_RESET, '$1'), title: usage.match(WEEKLY_RESET)?.[2],
-      color: usageColor(meta), loading: meta.usageLoading === true };
+    const usage = meta.usage;
+    return { kind: 'usage', text: usage.replace(WEEKLY_RESET, '$1'), title: usage.match(WEEKLY_RESET)?.[2], color: usageColor(meta) };
   }
 
   // Green at no usage, through amber, to red at the whole plan, as the Swift chip's hue.

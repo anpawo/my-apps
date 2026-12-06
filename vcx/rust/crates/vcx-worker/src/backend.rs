@@ -368,8 +368,9 @@ impl SessionBackend {
         session.permissions.clear();
         session.active_actions.clear();
         session.capabilities = Default::default();
-        session.usage.clear();
-        session.usage_loading = true;
+        let now = fallback::now();
+        session.redraw_usage(now);
+        session.begin_usage_refresh(false, now);
         session.status = format!("Connecting to {}…", session.provider_label);
     }
 

@@ -325,6 +325,18 @@ fn moves_the_weekly_reset_to_the_usage_tooltip(page: &Page) -> Result<(), String
     same(&page.eval(title)?, Value::Null, "the tooltip after the reset is cleared")
 }
 
+fn shows_weekly_usage_without_a_loading_pill(page: &Page) -> Result<(), String> {
+    let mut snapshot = demo()?;
+    snapshot["usageLoading"] = json!(true);
+    let mut state = page.show(&snapshot)?;
+
+    same(chip(&page.dump()?, "usage"), Value::Null, "usage before the first reading")?;
+    page.patch(&mut state, json!({"meta": {"usage": "42% wk", "usageLoading": true}}))?;
+
+    same(chip(&page.dump()?, "usage"), json!("42% wk"), "cached weekly usage during a refresh")?;
+    same(&page.eval("document.querySelector('[data-chip=usage]').classList.contains('loading')")?, json!(false), "the usage spinner")
+}
+
 fn names_the_window_after_its_folder_and_tells_the_core(page: &Page) -> Result<(), String> {
     let mut state = page.show(&demo()?)?;
 
@@ -1302,7 +1314,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 70] = [
+const TESTS: [(&str, Test); 71] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1320,6 +1332,7 @@ const TESTS: [(&str, Test); 70] = [
     ("keeps pills the same height with long labels and progress", keeps_pills_the_same_height_with_long_labels_and_progress),
     ("shows no tooltip on the chips or the sidebar", shows_no_tooltip_on_the_chips_or_the_sidebar),
     ("moves the weekly reset to the usage tooltip", moves_the_weekly_reset_to_the_usage_tooltip),
+    ("shows weekly usage without a loading pill", shows_weekly_usage_without_a_loading_pill),
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
     ("shows thinking, what runs and the elapsed time during a turn", shows_thinking_what_runs_and_the_elapsed_time_during_a_turn),
     ("shows the first line of the newest thought beside thinking", shows_the_first_line_of_the_newest_thought_beside_thinking),
