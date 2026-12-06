@@ -24,7 +24,7 @@ enum Catalog {
             var name = fm.displayName(atPath: path)
             if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
             return seen.insert(name).inserted ? AppEntry(path: path, name: name) : nil
-        }
+        } + [Trash.entry]
     }
 }
 
@@ -61,11 +61,17 @@ final class Opener: ObservableObject {
     static let rows = 8
     /// Room around the box for its shadow: the panel itself is clear, the box sits at its top.
     static let margin: CGFloat = 40
-    static var size: NSSize { NSSize(width: width + 2 * margin, height: 56 + 13 + CGFloat(rows) * 42 + 2 * margin) }
+    static let noteHeight: CGFloat = 28
+    static var size: NSSize { NSSize(width: width + 2 * margin, height: 56 + 13 + CGFloat(rows) * 42 + 1 + noteHeight + 2 * margin) }
 
     @Published private(set) var query = ""
     @Published private(set) var results: [AppEntry] = []
     @Published private(set) var index = 0
+    /// The Trash entry turns the panel into the Trash's list: ↵ puts an item back, ⇧⌘⌫ twice empties it.
+    @Published private(set) var inTrash = false
+    @Published private(set) var trashed: [AppEntry]? = []
+    @Published private(set) var emptyArmed = false
+    @Published private(set) var outcome: String?
     var apps: [AppEntry] = []
     private var panel: OpenerPanel?
     private static var icons: [String: (date: Date?, icon: NSImage)] = [:]
@@ -77,8 +83,49 @@ final class Opener: ObservableObject {
 
     func type(_ text: String) {
         query = text
-        results = Array(Rank.matches(text, in: apps, uses: uses).prefix(Self.rows))
+        emptyArmed = false
+        let pool = inTrash ? trashed ?? [] : apps
+        results = Array((inTrash && text.trimmingCharacters(in: .whitespaces).isEmpty
+            ? pool : Rank.matches(text, in: pool, uses: inTrash ? [:] : uses)).prefix(Self.rows))
         index = 0
+    }
+
+    var note: String {
+        guard inTrash else { return "" }
+        guard let trashed else { return "Opener needs Full Disk Access to read the Trash" }
+        if emptyArmed { return "Press ⇧⌘⌫ again to delete \(trashed.count) items for good" }
+        return outcome ?? "\(trashed.count) items · ↵ puts back · ⇧⌘⌫ empties"
+    }
+
+    func showTrash(_ items: [AppEntry]? = Trash.items(), outcome: String? = nil) {
+        inTrash = true
+        trashed = items
+        type("")
+        self.outcome = outcome
+    }
+
+    private func putBack(_ item: AppEntry) {
+        let outcome: String
+        do { outcome = "Put back: " + (try Trash.putBack(item.path)) } catch Trash.Failure.noOrigin {
+            outcome = "\(item.name): the Trash does not say where it came from"
+        } catch Trash.Failure.taken(let path) {
+            outcome = "Something is already at \(path)"
+        } catch { outcome = "\(item.name): \(error.localizedDescription)" }
+        showTrash(outcome: outcome)
+    }
+
+    private func emptyTrash() {
+        guard let items = trashed, !items.isEmpty else { return }
+        guard emptyArmed else { return emptyArmed = true }
+        showTrash([], outcome: "Deleting \(items.count) items…")
+        // Off the main thread: thousands of items take seconds.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let left = Trash.delete(items)
+            DispatchQueue.main.async {
+                guard self.inTrash else { return }
+                self.showTrash(outcome: left == 0 ? "Trash emptied" : "\(left) items would not go")
+            }
+        }
     }
 
     /// Every key comes here before any view. There is no text field: in a panel that never activates the app there
@@ -90,6 +137,7 @@ final class Opener: ObservableObject {
         case kVK_Return, kVK_ANSI_KeypadEnter: if results.indices.contains(index) { open(results[index]) }
         case kVK_DownArrow where !results.isEmpty: index = (index + 1) % results.count
         case kVK_UpArrow where !results.isEmpty: index = (index + results.count - 1) % results.count
+        case kVK_Delete where inTrash && flags.contains([.command, .shift]): emptyTrash()
         case kVK_Delete: type(flags.contains(.command) || flags.contains(.option) ? "" : String(query.dropLast()))
         default:
             // Arrows and function keys come as characters of the private-use area.
@@ -102,7 +150,9 @@ final class Opener: ObservableObject {
     }
 
     func open(_ app: AppEntry) {
+        if inTrash { return putBack(app) }
         uses[app.path, default: 0] += 1
+        if app == Trash.entry { return showTrash() }
         hide()
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: NSWorkspace.OpenConfiguration())
     }
@@ -110,6 +160,7 @@ final class Opener: ObservableObject {
     func toggle() {
         if panel?.isVisible == true { return hide() }
         apps = Catalog.apps()
+        inTrash = false
         type("")
         let panel = self.panel ?? makePanel()
         self.panel = panel
@@ -129,6 +180,7 @@ final class Opener: ObservableObject {
 
     static func icon(_ path: String) -> NSImage {
         // A reinstalled app keeps its path, so its date tells a new icon from the cached one.
+        if path == Trash.entry.path { return Trash.icon() }
         let date = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
         if let cached = icons[path], cached.date == date { return cached.icon }
         let icon = NSWorkspace.shared.icon(forFile: path)
@@ -183,7 +235,7 @@ struct OpenerView: View {
                     Text(opener.query)
                     // A caret that does not blink: a blink would redraw the panel twice a second for nothing.
                     Rectangle().fill(Color.accentColor).frame(width: 2, height: 26)
-                    if opener.query.isEmpty { Text("Open an app").foregroundStyle(.tertiary).padding(.leading, 4) }
+                    if opener.query.isEmpty { Text(opener.inTrash ? "Search the Trash" : "Open an app").foregroundStyle(.tertiary).padding(.leading, 4) }
                 }
                 .font(.system(size: 24))
                 Spacer(minLength: 0)
@@ -198,6 +250,12 @@ struct OpenerView: View {
                     }
                 }
                 .padding(6)
+            }
+            if !opener.note.isEmpty {
+                Divider()
+                Text(opener.note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal, 18)
+                    .frame(height: Opener.noteHeight)
             }
         }
         .frame(width: Opener.width)
