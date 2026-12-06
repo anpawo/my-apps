@@ -18,11 +18,6 @@ already there. No file, contact or web result, no settings.
 
 ![opener](docs/opener.png)
 
-"Trash" is listed among the apps: ↵ on it turns the panel into the Trash's list, newest first, without starting
-Finder (the Dock's Trash only opens through Finder). Letters filter it, ↵ puts the item back where it came from
-(read in the Trash's `.DS_Store`), ⇧⌘⌫ pressed twice deletes everything for good. If macOS refuses Opener the
-`~/.Trash` folder, the panel says so: it then needs Full Disk Access (System Settings → Privacy & Security).
-
 ⌘E, from any app, opens a Finder window on the home folder (a Windows habit, Win+E). It was Spotlight's
 "Show Finder search window", gone with the Spotlight agent. ⌥⌘F always opens a new Firefox window, starting Firefox if needed, and
 ⌥⌘T always opens a new Ghostty window: Raycast's app hotkeys, until it was uninstalled.
