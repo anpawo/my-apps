@@ -145,6 +145,9 @@ fn item_view(row_kind: &str, data: &Object) -> Value {
             }
             view.insert("provider".into(), text(data, "provider").map_or(Value::Null, Value::from));
             view.insert("endedTurn".into(), Value::Bool(data.get("endedTurn") == Some(&Value::Bool(true))));
+            if data.get("thought") == Some(&Value::Bool(true)) {
+                view.insert("thought".into(), Value::Bool(true));
+            }
         }
         (_, "userMessage") => user_view(data, &mut view),
         (_, "answeredQuestion") => {

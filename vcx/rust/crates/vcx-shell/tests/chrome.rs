@@ -364,8 +364,12 @@ fn shows_the_first_line_of_the_newest_thought_beside_thinking(page: &Page) -> Re
         {"id": "R2", "kind": "assistant", "items": [note]}, {"id": "R3", "kind": "activity", "items": [step]}]});
 
     page.show(&snapshot)?;
+    let followed = page.dump()?["doing"].clone();
+    let thought = json!({"id": "R2a", "type": "agentMessage", "text": "Now the amend.", "endedTurn": false, "thought": true});
+    page.show(&json!({"ready": true, "busy": true, "status": "Working", "rows": [{"id": "R2", "kind": "assistant", "items": [thought]}]}))?;
 
-    same(&page.dump()?["doing"], json!("· Checking the logins."), "what the agent says it does")
+    same(&followed, json!("· Checking the logins."), "what the agent says it does")?;
+    same(&page.dump()?["doing"], json!("· Now the amend."), "a thought whose tool call is still being written")
 }
 
 fn keeps_thinking_and_the_elapsed_time_whole_before_a_long_thought(page: &Page) -> Result<(), String> {
