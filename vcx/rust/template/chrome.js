@@ -578,7 +578,7 @@
     for (const id of [...state.order].reverse()) {
       const row = state.rows.get(id);
       if (!row || row.kind === 'user') break;
-      if (row.kind === 'assistant' && after) {
+      if (row.kind === 'assistant' && (after || row.items.some(item => item.thought))) {
         const line = firstLine(row.items.map(item => item.html || '').join(''));
         if (line) return line;
       }

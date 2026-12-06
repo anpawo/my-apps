@@ -372,13 +372,17 @@ fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_ba
     let command = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "status": "inProgress"}]);
     page.show(json!({"busy": true, "rows": [user("R1", "go"), assistant("R2", "Checking those now.", false), {"id": "R3", "kind": "activity", "items": command}]}))?;
     let checking = page.eval(bands)?;
+    let note = json!({"id": "R2a", "type": "agentMessage", "text": "Now the amend.", "provider": "Claude", "endedTurn": false, "thought": true});
+    page.show(json!({"busy": true, "rows": [user("R1", "go"), {"id": "R2", "kind": "assistant", "items": [note]}]}))?;
+    let calling = page.eval(bands)?;
 
     let clear = "rgba(0, 0, 0, 0)";
     let (green, orange, blue) = ("rgb(214, 245, 214)", "rgb(255, 225, 195)", "rgb(214, 230, 255)");
     let answer = json!([{"id": "R3", "label": "block", "bands": [green, clear, orange, blue]}]);
     check(working == answer, format!("only the answer being written is in the chat, naming its provider: {working}"))?;
     check(done == answer, format!("only the finished answer is in the chat: {done}"))?;
-    check(checking == json!([]), format!("a last message that work follows stays out of the chat: {checking}"))
+    check(checking == json!([]), format!("a last message that work follows stays out of the chat: {checking}"))?;
+    check(calling == json!([]), format!("a thought whose tool call is still being written stays out of the chat: {calling}"))
 }
 
 fn shows_only_the_newest_of_the_answers_he_did_not_reply_to(page: &Page) -> Result<(), String> {

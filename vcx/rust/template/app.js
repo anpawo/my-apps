@@ -813,7 +813,8 @@
   // (03/12: "I must no longer see the old answers between my last question and the current result").
   function spokenRows(part, working) {
     // A last message that tool work or thinking follows is not the answer yet: "Checking those now." then a command.
-    const workedAfter = working && part.workedAfter;
+    // `thought` says so before the command has a row, while its input is still being written.
+    const workedAfter = working && (part.workedAfter || part.last?.items.some(item => item.thought));
     const said = (part.last ? [...part.notes, part.last] : part.notes)
       .filter(row => ended(row) || (row === part.last && !workedAfter));
     return said.filter((row, at) => at === said.length - 1 || part.replied.has(row));

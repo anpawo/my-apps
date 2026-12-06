@@ -82,6 +82,10 @@ pub struct ClaudeStream {
     controls: HashMap<String, Object>,
     blocks: BTreeMap<i64, (String, String)>,
     message_id: String,
+    /// The newest text of the message being streamed, as (item, whether its whole text has arrived).
+    said: Option<(String, bool)>,
+    /// The message a tool call or thinking followed: a thought, kept out of the chat.
+    thought: Option<String>,
     last_answer: String,
     limit: Option<Value>,
     rate_limited: bool,
@@ -117,6 +121,8 @@ impl ClaudeStream {
             controls: HashMap::new(),
             blocks: BTreeMap::new(),
             message_id: String::new(),
+            said: None,
+            thought: None,
             last_answer: String::new(),
             limit: None,
             rate_limited: false,
@@ -388,14 +394,24 @@ impl ClaudeStream {
         let event = obj(message.get("event"));
         let index = int(event.get("index")).unwrap_or(0);
         match text(&event, "type") {
-            Some("message_start") => self.message_id = event.get("message").and_then(|m| m.get("id")).and_then(Value::as_str).map_or_else(new_id, str::to_owned),
+            Some("message_start") => {
+                self.message_id = event.get("message").and_then(|m| m.get("id")).and_then(Value::as_str).map_or_else(new_id, str::to_owned);
+                self.said = None;
+            }
             Some("content_block_start") => {
                 let block = obj(event.get("content_block"));
                 if text(&block, "type") == Some("text") {
                     let id = format!("{}-{index}", self.message_id);
                     let start = text(&block, "text").unwrap_or_default().to_owned();
                     self.blocks.insert(index, (id.clone(), start.clone()));
+                    self.said = Some((id.clone(), false));
                     out.push(self.event("item/started", object(json!({"item": {"id": id, "type": "agentMessage", "text": start, "provider": "Claude"}}))));
+                } else if let Some((id, whole)) = self.said.take() {
+                    // A tool's input can stream for a long time: the message before it is known as a thought from here on.
+                    if whole {
+                        out.push(self.event("item/started", object(json!({"item": {"id": id, "type": "agentMessage", "text": self.last_answer, "provider": "Claude", "thought": true}}))));
+                    }
+                    self.thought = Some(id);
                 }
             }
             Some("content_block_delta") => {
@@ -436,7 +452,11 @@ impl ClaudeStream {
                 let prefix = format!("{id}-");
                 let streamed = self.blocks.iter().find(|(_, (block, _))| block.starts_with(&prefix)).map(|(key, _)| *key).and_then(|key| self.blocks.remove(&key)).map(|(block, _)| block);
                 let item_id = streamed.unwrap_or_else(|| format!("{id}-{index}"));
-                out.push(self.event("item/completed", object(json!({"item": {"id": item_id, "type": "agentMessage", "text": answer, "provider": "Claude"}}))));
+                let thought = self.thought.as_deref() == Some(item_id.as_str());
+                if let Some((_, whole)) = self.said.as_mut().filter(|(said, _)| *said == item_id) {
+                    *whole = true;
+                }
+                out.push(self.event("item/completed", object(json!({"item": {"id": item_id, "type": "agentMessage", "text": answer, "provider": "Claude", "thought": thought}}))));
             } else if text(&block, "type") == Some("tool_use") {
                 let Some(tool_id) = text(&block, "id") else { continue };
                 let input = obj(block.get("input"));

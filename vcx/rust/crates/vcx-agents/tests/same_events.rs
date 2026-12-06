@@ -8,7 +8,7 @@ use serde_json::json;
 use vcx_agents::agy_stream::AgyStream;
 use vcx_agents::claude_stream::ClaudeStream;
 use vcx_agents::shape::Effect;
-use vcx_agents::{Event, Inbound, Kind, TurnStatus, codex};
+use vcx_agents::{Event, Inbound, Kind, Object, TurnStatus, codex};
 
 #[test]
 fn reads_the_recorded_codex_turn_into_the_shared_steps() {
@@ -123,6 +123,30 @@ fn keeps_the_turn_open_for_a_prompt_claude_queued_while_it_wrote_the_answer() {
 
     assert!(!after_first.iter().any(|step| step.starts_with("turn Completed")), "{after_first:?}");
     assert_eq!(after_second, ["turn Completed"]);
+}
+
+#[test]
+fn marks_a_message_as_a_thought_once_a_tool_call_starts_after_it() {
+    let line = |value: serde_json::Value| value.as_object().unwrap().clone();
+    let stream_event = |event: serde_json::Value| line(json!({"type": "stream_event", "event": event}));
+    let text_block = stream_event(json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": "Now the amend."}}));
+    let tool_block = stream_event(json!({"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "tool1", "name": "Bash"}}));
+    let written = line(json!({"type": "assistant", "message": {"id": "M1", "content": [{"type": "text", "text": "Now the amend."}]}}));
+    let thoughts = |messages: [&Object; 4]| {
+        let mut stream = ClaudeStream::new(PROJECT, "ask", claude_paths());
+        let effects = messages.into_iter().flat_map(|message| stream.receive(message)).collect();
+        events(effects).into_iter().filter_map(|message| match message {
+            Inbound::Event(Event { kind: Kind::ItemStarted { item } | Kind::ItemCompleted { item }, .. }) => Some((item["text"].clone(), item.get("thought") == Some(&json!(true)))),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    let opened = stream_event(json!({"type": "message_start", "message": {"id": "M1"}}));
+
+    let written_first = thoughts([&opened, &text_block, &written, &tool_block]);
+    let tool_first = thoughts([&opened, &text_block, &tool_block, &written]);
+
+    assert_eq!(written_first, [(json!("Now the amend."), false), (json!("Now the amend."), false), (json!("Now the amend."), true)]);
+    assert_eq!(tool_first, [(json!("Now the amend."), false), (json!("Now the amend."), true)]);
 }
 
 #[test]
