@@ -98,6 +98,7 @@ body { display: flex; flex-direction: column; }
 .message .paste-attachment { display: inline; }
 .message .paste-attachment:not([open]) { display: inline-block; }
 .message .paste-attachment > summary::-webkit-details-marker { display: none; }
+.message .paste-attachment[open] > summary { display: none; }
 .message .paste-text { display: block; margin-block: 4px; }
 @media (prefers-reduced-motion: reduce) { .message .attachment-pill { transition: none; } }
 
