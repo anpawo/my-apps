@@ -2,7 +2,7 @@
 
 One conversation per person, whatever app they wrote from: WhatsApp, Instagram, Discord, Teams, LinkedIn, SMS, Telegram and Matrix, merged into one timeline.
 
-![A walk through One Text on made-up chats: favorites on top (Lea Martin, Chloe Dubois, Mom, the Climbing crew group chat) under the Friends, Family and Work groups, a list where each picture carries its app's logo and unread counts; Lea's Instagram and WhatsApp messages in one thread with a reel card, a photo, a reply quote and reactions, a heart added from the hover bar and a reply sent; Friends unfolded and the Flat 4B group chat dragged into it; tom's Discord thread with a voice message, a code block and a list, and a deleted message kept dimmed; the ⌘D search opening Hugo R and the menu under his name with a Split row per app; then Settings with the Play reels here switch and every shortcut](docs/demo.gif)
+![A walk through One Text on made-up chats: favorites on top (Lea Martin, Chloe Dubois, Mom, the Climbing crew group chat) under the Friends, Family and Work groups, a list where each picture carries its app's logo and unread counts; Lea's Instagram and WhatsApp messages in one thread with a reel card, a photo, a reply quote and reactions, a heart added from the hover bar and a reply sent; Friends unfolded and the Flat 4B group chat dragged into it; tom's Discord thread with a voice message, a code block and a list, and a deleted message kept dimmed; the ⌘D search opening Hugo R and the menu under his name with a Split row per app; then Settings with every shortcut](docs/demo.gif)
 
 It reads and sends through the local [Beeper](https://www.beeper.com) Server API (its address and token come from `~/.beeper/targets/background.json` at launch), and starts Beeper Server when it is not answering. The recording above is `node tests/demo.mjs`: headless WebKit on made-up chats.
 
@@ -25,7 +25,7 @@ It reads and sends through the local [Beeper](https://www.beeper.com) Server API
 - Voice messages play in the thread, their length shown before you play them and a dot on those you have not heard to the end; stickers show as pictures. The mic button beside send records one: click it again to send, esc to drop (macOS asks once for the microphone).
 - ⌘V on an image (a screenshot, a copied picture) sends it at once; the text in the field stays.
 - A picture or a video grows from its bubble to fill the window; a click beside it or esc shrinks it back.
-- A shared Instagram reel shows as a card. Clicking it downloads it (a few seconds, logged out, with `yt-dlp` from Homebrew, kept in the app's cache) and plays it in the window, or opens Instagram when Play reels here is off in Settings.
+- A shared Instagram reel shows as a card. Clicking it opens it in your browser.
 - Formatted messages (Discord's lists, bold, inline code, code blocks, quotes) show their formatting.
 - ⌘F finds a word in the open conversation (case and accents aside): ↵ goes to the older match, loading older messages past the last one, ⇧↵ to the newer; esc closes.
 
@@ -49,7 +49,7 @@ It reads and sends through the local [Beeper](https://www.beeper.com) Server API
 
 ## Settings and keys
 
-Settings is the gear above the list, or ⌘,. It holds the Play reels here switch (on: reels play in the window; off: they open in the browser) and lists every shortcut:
+Settings is the gear above the list, or ⌘,. It lists every shortcut:
 
 | Key | Does |
 |---|---|
@@ -81,7 +81,7 @@ What One Text itself does:
 
 - **Sends nothing on its own.** Opening a conversation sends no read receipt and no typing notice. A read receipt goes out only when you answer, react, or press ⌘K (or Escape at the end of the thread).
 - **Keeps no messages.** The thread is fetched from Beeper each time. What it stores stays on this Mac: favorites, groups, drafts, what you marked seen and your reaction counts in its WebKit storage; merges, aliases and your pictures in `~/Library/Application Support/com.mr.one-text/overrides.json`, profile-picture fingerprints beside it in `pictures.json`.
-- **One outside call.** Playing a reel here runs `yt-dlp` logged out against instagram.com (the video is kept in the app's cache); with Play reels here off, the link opens in your browser instead. Links open in your browser.
+- **No outside calls.** Links, shared reels included, open in your browser.
 
 ## Build
 
