@@ -225,7 +225,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 #tasks .card::before { content: none; }
 #tasks .card::after, #tasks .card:not([aria-current]):not(:enabled:hover)::after { border-radius: 9px; background-color: color-mix(in srgb, var(--full) var(--wash), transparent); }
 #tasks .card:enabled:not([aria-current]):hover { --wash: 20%; }
-#tasks .card[aria-current] { --wash: 34%; }
+#tasks .card[aria-current] { --wash: 50%; font-weight: 700; }
 #tasks .card:focus-visible { box-shadow: 0 0 0 2px #4c90f0, var(--lift); }
 
 
