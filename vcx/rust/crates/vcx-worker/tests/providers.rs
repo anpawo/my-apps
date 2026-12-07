@@ -1,9 +1,9 @@
 //! A session on each provider the adapters speak, run end to end through the worker: Claude and agy replay their
-//! recorded turn. No real agent runs and nothing of his is read.
+//! recorded turn, Qwen talks to a fake Ollama behind a fake SOCKS5 proxy. No real agent runs and nothing of his is read.
 
 mod common;
 
-use common::streams;
+use common::{Ollama, answers, streams};
 use serde_json::{Value, json};
 use std::path::Path;
 use vcx_conformance::Target;
@@ -91,4 +91,17 @@ fn runs_a_replayed_agy_turn_through_the_worker() {
     run_turn(&mut held);
 
     assert_ran(&held, "Antigravity", "agy");
+}
+
+#[test]
+fn runs_a_qwen_turn_through_the_proxy_his_settings_name() {
+    let ollama = Ollama::serve(answers("qwen-turn.jsonl"));
+    let settings = json!({"qwenURL": "http://pc.fixture:11434/api/chat", "qwenProxy": format!("socks5h://{}", ollama.address)});
+    let worker = worker("qwen", "qwen", &[], settings);
+    let mut held = Held::open(&target(&worker));
+
+    run_turn(&mut held);
+
+    assert_ran(&held, "Qwen", "qwen");
+    assert_eq!(ollama.requests(), 2, "one model step before the command, one after");
 }

@@ -299,12 +299,6 @@ impl SessionBackend {
         let raw = text(record, "threadId").and_then(|thread| thread.rsplit(':').next()).map(str::to_lowercase);
         let is_latest = |source: &NativeSource| Some(&source.provider) == provider.as_ref() && Some(source.thread_id.to_lowercase()) == raw;
         let source = requested.or_else(|| self.session.borrow().native_sources.iter().rev().find(|source| is_latest(source)).cloned()).ok_or("The saved native source is unavailable.")?;
-        if source.provider == "qwen" {
-            let settings = self.settings();
-            let account = settings.available(&settings.default_provider(), fallback::now()).into_iter().next()
-                .ok_or("Choose an available provider to continue this saved Qwen conversation.")?;
-            return Ok(Resumed { source, account, latest: false });
-        }
         let latest = is_latest(&source);
         let saved = source.account_id.clone().or_else(|| latest.then(|| text(record, "accountId").map(str::to_owned)).flatten());
         let profiles: Vec<Account> = self.restorable_accounts().into_iter().filter(|account| account.provider == source.provider && account.enabled).collect();
@@ -325,7 +319,7 @@ impl SessionBackend {
     /// The end of the Swift `restore`: the profile opens the thread in the record's folder, then the record's
     /// transcript, settings and draft come back.
     async fn reopen(self: &Rc<Self>, id: &str, path: &Path, record: &Object, resumed: Resumed, reason: Option<&str>) -> Result<(), String> {
-        let resume = (!resumed.source.pending_creation && resumed.source.provider == resumed.account.provider).then(|| resumed.source.native_thread());
+        let resume = (!resumed.source.pending_creation).then(|| resumed.source.native_thread());
         *self.provider_choice.borrow_mut() = Some(resumed.account.provider.clone());
         *self.account_choice.borrow_mut() = Some(resumed.account.id.clone());
         let generation = self.session.borrow().draft_generation;
@@ -375,7 +369,7 @@ impl SessionBackend {
         let saved_context = text(record, "injectedContext").unwrap_or_default();
         session.injected_context = if source.pending_creation && !saved_context.is_empty() {
             saved_context.to_owned()
-        } else if resume.is_none() {
+        } else if account.provider == "qwen" || resume.is_none() {
             fallback::handoff_context(&session)
         } else {
             String::new()

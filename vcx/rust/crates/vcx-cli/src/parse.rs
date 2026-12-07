@@ -6,21 +6,21 @@ pub const USAGE: &str = "usage: vcx-rust [--cwd FOLDER] [--resume [ID]] [--focus
        vcx-rust --sessions
        vcx-rust --send <window id or name> [--from <window id or name>] <message… | ->
        vcx-rust --set-dir <window id or name | self> <folder>
-       vcx-rust --set-model <window id or name | self> [auto|claude|codex|agy] [model] [effort]
+       vcx-rust --set-model <window id or name | self> [auto|claude|codex|qwen|agy] [model] [effort]
        vcx-rust --close <window id or name>
        vcx-rust --link-session <source window id> <host window id or self>
        vcx-rust --start-linked <host window id or self> <folder> <prompt… | ->
        vcx-rust --linked-sessions <host window id or self>
        vcx-rust --unlink-session <linked session id>
        vcx-rust --chart CSV --time COLUMN --series COLUMN [--series COLUMN] [--title TITLE] [--scale linear|log]
-       vcx-rust -p [--provider auto|claude|codex] [--output-format text|json|stream-json] [PROMPT…]
-       vcx-rust --runtime-protocol | --version | --help";
-pub const PROVIDERS: [&str; 4] = ["auto", "claude", "codex", "agy"];
+       vcx-rust -p [--provider auto|claude|codex|qwen] [--output-format text|json|stream-json] [PROMPT…]
+       vcx-rust --ensure-qwen | --runtime-protocol | --version | --help";
+pub const PROVIDERS: [&str; 5] = ["auto", "claude", "codex", "qwen", "agy"];
 /// The flags that start `background.py` instead of a window, as the Swift launcher picks them.
-pub const BACKGROUND: [&str; 3] = ["-p", "--print", "--headless"];
+pub const BACKGROUND: [&str; 4] = ["-p", "--print", "--headless", "--ensure-qwen"];
 
 /// Swift `vcx` flags the Rust command line does not take, each with where it went.
-pub const ELSEWHERE: [(&str, &str); 45] = {
+pub const ELSEWHERE: [(&str, &str); 44] = {
     const UPDATE: &str = "the Rust app updates live when `vcx/build-rust.sh --install` replaces it, with no command to ask for it";
     const CHECK: &str = "the Swift app's built-in checks are `cargo test` in vcx/rust";
     const WORKER: &str = "a worker flag: the Rust worker is `vcx-worker`";
@@ -37,7 +37,6 @@ pub const ELSEWHERE: [(&str, &str); 45] = {
         ("--check", CHECK),
         ("--provider-check", CHECK),
         ("--qwen-check", CHECK),
-        ("--ensure-qwen", "Qwen has been unlinked from VCX"),
         ("--agy-check", CHECK),
         ("--bug-check", CHECK),
         ("--interaction-check", CHECK),
@@ -217,9 +216,6 @@ fn set_dir(arguments: &[String], cwd: &Path) -> Result<Command, String> {
 fn set_model(arguments: &[String]) -> Result<Command, String> {
     let usage = || "--set-model needs a window, then a provider, a model or both, and an effort if wanted.".to_owned();
     let (to, rest) = arguments.split_first().ok_or_else(usage)?;
-    if rest.first().is_some_and(|word| word == "qwen") {
-        return Err("Qwen has been unlinked from VCX.".into());
-    }
     let provider = rest.first().filter(|word| PROVIDERS.contains(&word.as_str())).cloned();
     let rest = &rest[usize::from(provider.is_some())..];
     let allowed = if provider.is_some() { 0..=2 } else { 1..=2 };

@@ -95,7 +95,7 @@ impl SessionBackend {
 
     /// `None` while the session starts, changes its connection or has work of its own under way, while the agent's
     /// messages wait to be applied, or while the agent cannot be frozen (a request in flight, a Claude turn under
-    /// way, or Antigravity).
+    /// way, agy or Qwen).
     pub(super) fn frozen(&self) -> Option<Value> {
         let waiting = self.incoming.borrow().as_ref().is_some_and(|incoming| !incoming.borrow().is_empty());
         let moving = self.transferring.get() || self.detached.get() > 0 || self.session.borrow().changing;
