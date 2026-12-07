@@ -144,6 +144,8 @@ pub struct Session {
     pub context_used: Option<i64>,
     pub context_limit: Option<i64>,
     pub models: Vec<String>,
+    /// The service each model of `models` comes from, when the provider names one (`/model` shows it).
+    pub model_servers: Object,
     pub model_efforts: Object,
     pub model_default_efforts: Object,
     pub model_aliases: Object,
@@ -317,7 +319,7 @@ impl Session {
             "usage": self.usage, "usageLoading": self.usage_loading, "tokens": self.tokens, "repository": self.repository, "branch": self.branch,
             "repositoryStatus": self.repository_status, "repositoryChanges": self.repository_changes, "pullRequest": self.pull_request, "pullRequestURL": self.pull_request_url, "hooks": self.capabilities.hooks,
             "skills": self.capabilities.skills, "builtinCommands": self.capabilities.builtin_commands, "mcp": self.capabilities.mcp,
-            "instructions": self.capabilities.instructions, "activeMode": self.active_mode, "providerLabel": self.provider_label, "models": self.models,
+            "instructions": self.capabilities.instructions, "activeMode": self.active_mode, "providerLabel": self.provider_label, "models": self.models, "modelServers": self.model_servers,
             "modelEfforts": self.model_efforts, "modelDefaultEfforts": self.model_default_efforts, "modelAliases": self.model_aliases,
             "latestModels": crate::backend::commands::latest_models(&self.models, &self.model_aliases), "providerModels": self.provider_models(), "planning": self.planning,
             "skillPaths": self.capabilities.skill_paths, "legacyCommandPaths": self.capabilities.legacy_command_paths, "recordID": self.record_id, "fleetContext": fleet::context(&self.fleet_context_file),
@@ -550,7 +552,7 @@ impl Session {
             return;
         }
         let entry = json!({
-            "models": self.models, "latestModels": crate::backend::commands::latest_models(&self.models, &self.model_aliases),
+            "models": self.models, "modelServers": self.model_servers, "latestModels": crate::backend::commands::latest_models(&self.models, &self.model_aliases),
             "modelAliases": self.model_aliases, "modelEfforts": self.model_efforts, "modelDefaultEfforts": self.model_default_efforts,
         });
         let mut all = self.provider_models();
@@ -1252,6 +1254,7 @@ impl Session {
     pub fn apply_catalog(&mut self, catalog: &Object) {
         let entries: Vec<&Object> = catalog.get("data").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object).collect();
         self.models = entries.iter().filter_map(|entry| text(entry, "id").map(str::to_owned)).collect();
+        self.model_servers = entries.iter().filter_map(|entry| Some((text(entry, "id")?.to_owned(), entry.get("server")?.clone()))).collect();
         self.model_efforts = entries
             .iter()
             .filter_map(|entry| {

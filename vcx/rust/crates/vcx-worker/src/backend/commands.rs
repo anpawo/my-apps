@@ -20,7 +20,7 @@ const MODEL_SHORTCUTS: [(&str, &str); 3] = [("/codex", "codex"), ("/fable", "cla
 const MODE_TIMEOUT: Duration = Duration::from_secs(20);
 const RELEASE_DATE_DIGITS: usize = 8;
 const QUESTION: &str = "item/tool/requestUserInput";
-const QWEN_SETTINGS: [&str; 4] = ["url", "proxy", "model", "host"];
+const QWEN_SETTINGS: [&str; 5] = ["url", "proxy", "model", "host", "server"];
 const CHANGING: &str = "A connection change is already in progress.";
 const NOT_REPORTED: &str = "Not reported";
 /// What Swift shows for a folder outside any repository, until the worker reads repositories.
@@ -188,6 +188,18 @@ fn resolved_path(cwd: &str, text: &str) -> PathBuf {
 }
 
 /// An http or https URL with a host and no credentials, as Swift's `URL` check for `/qwen url` reads it.
+/// `add <url>` or `remove <url>` from `/qwen server …`: one of his own endpoints, beside the PC's services.
+fn server_change(argument: &str) -> Option<(&'static str, &str)> {
+    let (verb, url) = argument.split_once(' ')?;
+    let url = url.trim();
+    match verb {
+        "add" => Some(("add", url)),
+        "remove" | "rm" => Some(("remove", url)),
+        _ => None,
+    }
+    .filter(|(_, url)| !url.is_empty())
+}
+
 fn valid_ollama_url(text: &str) -> bool {
     let Some((scheme, rest)) = text.split_once("://") else { return false };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
@@ -541,12 +553,14 @@ impl SessionBackend {
             "model" if value.is_empty() => Some("Model names cannot be empty."),
             "host" if !QWEN_HOSTS.iter().any(|(host, _, _)| *host == value) => Some("Use /qwen host pc."),
             "url" if !valid_ollama_url(value) => Some("Enter an HTTP or HTTPS Ollama URL without credentials."),
+            "server" if !server_change(value).is_some_and(|(_, url)| valid_ollama_url(url)) => Some("Use /qwen server add <url> or /qwen server remove <url>."),
             "proxy" if !value.is_empty() && !matches!(vcx_agents::http::proxy(value), Ok(Some(_))) => Some("Use socks5://host:port without credentials, or none."),
             _ => None,
         };
         if let Some(refusal) = refusal {
             return Err(refusal.into());
         }
+        let mut changed = true;
         SettingsFile::new(&self.config.settings).update(|settings| {
             let mut qwen = settings.qwen();
             match key {
@@ -558,11 +572,19 @@ impl SessionBackend {
                     settings.set_qwen_model(value);
                     return;
                 }
+                "server" => {
+                    let (verb, url) = server_change(value).unwrap_or(("add", ""));
+                    changed = if verb == "add" { settings.add_qwen_server(url) } else { settings.remove_qwen_server(url) };
+                    return;
+                }
                 "url" => qwen.url = value.to_owned(),
                 _ => qwen.proxy = value.to_owned(),
             }
             settings.set_qwen(&qwen);
         })?;
+        if !changed {
+            return Err(if argument.starts_with("server remove") { "That server is not listed." } else { "That server is already listed." }.into());
+        }
         if self.session.borrow().provider == "qwen" {
             if key == "model" {
                 self.session.borrow_mut().model = value.to_owned();

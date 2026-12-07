@@ -201,3 +201,23 @@ fn makes_a_missing_file_in_the_swift_style() {
 
     assert_eq!(String::from_utf8(scratch.bytes()).unwrap(), r#"{"qwenURL":"http:\/\/localhost:11434\/api\/chat","qwenProxy":""}"#);
 }
+
+#[test]
+fn keeps_the_servers_he_added_beside_the_pc_ones() {
+    let scratch = Scratch::new(None);
+    let file = scratch.file();
+    let mut taken = false;
+    let settings = file.update(|settings| taken = settings.add_qwen_server("http://10.0.0.5:9000/v1/chat/completions")).unwrap();
+    assert!(taken);
+    assert_eq!(settings.qwen().servers, ["http://10.0.0.5:9000/v1/chat/completions"]);
+
+    let mut twice = true;
+    file.update(|settings| twice = settings.add_qwen_server("http://10.0.0.5:9000/v1/chat/completions")).unwrap();
+    assert!(!twice, "the same URL twice is one row");
+    assert_eq!(file.load().unwrap().qwen().servers.len(), 1);
+
+    let mut removed = false;
+    let settings = file.update(|settings| removed = settings.remove_qwen_server("http://10.0.0.5:9000/v1/chat/completions")).unwrap();
+    assert!(removed);
+    assert!(settings.qwen().servers.is_empty());
+}

@@ -50,6 +50,8 @@ pub struct Qwen {
     pub proxy: String,
     pub model: String,
     pub wake: bool,
+    /// His own endpoints (`/qwen server add`), asked beside the PC's services for the models they serve.
+    pub servers: Vec<String>,
 }
 
 impl Qwen {
@@ -230,6 +232,7 @@ impl Settings {
             proxy: self.text("qwenProxy", QWEN_PROXY),
             model: self.text("qwenModel", QWEN_MODEL),
             wake: self.get("qwenWake").and_then(Json::as_bool).unwrap_or(false),
+            servers: self.get("qwenServers").and_then(Json::as_array).map(|list| list.iter().filter_map(Json::as_str).map(str::to_owned).collect()).unwrap_or_default(),
         }
     }
 
@@ -248,6 +251,31 @@ impl Settings {
         if qwen.wake != current.wake {
             self.set("qwenWake", Json::from(qwen.wake));
         }
+        if qwen.servers != current.servers {
+            self.set("qwenServers", Json::Array(qwen.servers.iter().map(|url| Json::from(url.as_str())).collect()));
+        }
+    }
+
+    /// Adds `url` to his own Qwen servers; false when it is already one, so `/qwen server add` can say so.
+    pub fn add_qwen_server(&mut self, url: &str) -> bool {
+        let current = self.qwen();
+        if current.servers.iter().any(|server| server == url) {
+            return false;
+        }
+        let servers = current.servers.iter().cloned().chain([url.to_owned()]).collect();
+        self.set_qwen(&Qwen { servers, ..current });
+        true
+    }
+
+    /// Takes `url` out of his own Qwen servers; false when it is not one.
+    pub fn remove_qwen_server(&mut self, url: &str) -> bool {
+        let current = self.qwen();
+        if !current.servers.iter().any(|server| server == url) {
+            return false;
+        }
+        let servers = current.servers.iter().filter(|server| *server != url).cloned().collect();
+        self.set_qwen(&Qwen { servers, ..current });
+        true
     }
 
     /// Points Qwen at `pc`; returns whether the host is known.
@@ -321,7 +349,7 @@ impl Settings {
             "mode": self.mode(),
             "accounts": accounts,
             "fallbackOrder": order,
-            "qwen": {"host": qwen.host(), "url": qwen.url, "proxy": qwen.proxy, "model": qwen.model, "wake": qwen.wake},
+            "qwen": {"host": qwen.host(), "url": qwen.url, "proxy": qwen.proxy, "model": qwen.model, "wake": qwen.wake, "servers": qwen.servers},
         })
     }
 
@@ -440,7 +468,7 @@ mod tests {
         assert_eq!(page["accounts"][0]["availableAfter"], 2000.0);
         assert!(page["accounts"][1]["availableAfter"].is_null());
         assert_eq!((page["accounts"][1]["provider"].as_str(), page["accounts"][1]["enabled"].as_bool()), (Some("codex"), Some(true)));
-        assert_eq!(page["qwen"], serde_json::json!({"host": "custom", "url": "http://localhost:11434/api/chat", "proxy": "", "model": QWEN_MODEL, "wake": false}));
+        assert_eq!(page["qwen"], serde_json::json!({"host": "custom", "url": "http://localhost:11434/api/chat", "proxy": "", "model": QWEN_MODEL, "wake": false, "servers": []}));
     }
 
     #[test]
@@ -479,7 +507,7 @@ mod tests {
 
         assert_eq!((settings.default_provider().as_str(), settings.mode().as_str()), ("auto", "bypass"));
         assert_eq!(settings.accounts(), default_accounts());
-        assert_eq!(settings.qwen(), Qwen { url: QWEN_URL.into(), proxy: QWEN_PROXY.into(), model: QWEN_MODEL.into(), wake: false });
+        assert_eq!(settings.qwen(), Qwen { url: QWEN_URL.into(), proxy: QWEN_PROXY.into(), model: QWEN_MODEL.into(), wake: false, servers: Vec::new() });
         assert_eq!(settings.qwen().host(), "pc");
         assert!(settings.limits().is_empty());
     }

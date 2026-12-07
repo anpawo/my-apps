@@ -37,6 +37,8 @@ pub struct QwenOptions {
     pub url: String,
     pub proxy: String,
     pub model: String,
+    /// The endpoints he added (`/qwen server add`), asked beside the PC's services.
+    pub servers: Vec<String>,
     pub mode: String,
     pub cwd: String,
     /// The environment commands run in (none inherited when set); `VCX_THREAD_ID` is added to it.
@@ -186,10 +188,10 @@ impl QwenConnection {
             }
             "model/list" => {
                 // What the PC's services put out, plus the model in use when none of them reports it.
-                let mut models = qwen_pc::discover(&self.options.proxy).await;
+                let mut models = qwen_pc::discover(&self.options.proxy, &self.options.servers).await;
                 let current = self.state.borrow().model.clone();
                 if !models.iter().any(|served| served.id == current) {
-                    models.insert(0, PcModel { id: current, url: self.url(), server: "custom" });
+                    models.insert(0, PcModel { id: current, url: self.url(), server: "custom".to_owned() });
                 }
                 let data: Vec<Value> = models.iter().map(|served| json!({"id": served.id, "model": served.id, "server": served.server})).collect();
                 *self.models.borrow_mut() = models;

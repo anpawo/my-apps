@@ -1052,7 +1052,26 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
     same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Add"]]), "each account's block and its state")?;
     same(&names(&accounts), json!(["Provider", "Profile", "Provider", "Available after", "Add account", "Import profile"]), "the accounts")?;
     same(&json!([&accounts[0][1], &accounts[1][1], &accounts[2][1]]), json!(["Claude", "~/.claude-work", "Codex"]), "each account's line")?;
-    same(&qwen, json!([["Runs on", "Windows PC"], ["Endpoint", "http://pc.local:11434/api/chat"], ["Proxy", "None"], ["Model", "qwen3.5-9b-abl"]]), "the Qwen settings")
+    same(&qwen, json!([["Runs on", "Windows PC"], ["Endpoint", "http://pc.local:11434/api/chat"], ["Proxy", "None"], ["Model", "qwen3.5-9b-abl"],
+        ["Open a Qwen window (/model qwen) to read them, or add a URL below."], ["Add server", "Any URL to talk to"]]), "the Qwen settings")
+}
+
+fn lists_the_models_a_qwen_window_read_and_the_servers_he_added(page: &Page) -> Result<(), String> {
+    let mut snapshot = demo()?;
+    snapshot["provider"] = json!("qwen");
+    snapshot["providerLabel"] = json!("Qwen");
+    snapshot["models"] = json!(["qwen4-35b-a3b", "qwen3.5-9b-abl"]);
+    snapshot["modelServers"] = json!({"qwen4-35b-a3b": "extensa", "qwen3.5-9b-abl": "ollama"});
+    page.show(&snapshot)?;
+    settings_row(page, "Session")?;
+    let mut sent = settings();
+    sent["qwen"]["servers"] = json!(["http://10.0.0.5:9000"]);
+    page.deliver(sent)?;
+
+    let rows = tab(page, "Qwen")?["rows"].clone();
+    same(&names(&rows), json!(["Runs on", "Endpoint", "Proxy", "Model", "qwen4-35b-a3b", "qwen3.5-9b-abl", "http://10.0.0.5:9000", "Add server"]), "the Qwen settings")?;
+    same(&rows[4], json!(["qwen4-35b-a3b", "extensa"]), "each model with the service that serves it")?;
+    same(&rows[6], json!(["http://10.0.0.5:9000", "Remove"]), "a server he added, and its removal")
 }
 
 fn says_what_runs_in_the_background_and_on_which_account(page: &Page) -> Result<(), String> {
@@ -1318,7 +1337,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 71] = [
+const TESTS: [(&str, Test); 72] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1382,6 +1401,7 @@ const TESTS: [(&str, Test); 71] = [
     ("keeps the side bar in place whatever the panel holds", keeps_the_side_bar_in_place_whatever_the_panel_holds),
     ("reorders the fallback accounts by drag and saves the order", reorders_the_fallback_accounts_by_drag_and_saves_the_order),
     ("shows the accounts and Qwen the core sends", shows_the_accounts_and_qwen_the_core_sends),
+    ("lists the models a Qwen window read and the servers he added", lists_the_models_a_qwen_window_read_and_the_servers_he_added),
     ("says what runs in the background and on which account", says_what_runs_in_the_background_and_on_which_account),
     ("lists the keyboard shortcuts", lists_the_keyboard_shortcuts),
     ("puts a settings command in the composer and closes", puts_a_settings_command_in_the_composer_and_closes),
