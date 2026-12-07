@@ -23,11 +23,18 @@
   --done-band: #ffe1c3;
   --next-band: #d6e6ff;
   --enter: 240ms;
-  /* The Swift chat text: 12 pt mono with 6 pt between its lines. */
-  font: 12px/20px ui-monospace, "SF Mono", Menlo, monospace;
+  /* Jarvis Terminal's fonts (Eliotgourdoux/jarvis-terminal ui/css/app.css): SF Pro for text, New York for titles. */
+  --text-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --title-font: "New York", ui-serif, Georgia, serif;
+  --code-font: ui-monospace, "SF Mono", Menlo, monospace;
+  /* Its light calacatta marble under a cream veil, and the soft lift of its boxes. */
+  --veil: rgb(248 244 236 / .32);
+  --lift: 0 1px 2px rgb(0 0 0 / .06), 0 4px 14px rgb(0 0 0 / .08);
+  font: 14px/22px var(--text-font);
   color: var(--ink);
-  background: var(--page);
+  background: linear-gradient(var(--veil), var(--veil)), url("marble.jpg") center / cover, var(--page);
 }
+:is(code, pre, kbd, samp) { font-family: var(--code-font); }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -316,7 +323,9 @@ details > summary::-webkit-details-marker { display: none; }
 .question-hint { color: rgb(0 0 0 / 0.5); font-size: 11px; }
 #question .secret { width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
 
-footer { padding: 8px var(--side-gap) 20px; }
+/* The composer and its status sit inset from the chat's sides, as Jarvis Terminal's do: a quarter of what the column
+   has past 600 px, up to 160 px a side, so a narrow window keeps its whole width for the text and the chips. */
+footer { --composer-inset: clamp(0px, (100% - 600px) / 4, 160px); padding: 8px calc(var(--side-gap) + var(--composer-inset)) 20px; }
 #status { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
 #dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: background 200ms ease-out; }
 #dot.ready { background: var(--ready); }

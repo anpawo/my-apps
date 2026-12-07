@@ -973,7 +973,11 @@
       for (let at = first; at <= last; at++) if (!live.has(sectionList[at].id)) adds.push(at);
       if (!adds.length && !drops.length) break;
       changed = true;
-      const anchorAt = pinned ? -1 : meeting(top, top)[0];
+      // A section still held at a guessed height grows or shrinks once drawn, moving what is read under it: the
+      // anchor is the first section in view that is already drawn, else the top one.
+      const [seenFirst, seenLast] = meeting(top, bottom);
+      let anchorAt = pinned ? -1 : seenFirst;
+      for (let at = seenFirst; !pinned && at <= seenLast; at++) if (live.has(sectionList[at].id)) { anchorAt = at; break; }
       const anchor = anchorAt >= 0 && anchorAt < sectionList.length ? sectionNodes.get(sectionList[anchorAt].id) : null;
       const anchorTop = anchor ? anchor.getBoundingClientRect().top : 0;
       const heights = drops.map(id => sectionNodes.get(id).getBoundingClientRect().height);
