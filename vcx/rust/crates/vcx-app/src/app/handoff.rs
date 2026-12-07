@@ -7,7 +7,7 @@
 use super::{App, AppEvent, Spec, Win};
 use crate::windows::{self, Saved};
 use crate::desktops::{self, Spaces};
-use crate::{control, focus, placement, relaunch, scroll, tasks};
+use crate::{control, dock, focus, placement, relaunch, scroll, tasks};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
@@ -190,8 +190,9 @@ impl App {
     /// In the successor, once the old app is gone or says it is done: the control socket and the window list are
     /// this app's, and any window the old app's list holds that never came over opens here.
     pub(crate) fn become_primary(&mut self, target: &EventLoopWindowTarget<AppEvent>) {
-        if self.predecessor.take().is_none() {
-            return;
+        let Some(old) = self.predecessor.take() else { return };
+        if !self.windowless {
+            self.dock = dock::Claim::after(old);
         }
         let to_loop = self.proxy.clone();
         if let Err(problem) = control::serve(&self.homes.control(), move |request| drop(to_loop.send_event(AppEvent::Control(request)))) {
