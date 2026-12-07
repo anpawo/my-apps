@@ -1038,8 +1038,8 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
     let (accounts, parts) = (shown["rows"].clone(), shown["parts"].clone());
     let qwen = tab(page, "Accounts")?["rows"].clone();
     same(&waiting[0], json!(["Reading the accounts…"]), "the accounts before the core answers")?;
-    same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Add"]]), "each account's block and its state")?;
-    same(&names(&accounts), json!(["Provider", "Account", "This window", "Provider", "Account", "Available after", "This window", "Add model or connection"]), "the accounts and the one way in")?;
+    same(&parts, json!([["Work Claude"], ["Default Codex", "Disabled"], ["Add"]]), "each account's block, bare until its week is read")?;
+    same(&names(&accounts), json!(["Provider", "Account", "This window", "Provider", "Account", "This window", "Add model or connection"]), "the accounts and the one way in")?;
     same(&json!([&accounts[0][1], &accounts[2][1], &accounts[3][1]]), json!(["Claude", "Use this account", "Codex"]), "each account's line")?;
     same(&json!([&accounts[1][1], &accounts[4][1]]), json!(["work@example.com", "Not signed in"]), "who each subscription is signed in as")?;
     same(qwen.as_array().unwrap().last().unwrap(), json!(["Add model or connection", "Claude, Codex or a local URL"]), "the one way in, under everything")
@@ -1064,19 +1064,36 @@ fn lists_the_connections_he_has_and_opens_the_one_way_in(page: &Page) -> Result<
 
     let shown = tab(page, "Accounts")?;
     let (rows, parts) = (shown["rows"].clone(), shown["parts"].clone());
-    same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Add"]]), "the connections he has, then the way in")?;
-    same(&names(&rows), json!(["Provider", "Account", "This window", "Provider", "Account", "Available after", "This window",
+    same(&parts, json!([["Work Claude"], ["Default Codex", "Disabled"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Add"]]), "the connections he has, then the way in")?;
+    same(&names(&rows), json!(["Provider", "Account", "This window", "Provider", "Account", "This window",
         "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove", "Add model or connection"]), "each connection's settings, an account row on the subscriptions only")?;
     same(&shown["fields"], json!(["None", "qwen3.5-9b-abl"]), "the proxy and the model, to type over")?;
-    same(&rows[10], json!(["qwen3.5-9b-abl", "Model"]), "the model its service serves")?;
-    same(&rows[12], json!(["Remove", "10.0.0.5:9000"]), "a server he added, and its removal")?;
+    same(&rows[9], json!(["qwen3.5-9b-abl", "Model"]), "the model its service serves")?;
+    same(&rows[11], json!(["Remove", "10.0.0.5:9000"]), "a server he added, and its removal")?;
 
     page.eval(OPEN_ADD)?;
     page.settle()?;
     let asked = tab(page, "Accounts")?;
-    same(&names(&asked["rows"]), json!(["Provider", "Account", "This window", "Provider", "Account", "Available after", "This window", "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove",
+    same(&names(&asked["rows"]), json!(["Provider", "Account", "This window", "Provider", "Account", "This window", "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove",
         "Claude account", "Codex account", "Claude token", "Local model", "Cancel"]), "the kinds of connection, and a way back")?;
     same(&json!(asked["fields"].as_array().map(|fields| fields[2..].to_vec())), json!(["What claude setup-token prints", "URL of a service to talk to"]), "a token is pasted, a local one is a URL")
+}
+
+fn shows_each_account_its_week_in_place_of_its_state(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    settings_row(page, "Session")?;
+    let mut sent = settings();
+    sent["accounts"].as_array_mut().unwrap().push(json!({"id": "claude-token", "name": "Claude account 2", "provider": "claude", "enabled": true, "home": null, "signedIn": null, "tokenEnding": "-123", "availableAfter": 4_102_444_800_u64}));
+    page.deliver(sent)?;
+    let asked = page.wait_post("quota")?;
+
+    page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40% - reset Thu 18h00", "account": "claude-work"},
+        {"agent": "Claude · Claude account 2", "fiveHour": "–", "week": "–", "account": "claude-token"}, {"agent": "Grok web", "fiveHour": "–", "week": "7/25 today - reset 00h00", "account": ""}]}))?;
+
+    let shown = tab(page, "Accounts")?;
+    same(&asked, json!({"type": "quota"}), "the quota asked when the sheet opens")?;
+    same(&shown["parts"], json!([["Work Claude", "40% this week"], ["Default Codex", "Disabled"], ["Claude account 2"], ["Add"]]), "the week on its account, none for an unread one, even resting")?;
+    same(&names(&shown["rows"]), json!(["Provider", "Account", "This window", "Provider", "Account", "This window", "Provider", "Account", "This window", "Add model or connection"]), "no line for when a resting account comes back")
 }
 
 const OPEN_ADD: &str = "[...document.querySelectorAll('#settings .fact')].find(node => node.innerText.includes('Add model or connection')).click()";
@@ -1097,11 +1114,11 @@ fn adds_a_claude_account_from_a_pasted_token_behind_the_sheet(page: &Page) -> Re
     page.deliver(json!({"type": "login", "text": "Account added. Enable the accounts to use for fallback.", "signingIn": false}))?;
 
     let shown = tab(page, "Accounts")?;
-    same(&json!([&rows[2], &rows[8], &rows[9]]), json!([["This window", "In use"], ["Account", "Token …-123"], ["This window", "Use this account"]]), "the window's account, and the one on a token")?;
+    same(&json!([&rows[2], &rows[7], &rows[8]]), json!([["This window", "In use"], ["Account", "Token …-123"], ["This window", "Use this account"]]), "the window's account, and the one on a token")?;
     same(&command, json!({"type": "command", "text": "/login claude sk-ant-oat01-abc"}), "the token sent to the core")?;
     same(&left, json!(""), "the field once the token left")?;
     same(&shown["parts"][3], json!(["Account status"]), "what the core answered, in the sheet")?;
-    same(&shown["rows"][10], json!(["Account added. Enable the accounts to use for fallback."]), "its words")?;
+    same(&shown["rows"][9], json!(["Account added. Enable the accounts to use for fallback."]), "its words")?;
     same(&composer_value(page)?, json!(""), "the composer")
 }
 
@@ -1369,7 +1386,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 72] = [
+const TESTS: [(&str, Test); 73] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1410,6 +1427,7 @@ const TESTS: [(&str, Test); 72] = [
     ("puts the draft back on Escape after the mode chip wrote its command", puts_the_draft_back_on_escape_after_the_mode_chip_wrote_its_command),
     ("puts the draft back once the command the mode chip opened ran", puts_the_draft_back_once_the_command_the_mode_chip_opened_ran),
     ("asks the core for the quota and draws it", asks_the_core_for_the_quota_and_draws_it),
+    ("shows each account its week in place of its state", shows_each_account_its_week_in_place_of_its_state),
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("lets the click that brings the window forward act on the side panel only", lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only),

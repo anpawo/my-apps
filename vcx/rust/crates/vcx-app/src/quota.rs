@@ -32,16 +32,23 @@ pub struct Line {
     pub agent: String,
     pub five_hour: String,
     pub week: String,
+    /// The id of the settings account the line reads, for its block in the sheet; empty for what is no account.
+    pub account: String,
 }
 
 impl Line {
     fn new(agent: impl Into<String>, five_hour: impl Into<String>, week: impl Into<String>) -> Self {
-        Line { agent: agent.into(), five_hour: five_hour.into(), week: week.into() }
+        Line { agent: agent.into(), five_hour: five_hour.into(), week: week.into(), account: String::new() }
+    }
+
+    fn of(mut self, account: &Account) -> Self {
+        self.account = account.id.clone();
+        self
     }
 }
 
 pub fn message(lines: &[Line]) -> Value {
-    let lines: Vec<Value> = lines.iter().map(|line| json!({"agent": line.agent, "fiveHour": line.five_hour, "week": line.week})).collect();
+    let lines: Vec<Value> = lines.iter().map(|line| json!({"agent": line.agent, "fiveHour": line.five_hour, "week": line.week, "account": line.account})).collect();
     json!({"type": "quota", "lines": lines})
 }
 
@@ -86,7 +93,7 @@ fn codex_lines(accounts: &[Account], home: &Path, state: &Path, now: f64) -> Vec
         let codex_home = account.home.as_ref().map_or_else(|| home.join(".codex"), PathBuf::from);
         let name = account_name("Codex", account);
         let newest = [codex_rate_limits(&codex_home), vcx_config::usage::read(state, &account.id)].into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1));
-        lines.push(newest.map_or_else(|| Line::new(&name, "No Codex turn yet", ""), |(rate, _)| line(&name, &rate, now)));
+        lines.push(newest.map_or_else(|| Line::new(&name, "No Codex turn yet", ""), |(rate, _)| line(&name, &rate, now)).of(account));
     }
     lines
 }
@@ -105,19 +112,19 @@ fn claude_lines(settings: &Settings, accounts: &[Account], home: &Path, state: &
         let mut lines = Vec::new();
         for account in claude {
             let name = account_name("Claude", account);
-            // The usage the keychain login reports is another account's.
+            let shared = vcx_config::usage::read(state, &account.id);
+            // The usage the keychain login reports is another account's: only what its own turns reported is shown.
             if settings.account_token_ending(&account.id).is_some() {
-                lines.push(Line::new(&name, NO_WINDOW, NO_WINDOW));
+                lines.push(shared.map_or_else(|| Line::new(&name, NO_WINDOW, NO_WINDOW), |(rate, _)| line(&name, &rate, now)).of(account));
                 continue;
             }
-            let shared = vcx_config::usage::read(state, &account.id);
             let whole = |rate: &Value| ["primary", "secondary"].iter().all(|key| rate.get(*key).is_some());
             if let Some((rate, _)) = shared.as_ref().filter(|(rate, at)| !ask || now - at < CACHE_LIFE.as_secs_f64() && whole(rate)) {
-                lines.push(line(&name, rate, now));
+                lines.push(line(&name, rate, now).of(account));
                 continue;
             }
             if !ask {
-                lines.push(Line::new(&name, READING, ""));
+                lines.push(Line::new(&name, READING, "").of(account));
                 continue;
             }
             let usage = vcx_agents::claude_usage::read_usage(account.home.as_deref().map(Path::new), &home.join(".claude")).await;
@@ -128,7 +135,7 @@ fn claude_lines(settings: &Settings, accounts: &[Account], home: &Path, state: &
                 }
                 (Err(_), Some((rate, _))) => line(&name, &rate, now),
                 (Err(problem), None) => Line::new(&name, problem.replace("Usage unavailable: ", ""), ""),
-            });
+            }.of(account));
         }
         lines
     })
@@ -325,7 +332,23 @@ mod tests {
         let lines = quick(&settings, &home, &state, NOW);
 
         fs::remove_dir_all(&home).unwrap();
-        assert_eq!(lines[..2], [Line::new("Claude", "4%", NO_WINDOW), Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05")]);
+        assert_eq!(lines[..2], [Line::new("Claude", "4%", NO_WINDOW).of(&settings.accounts()[0]), Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05")]);
+    }
+
+    #[test]
+    fn shows_an_account_on_a_token_the_week_its_own_turns_reported_under_its_id() {
+        let home = std::env::temp_dir().join(format!("vcx-app-quota-token-{}", std::process::id()));
+        let state = home.join("state");
+        fs::create_dir_all(&state).unwrap();
+        let mut settings = Settings::parse(br#"{"accounts": [{"id": "token", "name": "Claude account 2", "provider": "claude", "enabled": true}, {"id": "unused", "name": "Claude account 3", "provider": "claude", "enabled": true}]}"#).unwrap();
+        assert!(settings.set_account_token_ending("token", "-123") && settings.set_account_token_ending("unused", "-456"));
+        vcx_config::usage::record(&state, "token", &json!({"secondary": {"usedPercent": 37.0, "windowDurationMins": 10080}}), NOW - 3_600.0);
+
+        let sent = message(&quick(&settings, &home, &state, NOW));
+
+        fs::remove_dir_all(&home).unwrap();
+        assert_eq!(sent["lines"][0], json!({"agent": "Claude · Claude account 2", "fiveHour": NO_WINDOW, "week": "37%", "account": "token"}));
+        assert_eq!(sent["lines"][1], json!({"agent": "Claude · Claude account 3", "fiveHour": NO_WINDOW, "week": NO_WINDOW, "account": "unused"}));
     }
 
     #[test]
