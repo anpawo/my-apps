@@ -1233,10 +1233,11 @@ fn lists_the_keyboard_shortcuts_by_group_with_shared_keys_in_two_groups(page: &P
 
     let shown = tab(page, "Keys")?;
 
-    same(&shown["parts"], json!([["Composer", "Click a row to change it"], ["Turn"], ["Transcript"], ["Window"]]), "the groups")?;
+    same(&shown["parts"], json!([["Textbox", "Click a row to change it"], ["Chat"], ["Window"]]), "the groups")?;
     same(&json!(shown["rows"].as_array().map(Vec::len)), json!(17), "the shortcuts")?;
     same(&shown["rows"][1], json!(["⇧", "↩", "New line"]), "what Shift-Return does in the composer")?;
-    same(&shown["rows"][6], json!(["⇧", "↩", "On an empty composer, send the waiting prompt now"]), "what it does to the turn")?;
+    same(&shown["rows"][2], json!(["⇧", "↩", "On an empty textbox, send the waiting prompt now"]), "what it does to the turn")?;
+    same(&json!([shown["rows"][8], shown["rows"][13]]), json!([["esc", "Stop the turn"], ["esc", "Close find, a preview or a panel"]]), "what Escape does in each of its two groups")?;
     let names = shown["rows"].as_array().into_iter().flatten().filter_map(|row| row.as_array()?.last()?.as_str()).collect::<Vec<_>>();
     check(!names.iter().any(|name| ["New window", "Open project"].contains(name)), "a removed shortcut is listed")
 }
@@ -1265,7 +1266,7 @@ fn changes_a_shortcuts_keys_after_a_click_on_its_row_then_on_its_keys(page: &Pag
 
     check(untouched, "the first click on the row already changed it")?;
     same(&page.wait_post("shortcut")?, json!({"type": "shortcut", "id": "find", "keys": "ctrl+j"}), "the change sent to the core")?;
-    same(&row_words(page, &row)?, json!(["⌃", "J", "Find in the transcript"]), "the row")
+    same(&row_words(page, &row)?, json!(["⌃", "J", "Find in the chat"]), "the row")
 }
 
 fn renames_a_shortcut_after_a_click_on_its_row_then_on_its_name(page: &Page) -> Result<(), String> {
@@ -1287,7 +1288,7 @@ fn refuses_keys_another_shortcut_has_and_says_whose(page: &Page) -> Result<(), S
     input::press(&page.webview, input::Key::Tab, NSEventModifierFlags::empty())?;
     page.settle()?;
 
-    same(&page.dump()?["settings"]["parts"][0], json!(["Composer", "Already: Complete a command"]), "why the keys were refused")?;
+    same(&page.dump()?["settings"]["parts"][0], json!(["Textbox", "Already: Complete a command"]), "why the keys were refused")?;
     check(page.posted("shortcut").is_empty(), "the refused keys were sent to the core")
 }
 
