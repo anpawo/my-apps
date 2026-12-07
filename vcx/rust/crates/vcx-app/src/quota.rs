@@ -21,6 +21,8 @@ const AGY_TIMEOUT: Duration = Duration::from_secs(30);
 const FIVE_HOURS_MINUTES: i64 = 300;
 const WEEK_MINUTES: i64 = 10_080;
 const NO_WINDOW: &str = "–";
+/// The id his settings give the built-in Antigravity.
+const AGY_ACCOUNT: &str = "agy";
 const READING: &str = "Reading…";
 /// `agy -p /quota`'s last output, in the worker's state folder: it takes seconds to run.
 const AGY_FILE: &str = "antigravity-quota.txt";
@@ -41,8 +43,8 @@ impl Line {
         Line { agent: agent.into(), five_hour: five_hour.into(), week: week.into(), account: String::new() }
     }
 
-    fn of(mut self, account: &Account) -> Self {
-        self.account = account.id.clone();
+    fn of(mut self, account: &str) -> Self {
+        self.account = account.to_owned();
         self
     }
 }
@@ -59,7 +61,7 @@ pub fn read(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Lin
         let (home, state) = (home.to_owned(), state.to_owned());
         move || {
             let output = run_agy(&home);
-            let lines = antigravity(&output, now);
+            let lines: Vec<Line> = antigravity(&output, now).into_iter().map(|line| line.of(AGY_ACCOUNT)).collect();
             // A run that reported nothing leaves the last good one for the next quick read.
             if lines.iter().any(|line| line.agent != "Antigravity") {
                 let _ = vcx_config::write_private(&state.join(AGY_FILE), output.as_bytes());
@@ -81,7 +83,7 @@ pub fn quick(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Li
     let accounts = settings.candidates("auto");
     let mut lines = claude_lines(settings, &accounts, home, state, now, false);
     lines.extend(codex_lines(&accounts, home, state, now));
-    let agy = fs::read_to_string(state.join(AGY_FILE)).map(|output| antigravity(&output, now)).unwrap_or_default();
+    let agy: Vec<Line> = fs::read_to_string(state.join(AGY_FILE)).map(|output| antigravity(&output, now)).unwrap_or_default().into_iter().map(|line| line.of(AGY_ACCOUNT)).collect();
     lines.extend(if agy.is_empty() { vec![Line::new("Antigravity", READING, "")] } else { agy });
     lines.extend(web_lines(home));
     lines
@@ -93,7 +95,7 @@ fn codex_lines(accounts: &[Account], home: &Path, state: &Path, now: f64) -> Vec
         let codex_home = account.home.as_ref().map_or_else(|| home.join(".codex"), PathBuf::from);
         let name = account_name("Codex", account);
         let newest = [codex_rate_limits(&codex_home), vcx_config::usage::read(state, &account.id)].into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1));
-        lines.push(newest.map_or_else(|| Line::new(&name, "No Codex turn yet", ""), |(rate, _)| line(&name, &rate, now)).of(account));
+        lines.push(newest.map_or_else(|| Line::new(&name, "No Codex turn yet", ""), |(rate, _)| line(&name, &rate, now)).of(&account.id));
     }
     lines
 }
@@ -115,16 +117,16 @@ fn claude_lines(settings: &Settings, accounts: &[Account], home: &Path, state: &
             let shared = vcx_config::usage::read(state, &account.id);
             // The usage the keychain login reports is another account's: only what its own turns reported is shown.
             if settings.account_token_ending(&account.id).is_some() {
-                lines.push(shared.map_or_else(|| Line::new(&name, NO_WINDOW, NO_WINDOW), |(rate, _)| line(&name, &rate, now)).of(account));
+                lines.push(shared.map_or_else(|| Line::new(&name, NO_WINDOW, NO_WINDOW), |(rate, _)| line(&name, &rate, now)).of(&account.id));
                 continue;
             }
             let whole = |rate: &Value| ["primary", "secondary"].iter().all(|key| rate.get(*key).is_some());
             if let Some((rate, _)) = shared.as_ref().filter(|(rate, at)| !ask || now - at < CACHE_LIFE.as_secs_f64() && whole(rate)) {
-                lines.push(line(&name, rate, now).of(account));
+                lines.push(line(&name, rate, now).of(&account.id));
                 continue;
             }
             if !ask {
-                lines.push(Line::new(&name, READING, "").of(account));
+                lines.push(Line::new(&name, READING, "").of(&account.id));
                 continue;
             }
             let usage = vcx_agents::claude_usage::read_usage(account.home.as_deref().map(Path::new), &home.join(".claude")).await;
@@ -135,7 +137,7 @@ fn claude_lines(settings: &Settings, accounts: &[Account], home: &Path, state: &
                 }
                 (Err(_), Some((rate, _))) => line(&name, &rate, now),
                 (Err(problem), None) => Line::new(&name, problem.replace("Usage unavailable: ", ""), ""),
-            }.of(account));
+            }.of(&account.id));
         }
         lines
     })
@@ -332,7 +334,7 @@ mod tests {
         let lines = quick(&settings, &home, &state, NOW);
 
         fs::remove_dir_all(&home).unwrap();
-        assert_eq!(lines[..2], [Line::new("Claude", "4%", NO_WINDOW).of(&settings.accounts()[0]), Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05")]);
+        assert_eq!(lines[..2], [Line::new("Claude", "4%", NO_WINDOW).of("work"), Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05").of(AGY_ACCOUNT)]);
     }
 
     #[test]

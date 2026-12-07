@@ -88,7 +88,14 @@
   const RECENT_KB = 48;
   const MS_PER_SECOND = 1000;
   // The used share that starts a quota line's week (`32% - reset Thu 18h00`); a dash or a problem has none.
-  const WEEK_USED = /^\d+%/;
+  const WEEK_USED = /^(\d+)%/;
+  // The status bar's pills the Session tab tells, under the names the sheet gives them.
+  const PILL_NAMES = { model: 'Model', directory: 'Directory', mode: 'Mode', models: 'Debate', agents: 'Agents', tokens: 'Context', usage: 'Usage', repo: 'Repository', pullRequest: 'Pull request' };
+  // A block's height easing from what it tells to what he can change, as the settings box's panes do.
+  const BLOCK_SWAP_MS = 200;
+  const ASK_POP_MS = 100;
+  const ASK_GAP_PX = 4;
+  const ASK_RISE_PX = 8;
   // Swift `SettingsPopup.shortcuts`.
   const SHORTCUTS = [
     [['\u21a9'], 'Send the prompt'], [['\u21e7', '\u21a9'], 'New line; on an empty composer, send the waiting prompt now'], [['\u2325', '\u21a9'], 'New line'],
@@ -101,7 +108,7 @@
   const $ = id => document.getElementById(id);
   const post = message => window.ipc.postMessage(JSON.stringify(message));
   const state = { meta: {}, rows: new Map(), order: [], notes: { link: '', problem: '' }, progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
-  const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null, adding: false };
+  const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null, adding: false, editing: null, ask: null };
   let keyAt = -Infinity, forwardOnly = false;
   const shown = { chips: new Map(), separators: new Map(), kinds: null, tasks: '', taskPlaces: '', title: '', status: '', request: '' };
   let popover = null;
@@ -397,7 +404,11 @@
     const veil = make('div');
     veil.id = 'settings-veil';
     veil.hidden = true;
-    document.body.append(sessionPanel(tasks), layer, capabilityPanel(), veil, settingsSheet(), words);
+    const ask = make('div');
+    ask.id = 'settings-ask';
+    ask.role = 'alertdialog';
+    ask.hidden = true;
+    document.body.append(sessionPanel(tasks), layer, capabilityPanel(), veil, settingsSheet(), ask, words);
   }
 
   function icon(name, className = 'go') {
@@ -547,8 +558,11 @@
 
   // Green at no usage, through amber, to red at the whole plan, as the Swift chip's hue.
   function usageColor(meta) {
-    if (typeof meta.usagePercent !== 'number') return COLORS.plain;
-    const hue = (1 - Math.min(100, Math.max(0, meta.usagePercent)) / 100) / 3;
+    return typeof meta.usagePercent === 'number' ? usageHue(meta.usagePercent) : COLORS.plain;
+  }
+
+  function usageHue(percent) {
+    const hue = (1 - Math.min(100, Math.max(0, percent)) / 100) / 3;
     return hsb(hue, 0.85, 0.45);
   }
 
@@ -1370,7 +1384,7 @@
     if (name) {
       const band = make('p', 'band');
       band.append(make('span', '', name));
-      if (side) band.append(make('span', 'band-side', side));
+      if (side) band.append(typeof side === 'string' ? make('span', 'band-side', side) : side);
       block.append(band);
     }
     const body = make('div', 'part-body');
@@ -1437,35 +1451,102 @@
     return [part('', [make('p', 'none', text)])];
   }
 
+  // The window's status bar, pill for pill, in the sheet's rows, the running model first. It only tells: each one is
+  // changed from its pill.
   function sessionSettings() {
-    const meta = state.meta, current = provider(meta), offer = modelOffer(current), effort = effectiveEffort(meta), bypass = meta.activeMode === 'bypass';
-    const named = id => offer.resolved(id) ? modelName(offer.resolved(id)) : id;
-    return [part('This window', [
-      options('Provider', MODEL_PROVIDERS.map(([name, label]) => [label, name === current, `/model ${name}`])),
-      offer.models.length ? options('Model', offer.models.map(id => [named(id), id === offer.inUse, offer.pick(id)])) : fact('Model', modelLabel(meta)),
-      offer.efforts.length ? options('Effort', offer.efforts.map(name => [name, name === effort, `/effort ${name}`])) : effort && fact('Effort', effort),
-      options('Permissions', [['Ask for approval', !bypass, '/perms ask'], ['Bypass / YOLO', bypass, '/perms bypass']]),
-      entry('Working directory', { value: meta.cwd || '' }, folder => folder && `/dir ${folder}`),
-    ].filter(Boolean))];
+    const shown = chips().filter(chip => PILL_NAMES[chip.kind]).sort((a, b) => (b.kind === 'model') - (a.kind === 'model'));
+    return [part('This window', shown.map(chip => fact(PILL_NAMES[chip.kind], chip.text)))];
   }
 
-  function weekUsage(account) {
-    const used = (state.quota || []).find(line => line.account === account.id)?.week.match(WEEK_USED);
-    return used ? `${used[0]} this week` : '';
+  // An account's week as the usage pill tells it: `40% wk`, in the pill's hue for that share.
+  function weekUsage(id) {
+    const used = (state.quota || []).map(line => line.account === id && line.week.match(WEEK_USED)).find(Boolean);
+    if (!used) return '';
+    const pill = make('span', 'band-side week', `${used[1]}% wk`);
+    pill.style.setProperty('--tint', usageHue(Number(used[1])));
+    return pill;
+  }
+
+  // A block he can change: a click anywhere on it swaps what it tells for what he can set or delete, and its band
+  // closes it again. The block eases to its new height instead of jumping.
+  function block(id, name, side, told, edited) {
+    const open = sheet.editing === id;
+    const node = part(name, open ? edited : told, open ? 'Done' : side);
+    const handle = open ? node.firstChild : node;
+    node.dataset.block = id;
+    node.classList.toggle('editing', open);
+    handle.classList.add('opens');
+    handle.role = 'button';
+    handle.tabIndex = 0;
+    handle.ariaExpanded = String(open);
+    const flip = () => {
+      const from = node.offsetHeight, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      sheet.editing = open ? null : id;
+      redrawSettings();
+      const drawn = [...$('settings').querySelectorAll('.part')].find(shown => shown.dataset.block === id);
+      if (!drawn) return;
+      drawn.animate(still ? { opacity: [0, 1] } : { height: [`${from}px`, `${drawn.offsetHeight}px`] }, { duration: still ? REDUCED_MOTION_MS : BLOCK_SWAP_MS, easing: 'ease-out' });
+      (drawn.matches('.opens') ? drawn : drawn.querySelector('.opens')).focus();
+    };
+    handle.addEventListener('click', flip);
+    handle.addEventListener('keydown', event => event.target === handle && (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), flip()));
+    return node;
+  }
+
+  function removal(name, text) {
+    const row = choice('Delete', name, () => askRemoval(row, name, text));
+    row.classList.add('danger');
+    return row;
+  }
+
+  // Deleting asks first, in a small popover under the row (the pill that asks before it is removed): Keep, Escape or a
+  // press outside leave it there, Delete runs `text`.
+  function askRemoval(row, name, text) {
+    const ask = $('settings-ask'), at = row.getBoundingClientRect(), way = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : ASK_POP_MS, easing: 'ease-out' };
+    const outside = event => ask.contains(event.target) || close();
+    const close = () => {
+      if (!sheet.ask) return;
+      sheet.ask = null;
+      document.removeEventListener('pointerdown', outside, true);
+      ask.animate({ opacity: [1, 0], scale: [1, 0.95] }, { ...way, fill: 'forwards' }).finished.then(fade => {
+        ask.hidden = !sheet.ask;
+        fade.cancel();
+      });
+    };
+    const foot = make('div');
+    foot.append(button('keep', 'Keep', close), button('drop', 'Delete', () => {
+      close();
+      act(text);
+    }));
+    ask.replaceChildren(make('p', '', `Delete ${name} from VCX?`), foot);
+    ask.style.left = `${at.left}px`;
+    ask.style.top = `${at.bottom + ASK_GAP_PX}px`;
+    ask.hidden = false;
+    sheet.ask = close;
+    document.addEventListener('pointerdown', outside, true);
+    ask.animate({ opacity: [0, 1], scale: [0.95, 1], translate: [`0 -${ASK_RISE_PX}px`, '0 0'] }, way);
+    foot.firstChild.focus();
+  }
+
+  // Built into VCX and signed in through agy itself: nothing of it is kept in his settings, so it only tells its week.
+  function antigravity() {
+    return block('agy', 'Antigravity', weekUsage('agy'), [fact('Provider', 'Antigravity'), fact('Account', "agy's own sign-in")],
+      [make('p', 'about', 'Antigravity is built into VCX and runs on the sign-in of agy itself: there is nothing to change or delete here.')]);
   }
 
   function accountSettings() {
     const known = state.settings;
     if (!known) return waiting('Reading the accounts…');
-    const parts = (known.accounts || []).map(account => {
-      const used = account.id === known.accountId;
-      return part(account.name, [
-        fact('Provider', capitalized(account.provider)),
-        SIGN_IN_PROVIDERS.includes(account.provider) && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
-        used ? fact('This window', 'In use') : choice('This window', 'Use this account', () => act(`/account ${account.id}`)),
-      ].filter(Boolean), account.enabled ? weekUsage(account) : 'Disabled');
-    });
-    parts.push(...qwenConnections(known.qwen || {}));
+    const parts = (known.accounts || []).map(account => block(account.id, account.name, account.enabled ? weekUsage(account.id) : 'Disabled', [
+      fact('Provider', capitalized(account.provider)),
+      SIGN_IN_PROVIDERS.includes(account.provider) && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
+      account.id === known.accountId && fact('This window', 'In use'),
+    ].filter(Boolean), [
+      entry('Name', { value: account.name, verb: 'Rename' }, name => name && name !== account.name && `/account rename ${account.id} ${name}`),
+      options('State', [['Enabled', account.enabled, `/account enable ${account.id}`], ['Disabled', !account.enabled, `/account disable ${account.id}`]]),
+      removal(account.name, `/account remove ${account.id}`),
+    ]));
+    parts.push(...qwenConnections(known.qwen || {}), antigravity());
     if (state.login) parts.push(signInStatus(state.login));
     parts.push(addConnection());
     return parts;
@@ -1500,21 +1581,25 @@
     const servers = qwen.servers || [];
     const mine = base(qwen.url || '');
     const services = (read.modelServices || []).filter(service => service && service.url);
+    // The endpoint Qwen is set to has its block even before any window read what it serves.
+    if (mine && !services.some(service => base(service.url) === mine)) services.unshift({ name: authority(qwen.url), url: qwen.url, answering: false, models: [], unread: true });
     for (const url of servers) {
       if (!services.some(service => base(service.url) === base(url))) services.push({ name: authority(url), url, answering: false, models: [], unread: true });
     }
     return services.filter(service => base(service.url) === mine || servers.some(url => base(url) === base(service.url))).map(service => {
       const used = base(service.url) === mine;
       const added = servers.find(url => base(url) === base(service.url));
-      const rows = [used ? fact('Endpoint', service.url, true) : choice('Endpoint', service.url, () => act(`/qwen url ${service.url}`), true)];
+      const told = [fact('Endpoint', service.url, true)];
+      const edited = [used ? entry('Endpoint', { value: service.url }, url => url && url !== service.url && `/qwen url ${url}`) : choice('Endpoint', 'Use this one', () => act(`/qwen url ${service.url}`))];
       if (used) {
-        rows.push(entry('Proxy', { value: qwen.proxy || '', placeholder: 'None' }, proxy => `/qwen proxy ${proxy || 'none'}`),
+        told.push(fact('Proxy', qwen.proxy || 'None'), fact('Model', qwen.model || ''));
+        edited.push(entry('Proxy', { value: qwen.proxy || '', placeholder: 'None' }, proxy => `/qwen proxy ${proxy || 'none'}`),
           entry('Model', { value: qwen.model || '' }, model => model && `/qwen model ${model}`));
       }
-      for (const model of service.models || []) rows.push(choice(model, 'Model', () => act(`/model qwen ${model}`)));
-      if (added) rows.push(choice('Remove', service.name, () => act(`/qwen server remove ${added}`)));
+      for (const model of service.models || []) edited.push(choice(model, 'Model', () => act(`/model qwen ${model}`)));
+      if (added) edited.push(removal(service.name, `/qwen server remove ${added}`));
       const shade = used ? 'In use' : service.answering ? 'Answering' : service.unread ? 'Not read yet' : 'No answer';
-      return part(`Qwen · ${service.name}`, rows, shade);
+      return block(`qwen ${base(service.url)}`, `Qwen · ${service.name}`, shade, told, edited);
     });
   }
 
@@ -1560,23 +1645,30 @@
   function fallbackSettings() {
     const known = state.settings;
     if (!known || !known.fallbackOrder) return waiting('Reading the accounts…');
-    const list = make('div', 'rank');
-    known.fallbackOrder.forEach((account, index) => {
-      const place = make('div', 'place');
-      const item = make('div', 'item');
+    // What a fallback may pick: his enabled Claude and Codex accounts. The rest runs only in a window set to it.
+    const chained = account => account.enabled && SIGN_IN_PROVIDERS.includes(account.provider);
+    const place = (account, index) => {
+      const row = make('div', 'place'), item = make('div', 'item'), after = availableAfter(account), ranked = index !== undefined;
       item.dataset.id = account.id;
       item.classList.toggle('off', !account.enabled);
-      const after = availableAfter(account);
-      item.innerHTML = icon('grip', 'grip');
+      if (ranked) item.innerHTML = icon('grip', 'grip');
       item.append(make('b', '', account.name), make('span', 'kind', capitalized(account.provider)));
       if (!account.enabled || after) item.append(make('span', 'state', account.enabled ? `Until ${after}` : 'Disabled'));
-      item.insertAdjacentHTML('beforeend', icon('grip', 'grip'));
-      place.append(make('span', 'num', String(index + 1)), item);
-      list.append(place);
-    });
-    rankList(list, { change: items => saveFallbackOrder(items.map(item => item.dataset.id)) });
+      if (ranked) {
+        item.insertAdjacentHTML('beforeend', icon('grip', 'grip'));
+        row.append(make('span', 'num', String(index + 1)));
+      }
+      row.append(item);
+      return row;
+    };
+    const list = make('div', 'rank'), others = make('div', 'rank fixed');
+    list.append(...known.fallbackOrder.filter(chained).map((account, index) => place(account, index)));
+    others.append(...known.fallbackOrder.filter(account => !chained(account)).map(account => place(account)));
+    // The saved order names every account: those outside the chain keep their places after it.
+    rankList(list, { change: items => saveFallbackOrder([...items, ...others.querySelectorAll('.item')].map(item => item.dataset.id)) });
     return [
       part('Order', [list], 'Drag to reorder'),
+      part('Outside the chain', [others], 'Manual change only'),
       part('', [make('p', 'about', `When an account reaches its usage limit mid-turn, the next enabled account down this list takes the last prompt, with up to ${RECENT_KB} KB of the recent conversation. A window set to one provider tries that provider's accounts first.`)]),
     ];
   }
@@ -1825,6 +1917,7 @@
       return sheet.open ? closeSettings() : openSettings();
     }
     if (event.key !== 'Escape' || !(popover || capability.open || sheet.open)) return;
+    if (sheet.ask) return sheet.ask();
     event.preventDefault();
     event.stopPropagation();
     if (sheet.open) closeSettings();
