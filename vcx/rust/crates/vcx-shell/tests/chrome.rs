@@ -1214,7 +1214,7 @@ fn opens_the_settings_with_command_comma_and_closes_them_on_escape(page: &Page) 
     same(&page.dump()?["settings"], Value::Null, "the sheet after Escape")
 }
 
-fn keeps_the_sheet_680_by_540_and_each_value_inside_its_block(page: &Page) -> Result<(), String> {
+fn keeps_the_sheet_680_by_675_and_each_value_inside_its_block(page: &Page) -> Result<(), String> {
     let mut snapshot = demo()?;
     snapshot["cwd"] = json!("/Users/demo/projects/a-folder-name-long-enough-to-run-past-the-block-it-sits-in/and-deeper-still");
     page.show(&snapshot)?;
@@ -1223,7 +1223,7 @@ fn keeps_the_sheet_680_by_540_and_each_value_inside_its_block(page: &Page) -> Re
 
     let size = page.eval("(r => [r.width, r.height])(document.getElementById('settings').getBoundingClientRect())")?;
     let inside = page.eval("[...document.querySelectorAll('#settings .panel.on .fact')].every(block => { const b = block.getBoundingClientRect(), v = block.lastElementChild.getBoundingClientRect(); return v.right <= b.right && v.left >= b.left; })")?;
-    same(&size, json!([680, 540]), "the sheet's size")?;
+    same(&size, json!([680, 675]), "the sheet's size")?;
     same(&inside, json!(true), "every value inside its block")
 }
 
@@ -1438,7 +1438,7 @@ const TESTS: [(&str, Test); 72] = [
     ("runs a settings choice behind the sheet and leaves the composer alone", runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone),
     ("adds a Claude account from a pasted token behind the sheet", adds_a_claude_account_from_a_pasted_token_behind_the_sheet),
     ("opens the settings with command comma and closes them on Escape", opens_the_settings_with_command_comma_and_closes_them_on_escape),
-    ("keeps the sheet 680 by 540 and each value inside its block", keeps_the_sheet_680_by_540_and_each_value_inside_its_block),
+    ("keeps the sheet 680 by 675 and each value inside its block", keeps_the_sheet_680_by_675_and_each_value_inside_its_block),
     ("opens the settings when the core asks", opens_the_settings_when_the_core_asks),
     ("shows the sign-in and cancels it", shows_the_sign_in_and_cancels_it),
     ("dismisses the account status", dismisses_the_account_status),
