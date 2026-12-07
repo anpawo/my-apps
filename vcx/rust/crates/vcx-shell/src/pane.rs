@@ -84,6 +84,8 @@ pub struct Options {
     pub wait_for_answer: bool,
     /// A check opens no link the page asks for.
     pub quiet: bool,
+    /// The height of a title bar the page runs under, which it keeps clear (`--titlebar`); 0 for a page below it.
+    pub titlebar: f64,
 }
 
 pub struct Pane {
@@ -119,7 +121,7 @@ impl Pane {
         let (mut store, problem) = Store::open(options.template.as_deref());
         store.chart_pages = options.chart_pages.clone();
         let store = Arc::new(store);
-        let webview = web_view(window, &store, &emit)?;
+        let webview = web_view(window, &store, &emit, options.titlebar)?;
         let to_pane = emit.clone();
         let session = session::spawn(source, options.wait_for_answer, move |output| to_pane(PaneEvent::Session(output)))?;
         let watcher = match &options.template {
@@ -466,7 +468,7 @@ fn tick_progress(alive: Weak<()>, emit: Emit) {
     });
 }
 
-fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit) -> Result<WebView, String> {
+fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit, titlebar: f64) -> Result<WebView, String> {
     let files = store.clone();
     let from_page = emit.clone();
     let dropped = emit.clone();
@@ -499,6 +501,7 @@ fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit) -> Result<WebView,
         // A window that is covered or on another desktop keeps following its session at full speed.
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_on_web_content_process_terminate_handler(move || crashed(PaneEvent::PageCrashed))
+        .with_initialization_script(format!("document.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--titlebar', '{titlebar}px'))"))
         .with_url(template::HOME)
         .build(window)
         .map_err(|error| error.to_string())

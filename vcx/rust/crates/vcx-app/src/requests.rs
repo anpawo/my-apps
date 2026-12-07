@@ -409,7 +409,8 @@ fn frame(app: &mut App, place: &Value) -> Result<Value, String> {
     let (x, y, width, height) = (number(0)?, number(1)?, number(2)?, number(3)?);
     let win = &app.windows[&key];
     win.window.set_outer_position(LogicalPosition::new(x, y));
-    win.window.set_inner_size(LogicalSize::new(width, height));
+    // The page runs under the title bar, so tao's inner size is the whole frame: a frame's height is the content's.
+    win.window.set_inner_size(LogicalSize::new(width, height + win.titlebar));
     // tao applies both on a later turn of the run loop, and a window never shown sends no Moved or Resized: the list
     // is saved after the save delay.
     app.schedule_save();

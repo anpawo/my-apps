@@ -59,7 +59,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
     let wait_for_answer = options.check.as_ref().is_some_and(|check| check.wait_for_answer);
     let to_loop = proxy.clone();
     let emit: pane::Emit = Arc::new(move |event| drop(to_loop.send_event(UserEvent::Pane(event))));
-    let pane_options = pane::Options { template: options.template, chart_pages: None, wait_for_answer, quiet: options.check.is_some() };
+    let pane_options = pane::Options { template: options.template, chart_pages: None, wait_for_answer, quiet: options.check.is_some(), titlebar: 0.0 };
     let pane = Pane::new(&window, options.source, &pane_options, emit)?;
     if let Some(check) = &options.check {
         after(check.timeout, &proxy, UserEvent::CheckTimeout);
