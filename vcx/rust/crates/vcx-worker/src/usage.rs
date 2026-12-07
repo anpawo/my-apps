@@ -51,7 +51,7 @@ fn label(minutes: i64) -> String {
     }
 }
 
-fn paris(reset: f64) -> String {
+pub(crate) fn paris(reset: f64) -> String {
     let zone = jiff::tz::TimeZone::get(RESET_ZONE).unwrap_or_else(|_| jiff::tz::TimeZone::system());
     jiff::Timestamp::from_millisecond((reset * 1000.0) as i64).map_or_else(|_| String::new(), |time| time.to_zoned(zone).strftime(WEEKLY_RESET_FORMAT).to_string())
 }
