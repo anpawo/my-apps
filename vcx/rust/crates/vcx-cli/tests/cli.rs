@@ -256,7 +256,7 @@ fn sends_a_message_with_the_caller_threads_and_tells_whether_it_went_or_waits() 
     let sent = ran(Command::Send { to: "Rust app".into(), from: None, text: "hello".into() }, &context, "");
 
     assert_eq!(asked.recv().unwrap(), json!({"send": {"to": "Rust app", "from": null, "text": "hello", "threads": ["claude:caller-thread"]}}));
-    assert_eq!((sent.code, sent.out), (ExitCode::SUCCESS, "Queued for Rust app: it goes once that window is idle.\n".to_owned()));
+    assert_eq!((sent.code, sent.out), (ExitCode::SUCCESS, "Queued for Rust app: it goes once that session is idle.\n".to_owned()));
 }
 
 #[test]
