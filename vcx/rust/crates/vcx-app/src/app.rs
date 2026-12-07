@@ -124,7 +124,7 @@ pub(crate) struct Win {
     /// Page messages carrying a worker revision, by serial, with when the revision arrived.
     arrived: BTreeMap<u64, Instant>,
     /// Logical height of the title bar, read while tao still measures the content (see `frame`).
-    titlebar: f64,
+    pub titlebar: f64,
     /// The task bar message the page has, so an unchanged list is not sent again.
     tasks_shown: Value,
     /// The progress line the page has, and the file sizes read for its rate.
@@ -598,7 +598,7 @@ impl App {
         }
         let proxy = self.proxy.clone();
         let emit: pane::Emit = Arc::new(move |event| drop(proxy.send_event(AppEvent::Pane(key, event))));
-        let options = pane::Options { template: self.settings.template.clone(), chart_pages: Some(self.homes.chart_pages()), wait_for_answer: false, quiet: self.windowless };
+        let options = pane::Options { template: self.settings.template.clone(), chart_pages: Some(self.homes.chart_pages()), wait_for_answer: false, quiet: self.windowless, titlebar };
         let (session_id, cwd) = (spec.request.session_id.clone(), spec.request.cwd.clone());
         let mut pane = match Pane::new(&window, Source::Worker { socket: spec.socket.clone(), request: spec.request }, &options, emit) {
             Ok(pane) => pane,
@@ -607,6 +607,7 @@ impl App {
                 return None;
             }
         };
+        placement::grip(&window, titlebar);
         if let Some(notice) = &self.notice {
             pane.note(notice.clone());
         }

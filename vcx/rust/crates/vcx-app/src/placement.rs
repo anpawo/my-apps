@@ -2,7 +2,7 @@
 //! window he asked for in front, one opened from outside (spawn, Watcher, an update) behind his current window.
 
 use objc2::AnyThread;
-use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSColor, NSImage, NSRunningApplication, NSScreen, NSWindow, NSWindowOrderingMode};
+use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSAutoresizingMaskOptions, NSColor, NSImage, NSRunningApplication, NSScreen, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask};
 use objc2_foundation::{MainThreadMarker, NSBundle, NSPoint, NSRect, NSSize, NSString};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
@@ -19,10 +19,27 @@ fn ns_window(window: &Window) -> Option<&NSWindow> {
 pub fn dress(window: &Window) {
     let Some(ns_window) = ns_window(window) else { return };
     ns_window.setTitlebarAppearsTransparent(true);
+    // The page runs under the title bar, so its background shows there rather than the window's white. AppKit keeps
+    // the content's size through the change, which would shrink the frame by the title bar: the frame is put back.
+    let frame = ns_window.frame();
+    ns_window.setStyleMask(ns_window.styleMask() | NSWindowStyleMask::FullSizeContentView);
+    ns_window.setFrame_display(frame, false);
     // SAFETY: an AppKit constant, read on the main thread.
     let aqua = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua });
     ns_window.setAppearance(aqua.as_deref());
     ns_window.setBackgroundColor(Some(&NSColor::whiteColor()));
+}
+
+/// Keeps the title bar a place to drag the window from once the page runs under it: a clear view over the page's top
+/// band, which AppKit lets move the window (a view that is not opaque can), as the title bar did.
+pub fn grip(window: &Window, height: f64) {
+    let (Some(ns_window), Some(mtm)) = (ns_window(window), MainThreadMarker::new()) else { return };
+    let Some(content) = ns_window.contentView() else { return };
+    let bounds = content.bounds();
+    let (y, margin) = if content.isFlipped() { (0.0, NSAutoresizingMaskOptions::ViewMaxYMargin) } else { (bounds.size.height - height, NSAutoresizingMaskOptions::ViewMinYMargin) };
+    let band = NSView::initWithFrame(mtm.alloc(), NSRect::new(NSPoint::new(0.0, y), NSSize::new(bounds.size.width, height)));
+    band.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | margin);
+    content.addSubview(&band);
 }
 
 /// Puts a window at a frame the Swift app saved: AppKit's, from the bottom left of the main screen, title bar included.
