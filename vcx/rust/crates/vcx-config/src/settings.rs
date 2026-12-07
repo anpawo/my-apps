@@ -12,6 +12,9 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_PROVIDER: &str = "auto";
 pub const DEFAULT_MODE: &str = "bypass";
 const TOKEN_ENDING: &str = "tokenEnding";
+/// The names he gave the built-in accounts, by id: neither is a login, so they stay out of `accounts`.
+const BUILT_IN_NAMES: &str = "builtInNames";
+const BUILT_IN: [(&str, &str); 2] = [("qwen", "Qwen"), ("agy", "Antigravity")];
 pub const QWEN_URL: &str = "http://100.100.151.8:8087/v1/chat/completions";
 pub const QWEN_PROXY: &str = "socks5h://127.0.0.1:1056";
 pub const QWEN_MODEL: &str = "qwen4-35b-a3b";
@@ -213,7 +216,20 @@ impl Settings {
     }
 
     pub fn set_account_name(&mut self, id: &str, name: &str) -> bool {
-        self.change_account(id, "name", Json::from(name))
+        if BUILT_IN.iter().all(|(built_in, _)| *built_in != id) {
+            return self.change_account(id, "name", Json::from(name));
+        }
+        if !matches!(self.get(BUILT_IN_NAMES), Some(Json::Object(_))) {
+            self.set(BUILT_IN_NAMES, Json::default());
+        }
+        self.document.root.get_mut(BUILT_IN_NAMES).expect("the names were just made an object").set(id, Json::from(name));
+        true
+    }
+
+    /// Qwen or agy: one account each, under the name he gave it or its own.
+    fn built_in(&self, id: &str) -> Vec<Account> {
+        let given = self.get(BUILT_IN_NAMES).and_then(|names| names.get(id)).and_then(Json::as_str);
+        BUILT_IN.iter().filter(|(built_in, _)| *built_in == id).map(|(_, name)| Account::new(id, given.unwrap_or(name), id)).collect()
     }
 
     /// The end of the token an account was added with, shown in place of a login's email; the token itself is in
@@ -330,8 +346,7 @@ impl Settings {
     pub fn ordered(&self) -> Vec<Account> {
         let accounts = self.accounts();
         let mut all: Vec<Account> = PROVIDERS.into_iter().flat_map(|name| match name {
-            "qwen" => vec![Account::new("qwen", "Qwen", "qwen")],
-            "agy" => vec![Account::new("agy", "Antigravity", "agy")],
+            "qwen" | "agy" => self.built_in(name),
             _ => accounts.iter().filter(|account| account.provider == name).cloned().collect(),
         }).collect();
         let order = self.fallback_order();
@@ -591,6 +606,18 @@ mod tests {
 
         assert_eq!(settings.accounts()[1], Account { enabled: false, ..default_accounts()[1].clone() });
         assert!(!settings.set_account_enabled("missing", false));
+    }
+
+    #[test]
+    fn names_a_built_in_account_as_he_renamed_it_and_keeps_it_out_of_the_logins() {
+        let mut settings = Settings::parse(br#"{"mode":"bypass"}"#).unwrap();
+
+        let renamed = (settings.set_account_name("agy", "Work Gemini"), settings.set_account_name("missing", "Nobody"));
+
+        let names: Vec<String> = settings.ordered().into_iter().filter(|account| ["qwen", "agy"].contains(&account.id.as_str())).map(|account| account.name).collect();
+        assert_eq!(renamed, (true, false));
+        assert_eq!(names, ["Qwen", "Work Gemini"]);
+        assert_eq!(settings.accounts(), default_accounts());
     }
 
     #[test]

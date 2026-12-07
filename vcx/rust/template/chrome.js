@@ -83,6 +83,7 @@
   const QWEN_HOSTS = { pc: 'Windows PC' };
   // The providers `/login` signs a subscription in to; every other one is a local model or needs no account.
   const SIGN_IN_PROVIDERS = ['claude', 'codex'];
+  const QWEN_NAME = 'Qwen';
   // Swift `SettingsPopup`'s own figure: the conversation a new turn is handed.
   const RECENT_KB = 48;
   const MS_PER_SECOND = 1000;
@@ -1527,10 +1528,19 @@
     foot.firstChild.focus();
   }
 
-  // Built into VCX and signed in through agy itself: nothing of it is kept in his settings, so it only tells its week.
-  function antigravity() {
-    return block('agy', 'Antigravity', weekUsage('agy'), [fact('Provider', 'Antigravity'), fact('Account', "agy's own sign-in")],
-      [make('p', 'about', 'Antigravity is built into VCX and runs on the sign-in of agy itself: there is nothing to change or delete here.')]);
+  function renaming(account) {
+    return entry('Name', { value: account.name, verb: 'Rename' }, name => name && name !== account.name && `/account rename ${account.id} ${name}`);
+  }
+
+  // Qwen or Antigravity as the core names it: one account each, built into VCX, which he can only rename.
+  function builtIn(known, id, name) {
+    return (known.fallbackOrder || []).find(account => account.id === id) || { id, name };
+  }
+
+  // A subscription like Claude's or Codex's, on the login agy itself keeps; built in, so never disabled or deleted.
+  function antigravity(known) {
+    const account = builtIn(known, 'agy', 'Antigravity');
+    return block(account.id, account.name, weekUsage(account.id), [fact('Provider', 'Antigravity'), fact('Account', (known.agy || {}).signedIn || 'Not signed in')], [renaming(account)]);
   }
 
   function accountSettings() {
@@ -1541,11 +1551,11 @@
       SIGN_IN_PROVIDERS.includes(account.provider) && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
       account.id === known.accountId && fact('This window', 'In use'),
     ].filter(Boolean), [
-      entry('Name', { value: account.name, verb: 'Rename' }, name => name && name !== account.name && `/account rename ${account.id} ${name}`),
+      renaming(account),
       options('State', [['Enabled', account.enabled, `/account enable ${account.id}`], ['Disabled', !account.enabled, `/account disable ${account.id}`]]),
       removal(account.name, `/account remove ${account.id}`),
     ]));
-    parts.push(...qwenConnections(known.qwen || {}), antigravity());
+    parts.push(...qwenConnections(known.qwen || {}, builtIn(known, 'qwen', QWEN_NAME)), antigravity(known));
     if (state.login) parts.push(signInStatus(state.login));
     parts.push(addConnection());
     return parts;
@@ -1571,8 +1581,8 @@
   }
 
   // Only the Qwen connections he has: the one this window talks to and the URLs he added, each with the state of its
-  // service and the models it serves. The PC's other services stay out of the sheet until he adds one.
-  function qwenConnections(qwen) {
+  // service. The PC's other services stay out of the sheet until he adds one.
+  function qwenConnections(qwen, account) {
     const meta = state.meta || {}, live = provider(meta) === 'qwen';
     // A window that does not run Qwen shows what its last Qwen window read (`providerModels`, remembered per provider).
     const read = live ? meta : ((meta.providerModels || {}).qwen || {});
@@ -1589,16 +1599,15 @@
       const used = base(service.url) === mine;
       const added = servers.find(url => base(url) === base(service.url));
       const told = [fact('Endpoint', service.url, true)];
-      const edited = [used ? entry('Endpoint', { value: service.url }, url => url && url !== service.url && `/qwen url ${url}`) : choice('Endpoint', 'Use this one', () => act(`/qwen url ${service.url}`))];
-      if (used) {
-        told.push(fact('Proxy', qwen.proxy || 'None'), fact('Model', qwen.model || ''));
-        edited.push(entry('Proxy', { value: qwen.proxy || '', placeholder: 'None' }, proxy => `/qwen proxy ${proxy || 'none'}`),
-          entry('Model', { value: qwen.model || '' }, model => model && `/qwen model ${model}`));
-      }
-      for (const model of service.models || []) edited.push(choice(model, 'Model', () => act(`/model qwen ${model}`)));
+      // The model is the model pill's to set: the block only tells which one runs.
+      const edited = used ? [renaming(account), entry('Endpoint', { value: service.url }, url => url && url !== service.url && `/qwen url ${url}`),
+        entry('Proxy', { value: qwen.proxy || '', placeholder: 'None' }, proxy => `/qwen proxy ${proxy || 'none'}`)] : [choice('Endpoint', 'Use this one', () => act(`/qwen url ${service.url}`))];
+      if (used) told.push(fact('Proxy', qwen.proxy || 'None'), fact('Model', qwen.model || ''));
       if (added) edited.push(removal(service.name, `/qwen server remove ${added}`));
       const shade = used ? 'In use' : service.answering ? 'Answering' : service.unread ? 'Not read yet' : 'No answer';
-      return block(`qwen ${base(service.url)}`, `Qwen · ${service.name}`, shade, told, edited);
+      // The name he gave Qwen goes on the endpoint it runs on; until then, and on his other servers, the service names the block.
+      const title = used && account.name !== QWEN_NAME ? account.name : `${QWEN_NAME} · ${service.name}`;
+      return block(`qwen ${base(service.url)}`, title, shade, told, edited);
     });
   }
 

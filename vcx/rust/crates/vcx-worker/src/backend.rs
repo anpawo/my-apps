@@ -709,7 +709,9 @@ impl SessionBackend {
         let operation = if ["enable", "disable", "rename", "remove"].contains(&args[0]) { args[0] } else { "use" };
         let id = if operation == "use" { argument } else { args.get(1).copied().unwrap_or_default() };
         let settings = self.settings();
-        let account = settings.accounts().into_iter().find(|account| account.id == id || account.name.eq_ignore_ascii_case(id)).ok_or("Choose an account from /account.")?;
+        // Qwen and agy are built in: neither a login to use, disable or remove, but each has a name he can change.
+        let known = if operation == "rename" { settings.ordered() } else { settings.accounts() };
+        let account = known.into_iter().find(|account| account.id == id || account.name.eq_ignore_ascii_case(id)).ok_or("Choose an account from /account.")?;
         let changed = match operation {
             "use" => {
                 *self.provider_choice.borrow_mut() = Some(account.provider.clone());

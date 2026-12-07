@@ -1069,8 +1069,8 @@ fn lists_the_connections_he_has_and_opens_the_one_way_in(page: &Page) -> Result<
     same(&shown["parts"], json!([["Work Claude"], ["Default Codex", "Disabled"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Antigravity"], ["Add"]]), "the connections he has, then the way in")?;
     same(&names(&shown["rows"]), json!(["Provider", "Account", "Provider", "Account", "Endpoint", "Proxy", "Model", "Endpoint", "Provider", "Account", "Add model or connection"]), "what each connection tells, an account row on the subscriptions only")?;
     same(&shown["fields"], json!([]), "nothing to type over until a block is opened")?;
-    same(&json!(used["rows"].as_array().map(|rows| rows[4..8].to_vec())), json!([["Endpoint", "Set"], ["Proxy", "Set"], ["Model", "Set"], ["qwen3.5-9b-abl", "Model"]]), "the endpoint in use, opened: its values and the model its service serves")?;
-    same(&used["fields"], json!(["http://pc.local:11434/api/chat", "None", "qwen3.5-9b-abl"]), "the endpoint, the proxy and the model, to type over")?;
+    same(&json!(used["rows"].as_array().map(|rows| rows[4..8].to_vec())), json!([["Name", "Rename"], ["Endpoint", "Set"], ["Proxy", "Set"], ["Endpoint", "http://10.0.0.5:9000"]]), "the endpoint in use, opened: its name and values, no model to set")?;
+    same(&used["fields"], json!(["Qwen", "http://pc.local:11434/api/chat", "None"]), "the name, the endpoint and the proxy, to type over")?;
     same(&json!(added["rows"].as_array().map(|rows| rows[7..9].to_vec())), json!([["Endpoint", "Use this one"], ["Delete", "10.0.0.5:9000"]]), "a server he added, opened: Qwen moved to it, or its removal")?;
 
     page.eval(OPEN_ADD)?;
@@ -1085,6 +1085,26 @@ fn open_block(page: &Page, id: &str) -> Result<(), String> {
     page.eval(&format!("[...document.querySelectorAll('#settings .panel.on .part')].find(part => part.dataset.block === '{id}').querySelector('.fact').click()"))?;
     page.eval("document.getAnimations().forEach(motion => motion.finish())")?;
     page.settle()
+}
+
+fn renames_qwen_and_antigravity_and_names_who_agy_is_signed_in_as(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    settings_row(page, "Session")?;
+    let mut sent = settings();
+    sent["fallbackOrder"][2]["name"] = json!("PC Qwen");
+    sent["agy"] = json!({"signedIn": "agy@example.com"});
+    page.deliver(sent)?;
+    let shown = tab(page, "Accounts")?;
+
+    open_block(page, "agy")?;
+    let opened = tab(page, "Accounts")?;
+    page.type_into("#settings .panel.on .part.editing input", "Work Gemini")?;
+    page.click("#settings .panel.on .part.editing .choice")?;
+
+    same(&page.wait_post("command")?, json!({"type": "command", "text": "/account rename agy Work Gemini"}), "the new name sent to the core")?;
+    same(&json!([&shown["parts"][2], &shown["parts"][3]]), json!([["PC Qwen", "In use"], ["Antigravity"]]), "Qwen under the name he gave it, Antigravity under its own")?;
+    same(&json!(shown["rows"].as_array().map(|rows| rows[7..9].to_vec())), json!([["Provider", "Antigravity"], ["Account", "agy@example.com"]]), "Antigravity told as a subscription: its provider and who it is signed in as")?;
+    same(&json!([&opened["rows"][7], &opened["rows"][8][0], &opened["fields"]]), json!([["Name", "Rename"], "Add model or connection", ["Antigravity"]]), "its name, the one thing to change of a built-in account")
 }
 
 fn opens_an_account_on_a_click_to_rename_disable_or_delete_it(page: &Page) -> Result<(), String> {
@@ -1437,7 +1457,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 75] = [
+const TESTS: [(&str, Test); 76] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1480,6 +1500,7 @@ const TESTS: [(&str, Test); 75] = [
     ("asks the core for the quota and draws it", asks_the_core_for_the_quota_and_draws_it),
     ("shows each account its week in place of its state", shows_each_account_its_week_in_place_of_its_state),
     ("opens an account on a click to rename, disable or delete it", opens_an_account_on_a_click_to_rename_disable_or_delete_it),
+    ("renames Qwen and Antigravity and names who agy is signed in as", renames_qwen_and_antigravity_and_names_who_agy_is_signed_in_as),
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("lets the click that brings the window forward act on the side panel only", lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only),
