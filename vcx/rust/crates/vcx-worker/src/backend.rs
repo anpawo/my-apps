@@ -703,14 +703,20 @@ impl SessionBackend {
         self.stop("the network coming back").await;
     }
 
-    /// `/account <id or name>` uses it; `/account enable|disable|remove <id>` and `/account rename <id> <name>` change his settings.
+    /// `/account <id or name>` uses it; `/account enable|disable|remove <id>` and `/account rename <id> <name>` change his
+    /// settings, and `/account add <id>` brings back a built-in one he removed.
     async fn change_account(self: &Rc<Self>, argument: &str) -> Result<(), String> {
         let args: Vec<&str> = argument.splitn(3, ' ').collect();
-        let operation = if ["enable", "disable", "rename", "remove"].contains(&args[0]) { args[0] } else { "use" };
+        let operation = if ["enable", "disable", "rename", "remove", "add"].contains(&args[0]) { args[0] } else { "use" };
         let id = if operation == "use" { argument } else { args.get(1).copied().unwrap_or_default() };
+        if operation == "add" {
+            let mut restored = false;
+            SettingsFile::new(&self.config.settings).update(|settings| restored = settings.restore_account(id))?;
+            return if restored { self.reconnect("account settings changed").await } else { Err("Use /account add qwen or /account add agy for one you removed; /login adds a Claude or Codex account.".into()) };
+        }
         let settings = self.settings();
-        // Qwen and agy are built in: neither a login to use, disable or remove, but each has a name he can change.
-        let known = if operation == "rename" { settings.ordered() } else { settings.accounts() };
+        // Qwen, agy and his Qwen servers are changed like a login, but only a login is used by its id.
+        let known = if operation == "use" { settings.accounts() } else { settings.connections() };
         let account = known.into_iter().find(|account| account.id == id || account.name.eq_ignore_ascii_case(id)).ok_or("Choose an account from /account.")?;
         let changed = match operation {
             "use" => {

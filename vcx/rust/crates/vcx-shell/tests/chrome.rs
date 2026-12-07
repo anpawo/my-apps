@@ -1037,10 +1037,10 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
     let (accounts, parts) = (shown["rows"].clone(), shown["parts"].clone());
     same(&waiting[0], json!(["Reading the accounts…"]), "the accounts before the core answers")?;
     same(&parts, json!([["Work Claude"], ["Default Codex", "Disabled"], ["Qwen · pc.local:11434", "In use"], ["Antigravity"], ["Add"]]), "each account, the Qwen endpoint and Antigravity, bare until a week is read")?;
-    same(&names(&accounts), json!(["Provider", "Account", "Provider", "Account", "Endpoint", "Proxy", "Model", "Provider", "Account", "Add model or connection"]), "what each block tells, and the one way in")?;
-    same(&json!([&accounts[0][1], &accounts[2][1]]), json!(["Claude", "Codex"]), "each account's provider")?;
+    same(&names(&accounts), json!(["Provider", "Account", "Provider", "Account", "Provider", "Endpoint", "Proxy", "Model", "Provider", "Account", "Add model or connection"]), "what each block tells, its provider first, and the one way in")?;
+    same(&json!([&accounts[0][1], &accounts[2][1], &accounts[4][1], &accounts[8][1]]), json!(["Claude", "Codex", "Qwen", "Antigravity"]), "each block's provider")?;
     same(&json!([&accounts[1][1], &accounts[3][1]]), json!(["work@example.com", "Not signed in"]), "who each subscription is signed in as")?;
-    same(&json!([&accounts[4][1], &accounts[5][1], &accounts[6][1]]), json!(["http://pc.local:11434/api/chat", "None", "qwen3.5-9b-abl"]), "the Qwen endpoint no window has read yet")?;
+    same(&json!([&accounts[5][1], &accounts[6][1], &accounts[7][1]]), json!(["http://pc.local:11434/api/chat", "None", "qwen3.5-9b-abl"]), "the Qwen endpoint no window has read yet")?;
     same(accounts.as_array().unwrap().last().unwrap(), json!(["Add model or connection", "Claude, Codex or a local URL"]), "the one way in, under everything")
 }
 
@@ -1062,22 +1062,22 @@ fn lists_the_connections_he_has_and_opens_the_one_way_in(page: &Page) -> Result<
     page.deliver(sent)?;
 
     let shown = tab(page, "Accounts")?;
-    open_block(page, "qwen http://pc.local:11434")?;
+    open_block(page, "qwen")?;
     let used = tab(page, "Accounts")?;
-    open_block(page, "qwen http://10.0.0.5:9000")?;
+    open_block(page, "http://10.0.0.5:9000")?;
     let added = tab(page, "Accounts")?;
     same(&shown["parts"], json!([["Work Claude"], ["Default Codex", "Disabled"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Antigravity"], ["Add"]]), "the connections he has, then the way in")?;
-    same(&names(&shown["rows"]), json!(["Provider", "Account", "Provider", "Account", "Endpoint", "Proxy", "Model", "Endpoint", "Provider", "Account", "Add model or connection"]), "what each connection tells, an account row on the subscriptions only")?;
+    same(&names(&shown["rows"]), json!(["Provider", "Account", "Provider", "Account", "Provider", "Endpoint", "Proxy", "Model", "Provider", "Endpoint", "Provider", "Account", "Add model or connection"]), "what each connection tells, an account row on the subscriptions only")?;
     same(&shown["fields"], json!([]), "nothing to type over until a block is opened")?;
-    same(&json!(used["rows"].as_array().map(|rows| rows[4..8].to_vec())), json!([["Name", "Rename"], ["Endpoint", "Set"], ["Proxy", "Set"], ["Endpoint", "http://10.0.0.5:9000"]]), "the endpoint in use, opened: its name and values, no model to set")?;
-    same(&used["fields"], json!(["Qwen", "http://pc.local:11434/api/chat", "None"]), "the name, the endpoint and the proxy, to type over")?;
-    same(&json!(added["rows"].as_array().map(|rows| rows[7..9].to_vec())), json!([["Endpoint", "Use this one"], ["Delete", "10.0.0.5:9000"]]), "a server he added, opened: Qwen moved to it, or its removal")?;
+    same(&json!(used["rows"].as_array().map(|rows| rows[4..9].to_vec())), json!([["Name", "Rename"], ["Endpoint", "Set"], ["Proxy", "Set"], ["State", "Enabled", "Disabled"], ["Delete", "Qwen · ollama"]]), "the endpoint in use, opened: an account's rows around its own values, no model to set")?;
+    same(&used["fields"], json!(["Qwen · ollama", "http://pc.local:11434/api/chat", "None"]), "the name, the endpoint and the proxy, to type over")?;
+    same(&json!(added["rows"].as_array().map(|rows| rows[8..12].to_vec())), json!([["Name", "Rename"], ["Endpoint", "Use this one"], ["State", "Enabled", "Disabled"], ["Delete", "Qwen · 10.0.0.5:9000"]]), "a server he added, opened: the same rows around the move of Qwen to it")?;
 
     page.eval(OPEN_ADD)?;
     page.settle()?;
     let asked = tab(page, "Accounts")?;
-    same(&json!(asked["rows"].as_array().map(|rows| rows[11..].to_vec()).map(|rows| names(&json!(rows)))), json!(["Claude account", "Codex account", "Claude token", "Local model", "Cancel"]), "the kinds of connection, and a way back")?;
-    same(&asked["fields"], json!(["What claude setup-token prints", "URL of a service to talk to"]), "a token is pasted, a local one is a URL")
+    same(&json!(asked["rows"].as_array().map(|rows| rows[14..].to_vec()).map(|rows| names(&json!(rows)))), json!(["Claude account", "Codex account", "Claude token", "Local model", "Cancel"]), "the kinds of connection, and a way back")?;
+    same(&asked["fields"], json!(["Qwen · 10.0.0.5:9000", "What claude setup-token prints", "URL of a service to talk to"]), "under the open block's name: a token is pasted, a local one is a URL")
 }
 
 /// Clicks the block of the Accounts tab named `id`, which opens it or closes it again.
@@ -1087,11 +1087,11 @@ fn open_block(page: &Page, id: &str) -> Result<(), String> {
     page.settle()
 }
 
-fn renames_qwen_and_antigravity_and_names_who_agy_is_signed_in_as(page: &Page) -> Result<(), String> {
+fn opens_antigravity_like_an_account_to_rename_disable_or_delete_it(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
     settings_row(page, "Session")?;
     let mut sent = settings();
-    sent["fallbackOrder"][2]["name"] = json!("PC Qwen");
+    sent["connections"] = json!({"qwen": {"name": "PC Qwen"}, "agy": {"enabled": false}});
     sent["agy"] = json!({"signedIn": "agy@example.com"});
     page.deliver(sent)?;
     let shown = tab(page, "Accounts")?;
@@ -1100,11 +1100,35 @@ fn renames_qwen_and_antigravity_and_names_who_agy_is_signed_in_as(page: &Page) -
     let opened = tab(page, "Accounts")?;
     page.type_into("#settings .panel.on .part.editing input", "Work Gemini")?;
     page.click("#settings .panel.on .part.editing .choice")?;
+    let renamed = page.wait_post("command")?;
+    page.click("#settings .panel.on .part.editing .choices .choice:first-child")?;
+    let enabled = page.wait_post("command")?;
+    page.eval("document.querySelector('#settings .panel.on .fact.danger').click()")?;
+    page.eval("document.querySelector('#settings-ask .drop').click()")?;
 
-    same(&page.wait_post("command")?, json!({"type": "command", "text": "/account rename agy Work Gemini"}), "the new name sent to the core")?;
-    same(&json!([&shown["parts"][2], &shown["parts"][3]]), json!([["PC Qwen", "In use"], ["Antigravity"]]), "Qwen under the name he gave it, Antigravity under its own")?;
-    same(&json!(shown["rows"].as_array().map(|rows| rows[7..9].to_vec())), json!([["Provider", "Antigravity"], ["Account", "agy@example.com"]]), "Antigravity told as a subscription: its provider and who it is signed in as")?;
-    same(&json!([&opened["rows"][7], &opened["rows"][8][0], &opened["fields"]]), json!([["Name", "Rename"], "Add model or connection", ["Antigravity"]]), "its name, the one thing to change of a built-in account")
+    same(&json!([renamed["text"], enabled["text"], page.wait_post("command")?["text"]]), json!(["/account rename agy Work Gemini", "/account enable agy", "/account remove agy"]), "each change sent to the core as an account's")?;
+    same(&json!([&shown["parts"][2], &shown["parts"][3]]), json!([["PC Qwen", "In use"], ["Antigravity", "Disabled"]]), "Qwen under the name he gave it, Antigravity as he disabled it")?;
+    same(&json!(shown["rows"].as_array().map(|rows| rows[8..10].to_vec())), json!([["Provider", "Antigravity"], ["Account", "agy@example.com"]]), "Antigravity told as a subscription: its provider and who it is signed in as")?;
+    same(&json!(opened["rows"].as_array().map(|rows| rows[8..11].to_vec())), json!([["Name", "Rename"], ["State", "Enabled", "Disabled"], ["Delete", "Antigravity"]]), "the rows of any account")?;
+    same(&json!([&opened["fields"], &opened["pressed"]]), json!([["Antigravity"], ["Disabled"]]), "its name to type over and its state")
+}
+
+fn offers_qwen_and_antigravity_again_once_he_deleted_them(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    settings_row(page, "Session")?;
+    let mut sent = settings();
+    sent["connections"] = json!({"qwen": {"removed": true}, "agy": {"removed": true}});
+    page.deliver(sent)?;
+    let shown = tab(page, "Accounts")?;
+
+    page.eval(OPEN_ADD)?;
+    page.settle()?;
+    let asked = tab(page, "Accounts")?;
+    page.eval("[...document.querySelectorAll('#settings .panel.on .fact')].find(node => node.innerText.startsWith('Antigravity')).click()")?;
+
+    same(&page.wait_post("command")?, json!({"type": "command", "text": "/account add agy"}), "the one brought back")?;
+    same(&shown["parts"], json!([["Work Claude"], ["Default Codex", "Disabled"], ["Add"]]), "no block for a connection he deleted")?;
+    same(&json!(asked["rows"].as_array().map(|rows| rows[4..].to_vec()).map(|rows| names(&json!(rows)))), json!(["Claude account", "Codex account", "Claude token", "Local model", "Qwen", "Antigravity", "Cancel"]), "both among the kinds of connection to add")
 }
 
 fn opens_an_account_on_a_click_to_rename_disable_or_delete_it(page: &Page) -> Result<(), String> {
@@ -1147,7 +1171,7 @@ fn shows_each_account_its_week_in_place_of_its_state(page: &Page) -> Result<(), 
     same(&asked, json!({"type": "quota"}), "the quota asked when the sheet opens")?;
     same(&shown["parts"], json!([["Work Claude", "40% wk"], ["Default Codex", "Disabled"], ["Claude account 2"], ["Qwen · pc.local:11434", "In use"], ["Antigravity", "100% wk"], ["Add"]]), "the week on its account, none for an unread one, even resting")?;
     same(&hues, json!(["rgb(95, 115, 17)", "rgb(115, 17, 17)"]), "each week in the usage pill's hue for its share: green toward red")?;
-    same(&names(&shown["rows"]), json!(["Provider", "Account", "Provider", "Account", "Provider", "Account", "Endpoint", "Proxy", "Model", "Provider", "Account", "Add model or connection"]), "no line for when a resting account comes back, no button to move the window")
+    same(&names(&shown["rows"]), json!(["Provider", "Account", "Provider", "Account", "Provider", "Account", "Provider", "Endpoint", "Proxy", "Model", "Provider", "Account", "Add model or connection"]), "no line for when a resting account comes back, no button to move the window")
 }
 
 const OPEN_ADD: &str = "[...document.querySelectorAll('#settings .fact')].find(node => node.innerText.includes('Add model or connection')).click()";
@@ -1172,7 +1196,7 @@ fn adds_a_claude_account_from_a_pasted_token_behind_the_sheet(page: &Page) -> Re
     same(&command, json!({"type": "command", "text": "/login claude sk-ant-oat01-abc"}), "the token sent to the core")?;
     same(&left, json!(""), "the field once the token left")?;
     same(&shown["parts"][5], json!(["Account status"]), "what the core answered, in the sheet")?;
-    same(&shown["rows"][12], json!(["Account added. Enable the accounts to use for fallback."]), "its words")?;
+    same(&shown["rows"][13], json!(["Account added. Enable the accounts to use for fallback."]), "its words")?;
     same(&composer_value(page)?, json!(""), "the composer")
 }
 
@@ -1521,7 +1545,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 80] = [
+const TESTS: [(&str, Test); 81] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1564,7 +1588,8 @@ const TESTS: [(&str, Test); 80] = [
     ("asks the core for the quota and draws it", asks_the_core_for_the_quota_and_draws_it),
     ("shows each account its week in place of its state", shows_each_account_its_week_in_place_of_its_state),
     ("opens an account on a click to rename, disable or delete it", opens_an_account_on_a_click_to_rename_disable_or_delete_it),
-    ("renames Qwen and Antigravity and names who agy is signed in as", renames_qwen_and_antigravity_and_names_who_agy_is_signed_in_as),
+    ("opens Antigravity like an account to rename, disable or delete it", opens_antigravity_like_an_account_to_rename_disable_or_delete_it),
+    ("offers Qwen and Antigravity again once he deleted them", offers_qwen_and_antigravity_again_once_he_deleted_them),
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("lets the click that brings the window forward act on the side panel only", lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only),

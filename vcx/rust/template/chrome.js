@@ -83,7 +83,8 @@
   const QWEN_HOSTS = { pc: 'Windows PC' };
   // The providers `/login` signs a subscription in to; every other one is a local model or needs no account.
   const SIGN_IN_PROVIDERS = ['claude', 'codex'];
-  const QWEN_NAME = 'Qwen';
+  // The connections VCX comes with, by id: deleted, each is brought back from Add.
+  const BUILT_IN = { qwen: 'Qwen', agy: 'Antigravity' };
   // Swift `SettingsPopup`'s own figure: the conversation a new turn is handed.
   const RECENT_KB = 48;
   const MS_PER_SECOND = 1000;
@@ -1526,34 +1527,41 @@
     foot.firstChild.focus();
   }
 
-  function renaming(account) {
-    return entry('Name', { value: account.name, verb: 'Rename' }, name => name && name !== account.name && `/account rename ${account.id} ${name}`);
+  // What he changed on a connection that is no login (Qwen, a server he added, Antigravity), by its id.
+  function kept(known, id) {
+    return (known.connections || {})[id] || {};
   }
 
-  // Qwen or Antigravity as the core names it: one account each, built into VCX, which he can only rename.
-  function builtIn(known, id, name) {
-    return (known.fallbackOrder || []).find(account => account.id === id) || { id, name };
+  // One block of the Accounts tab, whatever it connects to (a Claude or Codex login, a token, a local model,
+  // Antigravity): its provider and `told` while closed; open, its name, the `settings` that are its own, its state and
+  // its deletion, each changed through the same `/account` command.
+  function connection({ id, name, provider, enabled, side, told, settings = [] }) {
+    return block(id, name, enabled ? side : 'Disabled', [fact('Provider', provider), ...told], [
+      entry('Name', { value: name, verb: 'Rename' }, typed => typed && typed !== name && `/account rename ${id} ${typed}`),
+      ...settings,
+      options('State', [['Enabled', enabled, `/account enable ${id}`], ['Disabled', !enabled, `/account disable ${id}`]]),
+      removal(name, `/account remove ${id}`),
+    ]);
   }
 
-  // A subscription like Claude's or Codex's, on the login agy itself keeps; built in, so never disabled or deleted.
+  function login(account, known) {
+    return { ...account, provider: capitalized(account.provider), side: weekUsage(account.id), told: [
+      SIGN_IN_PROVIDERS.includes(account.provider) && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
+      account.id === known.accountId && fact('This window', 'In use'),
+    ].filter(Boolean) };
+  }
+
+  // A subscription like Claude's or Codex's, on the login agy itself keeps; none once he deleted it.
   function antigravity(known) {
-    const account = builtIn(known, 'agy', 'Antigravity');
-    return block(account.id, account.name, weekUsage(account.id), [fact('Provider', 'Antigravity'), fact('Account', (known.agy || {}).signedIn || 'Not signed in')], [renaming(account)]);
+    const own = kept(known, 'agy');
+    if (own.removed) return [];
+    return [{ id: 'agy', name: own.name || BUILT_IN.agy, provider: BUILT_IN.agy, enabled: own.enabled !== false, side: weekUsage('agy'), told: [fact('Account', (known.agy || {}).signedIn || 'Not signed in')] }];
   }
 
   function accountSettings() {
     const known = state.settings;
     if (!known) return waiting('Reading the accounts…');
-    const parts = (known.accounts || []).map(account => block(account.id, account.name, account.enabled ? weekUsage(account.id) : 'Disabled', [
-      fact('Provider', capitalized(account.provider)),
-      SIGN_IN_PROVIDERS.includes(account.provider) && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
-      account.id === known.accountId && fact('This window', 'In use'),
-    ].filter(Boolean), [
-      renaming(account),
-      options('State', [['Enabled', account.enabled, `/account enable ${account.id}`], ['Disabled', !account.enabled, `/account disable ${account.id}`]]),
-      removal(account.name, `/account remove ${account.id}`),
-    ]));
-    parts.push(...qwenConnections(known.qwen || {}, builtIn(known, 'qwen', QWEN_NAME)), antigravity(known));
+    const parts = [...(known.accounts || []).map(account => login(account, known)), ...localModels(known), ...antigravity(known)].map(connection);
     if (state.login) parts.push(signInStatus(state.login));
     parts.push(addConnection());
     return parts;
@@ -1578,15 +1586,15 @@
     return rest.split(/[/?#]/)[0] || String(url);
   }
 
-  // Only the Qwen connections he has: the one this window talks to and the URLs he added, each with the state of its
-  // service. The PC's other services stay out of the sheet until he adds one.
-  function qwenConnections(qwen, account) {
-    const meta = state.meta || {}, live = provider(meta) === 'qwen';
+  // Only the local models he has: the endpoint Qwen talks to (Qwen itself, unless he deleted it) and the servers he
+  // added, each with the state of its service. The PC's other services stay out of the sheet until he adds one.
+  function localModels(known) {
+    const qwen = known.qwen || {}, meta = state.meta || {}, live = provider(meta) === 'qwen';
     // A window that does not run Qwen shows what its last Qwen window read (`providerModels`, remembered per provider).
     const read = live ? meta : ((meta.providerModels || {}).qwen || {});
     const base = url => String(url).replace(/\/(v1\/chat\/completions|api\/chat)$/, '').replace(/\/+$/, '');
     const servers = qwen.servers || [];
-    const mine = base(qwen.url || '');
+    const mine = kept(known, 'qwen').removed ? '' : base(qwen.url || '');
     const services = (read.modelServices || []).filter(service => service && service.url);
     // The endpoint Qwen is set to has its block even before any window read what it serves.
     if (mine && !services.some(service => base(service.url) === mine)) services.unshift({ name: authority(qwen.url), url: qwen.url, answering: false, models: [], unread: true });
@@ -1595,22 +1603,20 @@
     }
     return services.filter(service => base(service.url) === mine || servers.some(url => base(url) === base(service.url))).map(service => {
       const used = base(service.url) === mine;
-      const added = servers.find(url => base(url) === base(service.url));
+      // Qwen is the endpoint it runs on; another server goes by the URL he added it under.
+      const id = used ? 'qwen' : servers.find(url => base(url) === base(service.url)), own = kept(known, id);
       const told = [fact('Endpoint', service.url, true)];
       // The model is the model pill's to set: the block only tells which one runs.
-      const edited = used ? [renaming(account), entry('Endpoint', { value: service.url }, url => url && url !== service.url && `/qwen url ${url}`),
-        entry('Proxy', { value: qwen.proxy || '', placeholder: 'None' }, proxy => `/qwen proxy ${proxy || 'none'}`)] : [choice('Endpoint', 'Use this one', () => act(`/qwen url ${service.url}`))];
       if (used) told.push(fact('Proxy', qwen.proxy || 'None'), fact('Model', qwen.model || ''));
-      if (added) edited.push(removal(service.name, `/qwen server remove ${added}`));
-      const shade = used ? 'In use' : service.answering ? 'Answering' : service.unread ? 'Not read yet' : 'No answer';
-      // The name he gave Qwen goes on the endpoint it runs on; until then, and on his other servers, the service names the block.
-      const title = used && account.name !== QWEN_NAME ? account.name : `${QWEN_NAME} · ${service.name}`;
-      return block(`qwen ${base(service.url)}`, title, shade, told, edited);
+      const settings = used ? [entry('Endpoint', { value: service.url }, url => url && url !== service.url && `/qwen url ${url}`),
+        entry('Proxy', { value: qwen.proxy || '', placeholder: 'None' }, proxy => `/qwen proxy ${proxy || 'none'}`)] : [choice('Endpoint', 'Use this one', () => act(`/qwen url ${service.url}`))];
+      const side = used ? 'In use' : service.answering ? 'Answering' : service.unread ? 'Not read yet' : 'No answer';
+      return { id, name: own.name || `${BUILT_IN.qwen} · ${service.name}`, provider: BUILT_IN.qwen, enabled: own.enabled !== false, side, told, settings };
     });
   }
 
-  // The one way in, under everything: a subscription (Claude or Codex) by sign-in, Claude by a token, or a local model
-  // behind a URL.
+  // The one way in, under everything: a subscription (Claude or Codex) by sign-in, Claude by a token, a local model
+  // behind a URL, or Qwen or Antigravity again once he deleted it.
   function addConnection() {
     if (!sheet.adding) {
       return part('Add', [choice('Add model or connection', 'Claude, Codex or a local URL', () => {
@@ -1623,6 +1629,7 @@
       choice('Codex account', 'Subscription sign-in', () => act('/login codex')),
       entry('Claude token', { placeholder: 'What claude setup-token prints', verb: 'Add', secret: true }, token => token && `/login claude ${token}`),
       entry('Local model', { placeholder: 'URL of a service to talk to', verb: 'Add' }, url => url && `/qwen server add ${url}`),
+      ...Object.entries(BUILT_IN).filter(([id]) => kept(state.settings || {}, id).removed).map(([id, name]) => choice(name, 'Built into VCX', () => act(`/account add ${id}`))),
       choice('Cancel', '', () => {
         sheet.adding = false;
         redrawSettings();
