@@ -6,8 +6,7 @@ What the answers you are waiting for brought back, one line at a time, on ⌘⌥
 
 It runs the checker (`checker.mjs sweep` every minute: a new mail sends the checks it concerns at once; the full `checker.mjs check` at :10) and reads its state (`~/.local/state/watcher`): a
 headless follow-up that finished something, or stopped on something that needs you. The menu bar shows how
-many lines wait; ⌘⌥K opens them Spotlight-style. When mac-guard stops or kills a process, its line waits in
-the inbox; there ↵ starts a Vibe Code X session with the line as its first message.
+many lines wait, a line and the older ones fused under it counting as one; ⌘⌥K opens them Spotlight-style.
 
 A check that arrives, and each line a follow-up leaves, also pops up a macOS banner; a click on it opens the panel there.
 

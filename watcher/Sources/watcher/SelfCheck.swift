@@ -19,7 +19,6 @@ enum SelfCheck {
             try "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$0.args\"\n".write(to: stub, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stub.path)
             for (kind, options, file, expected) in [
-                ("guard", [String](), "", ["--", "Check: line"]),
                 ("needs", [String](), prompt.path, ["--", text]),
                 ("needs", ["--resume", "native:saved"], "", ["--resume", "native:saved"]),
                 ("needs", ["--resume", "legacy"], "", ["--resume", "claude:legacy"]),
@@ -48,7 +47,7 @@ enum SelfCheck {
                     return 1
                 }
             }
-            print("PASS: 5 notification paths open the VCX app with their conversation and task intact")
+            print("PASS: 4 notification paths open the VCX app with their conversation and task intact")
             return missingFolder()
         } catch { print("FAIL: launcher check: \(error)"); return 1 }
     }
@@ -195,15 +194,17 @@ enum SelfCheck {
         expect(inbox.key(UInt16(kVK_ANSI_A)), false, "inbox: a letter is left to go on")
         var announced: [String] = []
         inbox.notify = { announced.append($0.id) }
-        try? Data(#"{"id":"g","at":5,"kind":"guard","subject":"mac-guard","line":"stopped x","dir":"/","options":[]}"#.utf8)
-            .write(to: folder.appending(path: "g.json"))
+        try? Data(#"{"id":"sweeper-0123456789abcdef0123456789abcdef","at":5,"kind":"sweeper","subject":"Sweeper","line":"1 eligible","dir":"/","options":[]}"#.utf8)
+            .write(to: folder.appending(path: "sweeper-0123456789abcdef0123456789abcdef.json"))
         inbox.refresh(force: true)
-        expect(inbox.items.map(\.id) == ["a", "g"] && inbox.current?.id == "a" && announced.isEmpty, true,
-               "inbox: a new mac-guard line is added silently and leaves the selection alone")
+        expect(inbox.items.map(\.id) == ["a", "sweeper-0123456789abcdef0123456789abcdef"] && inbox.current?.id == "a" && announced.isEmpty, true,
+               "inbox: a new Sweeper line is added silently and leaves the selection alone")
         starts = true
         press(kVK_RightArrow)
         press(kVK_Return)
-        expect(inbox.items.map(\.id) == ["a"] && kept("g") && opened.last == "g", true, "inbox: ↵ on a mac-guard line opens a session on it and sets it aside")
+        expect(inbox.items.map(\.id) == ["a", "sweeper-0123456789abcdef0123456789abcdef"] && opened.last == "sweeper-0123456789abcdef0123456789abcdef", true, "inbox: ↵ on a Sweeper line opens its review and keeps the line")
+        Store.take("sweeper-0123456789abcdef0123456789abcdef", in: folder)
+        inbox.refresh(force: true)
         for (id, at) in [("r2", 7), ("r1", 6), ("r3", 8)] {
             try? Data(#"{"id":"\#(id)","at":\#(at),"kind":"needs","subject":"mac-recon","line":"\#(id)","dir":"/","options":[]}"#.utf8)
                 .write(to: folder.appending(path: "\(id).json"))
@@ -221,11 +222,9 @@ enum SelfCheck {
         expect([line("recon-mac-0a1b2c", "Mac recon, start of day"), line("recon-mac-3d4e5f", "Mac recon, end of day"),
                 line("plan-2026-11-21", "Allocation"), line("plan-2026-11-22", "Allocation, again"),
                 line("aaaaaa", "Task 2 slot 06:02", ["e1"]), line("bbbbbb", "Task 2 slot 07:12", ["e2"]),
-                line("check-e3", "Restart worker", ["e3"]), line("check-e4", "BofA notices", ["e4"]),
-                line("guard-0a1b2c", "mac-guard", kind: "guard"), line("guard-3d4e5f", "mac-guard: other", kind: "guard")]
+                line("check-e3", "Restart worker", ["e3"]), line("check-e4", "BofA notices", ["e4"])]
                 .map(Store.kind) ==
-               ["tool recon-mac", "tool recon-mac", "tool plan", "tool plan", "Task 2 slot", "Task 2 slot", "Restart worker", "BofA notices",
-                "mac-guard", "mac-guard: other"], true, "inbox: one kind, one line: a tool's by its id, a follow-up's without its clock time")
+               ["tool recon-mac", "tool recon-mac", "tool plan", "tool plan", "Task 2 slot", "Task 2 slot", "Restart worker", "BofA notices"], true, "inbox: one kind, one line: a tool's by its id, a follow-up's without its clock time")
         do {
             let records = FileManager.default.temporaryDirectory.appending(path: "watcher-native-\(getpid())")
             let saved = Store.nativeRecords

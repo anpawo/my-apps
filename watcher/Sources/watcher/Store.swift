@@ -58,15 +58,15 @@ enum Store {
 
     /// What makes lines one kind (22/11: "the same kind… should appear as 1"): a tool's lines by the name their ids
     /// start with (recon-mac-<hex>, its start and end of day alike; plan-<date>), a follow-up's by its subject without
-    /// the clock time (Task 2 slot 06:02, 06:38…). mac-guard's lines stay apart: each stopped a different process.
+    /// the clock time (Task 2 slot 06:02, 06:38…).
     static func kind(_ line: InboxItem) -> String {
-        if line.kind != "guard", line.entries?.isEmpty ?? true,
+        if line.entries?.isEmpty ?? true,
            let tail = line.id.range(of: #"-(\d{4}-\d{2}-\d{2}.*|[0-9a-f]{6,})$"#, options: .regularExpression),
            tail.lowerBound > line.id.startIndex {
             return "tool " + line.id[..<tail.lowerBound]
         }
         // 01/12: four lines of one recon conversation under four subjects stayed four items, each a VCX window on it.
-        if line.kind != "guard", line.entries?.isEmpty == false, let session = line.session { return "conversation " + conversation(of: session) }
+        if line.entries?.isEmpty == false, let session = line.session { return "conversation " + conversation(of: session) }
         return line.subject.replacingOccurrences(of: #"\s*\b\d{1,2}[:h]\d{2}\b"#, with: "", options: .regularExpression)
     }
 
@@ -184,7 +184,7 @@ struct InboxItem: Codable, Equatable {
         options.firstIndex(of: "--resume").flatMap { options.indices.contains($0 + 1) ? options[$0 + 1] : nil }
     }
 
-    var opens: Bool { session != nil || prompt != nil || kind == "guard" || kind == "sweeper" }
+    var opens: Bool { session != nil || prompt != nil || kind == "sweeper" }
 }
 
 /// One thing the hourly checker watches or watched: still waiting (`checks/<id>.json`), arrived (`fired/`), or dropped

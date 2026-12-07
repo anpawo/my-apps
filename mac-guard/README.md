@@ -13,6 +13,6 @@ name and icon.
 It exits 0 once macOS has the banner, 1 if mac-guard's notifications are off (the script then falls back to
 `osascript`). The first run asks macOS to allow them.
 
-A stop or a kill is not a banner while Watcher runs: it is a line in Watcher, and its resume is in the log only.
+A stop, a kill and its resume are in the log only: no banner, no line in Watcher.
 
     ./install.sh    # builds, copies to ~/apps, registers it with LaunchServices
