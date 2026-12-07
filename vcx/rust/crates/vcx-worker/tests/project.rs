@@ -14,6 +14,7 @@ use vcx_testkit::RustWorker;
 
 const CD_THERE: &str = ": cd there before working on it.";
 const SETTINGS_FOLDER: &str = "config";
+const NO_PROJECT: &str = "No project found";
 /// A word of the fixture agent's usual answer ("Done with **bold** text.") that no test prompt holds.
 const ANSWER_WORD: &str = "bold";
 
@@ -65,9 +66,10 @@ fn routes(worker: &RustWorker, table: &str) {
     std::fs::write(worker.directory.join(SETTINGS_FOLDER).join(vcx_worker::project::ROUTES_FILE), table).unwrap();
 }
 
-fn pings(worker: &RustWorker) -> Vec<String> {
-    let written = std::fs::read_to_string(worker.directory.join(vcx_testkit::RUNTIME).join(vcx_worker::TEST_PINGS)).unwrap_or_default();
-    written.lines().map(str::to_owned).collect()
+/// The notices saying the chat found no project.
+fn no_project(state: &SessionState) -> usize {
+    let notices = state.items.values().filter(|item| item.get("type") == Some(&json!("notice")));
+    notices.filter(|item| item.get("text").and_then(Value::as_str).is_some_and(|text| text.starts_with(NO_PROJECT))).count()
 }
 
 fn folder(path: PathBuf) -> PathBuf {
@@ -134,7 +136,7 @@ fn the_first_prompt_of_a_window_at_home_starts_in_the_project_its_words_name_its
     assert_eq!(echo.len(), 1);
     assert_eq!(echo[0]["cwd"], json!(text(&atlas)));
     assert!(!echo[0]["input"].as_str().unwrap().contains(CD_THERE));
-    assert_eq!(pings(&worker), Vec::<String>::new());
+    assert_eq!(no_project(state), 0);
 }
 
 #[test]
@@ -174,33 +176,33 @@ fn a_project_the_first_answer_names_moves_the_session_there_and_the_next_prompt_
     assert_eq!((&next["cwd"], &last["cwd"]), (&json!(text(&atlas)), &json!(text(&atlas))));
     assert!(next["input"].as_str().unwrap().starts_with(&format!("This chat's project folder is {}{CD_THERE}", text(&atlas))), "{next}");
     assert!(!last["input"].as_str().unwrap().contains(CD_THERE));
-    assert_eq!(pings(&worker), Vec::<String>::new());
+    assert_eq!(no_project(held.replica.state().unwrap()), 0);
 }
 
 #[test]
-fn a_window_whose_prompt_and_first_answer_name_no_project_stays_at_the_root_pings_once_and_gives_up() {
+fn a_window_whose_prompt_and_first_answer_name_no_project_stays_at_the_root_says_so_once_and_gives_up() {
     let worker = with_home("project-route-none");
     let home = worker.directory.join("home");
     folder(home.join("self/atlas"));
     routes(&worker, "atlas: atlas\n");
     let mut held = open_in(&worker, &home);
 
-    turn(&mut held, "fixture:echo what   time is it", 1);
-    let (unrouted, pinged) = (meta(held.replica.state().unwrap(), "cwd").clone(), pings(&worker));
+    turn(&mut held, "fixture:echo what time is it", 1);
+    held.follow(|state| no_project(state) == 1);
+    let unrouted = meta(held.replica.state().unwrap(), "cwd").clone();
     turn(&mut held, "fixture:echo now fix atlas", 2);
 
     let state = held.replica.state().unwrap();
     assert_eq!(unrouted, json!("/"));
-    assert_eq!(pinged, ["This window stays at /: fixture:echo what time is it"]);
     assert_eq!(meta(state, "cwd"), "/");
     let later = echoed(state).into_iter().find(|echo| echo["input"].as_str().unwrap().contains("now fix")).unwrap();
     assert_eq!(later["cwd"], json!("/"));
     assert!(!later["input"].as_str().unwrap().contains(CD_THERE));
-    assert_eq!(pings(&worker).len(), 1);
+    assert_eq!(no_project(state), 1);
 }
 
 #[test]
-fn a_window_stays_where_it_opened_and_pings_nothing_while_no_word_table_is_written() {
+fn a_window_stays_where_it_opened_and_says_nothing_while_no_word_table_is_written() {
     let worker = with_home("project-route-off");
     let home = worker.directory.join("home");
     folder(home.join("self/atlas"));
@@ -211,5 +213,5 @@ fn a_window_stays_where_it_opened_and_pings_nothing_while_no_word_table_is_writt
     let state = held.replica.state().unwrap();
     assert_eq!(meta(state, "cwd"), text(&home));
     assert_eq!(echoed(state)[0]["cwd"], text(&home));
-    assert_eq!(pings(&worker), Vec::<String>::new());
+    assert_eq!(no_project(state), 0);
 }

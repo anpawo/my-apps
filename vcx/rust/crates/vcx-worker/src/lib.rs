@@ -41,8 +41,6 @@ pub const BUILD: &str = concat!("rust-", env!("CARGO_PKG_VERSION"));
 const TEST_RETRY_SCALE: f64 = 0.01;
 /// A test worker's network is down while this file exists in its runtime home.
 pub const TEST_OFFLINE_FLAG: &str = "offline";
-/// A test worker writes its pings in this file of its runtime home, one per line.
-pub const TEST_PINGS: &str = "pings";
 /// How long a live update waits before it asks again whether the worker can leave its image.
 const SWAP_RETRY: std::time::Duration = std::time::Duration::from_millis(100);
 const USAGE: &str = "usage: vcx-worker --runtime-worker <socket> [--runtime-test] [--runtime-fixture-command <command.json>] [--runtime-fixture-provider <provider>]";
@@ -139,8 +137,7 @@ async fn serve(options: Options) -> i32 {
     let connectivity = connectivity::Connectivity::new(probe, retry_scale);
     let provider = options.provider.or_else(|| options.fixture.is_some().then(|| "codex".to_owned()));
     let disk_cleanup = cleanup::script(options.test.then_some(home.as_path()));
-    let pings = options.test.then(|| home.join(TEST_PINGS));
-    let config = Rc::new(Config { fixture: options.fixture, provider, settings: homes.settings, store: Store::new(&home), state_directory, retry_scale, errors_home, connectivity, pings, cleanup: disk_cleanup, native, versions });
+    let config = Rc::new(Config { fixture: options.fixture, provider, settings: homes.settings, store: Store::new(&home), state_directory, retry_scale, errors_home, connectivity, cleanup: disk_cleanup, native, versions });
     let starting = Rc::clone(&config);
     let factory: server::Factory = Box::new(move |params| SessionBackend::start(params, Rc::clone(&starting)).map(|backend| backend as Rc<dyn Backend>));
     let (done, mut finished) = tokio::sync::mpsc::unbounded_channel::<()>();

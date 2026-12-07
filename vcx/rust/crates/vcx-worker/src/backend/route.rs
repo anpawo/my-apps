@@ -1,26 +1,20 @@
 //! Project routing by his word table (`project::table`): a window opened at `/` or `~` starts its first task in the
 //! project its prompt names, else the one the text of its pictures names, `/` when neither does. The prompt is
 //! already in the chat; the agent starts in the project behind it. At `/`, the words of the agent's first answer are
-//! the second and last try: a project found there is told to the agent with the next prompt, none pings him and the
-//! window stays at `/`.
+//! the second and last try: a project found there is told to the agent with the next prompt; with none, the window
+//! stays at `/` and says so in the chat.
 
 use super::SessionBackend;
 use crate::session::Outgoing;
 use crate::{picture, project};
 use serde_json::json;
-use std::io::Write;
 use std::path::Path;
-use std::process::Stdio;
 use std::rc::Rc;
 
 const ROOT: &str = "/";
 const READING: &str = "Reading the picture…";
 const WORKING: &str = "Working…";
-const NOTIFIER: &str = "/usr/bin/osascript";
-/// Run with the title, then the text: his own form of a ping (code-ping.py).
-const NOTIFY: [&str; 6] = ["-e", "on run a", "-e", "display notification (item 2 of a) with title (item 1 of a) sound name \"Glass\"", "-e", "end run"];
-const PING_TITLE: &str = "VCX: no project found";
-const PING_PROMPT_CHARS: usize = 80;
+const NO_PROJECT: &str = "No project found for this chat: it stays at /.";
 
 impl SessionBackend {
     /// His word table, when `text` and `images` are the first prompt of a window at `/` or `~`.
@@ -59,29 +53,12 @@ impl SessionBackend {
     /// to cd with the next prompt, as a session that found its project itself.
     pub(super) fn route_by_answer(self: &Rc<Self>) {
         let Some(routes) = project::table(&self.config.settings) else { return };
-        let (answer, prompt) = {
-            let session = self.session.borrow();
-            (session.answer_text(), session.sent_prompts().into_iter().next().unwrap_or_default())
-        };
+        let answer = self.session.borrow().answer_text();
         let project = project::folder(&routes, &vcx_config::homes::home_directory(), &answer);
         self.session.borrow().trace("route", json!({"try": "answer", "project": project}));
-        let Some(project) = project else { return self.ping(&prompt) };
+        let Some(project) = project else { return self.session.borrow_mut().notice(NO_PROJECT) };
         let moved = self.session.borrow_mut().follow_project(&project);
         self.run_effects(vec![moved]);
-    }
-
-    /// Tells him no project was found for the window whose first prompt is `prompt`.
-    fn ping(&self, prompt: &str) {
-        let shown: String = prompt.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(PING_PROMPT_CHARS).collect();
-        let text = if shown.is_empty() { "This window stays at /.".to_owned() } else { format!("This window stays at /: {shown}") };
-        if let Some(pings) = &self.config.pings {
-            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(pings) {
-                let _ = writeln!(file, "{text}");
-            }
-            return;
-        }
-        // Not awaited: tokio reaps it once it ends.
-        let _ = tokio::process::Command::new(NOTIFIER).args(NOTIFY).args([PING_TITLE, &text]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     }
 
     async fn reopen_in(self: &Rc<Self>, outgoing: &mut Outgoing, project: &str) -> Result<(), String> {
