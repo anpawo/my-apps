@@ -55,6 +55,7 @@ import Carbon.HIToolbox
             passed = try checkPreviewShortcut(file) && passed
             passed = try checkLineLink(in: directory) && passed
             passed = checkSidebarDefaults(file, picture) && passed
+            passed = checkLastOpened(file, picture) && passed
             if let document { passed = try await checkDocument(document) && passed }
             return passed
         } catch {
@@ -168,6 +169,30 @@ import Carbon.HIToolbox
 
         let passed = collapsedForOne && expandedOnSecond && expandedForBatch && stayedCollapsed
         print("\(passed ? "ok" : "FAIL"): opens the sidebar for multiple files and preserves manual collapse")
+        return passed
+    }
+
+    private static func checkLastOpened(_ file: URL, _ picture: URL) -> Bool {
+        let suite = "viewer-check-\(getpid())"
+        guard let store = UserDefaults(suiteName: suite) else { return false }
+        defer { store.removePersistentDomain(forName: suite) }
+        func controller() -> Controller {
+            let made = Controller()
+            made.lastOpenedStore = store
+            return made
+        }
+
+        controller().add([picture, file])
+        let empty = controller()
+        empty.openLastIfEmpty()
+        let listsLastOpened = empty.currentFile == picture.standardizedFileURL
+        let launchedWithFile = controller()
+        launchedWithFile.add([file])
+        launchedWithFile.openLastIfEmpty()
+        let keepsOpenedFile = launchedWithFile.currentFile == file.standardizedFileURL
+
+        let passed = listsLastOpened && keepsOpenedFile
+        print("\(passed ? "ok" : "FAIL"): an empty launch lists the last file opened, a launch with a file keeps it")
         return passed
     }
 

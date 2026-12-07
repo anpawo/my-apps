@@ -42,7 +42,12 @@ final class Controller: NSObject {
     private static let viewerMinWidth: CGFloat = 360
 
     let window: DropWindow
+    private static let lastOpenedKey = "lastOpened"
+
     private var library = Library()
+    /// Where the last file opened is kept for the next empty launch; nil for `--render` and the checks.
+    var lastOpenedStore: UserDefaults?
+    var currentFile: URL? { library.current }
     private let split = NSSplitViewController()
     private let list = ListPane()
     private let viewer = ViewerPane()
@@ -142,9 +147,17 @@ final class Controller: NSObject {
         guard !entries.isEmpty else { return }
         let hadMultipleFiles = library.entries.count > 1
         library.add(entries)
+        lastOpenedStore?.set(entries[0].url.path, forKey: Self.lastOpenedKey)
         if !hadMultipleFiles, library.entries.count > 1 { showSidebar() }
         if library.query.isEmpty { toolbar.clearSearch() }
         refresh()
+    }
+
+    /// A launch with no file lists the last one opened, when it still exists.
+    func openLastIfEmpty() {
+        guard library.entries.isEmpty, let path = lastOpenedStore?.string(forKey: Self.lastOpenedKey),
+              FileManager.default.fileExists(atPath: path) else { return }
+        add([URL(fileURLWithPath: path)])
     }
 
     /// False when the file cannot be read as text: it stays out of the list.
