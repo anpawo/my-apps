@@ -1049,19 +1049,19 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
     let (accounts, parts) = (shown["rows"].clone(), shown["parts"].clone());
     let qwen = tab(page, "Accounts")?["rows"].clone();
     same(&waiting[0], json!(["Reading the accounts…"]), "the accounts before the core answers")?;
-    same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Add"], ["Qwen"], ["Add a Qwen connection", "Beside the PC’s own"]]), "each account's block and its state")?;
-    same(&names(&accounts), json!(["Provider", "Profile", "Provider", "Available after", "Add account", "Import profile",
-        "No service read yet. Open a Qwen window (/model qwen), or add one below.", "Endpoint", "Proxy", "Model"]), "the accounts and the Qwen connections under them")?;
+    same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Add"]]), "each account's block and its state")?;
+    same(&names(&accounts), json!(["Provider", "Profile", "Provider", "Available after", "Add model or connection"]), "the accounts and the one way in")?;
     same(&json!([&accounts[0][1], &accounts[1][1], &accounts[2][1]]), json!(["Claude", "~/.claude-work", "Codex"]), "each account's line")?;
-    same(&json!(&qwen.as_array().unwrap()[6..]), json!([["No service read yet. Open a Qwen window (/model qwen), or add one below."], ["Endpoint", "URL to talk to"], ["Proxy", "None"], ["Model", "qwen3.5-9b-abl"]]), "the Qwen connections under the accounts")
+    same(qwen.as_array().unwrap().last().unwrap(), json!(["Add model or connection", "Claude, Codex or a local URL"]), "the one way in, under everything")
 }
 
-fn lists_the_models_a_qwen_window_read_and_the_servers_he_added(page: &Page) -> Result<(), String> {
+fn lists_the_connections_he_has_and_opens_the_one_way_in(page: &Page) -> Result<(), String> {
     let mut snapshot = demo()?;
     snapshot["provider"] = json!("qwen");
     snapshot["providerLabel"] = json!("Qwen");
     snapshot["models"] = json!(["qwen4-35b-a3b", "qwen3.5-9b-abl"]);
     snapshot["modelServers"] = json!({"qwen4-35b-a3b": "extensa", "qwen3.5-9b-abl": "ollama"});
+    // The window talks to Ollama; extensa answers too but was never added, so it stays out of the sheet.
     snapshot["modelServices"] = json!([
         {"name": "extensa", "url": "http://pc.local:8087/v1/chat/completions", "answering": true, "models": ["qwen4-35b-a3b"]},
         {"name": "ollama", "url": "http://pc.local:11434/api/chat", "answering": true, "models": ["qwen3.5-9b-abl"]},
@@ -1072,11 +1072,21 @@ fn lists_the_models_a_qwen_window_read_and_the_servers_he_added(page: &Page) -> 
     sent["qwen"]["servers"] = json!(["http://10.0.0.5:9000"]);
     page.deliver(sent)?;
 
-    let rows = tab(page, "Accounts")?["rows"].clone();
-    same(&names(&rows), json!(["Provider", "Profile", "Provider", "Available after", "Add account", "Import profile",
-        "Endpoint", "qwen4-35b-a3b", "Endpoint", "qwen3.5-9b-abl", "Endpoint", "Remove", "Endpoint", "Proxy", "Model"]), "the connections under the accounts")?;
-    same(&rows[7], json!(["qwen4-35b-a3b", "Model"]), "each model with the service that serves it")?;
-    same(&rows[11], json!(["Remove", "10.0.0.5:9000"]), "a server he added, and its removal")
+    let shown = tab(page, "Accounts")?;
+    let (rows, parts) = (shown["rows"].clone(), shown["parts"].clone());
+    same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Add"]]), "the connections he has, then the way in")?;
+    same(&names(&rows), json!(["Provider", "Profile", "Provider", "Available after",
+        "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove", "Add model or connection"]), "each connection's settings")?;
+    same(&rows[7], json!(["qwen3.5-9b-abl", "Model"]), "the model its service serves")?;
+    same(&rows[9], json!(["Remove", "10.0.0.5:9000"]), "a server he added, and its removal")?;
+
+    let open = "[...document.querySelectorAll('#settings .fact')].find(node => node.innerText.includes('Add model or connection')).click()";
+    page.eval(open)?;
+    page.settle()?;
+    let asked = tab(page, "Accounts")?["rows"].clone();
+    same(&names(&asked), json!(["Provider", "Profile", "Provider", "Available after", "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove",
+        "Claude or Codex account", "Local model", "Import profile", "Cancel"]), "the two kinds of connection, and a way back")?;
+    same(&asked[11], json!(["Local model", "URL of a service to talk to"]), "a local one is a URL")
 }
 
 fn says_what_runs_in_the_background_and_on_which_account(page: &Page) -> Result<(), String> {
@@ -1406,7 +1416,7 @@ const TESTS: [(&str, Test); 72] = [
     ("keeps the side bar in place whatever the panel holds", keeps_the_side_bar_in_place_whatever_the_panel_holds),
     ("reorders the fallback accounts by drag and saves the order", reorders_the_fallback_accounts_by_drag_and_saves_the_order),
     ("shows the accounts and Qwen the core sends", shows_the_accounts_and_qwen_the_core_sends),
-    ("lists the models a Qwen window read and the servers he added", lists_the_models_a_qwen_window_read_and_the_servers_he_added),
+    ("lists the connections he has and opens the one way in", lists_the_connections_he_has_and_opens_the_one_way_in),
     ("says what runs in the background and on which account", says_what_runs_in_the_background_and_on_which_account),
     ("lists the keyboard shortcuts", lists_the_keyboard_shortcuts),
     ("puts a settings command in the composer and closes", puts_a_settings_command_in_the_composer_and_closes),

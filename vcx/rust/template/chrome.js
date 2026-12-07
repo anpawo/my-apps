@@ -97,7 +97,7 @@
   const $ = id => document.getElementById(id);
   const post = message => window.ipc.postMessage(JSON.stringify(message));
   const state = { meta: {}, rows: new Map(), order: [], notes: { link: '', problem: '' }, progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
-  const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null };
+  const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null, adding: false };
   let keyAt = -Infinity, forwardOnly = false;
   const shown = { chips: new Map(), separators: new Map(), kinds: null, tasks: '', taskPlaces: '', title: '', status: '', request: '' };
   let popover = null;
@@ -1328,6 +1328,7 @@
     drawPopover();
     sheet.open = true;
     sheet.signature = '';
+    sheet.adding = false;
     $('settings-veil').hidden = false;
     // The core answers with the accounts, the limits, Qwen and what runs in the background.
     post({ type: 'settings' });
@@ -1412,8 +1413,8 @@
         after && fact('Available after', after, '/usage'),
       ].filter(Boolean), after ? 'Resting' : account.enabled ? 'Enabled' : 'Disabled');
     });
-    parts.push(part('Add', [fact('Add account', 'Claude or Codex', '/login '), fact('Import profile', 'Existing account folder', '/profile ')]));
     parts.push(...qwenConnections(known.qwen || {}));
+    parts.push(addConnection());
     return parts;
   }
 
@@ -1423,33 +1424,66 @@
     return rest.split(/[/?#]/)[0] || String(url);
   }
 
-  // Qwen's connections, listed as the accounts above them: every service asked (the endpoint this window uses, the
-  // PC's own, and the URLs he added), whether it answered and what it serves, then the settings a new one is added
-  // with. A window that does not run Qwen shows what its last Qwen window read.
+  // Only the Qwen connections he has: the one this window talks to and the URLs he added, each with the state of its
+  // service and the models it serves. The PC's other services stay out of the sheet until he adds one.
   function qwenConnections(qwen) {
     const meta = state.meta || {}, live = provider(meta) === 'qwen';
+    // A window that does not run Qwen shows what its last Qwen window read (`providerModels`, remembered per provider).
     const read = live ? meta : ((meta.providerModels || {}).qwen || {});
     const base = url => String(url).replace(/\/(v1\/chat\/completions|api\/chat)$/, '').replace(/\/+$/, '');
     const servers = qwen.servers || [];
+    const mine = base(qwen.url || '');
     const services = (read.modelServices || []).filter(service => service && service.url);
     for (const url of servers) {
       if (!services.some(service => base(service.url) === base(url))) services.push({ name: authority(url), url, answering: false, models: [], unread: true });
     }
-    const parts = services.map(service => {
+    return services.filter(service => base(service.url) === mine || servers.some(url => base(url) === base(service.url))).map(service => {
+      const used = base(service.url) === mine;
       const added = servers.find(url => base(url) === base(service.url));
       const rows = [fact('Endpoint', service.url, `/qwen url ${service.url}`, true)];
+      if (used) rows.push(fact('Proxy', qwen.proxy || 'None', '/qwen proxy ', true), fact('Model', qwen.model || '', '/qwen model ', true));
       for (const model of service.models || []) rows.push(fact(model, 'Model', `/model qwen ${model} `));
       if (added) rows.push(fact('Remove', service.name, `/qwen server remove ${added}`));
-      const shade = base(service.url) === base(qwen.url || '') ? 'In use' : service.answering ? 'Answering' : service.unread ? 'Not read yet' : 'No answer';
+      const shade = used ? 'In use' : service.answering ? 'Answering' : service.unread ? 'Not read yet' : 'No answer';
       return part(`Qwen · ${service.name}`, rows, shade);
     });
-    if (!parts.length) parts.push(part('Qwen', [make('p', 'none', 'No service read yet. Open a Qwen window (/model qwen), or add one below.')]));
-    parts.push(part('Add a Qwen connection', [
-      fact('Endpoint', 'URL to talk to', '/qwen server add '),
-      fact('Proxy', qwen.proxy || 'None', '/qwen proxy ', true),
-      fact('Model', qwen.model || '', '/qwen model ', true),
-    ], 'Beside the PC’s own'));
-    return parts;
+  }
+
+  // The one way in, under everything: an API account (Claude or Codex) or a local model behind a URL.
+  function addConnection() {
+    if (!sheet.adding) {
+      return part('Add', [choice('Add model or connection', 'Claude, Codex or a local URL', () => {
+        sheet.adding = true;
+        redrawSettings();
+      })]);
+    }
+    const pick = (name, value, command) => choice(name, value, () => showCommands(command));
+    return part('Add', [
+      pick('Claude or Codex account', 'Subscription sign-in', '/login '),
+      pick('Local model', 'URL of a service to talk to', '/qwen server add '),
+      pick('Import profile', 'Existing account folder', '/profile '),
+      choice('Cancel', '', () => {
+        sheet.adding = false;
+        redrawSettings();
+      }),
+    ], 'Choose one');
+  }
+
+  // A settings row whose click runs `run`, for what is not a command (opening the chooser, closing it again).
+  function choice(name, value, run) {
+    const node = make('div', 'fact');
+    node.role = 'button';
+    node.tabIndex = 0;
+    node.append(make('span', 'key', name), make('span', 'val', value));
+    const fire = () => run();
+    node.addEventListener('click', fire);
+    node.addEventListener('keydown', event => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), fire()));
+    return node;
+  }
+
+  function redrawSettings() {
+    sheet.signature = '';
+    drawSettings();
   }
 
   // The fallback order (WT-040): a drop saves it through `/fallback`, then reads it back.
