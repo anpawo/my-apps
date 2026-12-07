@@ -39,6 +39,25 @@ impl AgyStream {
         }
     }
 
+    /// What a newer image of the worker goes on from; `None` while a turn, a tool call or a question runs.
+    pub fn frozen(&self) -> Option<Value> {
+        if self.turn.is_some() || !self.tools.is_empty() || !self.permissions.is_empty() {
+            return None;
+        }
+        Some(json!({"thread": self.thread, "session": self.session, "bypass": self.bypass, "models": self.models, "model": self.model, "cwd": self.cwd}))
+    }
+
+    pub fn adopted(state: &Value) -> Option<Self> {
+        let text = |key: &str| state[key].as_str().map(str::to_owned);
+        let mut stream = Self::new(&text("cwd")?);
+        stream.thread = text("thread")?;
+        stream.session = text("session")?;
+        stream.bypass = state["bypass"].as_bool()?;
+        stream.models = state["models"].as_array()?.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+        stream.model = text("model")?;
+        Some(stream)
+    }
+
     pub fn event(&self, method: &str, mut params: Object) -> Effect {
         params.insert("threadId".into(), self.thread.clone().into());
         Effect::Event(object(json!({"method": method, "params": params})))
