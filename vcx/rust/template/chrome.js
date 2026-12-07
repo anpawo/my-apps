@@ -81,6 +81,8 @@
   // A dropped fallback order is read back once the worker has written it.
   const FALLBACK_READ_BACK_MS = 400;
   const QWEN_HOSTS = { pc: 'Windows PC' };
+  // The providers `/login` signs a subscription in to; every other one is a local model or needs no account.
+  const SIGN_IN_PROVIDERS = ['claude', 'codex'];
   // Swift `SettingsPopup`'s own figures: the resends after a dropped connection, the conversation a new turn is handed.
   const NETWORK_RESUMES = 3;
   const RECENT_KB = 48;
@@ -1409,6 +1411,7 @@
       const after = availableAfter(account);
       return part(account.name, [
         fact('Provider', capitalized(account.provider), '/account '),
+        SIGN_IN_PROVIDERS.includes(account.provider) && fact('Account', account.signedIn || 'Not signed in', `/login ${account.provider}`),
         account.home && fact('Profile', account.home, `/profile ${account.provider} `, true),
         after && fact('Available after', after, '/usage'),
       ].filter(Boolean), after ? 'Resting' : account.enabled ? 'Enabled' : 'Disabled');

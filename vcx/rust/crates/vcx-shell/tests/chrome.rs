@@ -1011,8 +1011,8 @@ fn settings() -> Value {
             {"id": "codex-default", "name": "Default Codex", "provider": "codex", "enabled": false, "availableAfter": 4_102_444_800_u64},
             {"id": "qwen", "name": "Qwen", "provider": "qwen", "enabled": true, "availableAfter": null},
             {"id": "agy", "name": "Antigravity", "provider": "agy", "enabled": true, "availableAfter": null}],
-        "accounts": [{"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "home": "~/.claude-work", "availableAfter": null},
-            {"id": "codex-default", "name": "Default Codex", "provider": "codex", "enabled": false, "home": null, "availableAfter": 4_102_444_800_u64}],
+        "accounts": [{"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "home": "~/.claude-work", "signedIn": "work@example.com", "availableAfter": null},
+            {"id": "codex-default", "name": "Default Codex", "provider": "codex", "enabled": false, "home": null, "signedIn": null, "availableAfter": 4_102_444_800_u64}],
         "qwen": {"host": "pc", "url": "http://pc.local:11434/api/chat", "proxy": "", "model": "qwen3.5-9b-abl", "wake": false}})
 }
 
@@ -1050,8 +1050,9 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
     let qwen = tab(page, "Accounts")?["rows"].clone();
     same(&waiting[0], json!(["Reading the accounts…"]), "the accounts before the core answers")?;
     same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Add"]]), "each account's block and its state")?;
-    same(&names(&accounts), json!(["Provider", "Profile", "Provider", "Available after", "Add model or connection"]), "the accounts and the one way in")?;
-    same(&json!([&accounts[0][1], &accounts[1][1], &accounts[2][1]]), json!(["Claude", "~/.claude-work", "Codex"]), "each account's line")?;
+    same(&names(&accounts), json!(["Provider", "Account", "Profile", "Provider", "Account", "Available after", "Add model or connection"]), "the accounts and the one way in")?;
+    same(&json!([&accounts[0][1], &accounts[2][1], &accounts[3][1]]), json!(["Claude", "~/.claude-work", "Codex"]), "each account's line")?;
+    same(&json!([&accounts[1][1], &accounts[4][1]]), json!(["work@example.com", "Not signed in"]), "who each subscription is signed in as")?;
     same(qwen.as_array().unwrap().last().unwrap(), json!(["Add model or connection", "Claude, Codex or a local URL"]), "the one way in, under everything")
 }
 
@@ -1075,18 +1076,18 @@ fn lists_the_connections_he_has_and_opens_the_one_way_in(page: &Page) -> Result<
     let shown = tab(page, "Accounts")?;
     let (rows, parts) = (shown["rows"].clone(), shown["parts"].clone());
     same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Add"]]), "the connections he has, then the way in")?;
-    same(&names(&rows), json!(["Provider", "Profile", "Provider", "Available after",
-        "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove", "Add model or connection"]), "each connection's settings")?;
-    same(&rows[7], json!(["qwen3.5-9b-abl", "Model"]), "the model its service serves")?;
-    same(&rows[9], json!(["Remove", "10.0.0.5:9000"]), "a server he added, and its removal")?;
+    same(&names(&rows), json!(["Provider", "Account", "Profile", "Provider", "Account", "Available after",
+        "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove", "Add model or connection"]), "each connection's settings, an account row on the subscriptions only")?;
+    same(&rows[9], json!(["qwen3.5-9b-abl", "Model"]), "the model its service serves")?;
+    same(&rows[11], json!(["Remove", "10.0.0.5:9000"]), "a server he added, and its removal")?;
 
     let open = "[...document.querySelectorAll('#settings .fact')].find(node => node.innerText.includes('Add model or connection')).click()";
     page.eval(open)?;
     page.settle()?;
     let asked = tab(page, "Accounts")?["rows"].clone();
-    same(&names(&asked), json!(["Provider", "Profile", "Provider", "Available after", "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove",
+    same(&names(&asked), json!(["Provider", "Account", "Profile", "Provider", "Account", "Available after", "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove",
         "Claude or Codex account", "Local model", "Import profile", "Cancel"]), "the two kinds of connection, and a way back")?;
-    same(&asked[11], json!(["Local model", "URL of a service to talk to"]), "a local one is a URL")
+    same(&asked[13], json!(["Local model", "URL of a service to talk to"]), "a local one is a URL")
 }
 
 fn says_what_runs_in_the_background_and_on_which_account(page: &Page) -> Result<(), String> {
