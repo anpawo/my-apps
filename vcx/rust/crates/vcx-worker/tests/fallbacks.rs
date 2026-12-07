@@ -152,6 +152,21 @@ fn starts_a_new_claude_conversation_when_the_saved_one_cannot_be_resumed() {
 }
 
 #[test]
+fn renames_the_account_in_use_without_reconnecting() {
+    let accounts = json!({"accounts": [{"id": "codex-a", "name": "A", "provider": "codex"}, {"id": "codex-b", "name": "B", "provider": "codex"}]});
+    let worker = codex("rename", accounts);
+    let mut held = held(&worker);
+    let in_use = meta(held.replica.state().unwrap(), "account")["id"].as_str().unwrap().to_owned();
+
+    held.lease.perform(&held.peer.client, "command", json!({"text": format!("/account rename {in_use} Work")})).expect("the worker renames the account");
+    held.follow(|state| meta(state, "account")["name"] == "Work");
+
+    let state = held.replica.state().unwrap();
+    assert_eq!(meta(state, "account")["id"], in_use.as_str());
+    assert!(!notices(state).iter().any(|notice| notice.contains("onnected to")), "{:?}", notices(state));
+}
+
+#[test]
 fn uses_the_account_named_by_account_and_reconnects_on_request() {
     let accounts = json!({"accounts": [{"id": "codex-a", "name": "A", "provider": "codex"}, {"id": "codex-b", "name": "B", "provider": "codex"}]});
     let worker = codex("account", accounts);

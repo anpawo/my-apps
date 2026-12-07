@@ -722,7 +722,13 @@ impl SessionBackend {
                 let name = args.get(2).filter(|name| !name.is_empty()).ok_or("Use /account rename <id> <name>.")?.to_string();
                 SettingsFile::new(&self.config.settings).update(|settings| {
                     settings.set_account_name(&account.id, &name);
-                })
+                })?;
+                // A name changes no connection: the window in use only shows the new one.
+                let mut session = self.session.borrow_mut();
+                if session.account["id"] == json!(account.id) {
+                    session.account["name"] = json!(name);
+                }
+                return Ok(());
             }
             "remove" => {
                 let removed = SettingsFile::new(&self.config.settings).update(|settings| {
