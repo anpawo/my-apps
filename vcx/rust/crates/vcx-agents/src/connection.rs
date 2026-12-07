@@ -55,18 +55,19 @@ impl Connection {
     }
 
     /// What a newer image of the worker needs to keep the agent, or `None` when it cannot be carried over now. Codex
-    /// is carried at any time and Claude between two turns, as the Swift worker carries them; agy and Qwen never.
+    /// is carried at any time, Claude, agy and Qwen between two turns.
     pub fn freeze(&self) -> Option<Value> {
         match self {
             Self::Codex(agent) => agent.freeze().map(|agent| json!({"kind": "codex", "agent": agent})),
             Self::Claude(claude) => claude.freeze(),
-            _ => None,
+            Self::Agy(agy) => agy.freeze(),
+            Self::Qwen(qwen) => qwen.freeze(),
         }
     }
 
     /// Whether `adopt` knows the provider of a frozen connection.
     pub fn adoptable(state: &Value) -> bool {
-        matches!(state["kind"].as_str(), Some("codex" | "claude"))
+        matches!(state["kind"].as_str(), Some("codex" | "claude" | "agy" | "qwen"))
     }
 
     /// The descriptors a frozen connection names: its worker keeps them open across the exec.
@@ -80,6 +81,8 @@ impl Connection {
         match state["kind"].as_str() {
             Some("codex") => Agent::adopt(&state["agent"]).map(|(agent, incoming)| (Self::Codex(agent), incoming)),
             Some("claude") => ClaudeConnection::adopt(state, environment).map(|(claude, incoming)| (Self::Claude(claude), incoming)),
+            Some("agy") => AgyConnection::adopt(state).map(|(agy, incoming)| (Self::Agy(agy), incoming)),
+            Some("qwen") => QwenConnection::adopt(state, environment).map(|(qwen, incoming)| (Self::Qwen(qwen), incoming)),
             _ => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "This agent connection cannot be adopted.")),
         }
     }

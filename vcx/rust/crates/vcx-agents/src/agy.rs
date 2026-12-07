@@ -28,9 +28,13 @@ pub struct AgyOptions {
     pub log: Option<PathBuf>,
 }
 
+/// The agent's lines not yet handled, shared with `freeze`: one still waiting here would not survive an exec.
+type Reading = Rc<RefCell<mpsc::UnboundedReceiver<Line>>>;
+
 pub struct AgyConnection {
     stream: RefCell<AgyStream>,
     process: Lines,
+    lines: Reading,
     next: Cell<i64>,
     pending: RefCell<HashMap<String, oneshot::Sender<Result<Object, String>>>>,
     events: mpsc::UnboundedSender<Incoming>,
@@ -46,19 +50,40 @@ impl AgyConnection {
         let command = options.command.clone().unwrap_or_else(|| vec!["/usr/bin/env".into(), "agy".into(), "acp".into()]);
         let launch = Launch { command: &command, cwd: Path::new(&options.cwd), environment: options.environment.as_deref(), log: options.log.as_deref() };
         let (process, lines) = Lines::spawn(launch).map_err(|_| failure("Antigravity is not installed: brew install --cask antigravity-cli"))?;
-        let (events, incoming) = mpsc::unbounded_channel();
-        let connection = Rc::new(Self {
-            stream: RefCell::new(AgyStream::new(&options.cwd)),
-            process,
-            next: Cell::new(0),
-            pending: RefCell::default(),
-            events,
-            closed: Cell::new(false),
-        });
-        tokio::task::spawn_local(Rc::clone(&connection).read(lines));
+        let (connection, incoming) = Self::new(AgyStream::new(&options.cwd), process, lines);
         let capabilities = json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false});
         let client = json!({"name": "vcx", "title": "Vibe Code X", "version": env!("CARGO_PKG_VERSION")});
         connection.call("initialize", json!({"protocolVersion": 1, "clientCapabilities": capabilities, "clientInfo": client}), Some(INITIALIZE_TIMEOUT)).await?;
+        Ok((connection, incoming))
+    }
+
+    fn new(stream: AgyStream, process: Lines, lines: mpsc::UnboundedReceiver<Line>) -> (Rc<Self>, mpsc::UnboundedReceiver<Incoming>) {
+        let (events, incoming) = mpsc::unbounded_channel();
+        let lines = Rc::new(RefCell::new(lines));
+        let connection = Rc::new(Self { stream: RefCell::new(stream), process, lines: Rc::clone(&lines), next: Cell::new(0), pending: RefCell::default(), events, closed: Cell::new(false) });
+        tokio::task::spawn_local(Rc::clone(&connection).read(lines));
+        (connection, incoming)
+    }
+
+    /// What a newer image of the worker needs to keep `agy acp`, the same process on the same pipes, between two turns.
+    pub fn freeze(&self) -> Option<Value> {
+        if self.closed.get() || !self.pending.borrow().is_empty() || !self.lines.borrow().is_empty() {
+            return None;
+        }
+        let stream = self.stream.borrow().frozen()?;
+        Some(json!({"kind": "agy", "agent": self.process.freeze()?, "stream": stream, "next": self.next.get()}))
+    }
+
+    /// Goes on with the process a previous image froze. Its pipes are taken over whether or not this succeeds: on an
+    /// error the process is stopped.
+    pub fn adopt(state: &Value) -> std::io::Result<(Rc<Self>, mpsc::UnboundedReceiver<Incoming>)> {
+        let (process, lines) = Lines::adopt(&state["agent"])?;
+        let Some(stream) = AgyStream::adopted(&state["stream"]) else {
+            process.close(libc::SIGTERM);
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid adopted Antigravity connection."));
+        };
+        let (connection, incoming) = Self::new(stream, process, lines);
+        connection.next.set(state["next"].as_i64().unwrap_or(0));
         Ok((connection, incoming))
     }
 
@@ -85,8 +110,8 @@ impl AgyConnection {
         let _ = self.events.send(Incoming::Message(codex::parse(object(json!({"method": method, "params": params})))));
     }
 
-    async fn read(self: Rc<Self>, mut lines: mpsc::UnboundedReceiver<Line>) {
-        while let Some(line) = lines.recv().await {
+    async fn read(self: Rc<Self>, lines: Reading) {
+        while let Some(line) = std::future::poll_fn(|context| lines.borrow_mut().poll_recv(context)).await {
             if self.closed.get() {
                 return;
             }

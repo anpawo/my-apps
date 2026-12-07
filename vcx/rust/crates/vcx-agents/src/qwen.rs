@@ -120,7 +120,6 @@ impl QwenConnection {
                 return Err(failure(reason));
             }
         }
-        let (events, incoming) = mpsc::unbounded_channel();
         let state = State {
             thread: format!("qwen:{}", new_id()),
             messages: vec![message("system", SYSTEM)],
@@ -134,11 +133,60 @@ impl QwenConnection {
             context_tokens: 0,
             open: Vec::new(),
         };
-        let url = RefCell::new(options.url.clone());
+        let url = options.url.clone();
+        Ok(Self::new(options, state, url, Vec::new()))
+    }
+
+    fn new(options: QwenOptions, state: State, url: String, models: Vec<PcModel>) -> (Rc<Self>, mpsc::UnboundedReceiver<Incoming>) {
+        let (events, incoming) = mpsc::unbounded_channel();
         let connection = Rc::new(Self {
-            state: RefCell::new(state), options, url, models: RefCell::default(), events, permissions: RefCell::default(), task: RefCell::new(None), command: Cell::new(None), closed: Cell::new(false),
+            state: RefCell::new(state), options, url: RefCell::new(url), models: RefCell::new(models), events, permissions: RefCell::default(), task: RefCell::new(None), command: Cell::new(None), closed: Cell::new(false),
         });
-        Ok((connection, incoming))
+        (connection, incoming)
+    }
+
+    /// What a newer image of the worker goes on from, between two turns: the whole conversation is held here, in no
+    /// process, so it is written down whole.
+    pub fn freeze(&self) -> Option<Value> {
+        if self.closed.get() || self.task.borrow().is_some() || !self.permissions.borrow().is_empty() {
+            return None;
+        }
+        let (state, options) = (self.state.borrow(), &self.options);
+        let models: Vec<Value> = self.models.borrow().iter().map(|served| json!({"id": served.id, "url": served.url, "server": served.server})).collect();
+        Some(json!({
+            "kind": "qwen", "url": self.url(), "models": models, "thread": state.thread, "messages": state.messages, "developerInstructions": state.developer_instructions,
+            "model": state.model, "mode": state.mode, "cwd": state.cwd, "turn": state.turn, "taskRequest": state.task_request, "paused": state.paused,
+            "contextTokens": state.context_tokens,
+            "options": {
+                "url": options.url, "proxy": options.proxy, "model": options.model, "servers": options.servers, "mode": options.mode, "cwd": options.cwd,
+                "wake": options.wake, "home": options.home.to_string_lossy(), "stepLimit": options.step_limit.as_secs(),
+            },
+        }))
+    }
+
+    /// Goes on with a connection a previous image of the worker froze; `environment` is what its commands run in.
+    pub fn adopt(state: &Value, environment: Option<Vec<(String, String)>>) -> std::io::Result<(Rc<Self>, mpsc::UnboundedReceiver<Incoming>)> {
+        let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid adopted Qwen connection.");
+        let text = |value: &Value| value.as_str().map(str::to_owned).ok_or_else(invalid);
+        let strings = |value: &Value| value.as_array().map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>());
+        let saved = &state["options"];
+        let options = QwenOptions {
+            url: text(&saved["url"])?, proxy: text(&saved["proxy"])?, model: text(&saved["model"])?, servers: strings(&saved["servers"]).unwrap_or_default(),
+            mode: text(&saved["mode"])?, cwd: text(&saved["cwd"])?, environment, wake: strings(&saved["wake"]), home: PathBuf::from(text(&saved["home"])?),
+            step_limit: saved["stepLimit"].as_u64().map_or(STEP_LIMIT, Duration::from_secs),
+        };
+        let messages: Vec<Object> = state["messages"].as_array().into_iter().flatten().filter_map(Value::as_object).cloned().collect();
+        if messages.is_empty() {
+            return Err(invalid());
+        }
+        let restored = State {
+            thread: text(&state["thread"])?, messages, developer_instructions: text(&state["developerInstructions"]).unwrap_or_default(), model: text(&state["model"])?,
+            mode: text(&state["mode"])?, cwd: text(&state["cwd"])?, turn: text(&state["turn"]).unwrap_or_default(), task_request: state["taskRequest"].as_object().cloned(),
+            paused: state["paused"] == true, context_tokens: state["contextTokens"].as_u64().and_then(|tokens| usize::try_from(tokens).ok()).unwrap_or(0), open: Vec::new(),
+        };
+        let served = |model: &Value| Some(PcModel { id: model["id"].as_str()?.to_owned(), url: model["url"].as_str()?.to_owned(), server: model["server"].as_str()?.to_owned() });
+        let models = state["models"].as_array().into_iter().flatten().filter_map(served).collect();
+        Ok(Self::new(options, restored, text(&state["url"])?, models))
     }
 
     /// The chat URL this connection asks, which a model on another of the PC's services moves.

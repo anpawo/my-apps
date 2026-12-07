@@ -1,12 +1,15 @@
 //! A live update under a streaming agent (`src/swap.rs`): SIGUSR1 makes the worker continue in a new image of
 //! itself. The agent must be the same process and nothing it wrote may be lost or doubled; the frontend is told,
-//! loses its connection, and finds the session again with its sequence. Claude is kept between two turns.
+//! loses its connection, and finds the session again with its sequence. Claude, agy and Qwen are kept between two turns.
 
+mod common;
+
+use common::{Ollama, answers, streams};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Instant;
 use vcx_conformance::Target;
-use vcx_conformance::peer::{Held, Peer, WAIT, answered, prompt, request_for};
+use vcx_conformance::peer::{Held, Peer, WAIT, answered, prompt, request_for, user_rows};
 use vcx_model::SessionState;
 use vcx_proto::{AttachRequest, Event, Hello};
 use vcx_testkit::RustWorker;
@@ -20,6 +23,9 @@ const UNDER_WAY: &str = " 10 ";
 const BEFORE_THE_HELD_LINE: &str = " 19 ";
 const RESUMED: &str = "swap-resumed";
 const POLL: std::time::Duration = std::time::Duration::from_millis(20);
+/// The prompt the agy and Qwen recordings answer.
+const RECORDED: &str = "Run the shell command `echo vcx` once, then reply with the single word: done.";
+const HANDOFF: &str = "Context from this conversation";
 
 fn worker(name: &str) -> RustWorker {
     let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/swap_agent.py");
@@ -169,4 +175,62 @@ fn an_update_between_two_claude_turns_keeps_claude_for_the_next_one() {
     assert_eq!(state.meta.get("providerLabel"), Some(&json!("Claude")));
     // A Claude started anew would play its recording from the catalog request, and never answer the prompt.
     assert!(again.turn_kinds().iter().any(|kind| kind == "assistant"), "{:?}", again.turn_kinds());
+}
+
+fn permissions(state: &SessionState) -> Vec<Value> {
+    state.meta.get("permissions").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// Sends `text` and accepts whatever the agent asks until it answers.
+fn turn(held: &mut Held, text: &str) {
+    held.lease.perform(&held.peer.client, "send", prompt(text)).expect("the worker takes the prompt");
+    loop {
+        held.follow(|state| answered(state) || !permissions(state).is_empty());
+        let Some(asked) = permissions(held.replica.state().unwrap()).first().cloned() else { return };
+        let answer = json!({"rpcID": asked["rpcID"], "method": asked["method"], "result": {"decision": "accept"}});
+        held.lease.perform(&held.peer.client, "answer", answer).expect("the worker takes the answer");
+    }
+}
+
+#[test]
+fn an_update_between_two_agy_turns_keeps_agy_for_the_next_one() {
+    let command = ["/usr/bin/python3".into(), "-I".into(), streams().join("replay.py").to_string_lossy().into_owned(), streams().join("agy-turn.jsonl").to_string_lossy().into_owned()];
+    let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), "agy", "agy", &command, &json!({}));
+    let target = target(&worker);
+    let before = hello(&target).unwrap();
+    let mut held = Held::open(&target);
+    // The models come from agy's `session/new`: it runs, and the opening of its recording is behind it.
+    held.follow(catalog_read);
+
+    let after = swapped(&target, &before);
+    let mut again = Held::attach(Peer::greeted(&target), &AttachRequest { existing_only: true, ..request_for(&target, held.id()) });
+    turn(&mut again, RECORDED);
+
+    assert_eq!(after.pid, before.pid, "the worker is the same process");
+    assert_eq!(again.replica.state().unwrap().meta.get("providerLabel"), Some(&json!("Antigravity")));
+    // An agy started anew would play its recording from `initialize`, and never answer the prompt.
+    assert!(again.turn_kinds().iter().any(|kind| kind == "assistant"), "{:?}", again.turn_kinds());
+}
+
+#[test]
+fn an_update_between_two_qwen_turns_keeps_the_conversation_for_the_next_one() {
+    let ollama = Ollama::serve([answers("qwen-turn.jsonl"), answers("qwen-turn.jsonl")].concat());
+    let settings = json!({"mode": "bypass", "qwenURL": "http://pc.fixture:11434/api/chat", "qwenProxy": format!("socks5h://{}", ollama.address)});
+    let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), "qwen", "qwen", &[], &settings);
+    let target = target(&worker);
+    let before = hello(&target).unwrap();
+    let mut held = Held::open(&target);
+    held.follow(|state| state.meta.get("ready") == Some(&Value::Bool(true)));
+    turn(&mut held, RECORDED);
+    let asked_before = ollama.requests();
+
+    swapped(&target, &before);
+    let mut again = Held::attach(Peer::greeted(&target), &AttachRequest { existing_only: true, ..request_for(&target, held.id()) });
+    turn(&mut again, "second prompt");
+    again.follow(|state| user_rows(state) == 2 && answered(state));
+
+    let after_update = ollama.bodies().into_iter().nth(asked_before).unwrap_or_default();
+    assert!(after_update.contains("echo vcx") && after_update.contains("second prompt"), "the first turn is still in the conversation: {after_update}");
+    assert!(!after_update.contains(HANDOFF), "no new Qwen was handed the recent messages");
+    assert_eq!(again.replica.state().unwrap().meta.get("providerLabel"), Some(&json!("Qwen")));
 }
