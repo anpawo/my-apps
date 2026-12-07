@@ -14,22 +14,20 @@
   // `kind`: what a shortcut waits for when it is not one key press. `anywhere`: it acts whatever has the focus, so its
   // keys must hold ⌘ or ⌃. `with`: the one other shortcut its keys may also be, told apart by what is on screen.
   const GROUPS = [
-    ['Composer', [
+    ['Textbox', [
       { id: 'send', keys: 'enter', name: 'Send the prompt' },
       { id: 'newline', keys: 'shift+enter', name: 'New line', with: 'sendNow' },
+      { id: 'sendNow', keys: 'shift+enter', name: 'On an empty textbox, send the waiting prompt now', with: 'newline' },
       { id: 'recallPrevious', keys: 'arrowup', name: 'Recall the previous prompt', with: 'withdraw' },
+      { id: 'withdraw', keys: 'arrowup', name: 'Withdraw the unread prompt', with: 'recallPrevious' },
       { id: 'recallNext', keys: 'arrowdown', name: 'Next prompt in history' },
       { id: 'complete', keys: 'tab', name: 'Complete a command', with: 'expandPaste' },
       { id: 'expandPaste', keys: 'tab', name: 'Expand the last paste', with: 'complete' },
-    ]],
-    ['Turn', [
-      { id: 'sendNow', keys: 'shift+enter', name: 'On an empty composer, send the waiting prompt now', with: 'newline' },
-      { id: 'withdraw', keys: 'arrowup', name: 'Withdraw the unread prompt', with: 'recallPrevious' },
       { id: 'stop', keys: 'escape', name: 'Stop the turn', with: 'close' },
       { id: 'pick', keys: 'digits', name: 'Pick an option of the open question', kind: 'digits' },
     ]],
-    ['Transcript', [
-      { id: 'find', keys: 'cmd+f', name: 'Find in the transcript', anywhere: true },
+    ['Chat', [
+      { id: 'find', keys: 'cmd+f', name: 'Find in the chat', anywhere: true },
       { id: 'define', keys: 'ctrl+click', name: 'Define the word; drag to widen it', kind: 'click' },
       { id: 'gather', keys: 'ctrl', name: 'Held, select the word under the pointer', kind: 'hold' },
     ]],
