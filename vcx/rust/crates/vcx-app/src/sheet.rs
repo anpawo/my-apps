@@ -2,6 +2,7 @@
 //! window's session runs on for the background block.
 
 use serde_json::{Value, json};
+use std::path::Path;
 use vcx_config::Settings;
 
 /// The waits before a rate-limited turn is resent (Swift `Session.rateLimitRetries`), in seconds.
@@ -15,6 +16,10 @@ pub fn message(settings: &Settings, account: Option<&Value>, home: &str, now: f6
     let route = claude.or(codex).map(|account| account.name);
     let fallbacks: Vec<String> = settings.available(&provider, now).into_iter().filter(|candidate| Some(candidate.id.as_str()) != field("id")).map(|candidate| candidate.name).collect();
     let mut page = settings.page(now);
+    for account in page["accounts"].as_array_mut().into_iter().flatten() {
+        let signed_in = vcx_agents::identity::signed_in(account["provider"].as_str().unwrap_or_default(), account["home"].as_str().map(Path::new), Path::new(home));
+        account["signedIn"] = json!(signed_in);
+    }
     page["home"] = json!(home);
     page["account"] = json!(field("name"));
     page["routeAccount"] = json!(route);
@@ -48,6 +53,17 @@ mod tests {
         assert_eq!(sent["rateLimitRetries"], json!([10.0, 30.0, 60.0]));
         assert_eq!(sent["fallbacks"], json!(["Codex"]));
         assert_eq!(sent["accounts"][1]["availableAfter"], json!(2000.0));
+    }
+
+    #[test]
+    fn names_who_each_account_is_signed_in_as() {
+        let home = std::env::temp_dir().join(format!("vcx-sheet-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".claude.json"), json!({"oauthAccount": {"emailAddress": "home@example.com"}}).to_string()).unwrap();
+
+        let sent = message(&settings(), None, &home.to_string_lossy(), NOW);
+
+        assert_eq!((&sent["accounts"][0]["signedIn"], &sent["accounts"][2]["signedIn"]), (&json!("home@example.com"), &Value::Null));
     }
 
     #[test]
