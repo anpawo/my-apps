@@ -552,6 +552,15 @@ fn tab_right_after_a_folded_paste_puts_its_text_back(page: &Page) -> Result<(), 
     check(state["chips"] == json!([]), "the unfolded paste kept its chip")
 }
 
+fn tab_after_a_paste_that_ends_on_a_line_break_adds_no_new_line(page: &Page) -> Result<(), String> {
+    page.paste(&format!("{LONG_PASTE}\n"), false)?;
+    page.value("[Paste #1] ")?;
+
+    page.press(Key::Tab, NONE)?;
+
+    page.value(LONG_PASTE).map(drop)
+}
+
 fn undoes_and_redoes_typing_and_a_folded_paste_with_the_edit_menu(page: &Page) -> Result<(), String> {
     page.keys("abc ")?;
     page.value("abc ")?;
@@ -1144,7 +1153,7 @@ fn names_what_a_model_alias_runs_in_the_model_palette(page: &Page) -> Result<(),
     check(models["palette"]["selected"] == 0 && detail == "claude-opus-5-5", format!("{models}, detail {detail}"))
 }
 
-const TESTS: [(&str, Test); 55] = [
+const TESTS: [(&str, Test); 56] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1166,6 +1175,7 @@ const TESTS: [(&str, Test); 55] = [
     ("folds a long paste into a chip and sends its text", folds_a_long_paste_into_a_chip_and_sends_its_text),
     ("leaves a short paste to WebKit", leaves_a_short_paste_to_webkit),
     ("Tab right after a folded paste puts its text back", tab_right_after_a_folded_paste_puts_its_text_back),
+    ("Tab after a paste that ends on a line break adds no new line", tab_after_a_paste_that_ends_on_a_line_break_adds_no_new_line),
     ("undoes and redoes typing and a folded paste with the Edit menu", undoes_and_redoes_typing_and_a_folded_paste_with_the_edit_menu),
     ("Edit shortcuts reach the web view through the menu", edit_shortcuts_reach_the_web_view_through_the_menu),
     ("Edit shortcuts do nothing without the menu", edit_shortcuts_do_nothing_without_the_menu),

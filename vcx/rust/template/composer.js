@@ -760,7 +760,8 @@
     return true;
   }
 
-  // Tab right after a folded paste puts its text back in its place.
+  // Tab right after a folded paste puts its text back in its place, without the line break a copied line ends on:
+  // it would leave the caret on a new empty line.
   function unfold() {
     const caret = input.selectionStart;
     if (caret !== input.selectionEnd) return false;
@@ -769,7 +770,7 @@
       // The space a fold puts after its token goes back with it.
       const folded = before.endsWith(`${token} `) ? `${token} ` : token;
       if (chip.kind === 'paste' && before.endsWith(folded)) {
-        replace(caret - folded.length, caret, chip.text);
+        replace(caret - folded.length, caret, chip.text.replace(/[\r\n]+$/, ''));
         return true;
       }
     }
