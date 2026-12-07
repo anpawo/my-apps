@@ -1380,21 +1380,26 @@ fn reorders_the_fallback_accounts_by_drag_and_saves_the_order(page: &Page) -> Re
     same(&page.eval(order)?, json!([["Home Claude", "Work Claude", "Default Codex"], ["Qwen", "Antigravity", "Old Claude"]]), "the dropped order over a read the worker has not written yet")
 }
 
-fn shows_each_fallback_account_its_week_as_the_accounts_tab_does(page: &Page) -> Result<(), String> {
+fn shows_each_fallback_account_the_usage_it_rests_on(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
     settings_row(page, "Session")?;
     let mut sent = settings();
     sent["fallbackOrder"][0]["availableAfter"] = json!(4_102_444_800_u64);
-    sent["fallbackOrder"].as_array_mut().unwrap().push(json!({"id": "claude-home", "name": "Home Claude", "provider": "claude", "enabled": true, "availableAfter": 4_102_444_800_u64}));
+    for (id, name, after) in [("claude-home", "Home Claude", json!(4_102_444_800_u64)), ("claude-spare", "Spare Claude", json!(null)), ("claude-new", "New Claude", json!(4_102_444_800_u64))] {
+        sent["fallbackOrder"].as_array_mut().unwrap().push(json!({"id": id, "name": name, "provider": "claude", "enabled": true, "availableAfter": after}));
+    }
     page.deliver(sent)?;
     page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "100% - reset Thu 18h00", "account": "claude-work"},
-        {"agent": "Claude · Home Claude", "fiveHour": "–", "week": "–", "account": "claude-home"}]}))?;
+        {"agent": "Claude · Home Claude", "fiveHour": "100% - reset 2h50m", "week": "40% - reset Thu 18h00", "account": "claude-home"},
+        {"agent": "Claude · Spare Claude", "fiveHour": "100% - reset 2h50m", "week": "30% - reset Thu 18h00", "account": "claude-spare"},
+        {"agent": "Claude · New Claude", "fiveHour": "–", "week": "–", "account": "claude-new"}]}))?;
 
     tab(page, "Fallback")?;
 
     let items = page.eval("[...document.querySelectorAll('#settings .panel.on .rank .item')].map(item => [...item.querySelectorAll('b, .state, .week')].map(told => told.textContent))")?;
     let pill = page.eval("(week => [getComputedStyle(week).color, week.nextElementSibling.getBoundingClientRect().left - week.getBoundingClientRect().right])(document.querySelector('#settings .panel.on .rank .week'))")?;
-    same(&items, json!([["Work Claude", "100% wk"], ["Home Claude"], ["Default Codex", "Disabled"], ["Qwen"], ["Antigravity"]]), "the week on a resting account, none for an unread one, no time it comes back")?;
+    same(&items, json!([["Work Claude", "100% wk"], ["Home Claude", "100% 5h"], ["Spare Claude", "30% wk"], ["New Claude"], ["Default Codex", "Disabled"], ["Qwen"], ["Antigravity"]]),
+        "the week, or the 5 hours an account rests on, none for an unread one, no time it comes back")?;
     same(&pill, json!(["rgb(115, 17, 17)", 10]), "the week in the usage pill's hue, against the grip on the right")
 }
 
@@ -1630,7 +1635,7 @@ const TESTS: [(&str, Test); 82] = [
     ("opens the settings on the tab whose row is clicked and leaves the head inert", opens_the_settings_on_the_tab_whose_row_is_clicked_and_leaves_the_head_inert),
     ("keeps the side bar in place whatever the panel holds", keeps_the_side_bar_in_place_whatever_the_panel_holds),
     ("reorders the fallback accounts by drag and saves the order", reorders_the_fallback_accounts_by_drag_and_saves_the_order),
-    ("shows each fallback account its week as the Accounts tab does", shows_each_fallback_account_its_week_as_the_accounts_tab_does),
+    ("shows each fallback account the usage it rests on", shows_each_fallback_account_the_usage_it_rests_on),
     ("shows the accounts and Qwen the core sends", shows_the_accounts_and_qwen_the_core_sends),
     ("lists the connections he has and opens the one way in", lists_the_connections_he_has_and_opens_the_one_way_in),
     ("says what runs in the background and on which account", says_what_runs_in_the_background_and_on_which_account),
