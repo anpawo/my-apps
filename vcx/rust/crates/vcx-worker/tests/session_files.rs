@@ -8,7 +8,7 @@ use vcx_conformance::Target;
 use vcx_conformance::peer::Held;
 use vcx_model::SessionState;
 use vcx_testkit::RustWorker;
-use vcx_worker::instructions::{AGENT_INSTRUCTIONS, GUIDANCE};
+use vcx_worker::instructions::{AGENT_INSTRUCTIONS, GUIDANCE, SESSION_TASKS};
 
 const OPENED: &str = "fixture:opened";
 
@@ -51,7 +51,7 @@ fn codex_opens_its_thread_with_his_claude_rules_vcx_instructions_and_the_questio
     let opened = opened(&mut held);
 
     let instructions = opened["developerInstructions"].as_str().unwrap();
-    assert!(instructions.contains("Fixture rule.") && instructions.ends_with(&format!("{GUIDANCE}\n\n{AGENT_INSTRUCTIONS}")), "{instructions}");
+    assert!(instructions.contains("Fixture rule.") && instructions.ends_with(&format!("{GUIDANCE}\n\n{AGENT_INSTRUCTIONS}\n\n{SESSION_TASKS}")), "{instructions}");
     assert_eq!(opened["dynamicTools"], json!(["AskUserQuestion"]));
 }
 
