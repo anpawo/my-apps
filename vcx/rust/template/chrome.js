@@ -1460,15 +1460,31 @@
     return { ...settings, fallbackOrder: [...settings.fallbackOrder].sort((a, b) => place(a) - place(b)) };
   }
 
+  // What Qwen talks to: the endpoint it uses, the models the PC's services and his own servers put out (a click asks
+  // for one), then the servers he added — a click puts its removal in the composer, which waits for Return.
   function qwenSettings() {
     const qwen = state.settings && state.settings.qwen;
     if (!qwen) return waiting('Reading the Qwen settings…');
-    return [part('Qwen', [
-      fact('Runs on', QWEN_HOSTS[qwen.host] || 'Custom endpoint', '/qwen host '),
-      fact('Endpoint', qwen.url || '', '/qwen url ', true),
-      fact('Proxy', qwen.proxy || 'None', '/qwen proxy ', true),
-      fact('Model', qwen.model || '', '/qwen model ', true),
-    ])];
+    const meta = state.meta || {}, live = provider(meta) === 'qwen';
+    // A window that does not run Qwen shows what the last Qwen window read (`providerModels`, remembered per provider).
+    const known = live ? meta : ((meta.providerModels || {}).qwen || {});
+    const servers = known.modelServers || {};
+    const models = (known.models || []).map(id => fact(id, servers[id] || 'not named', `/model qwen ${id} `));
+    const added = (qwen.servers || []).map(url => fact(url, 'Remove', `/qwen server remove ${url}`, true));
+    const noModels = part('Models', [make('p', 'none', live ? 'No service answered just now.' : 'Open a Qwen window (/model qwen) to read them, or add a URL below.')]);
+    return [
+      part('Qwen', [
+        fact('Runs on', QWEN_HOSTS[qwen.host] || 'Custom endpoint', '/qwen host '),
+        fact('Endpoint', qwen.url || '', '/qwen url ', true),
+        fact('Proxy', qwen.proxy || 'None', '/qwen proxy ', true),
+        fact('Model', qwen.model || '', '/qwen model ', true),
+      ]),
+      models.length ? part('Models', models, live ? 'Click one to use it' : 'Last read in a Qwen window') : noModels,
+      part('Your servers', [
+        ...added,
+        fact('Add server', 'Any URL to talk to', '/qwen server add '),
+      ], added.length ? 'Click one to remove it' : 'Beside the PC’s own'),
+    ];
   }
 
   function job(title, status, detail) {

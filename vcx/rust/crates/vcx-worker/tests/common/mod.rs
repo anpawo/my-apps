@@ -32,7 +32,8 @@ pub fn answers(name: &str) -> Vec<Vec<String>> {
 }
 
 /// A local server that takes each connection's SOCKS5 CONNECT, then answers its `/api/chat` with the next
-/// recorded answer, chunked as Ollama streams it.
+/// recorded answer, chunked as Ollama streams it. A plain GET is a model list Qwen's menu asks for: it costs no
+/// recorded answer, so asking does not spend what the turn needs.
 pub struct Ollama {
     pub address: String,
     bodies: Arc<Mutex<Vec<String>>>,
@@ -45,11 +46,20 @@ impl Ollama {
         let bodies = Arc::new(Mutex::new(Vec::new()));
         let received = Arc::clone(&bodies);
         std::thread::spawn(move || {
-            for answer in answers {
+            let mut left = answers;
+            loop {
                 let Ok((mut stream, _)) = listener.accept() else { return };
                 socks(&mut stream);
-                let body = read_request(&mut stream);
+                let (request, body) = read_request(&mut stream);
+                if !request.starts_with("POST") {
+                    let list = if request.contains("/api/tags") { r#"{"models":[]}"# } else { "" };
+                    let status = if list.is_empty() { "404 Not Found" } else { "200 OK" };
+                    let response = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list}", list.len());
+                    let _ = stream.write_all(response.as_bytes());
+                    continue;
+                }
                 received.lock().unwrap().push(body);
+                let answer = if left.is_empty() { Vec::new() } else { left.remove(0) };
                 stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\n\r\n").unwrap();
                 for line in answer {
                     stream.write_all(format!("{:x}\r\n{line}\n\r\n", line.len() + 1).as_bytes()).unwrap();
@@ -82,14 +92,18 @@ fn socks(stream: &mut TcpStream) {
     stream.write_all(&SOCKS_CONNECTED).unwrap();
 }
 
-fn read_request(stream: &mut TcpStream) -> String {
+/// A request's first line (its method and path) and its body.
+fn read_request(stream: &mut TcpStream) -> (String, String) {
     let mut reader = BufReader::new(stream);
     let mut length = 0;
+    let mut request = String::new();
     loop {
         let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        if line == "\r\n" {
+        if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
             break;
+        }
+        if request.is_empty() {
+            request = line.trim().to_owned();
         }
         if let Some(value) = line.strip_prefix("Content-Length: ") {
             length = value.trim().parse().unwrap();
@@ -97,5 +111,5 @@ fn read_request(stream: &mut TcpStream) -> String {
     }
     let mut body = vec![0u8; length];
     reader.read_exact(&mut body).unwrap();
-    String::from_utf8_lossy(&body).into_owned()
+    (request, String::from_utf8_lossy(&body).into_owned())
 }

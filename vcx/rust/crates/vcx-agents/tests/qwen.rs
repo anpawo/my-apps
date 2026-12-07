@@ -102,6 +102,7 @@ fn options(ollama: &Ollama, mode: &str) -> QwenOptions {
         url: "http://pc.fixture:11434/api/chat".into(),
         proxy: format!("socks5h://{host}:{port}"),
         model: "qwen3.5-9b-abl".into(),
+        servers: Vec::new(),
         mode: mode.into(),
         cwd: "/tmp".into(),
         environment: Some(environment),

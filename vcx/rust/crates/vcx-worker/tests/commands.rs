@@ -271,6 +271,27 @@ fn saves_qwen_settings_and_imports_a_profile() {
 }
 
 #[test]
+fn adds_and_removes_his_own_qwen_servers() {
+    let worker = codex("command-qwen-servers", json!({}));
+    let mut held = held(&worker);
+
+    command(&mut held, "/qwen server add http://10.0.0.5:9000/v1/chat/completions");
+    command(&mut held, "/qwen server add http://10.0.0.5:9000/v1/chat/completions");
+    command(&mut held, "/qwen server add ftp://10.0.0.5");
+    held.follow(noticed("That server is already listed."));
+    held.follow(noticed("Use /qwen server add <url> or /qwen server remove <url>."));
+
+    let read = |name: &str| -> Value { serde_json::from_str(&std::fs::read_to_string(worker.directory.join(name)).unwrap()).unwrap() };
+    let settings = read("config/settings.json");
+    assert_eq!(settings["qwenServers"], json!(["http://10.0.0.5:9000/v1/chat/completions"]));
+
+    command(&mut held, "/qwen server remove http://10.0.0.5:9000/v1/chat/completions");
+    command(&mut held, "/qwen server remove http://10.0.0.5:9000/v1/chat/completions");
+    held.follow(noticed("That server is not listed."));
+    assert_eq!(read("config/settings.json")["qwenServers"], json!([]));
+}
+
+#[test]
 fn saves_the_fallback_order_and_refuses_one_naming_an_unknown_account() {
     let worker = codex("command-fallback", json!({}));
     let mut held = held(&worker);
