@@ -3,6 +3,7 @@
 
 use crate::session::Session;
 use serde_json::Value;
+use vcx_config::Account;
 
 pub type Object = serde_json::Map<String, Value>;
 
@@ -119,6 +120,26 @@ pub fn handoff_context(session: &Session) -> String {
     format!("Context from this conversation, truncated to the latest 48 KB if necessary. Continue from the work already done. Check the current files before acting; do not repeat successful actions. The latest request follows this context.\n\n{text}\n\nEnd of conversation context.")
 }
 
+/// What the chat says when no account took the prompt over: each of his accounts in fallback order, with its limit's
+/// reset (`None` when it has none) and why it could not, its own error when it was tried, else when its limit ends.
+pub fn nobody_took_over(label: &str, accounts: &[(Account, Option<f64>)], failures: &[(String, String)], now: f64) -> String {
+    let reasons: Vec<String> = accounts
+        .iter()
+        .map(|(account, reset)| {
+            let reason = match (failures.iter().find(|(id, _)| id == &account.id), reset) {
+                (Some((_, error)), _) => error.trim_end_matches('.').to_owned(),
+                (None, Some(reset)) if *reset > now => format!("usage limit until {}", crate::usage::paris(*reset)),
+                (None, _) => "free, but no prompt was waiting to move to it".into(),
+            };
+            format!("{}: {reason}", account.name)
+        })
+        .collect();
+    if reasons.is_empty() {
+        return format!("{label} reached its usage limit. No account is enabled in Settings > Accounts. Your conversation is saved.");
+    }
+    format!("{label} reached its usage limit and no account took over. {}. Your conversation is saved.", reasons.join("; "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,5 +199,20 @@ mod tests {
 
         assert!(context.contains("User: list files\n\nAction (recorded): ls\na.txt\n\n\nCodex: One file."), "{context}");
         assert!(context.starts_with("Context from this conversation") && context.ends_with("End of conversation context."));
+    }
+
+    #[test]
+    fn says_why_each_account_could_not_take_over_in_fallback_order() {
+        let account = |id: &str, name: &str| Account { id: id.into(), name: name.into(), provider: "claude".into(), home: None, enabled: true };
+        let wednesday_6pm = 1_796_835_600.0;
+        let accounts = [(account("a", "Marius' Claude"), Some(wednesday_6pm)), (account("b", "Basile's Claude"), None), (account("c", "Spare"), Some(1.0))];
+        let failures = [("b".to_owned(), "The token of Basile's Claude could not be read from the keychain.".to_owned())];
+
+        let notice = nobody_took_over("Claude", &accounts, &failures, 1_796_800_000.0);
+
+        assert_eq!(
+            notice,
+            "Claude reached its usage limit and no account took over. Marius' Claude: usage limit until Wed 18h00; Basile's Claude: The token of Basile's Claude could not be read from the keychain; Spare: free, but no prompt was waiting to move to it. Your conversation is saved."
+        );
     }
 }

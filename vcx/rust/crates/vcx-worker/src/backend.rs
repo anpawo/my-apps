@@ -465,22 +465,30 @@ impl SessionBackend {
         }
     }
 
-    /// The first available account of the session's provider choice takes over; one at its own usage limit is
-    /// rested and the next is tried. `false` when none is available.
-    async fn activate_available(self: &Rc<Self>) -> Result<bool, String> {
+    /// The first available account of the session's provider choice takes over. One that fails is passed over, rested
+    /// when at its own usage limit; when none takes over, what each tried account said, by account id.
+    async fn activate_available(self: &Rc<Self>) -> Result<(), Vec<(String, String)>> {
         let settings = self.settings();
-        let mut failure = None;
+        let mut failures = Vec::new();
         for next in self.available(&settings) {
             match self.activate(&next, None, None).await {
-                Ok(()) => return Ok(true),
-                Err(error) if usage_limit(&object(json!({"error": error}))) => {
-                    self.rest(&next.id, fallback::now() + fallback::LIMIT_PAUSE);
-                    failure = Some(error);
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    if usage_limit(&object(json!({"error": error}))) {
+                        self.rest(&next.id, fallback::now() + fallback::LIMIT_PAUSE);
+                    }
+                    failures.push((next.id, error));
                 }
-                Err(error) => return Err(error),
             }
         }
-        failure.map_or(Ok(false), Err)
+        Err(failures)
+    }
+
+    /// Every account the session could fall back to, in his order, with the time its usage limit ends.
+    fn fallback_accounts(&self) -> Vec<(Account, Option<f64>)> {
+        let settings = self.settings();
+        let choice = self.provider_choice.borrow().clone().unwrap_or_else(|| settings.default_provider());
+        settings.candidates(&choice).into_iter().map(|account| (settings.limit(&account.id), account)).map(|(reset, account)| (account, reset)).collect()
     }
 
     /// The Swift `limitReached`: the account rests until its limit resets and the prompt goes to the next one.
@@ -502,21 +510,17 @@ impl SessionBackend {
         };
         let switched = match &input {
             Some(_) => self.activate_available().await,
-            None => Ok(false),
+            None => Err(Vec::new()),
         };
         match (switched, input) {
-            (Ok(true), Some((text, images))) => {
+            (Ok(()), Some((text, images))) => {
                 self.refresh_catalog().await;
                 let _ = Rc::clone(&self).send(&text, &images, None, None, true).await;
             }
-            (Err(error), _) => {
+            (failures, _) => {
+                let notice = fallback::nobody_took_over(&label, &self.fallback_accounts(), &failures.err().unwrap_or_default(), fallback::now());
                 let mut session = self.session.borrow_mut();
-                session.notice(&format!("Could not connect to the fallback: {error}"));
-                session.status = "Fallback connection failed".into();
-            }
-            _ => {
-                let mut session = self.session.borrow_mut();
-                session.notice(&format!("{label} reached its usage limit. No enabled fallback is available. Your conversation is saved."));
+                session.notice(&notice);
                 session.status = "Usage limit reached".into();
             }
         }

@@ -59,11 +59,20 @@ fn profile(account: &Account, home: &Path) -> Option<String> {
 /// The agent's environment; `fleet` is its session's Fleet file.
 pub fn environment(account: &Account, home: &Path, fleet: &str) -> Vec<(String, String)> {
     let mut environment = environment_from(std::env::vars().collect(), account, home, fleet);
-    // An account added with a token has no login of its own: Claude takes the token over the default login's.
-    if account.provider == "claude" && account.home.is_none() {
+    if on_default_claude_login(account, home) {
         environment.extend(vcx_agents::token::read(&account.id).map(|token| (vcx_agents::token::VARIABLE.to_owned(), token)));
     }
     environment
+}
+
+/// An account added with a token has no login of its own: Claude takes the token over the default login's. A resumed
+/// conversation names the default home outright (07/12: Basile's window then ran on his own login and its limit).
+fn on_default_claude_login(account: &Account, home: &Path) -> bool {
+    account.provider == "claude" && profile(account, home).is_none()
+}
+
+fn has_token(environment: &[(String, String)]) -> bool {
+    environment.iter().any(|(key, _)| key == vcx_agents::token::VARIABLE)
 }
 
 /// `inherited` is the worker's own environment: a Fleet file there belongs to another session.
@@ -148,6 +157,10 @@ pub async fn connect(start: Start<'_>) -> Result<(Connection, UnboundedReceiver<
     let cwd = start.cwd.to_owned();
     match start.account.provider.as_str() {
         "claude" => {
+            // Without its token, a token account would run on the default login, its usage and limit included.
+            if start.settings.account_token_ending(&start.account.id).is_some() && !has_token(&environment) {
+                return Err(format!("The token of {} could not be read from the keychain: add it again in Settings > Accounts.", start.account.name));
+            }
             let profile = profile(start.account, &home).map(PathBuf::from);
             let settings = Some(start.claude_settings).filter(|file| file.exists());
             let options = ClaudeOptions { command: start.fixture, cwd, mode: start.mode.to_owned(), environment: Some(environment), log: Some(start.log), settings, paths: ClaudePaths::standard(profile.clone()), profile };
@@ -225,6 +238,17 @@ mod tests {
 
         assert!(environment.iter().all(|(key, _)| !METERED_KEYS.contains(&key.as_str()) && key != "CLAUDE_CONFIG_DIR"));
         assert!(environment.iter().any(|(key, value)| key == "PATH" && value.split(':').any(|entry| entry == "/usr/bin")));
+    }
+
+    #[test]
+    fn a_token_account_resumed_on_the_default_claude_home_still_takes_its_token() {
+        let home = Path::new("/Users/fixture");
+        let resumed = Account { id: "T1".into(), name: "Basile's Claude".into(), provider: "claude".into(), home: Some("/Users/fixture/.claude".into()), enabled: true };
+        let profiled = Account { home: Some("/Users/fixture/.claude-work".into()), ..resumed.clone() };
+
+        let takes = [&resumed, &profiled].map(|account| on_default_claude_login(account, home));
+
+        assert_eq!(takes, [true, false]);
     }
 
     #[test]
