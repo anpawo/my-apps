@@ -2,6 +2,7 @@
 //! `Agents.swift` does. `ClaudeStream` reads its lines; this owns the process, the control requests and the watches.
 
 use crate::claude_stream::{ClaudePaths, ClaudeStream};
+use crate::connection::AgentConnection;
 use crate::process::{Launch, Line, Lines};
 use crate::rpc::{AgentError, Incoming};
 use crate::shape::{Effect, obj, object, text};
@@ -125,7 +126,7 @@ impl ClaudeConnection {
         let options = &self.options;
         let path = |path: &Option<PathBuf>| path.as_ref().map(|path| path.to_string_lossy().into_owned());
         Some(json!({
-            "kind": "claude", "agent": agent, "stream": self.stream.borrow().frozen(), "resumed": self.resumed.get(),
+            "agent": agent,"stream": self.stream.borrow().frozen(), "resumed": self.resumed.get(),
             "developerInstructions": *self.developer_instructions.borrow(), "history": *self.history.borrow(),
             "command": options.command, "cwd": options.cwd, "mode": options.mode, "log": path(&options.log), "settings": path(&options.settings), "profile": path(&options.profile),
         }))
@@ -620,6 +621,44 @@ impl ClaudeConnection {
         if let Some(process) = self.process.borrow_mut().take() {
             process.close(libc::SIGTERM);
         }
+    }
+}
+
+impl AgentConnection for Rc<ClaudeConnection> {
+    const KIND: &'static str = "claude";
+
+    fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Answer> {
+        ClaudeConnection::request(self, method, params, timeout)
+    }
+
+    /// Only Codex takes notifications (`initialized`); Claude has nothing to be told.
+    fn notify(&self, _method: &str, _params: Option<Value>) -> Result<(), AgentError> {
+        Ok(())
+    }
+
+    fn respond(&self, id: &Value, result: Value) -> Result<(), AgentError> {
+        ClaudeConnection::respond(self, id, result)
+    }
+
+    /// Claude hears a declined permission, whatever the session's error.
+    fn reject(&self, id: &Value, _code: i64, _message: &str) -> Result<(), AgentError> {
+        ClaudeConnection::reject(self, id)
+    }
+
+    fn freeze(&self) -> Option<Value> {
+        ClaudeConnection::freeze(self)
+    }
+
+    fn adopt(state: &Value, environment: Option<Vec<(String, String)>>) -> std::io::Result<(Self, mpsc::UnboundedReceiver<Incoming>)> {
+        ClaudeConnection::adopt(state, environment)
+    }
+
+    fn is_closed(&self) -> bool {
+        ClaudeConnection::is_closed(self)
+    }
+
+    fn close(&self) {
+        ClaudeConnection::close(self)
     }
 }
 

@@ -62,7 +62,7 @@ fn an_idle_claude_connection_is_frozen_with_its_process_and_without_its_environm
         claude.request("thread/start", json!({"approvalPolicy": "on-request"}), TIMEOUT).await.unwrap();
         claude.request("model/list", json!({}), TIMEOUT).await.expect("the catalog comes from a running Claude");
 
-        let frozen = claude.freeze();
+        let frozen = Connection::Claude(std::rc::Rc::clone(&claude)).freeze();
 
         claude.close();
         frozen.expect("a connection between two turns can be frozen")
