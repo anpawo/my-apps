@@ -36,6 +36,7 @@ notify.workspace = true
 serde_json.workspace = true
 tao.workspace = true
 uuid.workspace = true
+vcx-config = { path = "../vcx-config" }
 vcx-model.workspace = true
 vcx-proto.workspace = true
 wry.workspace = true

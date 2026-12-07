@@ -11,11 +11,9 @@ use vcx_agents::claude::{ClaudeConnection, ClaudeOptions};
 use vcx_agents::claude_stream::ClaudePaths;
 use vcx_agents::qwen::{self, QwenConnection, QwenOptions};
 use vcx_agents::{Agent, AgentError, Connection, Incoming};
-use vcx_config::{Account, Settings};
+use vcx_config::{Account, Provider, Settings};
 
 const CODEX: [&str; 2] = ["codex", "app-server"];
-/// Agy and Qwen are one built-in account each, never in the saved list.
-const BUILT_IN: [&str; 2] = ["agy", "qwen"];
 const UNSET: [&str; 3] = ["PWD", "OLDPWD", "SHLVL"];
 /// A subscription is what he pays for: an inherited, metered API key must never be used instead.
 const METERED_KEYS: [&str; 4] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"];
@@ -25,35 +23,28 @@ const LOG_LIMIT: u64 = 1024 * 1024;
 /// The wake helper, as the app bundle holds it beside the worker's `Contents/MacOS`.
 const WAKE_HELPER: &str = "../Resources/background.py";
 
-pub fn label(provider: &str) -> String {
-    match provider {
-        "codex" => "Codex".into(),
-        "agy" => "Antigravity".into(),
-        _ => provider.get(..1).map_or_else(String::new, str::to_uppercase) + provider.get(1..).unwrap_or_default(),
-    }
-}
-
-pub fn built_in(provider: &str) -> Account {
-    Account { id: format!("{provider}-default"), name: format!("Default {}", label(provider)), provider: provider.into(), home: None, enabled: true }
+pub fn built_in(provider: Provider) -> Account {
+    Account { id: format!("{provider}-default"), name: format!("Default {}", provider.label()), provider, home: None, enabled: true }
 }
 
 /// `forced` is a test's provider; `saved` the account a checkpoint names; `now` in seconds since 1970.
-pub fn choose(settings: &Settings, forced: Option<&str>, saved: Option<&str>, now: f64) -> Account {
+pub fn choose(settings: &Settings, forced: Option<Provider>, saved: Option<&str>, now: f64) -> Account {
     if let Some(provider) = forced {
-        return settings.candidates(provider).into_iter().find(|account| account.provider == provider).unwrap_or_else(|| built_in(provider));
+        return settings.candidates(Some(provider)).into_iter().find(|account| account.provider == provider).unwrap_or_else(|| built_in(provider));
     }
-    let mut restorable = settings.accounts().into_iter().chain(settings.enabled().into_iter().filter(|account| BUILT_IN.contains(&account.provider.as_str())));
+    let mut restorable = settings.accounts().into_iter().chain(settings.enabled().into_iter().filter(|account| account.provider.built_in()));
     if let Some(account) = saved.and_then(|id| restorable.find(|account| account.id == id)) {
         return account;
     }
-    settings.available(&settings.default_provider(), now).into_iter().next().unwrap_or_else(|| built_in("codex"))
+    settings.available(Provider::named(&settings.default_provider()), now).into_iter().next().unwrap_or_else(|| built_in(Provider::default()))
 }
 
-/// The provider's home when it is not the default one: Claude reads `CLAUDE_CONFIG_DIR` being set at all as another
-/// keychain login, so the default `~/.claude` is never passed.
-fn profile(account: &Account, home: &Path) -> Option<String> {
-    let default_claude = home.join(".claude");
-    account.home.clone().filter(|profile| !(account.provider == "claude" && Path::new(profile) == default_claude))
+/// The variable naming the account's profile folder and the folder, unless its provider is not passed its default
+/// one (`Login::passes_default`).
+fn profile(account: &Account, home: &Path) -> Option<(&'static str, String)> {
+    let login = account.provider.facts().login.as_ref()?;
+    let default = home.join(account.provider.facts().home);
+    account.home.clone().filter(|profile| login.passes_default || Path::new(profile) != default).map(|profile| (login.variable, profile))
 }
 
 /// The agent's environment; `fleet` is its session's Fleet file.
@@ -68,7 +59,7 @@ pub fn environment(account: &Account, home: &Path, fleet: &str) -> Vec<(String, 
 /// An account added with a token has no login of its own: Claude takes the token over the default login's. A resumed
 /// conversation names the default home outright (07/12: Basile's window then ran on his own login and its limit).
 fn on_default_claude_login(account: &Account, home: &Path) -> bool {
-    account.provider == "claude" && profile(account, home).is_none()
+    account.provider.facts().login.as_ref().is_some_and(|login| login.token) && profile(account, home).is_none()
 }
 
 fn has_token(environment: &[(String, String)]) -> bool {
@@ -92,8 +83,8 @@ fn environment_from(inherited: Vec<(String, String)>, account: &Account, home: &
         }
     }
     environment.push(("PATH".into(), path.join(":")));
-    if let Some(profile) = profile(account, home) {
-        environment.push((if account.provider == "claude" { "CLAUDE_CONFIG_DIR" } else { "CODEX_HOME" }.into(), profile));
+    if let Some((variable, profile)) = profile(account, home) {
+        environment.push((variable.into(), profile));
     }
     environment.extend(fleet::variables(fleet));
     environment
@@ -155,24 +146,24 @@ pub async fn connect(start: Start<'_>) -> Result<(Connection, UnboundedReceiver<
     let home = vcx_config::homes::home_directory();
     let mut environment = environment(start.account, &home, start.fleet);
     let cwd = start.cwd.to_owned();
-    match start.account.provider.as_str() {
-        "claude" => {
+    match start.account.provider {
+        Provider::Claude => {
             // Without its token, a token account would run on the default login, its usage and limit included.
             if start.settings.account_token_ending(&start.account.id).is_some() && !has_token(&environment) {
                 return Err(format!("The token of {} could not be read from the keychain: add it again in Settings > Accounts.", start.account.name));
             }
-            let profile = profile(start.account, &home).map(PathBuf::from);
+            let profile = profile(start.account, &home).map(|(_, profile)| PathBuf::from(profile));
             let settings = Some(start.claude_settings).filter(|file| file.exists());
             let options = ClaudeOptions { command: start.fixture, cwd, mode: start.mode.to_owned(), environment: Some(environment), log: Some(start.log), settings, paths: ClaudePaths::standard(profile.clone()), profile };
             let (claude, incoming) = ClaudeConnection::start(options).await.map_err(failed)?;
             Ok((Connection::Claude(claude), incoming))
         }
-        "agy" => {
+        Provider::Agy => {
             environment.push(("VCX_AGY_MAPPED_INSTRUCTIONS".into(), "1".into()));
             let (agy, incoming) = AgyConnection::start(AgyOptions { command: start.fixture, cwd, environment: Some(environment), log: Some(start.log) }).await.map_err(failed)?;
             Ok((Connection::Agy(agy), incoming))
         }
-        "qwen" => {
+        Provider::Qwen => {
             let qwen = start.settings.qwen();
             // Run whatever qwenWake says: the helper also checks the PC is free, and wakes it only when qwenWake is on.
             let options = QwenOptions {
@@ -182,7 +173,7 @@ pub async fn connect(start: Start<'_>) -> Result<(Connection, UnboundedReceiver<
             let (qwen, incoming) = QwenConnection::start(options).await.map_err(failed)?;
             Ok((Connection::Qwen(qwen), incoming))
         }
-        _ => {
+        Provider::Codex => {
             let command = codex_command(&environment, start.fixture.unwrap_or_else(|| CODEX.map(str::to_owned).into()));
             let log = open_log(&start.log).map_err(|error| format!("Cannot open the agent log: {error}"))?;
             let (agent, incoming) = Agent::spawn(&command, Path::new(&start.cwd), Stdio::from(log)).map_err(|error| format!("Cannot start the agent: {error}"))?;
@@ -219,20 +210,20 @@ mod tests {
     fn reopens_the_account_a_checkpoint_names_even_a_built_in_one() {
         let chosen = choose(&settings(r#"{"defaultProvider": "codex"}"#), None, Some("qwen"), NOW);
 
-        assert_eq!((chosen.id.as_str(), chosen.provider.as_str()), ("qwen", "qwen"));
+        assert_eq!((chosen.id.as_str(), chosen.provider), ("qwen", Provider::Qwen));
     }
 
     #[test]
     fn a_tests_provider_wins_over_his_settings() {
-        let chosen = choose(&settings(r#"{"defaultProvider": "codex"}"#), Some("agy"), Some("codex-default"), NOW);
+        let chosen = choose(&settings(r#"{"defaultProvider": "codex"}"#), Some(Provider::Agy), Some("codex-default"), NOW);
 
-        assert_eq!(chosen.provider, "agy");
+        assert_eq!(chosen.provider, Provider::Agy);
     }
 
     #[test]
     fn never_passes_a_metered_key_or_the_default_claude_home() {
         let home = Path::new("/Users/fixture");
-        let account = Account { id: "claude-default".into(), name: "Default Claude".into(), provider: "claude".into(), home: Some("/Users/fixture/.claude".into()), enabled: true };
+        let account = Account { id: "claude-default".into(), name: "Default Claude".into(), provider: Provider::Claude, home: Some("/Users/fixture/.claude".into()), enabled: true };
 
         let environment = environment(&account, home, "");
 
@@ -243,7 +234,7 @@ mod tests {
     #[test]
     fn a_token_account_resumed_on_the_default_claude_home_still_takes_its_token() {
         let home = Path::new("/Users/fixture");
-        let resumed = Account { id: "T1".into(), name: "Basile's Claude".into(), provider: "claude".into(), home: Some("/Users/fixture/.claude".into()), enabled: true };
+        let resumed = Account { id: "T1".into(), name: "Basile's Claude".into(), provider: Provider::Claude, home: Some("/Users/fixture/.claude".into()), enabled: true };
         let profiled = Account { home: Some("/Users/fixture/.claude-work".into()), ..resumed.clone() };
 
         let takes = [&resumed, &profiled].map(|account| on_default_claude_login(account, home));
@@ -253,7 +244,7 @@ mod tests {
 
     #[test]
     fn gives_a_codex_profile_its_own_home() {
-        let account = Account { id: "codex-work".into(), name: "Work".into(), provider: "codex".into(), home: Some("/tmp/codex-work".into()), enabled: true };
+        let account = Account { id: "codex-work".into(), name: "Work".into(), provider: Provider::Codex, home: Some("/tmp/codex-work".into()), enabled: true };
 
         let environment = environment(&account, Path::new("/Users/fixture"), "");
 
@@ -261,7 +252,7 @@ mod tests {
     }
 
     fn codex_account() -> Account {
-        Account { id: "codex-default".into(), name: "Default Codex".into(), provider: "codex".into(), home: None, enabled: true }
+        Account { id: "codex-default".into(), name: "Default Codex".into(), provider: Provider::Codex, home: None, enabled: true }
     }
 
     fn named<'a>(environment: &'a [(String, String)], key: &str) -> Vec<&'a str> {
@@ -291,6 +282,6 @@ mod tests {
 
     #[test]
     fn names_each_provider_as_the_swift_app_does() {
-        assert_eq!(["codex", "claude", "agy", "qwen"].map(label), ["Codex", "Claude", "Antigravity", "Qwen"]);
+        assert_eq!([Provider::Codex, Provider::Claude, Provider::Agy, Provider::Qwen].map(Provider::label), ["Codex", "Claude", "Antigravity", "Qwen"]);
     }
 }

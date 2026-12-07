@@ -10,6 +10,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
+use vcx_config::Provider;
 
 pub type Object = serde_json::Map<String, Value>;
 
@@ -23,8 +24,7 @@ const TITLE_CHARS: usize = 100;
 const UUID_LENGTH: usize = 36;
 const PRIVATE_FOLDER: u32 = 0o700;
 const PRIVATE_FILE: u32 = 0o600;
-/// Providers whose agents name their threads `<provider>:<id>`.
-const NAMESPACED: [&str; 3] = ["claude", "agy", "qwen"];
+
 const ANSWER: &str = "⟶ ";
 const NEXT: &str = "⟶ Next:";
 
@@ -36,7 +36,7 @@ pub fn is_uuid(text: &str) -> bool {
 /// One provider thread a record owns, under the Swift JSON names.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NativeSource {
-    pub provider: String,
+    pub provider: Provider,
     pub home: String,
     #[serde(rename = "threadId")]
     pub thread_id: String,
@@ -53,18 +53,18 @@ pub struct NativeSource {
 }
 
 impl NativeSource {
-    pub fn new(provider: &str, home: &str, thread: &str, path: Option<String>, pending_creation: bool) -> Self {
+    pub fn new(provider: Provider, home: &str, thread: &str, path: Option<String>, pending_creation: bool) -> Self {
         let home = canonical_archive_root(Path::new(home)).map_or_else(|_| home.to_owned(), |root| root.to_string_lossy().into_owned());
         let raw = thread.rsplit(':').next().unwrap_or(thread);
         let thread_id = if is_uuid(raw) { raw.to_lowercase() } else { raw.to_owned() };
-        Self { provider: provider.to_owned(), home, thread_id, path, pending_creation, managed: false, client_version: None, account_id: None }
+        Self { provider, home, thread_id, path, pending_creation, managed: false, client_version: None, account_id: None }
     }
 
     /// A source as a record stores it, read as the Swift `init?(_:)` reads one.
     pub fn from_json(value: &Value) -> Option<Self> {
         let text = |key: &str| value.get(key).and_then(Value::as_str);
         let flag = |key: &str| value.get(key).and_then(Value::as_bool).unwrap_or(false);
-        let mut source = Self::new(text("provider")?, text("home")?, text("threadId")?, text("nativeHistoryPath").map(str::to_owned), flag("pendingCreation"));
+        let mut source = Self::new(Provider::named(text("provider")?)?, text("home")?, text("threadId")?, text("nativeHistoryPath").map(str::to_owned), flag("pendingCreation"));
         source.managed = flag("managed");
         source.client_version = text("clientVersion").map(str::to_owned);
         source.account_id = text("accountId").map(str::to_owned);
@@ -85,7 +85,7 @@ impl NativeSource {
 
     /// The thread as its provider's agent resumes it.
     pub fn native_thread(&self) -> String {
-        if NAMESPACED.contains(&self.provider.as_str()) { format!("{}:{}", self.provider, self.thread_id) } else { self.thread_id.clone() }
+        self.provider.native_thread(&self.thread_id)
     }
 }
 
@@ -288,7 +288,7 @@ mod tests {
         let home = scratch("source");
         let thread = "claude:6F9619FF-8B86-D011-B42D-00CF4FC964FF";
 
-        let source = NativeSource::new("claude", &home.to_string_lossy(), thread, None, false);
+        let source = NativeSource::new(Provider::Claude, &home.to_string_lossy(), thread, None, false);
         let read = NativeSource::from_json(&source.json()).unwrap();
 
         assert_eq!(source.thread_id, "6f9619ff-8b86-d011-b42d-00cf4fc964ff");
@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn a_leased_thread_is_refused_to_a_second_lease() {
         let root = scratch("lease");
-        let source = NativeSource::new("codex", &root.join("home").to_string_lossy(), "T", None, true);
+        let source = NativeSource::new(Provider::Codex, &root.join("home").to_string_lossy(), "T", None, true);
 
         let held = lease(&root.join("locks"), &source).unwrap();
         let second = lease(&root.join("locks"), &source);

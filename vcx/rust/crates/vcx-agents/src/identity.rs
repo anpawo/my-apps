@@ -4,6 +4,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 use std::path::Path;
+use vcx_config::Provider;
 
 /// Where agy writes one log a run, under `home`: its login is in his keychain, and only these name who it is.
 const AGY_LOGS: &str = ".gemini/antigravity-cli/log";
@@ -12,21 +13,22 @@ const AGY_SIGNED_IN: &str = "OAuth: authenticated successfully as ";
 const AGY_LOGS_READ: usize = 5;
 
 /// The email of the login in `profile`, or in the provider's default folder under `home` when there is none.
-pub fn signed_in(provider: &str, profile: Option<&Path>, home: &Path) -> Option<String> {
+pub fn signed_in(provider: Provider, profile: Option<&Path>, home: &Path) -> Option<String> {
+    let folder = home.join(provider.facts().home);
     match provider {
-        "claude" => {
+        Provider::Claude => {
             // Claude keeps the default login's file beside `~/.claude`, a profile's inside its folder.
-            let profile = profile.filter(|profile| *profile != home.join(".claude"));
+            let profile = profile.filter(|profile| *profile != folder);
             let file = profile.map_or_else(|| home.join(".claude.json"), |profile| profile.join(".claude.json"));
             read(&file)?["oauthAccount"]["emailAddress"].as_str().map(str::to_owned)
         }
-        "codex" => {
-            let auth = read(&profile.map_or_else(|| home.join(".codex"), Path::to_path_buf).join("auth.json"))?;
+        Provider::Codex => {
+            let auth = read(&profile.map_or(folder, Path::to_path_buf).join("auth.json"))?;
             let claims = auth["tokens"]["id_token"].as_str()?.split('.').nth(1)?;
             let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(claims.trim_end_matches('=')).ok()?).ok()?;
             claims["email"].as_str().map(str::to_owned)
         }
-        "agy" => {
+        Provider::Agy => {
             let mut logs: Vec<_> = std::fs::read_dir(home.join(AGY_LOGS)).ok()?.flatten().filter_map(|log| Some((log.metadata().ok()?.modified().ok()?, log.path()))).collect();
             logs.sort();
             logs.iter().rev().take(AGY_LOGS_READ).find_map(|(_, log)| {
@@ -35,7 +37,7 @@ pub fn signed_in(provider: &str, profile: Option<&Path>, home: &Path) -> Option<
                 Some(email.to_owned()).filter(|email| !email.is_empty())
             })
         }
-        _ => None,
+        Provider::Qwen => None,
     }
 }
 
@@ -67,8 +69,8 @@ mod tests {
         let home = scratch("claude-default");
         fs::write(home.join(".claude.json"), json!({"oauthAccount": {"emailAddress": "home@example.com"}}).to_string()).unwrap();
 
-        let named = signed_in("claude", None, &home);
-        let as_profile = signed_in("claude", Some(&home.join(".claude")), &home);
+        let named = signed_in(Provider::Claude, None, &home);
+        let as_profile = signed_in(Provider::Claude, Some(&home.join(".claude")), &home);
 
         assert_eq!((named.as_deref(), as_profile.as_deref()), (Some("home@example.com"), Some("home@example.com")));
     }
@@ -81,7 +83,7 @@ mod tests {
         fs::write(home.join(".claude.json"), json!({"oauthAccount": {"emailAddress": "home@example.com"}}).to_string()).unwrap();
         fs::write(profile.join(".claude.json"), json!({"oauthAccount": {"emailAddress": "work@example.com"}}).to_string()).unwrap();
 
-        let named = signed_in("claude", Some(&profile), &home);
+        let named = signed_in(Provider::Claude, Some(&profile), &home);
 
         assert_eq!(named.as_deref(), Some("work@example.com"));
     }
@@ -95,7 +97,7 @@ mod tests {
         fs::write(home.join(".codex/auth.json"), codex_auth("home@example.com")).unwrap();
         fs::write(profile.join("auth.json"), codex_auth("second@example.com")).unwrap();
 
-        let named = (signed_in("codex", None, &home), signed_in("codex", Some(&profile), &home));
+        let named = (signed_in(Provider::Codex, None, &home), signed_in(Provider::Codex, Some(&profile), &home));
 
         assert_eq!(named, (Some("home@example.com".to_owned()), Some("second@example.com".to_owned())));
     }
@@ -114,7 +116,7 @@ mod tests {
         written("acp-server-2.log", "W2 not logged in\nI2 OAuth: authenticated successfully as new@example.com\nI2 more\n", 20);
         written("cli-3.log", "W3 You are not logged into Antigravity.\n", 10);
 
-        let named = signed_in("agy", None, &home);
+        let named = signed_in(Provider::Agy, None, &home);
 
         assert_eq!(named.as_deref(), Some("new@example.com"));
     }
@@ -123,7 +125,7 @@ mod tests {
     fn names_nobody_for_a_folder_no_login_finished_in() {
         let home = scratch("empty");
 
-        let named = [signed_in("claude", None, &home), signed_in("codex", None, &home), signed_in("agy", None, &home), signed_in("qwen", None, &home)];
+        let named = [signed_in(Provider::Claude, None, &home), signed_in(Provider::Codex, None, &home), signed_in(Provider::Agy, None, &home), signed_in(Provider::Qwen, None, &home)];
 
         assert_eq!(named, [None, None, None, None]);
     }

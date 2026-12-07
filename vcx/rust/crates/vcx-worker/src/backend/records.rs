@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use vcx_agents::Connection;
-use vcx_config::Account;
+use vcx_config::{Account, Provider};
 
 const STOP_POLL: Duration = Duration::from_millis(100);
 const STOP_POLLS: usize = 100;
@@ -27,7 +27,6 @@ const GONE: &str = "The saved conversation no longer exists.";
 const CLOSED: &str = "This runtime session is closed.";
 const REFRESH_FAILED: &str = "Could not refresh conversations or account details: ";
 const NATIVE_PREFIX: &str = "native:";
-const NAMESPACED: [&str; 3] = ["claude", "agy", "qwen"];
 const NO_POINTER: &str = "No saved conversation in this folder.";
 const CLAUDE_PROJECTS: &str = ".claude/projects";
 /// my-setup's chats.py deletes a closed session's Claude transcript once chats.sqlite holds it; a resume writes it back.
@@ -123,9 +122,6 @@ async fn wait_for_exit(group: Option<i32>) -> Result<(), String> {
     Err(STILL_STOPPING.into())
 }
 
-fn provider_of(thread: &str) -> &str {
-    thread.split_once(':').map(|(prefix, _)| prefix).filter(|prefix| NAMESPACED.contains(prefix)).unwrap_or("codex")
-}
 
 fn draft_is_empty(draft: &[Value]) -> bool {
     draft.iter().all(|piece| piece["type"] == "text" && piece["text"].as_str().is_some_and(str::is_empty))
@@ -199,12 +195,11 @@ impl SessionBackend {
     fn native_source(&self, thread: &str, account: &Account, path: Option<String>, pending: bool) -> NativeSource {
         let home = vcx_config::homes::home_directory();
         let joined = |name: &str| home.join(name).to_string_lossy().into_owned();
-        let folder = match account.provider.as_str() {
-            "claude" => account.home.clone().unwrap_or_else(|| joined(".claude")),
-            "codex" => provider::environment(account, &home, "").into_iter().rev().find(|(key, _)| key == "CODEX_HOME").map_or_else(|| joined(".codex"), |(_, value)| value),
-            _ => joined(".gemini/antigravity-cli"),
-        };
-        let mut source = NativeSource::new(&account.provider, &folder, thread, path, pending);
+        let facts = account.provider.facts();
+        // The profile its agent is given, which for Codex can be one the worker inherited.
+        let given = facts.login.as_ref().and_then(|login| provider::environment(account, &home, "").into_iter().rev().find(|(key, _)| key == login.variable)).map(|(_, value)| value);
+        let folder = given.or_else(|| facts.login.as_ref().and(account.home.clone())).unwrap_or_else(|| joined(facts.home));
+        let mut source = NativeSource::new(account.provider, &folder, thread, path, pending);
         source.account_id = Some(account.id.clone());
         source
     }
@@ -247,27 +242,27 @@ impl SessionBackend {
     fn restorable_accounts(&self) -> Vec<Account> {
         let settings = self.settings();
         let mut accounts = settings.accounts();
-        accounts.extend(settings.enabled().into_iter().filter(|account| account.provider == "agy" || account.provider == "qwen"));
+        accounts.extend(settings.enabled().into_iter().filter(|account| account.provider.built_in()));
         accounts
     }
 
-    fn stored_account(&self, record: &Object, provider: &str) -> Account {
+    fn stored_account(&self, record: &Object, provider: Provider) -> Account {
         let id = text(record, "accountId");
-        let saved = || Account { id: uuid::Uuid::new_v4().to_string().to_uppercase(), name: "Saved profile".into(), provider: provider.to_owned(), home: None, enabled: true };
+        let saved = || Account { id: uuid::Uuid::new_v4().to_string().to_uppercase(), name: "Saved profile".into(), provider, home: None, enabled: true };
         self.restorable_accounts().into_iter().find(|account| Some(account.id.as_str()) == id).unwrap_or_else(saved)
     }
 
     /// Records saved before the archive carry no provider; their thread's prefix or account names it.
-    fn saved_provider(&self, record: &Object) -> Option<String> {
+    fn saved_provider(&self, record: &Object) -> Option<Provider> {
         if let Some(provider) = text(record, "provider") {
-            return Some(provider.to_owned());
+            return Provider::named(provider);
         }
-        let thread = text(record, "threadId")?;
-        if let Some((prefix, _)) = thread.split_once(':').filter(|(prefix, _)| NAMESPACED.contains(prefix)) {
-            return Some(prefix.to_owned());
+        let named = Provider::of_thread(text(record, "threadId")?);
+        if named.facts().thread_prefixed {
+            return Some(named);
         }
         let id = text(record, "accountId");
-        Some(self.restorable_accounts().into_iter().find(|account| Some(account.id.as_str()) == id).map_or_else(|| "codex".to_owned(), |account| account.provider))
+        Some(self.restorable_accounts().into_iter().find(|account| Some(account.id.as_str()) == id).map_or_else(Provider::default, |account| account.provider))
     }
 
     /// A record's sources; one saved before sources were kept names its thread and account only.
@@ -277,7 +272,7 @@ impl SessionBackend {
             return sources;
         }
         let (Some(thread), Some(provider)) = (text(record, "threadId"), self.saved_provider(record)) else { return sources };
-        vec![self.native_source(thread, &self.stored_account(record, &provider), text(record, "nativeHistoryPath").map(str::to_owned), false)]
+        vec![self.native_source(thread, &self.stored_account(record, provider), text(record, "nativeHistoryPath").map(str::to_owned), false)]
     }
 
     fn merge_snapshot_sources(&self, paths: &[PathBuf]) -> Result<(), String> {
@@ -345,12 +340,12 @@ impl SessionBackend {
 
     /// The Swift `open`'s bookkeeping once a thread is open: its source, Codex's resume pointer, the record saved.
     pub(super) fn thread_opened(&self, resume: Option<&str>) -> Result<(), String> {
-        let (thread, path, codex, state, directory) = {
+        let (thread, path, pointed, state, directory) = {
             let session = self.session.borrow();
-            (session.thread_id.clone().unwrap_or_default(), session.native_history_path.clone(), session.provider == "codex", PathBuf::from(&session.state_directory), session.conversation_directory.clone())
+            (session.thread_id.clone().unwrap_or_default(), session.native_history_path.clone(), session.provider.facts().features.resume_pointer, PathBuf::from(&session.state_directory), session.conversation_directory.clone())
         };
         self.remember_source(&thread, path, resume.is_none(), resume.is_none())?;
-        if codex {
+        if pointed {
             if let Err(error) = records::write_private(&records::resume_pointer(&state, &directory), json!({"threadId": thread}).to_string().as_bytes()) {
                 self.session.borrow_mut().notice(&format!("Could not save the resume pointer: {error}"));
             }
@@ -405,7 +400,7 @@ impl SessionBackend {
     /// provider, `last` being the folder's Codex thread and a bare Claude session ID found among his projects.
     pub(super) async fn resume_named(self: &Rc<Self>, resume: &str) -> Result<(), String> {
         let settings = self.settings();
-        *self.provider_choice.borrow_mut() = Some(self.config.provider.clone().unwrap_or_else(|| settings.default_provider()));
+        *self.provider_choice.borrow_mut() = Some(self.config.provider.map_or_else(|| settings.default_provider(), |provider| provider.name().to_owned()));
         if let Some((id, source)) = self.saved_record(resume).await? {
             return self.restore(&id, source, None).await;
         }
@@ -422,10 +417,11 @@ impl SessionBackend {
         let projects = vcx_config::homes::home_directory().join(CLAUDE_PROJECTS);
         let claude = std::fs::read_dir(&projects).into_iter().flatten().flatten().any(|project| project.path().join(format!("{id}.jsonl")).is_file());
         if !id.contains(':') && claude {
-            id = format!("claude:{id}");
+            id = Provider::Claude.native_thread(&id);
         }
-        let provider = if id.starts_with("claude:") { "claude" } else if id.starts_with("agy:") { "agy" } else { "codex" };
-        let profiles: Vec<Account> = settings.candidates(provider).into_iter().filter(|account| account.provider == provider && account.enabled).collect();
+        // A native id of a provider that keeps no conversation is tried as Codex's.
+        let provider = Some(Provider::of_thread(&id)).filter(|provider| provider.facts().features.resume).unwrap_or_default();
+        let profiles: Vec<Account> = settings.candidates(Some(provider)).into_iter().filter(|account| account.provider == provider && account.enabled).collect();
         let [profile] = profiles.as_slice() else { return Err(AMBIGUOUS.into()) };
         self.activate_rows(profile, Some(id), None, false).await
     }

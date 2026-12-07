@@ -50,7 +50,7 @@ pub struct Options {
     pub socket: PathBuf,
     pub test: bool,
     pub fixture: Option<Vec<String>>,
-    pub provider: Option<String>,
+    pub provider: Option<vcx_config::Provider>,
     /// The manifest of the image this one takes over from (`swap.rs`).
     pub adopt: Option<PathBuf>,
     /// A manifest to answer for only: could this image adopt it?
@@ -75,10 +75,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         }
         None => None,
     };
-    let provider = value("--runtime-fixture-provider").transpose()?;
-    if provider.as_ref().is_some_and(|provider| !test || !vcx_config::settings::PROVIDERS.contains(&provider.as_str())) {
-        return Err("Invalid runtime test provider.".into());
-    }
+    let named = value("--runtime-fixture-provider").transpose()?;
+    let provider = named.map(|name| vcx_config::Provider::named(&name).filter(|_| test).ok_or("Invalid runtime test provider.")).transpose()?;
     let adopt = value(swap::ADOPT).transpose()?.map(PathBuf::from);
     let adopt_check = value(swap::ADOPT_CHECK).transpose()?.map(PathBuf::from);
     Ok(Options { socket: PathBuf::from(socket), test, fixture, provider, adopt, adopt_check })
@@ -135,7 +133,7 @@ async fn serve(options: Options) -> i32 {
     let versions = if options.test { archive::Versions::Fixture(home.join(archive::TEST_VERSIONS)) } else { archive::Versions::Installed };
     let probe = if options.test { connectivity::Probe::Flag(home.join(TEST_OFFLINE_FLAG)) } else { connectivity::Probe::Internet };
     let connectivity = connectivity::Connectivity::new(probe, retry_scale);
-    let provider = options.provider.or_else(|| options.fixture.is_some().then(|| "codex".to_owned()));
+    let provider = options.provider.or_else(|| options.fixture.is_some().then_some(vcx_config::Provider::Codex));
     let disk_cleanup = cleanup::script(options.test.then_some(home.as_path()));
     let config = Rc::new(Config { fixture: options.fixture, provider, settings: homes.settings, store: Store::new(&home), state_directory, retry_scale, errors_home, connectivity, cleanup: disk_cleanup, native, versions });
     let starting = Rc::clone(&config);
@@ -214,7 +212,7 @@ mod tests {
         let outside = parse(&strings(&["--runtime-worker", "/tmp/w.sock", "--runtime-fixture-provider", "claude"]));
         let unknown = parse(&strings(&["--runtime-worker", "/tmp/w.sock", "--runtime-test", "--runtime-fixture-provider", "gpt"]));
 
-        assert_eq!(taken.provider.as_deref(), Some("claude"));
+        assert_eq!(taken.provider, Some(vcx_config::Provider::Claude));
         assert_eq!(outside.unwrap_err(), "Invalid runtime test provider.");
         assert_eq!(unknown.unwrap_err(), "Invalid runtime test provider.");
     }

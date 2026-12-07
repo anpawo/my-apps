@@ -1,0 +1,241 @@
+//! The providers VCX runs. Each is one module that fills in `Facts` whole: a provider is added by its module and one
+//! line in `providers!`, and a fact added to `Facts` does not build until every provider states it. Their names are
+//! strings only where they are read or written: his settings, records, frozen states and the page protocol.
+
+mod agy;
+mod claude;
+mod codex;
+mod qwen;
+
+use crate::Settings;
+use std::fmt;
+
+/// Everything VCX knows of one provider.
+pub struct Facts {
+    /// Its name in his settings, a record, a frozen connection's `kind` and the page protocol.
+    pub name: &'static str,
+    pub label: &'static str,
+    /// Its own folder under his home; Qwen, which keeps none, files its sources under agy's.
+    pub home: &'static str,
+    /// The command it is installed as, which prints its version; none for the one VCX runs itself.
+    pub command: Option<&'static str>,
+    /// How he signs in to it with a subscription. None: it is one built-in connection, never in his saved accounts.
+    pub login: Option<Login>,
+    /// Whether `auto` and a fallback may pick it: his precise tasks need Claude or Codex.
+    pub fallback: bool,
+    /// Whether its threads are named `<name>:<id>`; the provider of a bare id is `Provider::default()`.
+    pub thread_prefixed: bool,
+    pub features: Features,
+    /// How a skill is typed to it (`$name` or `/name`); none when it has no skills of its own to list.
+    pub skill_prefix: Option<&'static str>,
+    /// The terminal catalogs whose commands VCX maps or refuses for it, its own first.
+    pub catalogs: &'static [&'static Catalog],
+    pub subagents: Subagents,
+    pub context_window: ContextWindow,
+    /// Whether its effort comes from his settings for it when the agent reports none.
+    pub configured_effort: bool,
+    /// The effort shown when neither he, the agent nor the model names one.
+    pub fallback_effort: Option<&'static str>,
+    /// Whether its usage endpoint answers HTTP 429 when polled, so it is read once per agent and when he asks.
+    pub usage_rate_limited: bool,
+    /// Whether a used-up limit it reports rests the account until the limit resets.
+    pub rests_when_spent: bool,
+    /// Whether his `chats.py` deletes its closed transcripts, which a resume writes back first.
+    pub pruned_by_chats: bool,
+    /// The settings its connection starts from: a change to them reconnects it. None: none of his settings start it.
+    pub start_settings: Option<fn(&Settings) -> Vec<String>>,
+}
+
+/// A provider he signs in to with a subscription, each login a profile folder of its own.
+pub struct Login {
+    /// The variable that names a profile folder to it.
+    pub variable: &'static str,
+    /// Whether its default folder is still passed by name. Claude reads the variable being set at all as another
+    /// keychain login, so its default folder is never passed.
+    pub passes_default: bool,
+    /// Its sign-in, run under `/usr/bin/env` with the variable set to the new profile.
+    pub sign_in: &'static [&'static str],
+    /// What a new profile links from his default folder: his settings, instructions and skills.
+    pub linked: &'static [&'static str],
+    /// Whether an account can run on a token in place of a sign-in, over the default login.
+    pub token: bool,
+}
+
+/// The actions each adapter answers instead of refusing, as their Swift request switches do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Features {
+    /// A message sent during a turn joins it (`turn/steer`) instead of waiting for its end.
+    pub steer: bool,
+    pub compact: bool,
+    pub review: bool,
+    /// A queued message can interrupt the turn to go now (`vcx/sendNow`) or be taken back (`vcx/unsend`).
+    pub send_now: bool,
+    pub unsend: bool,
+    pub images: bool,
+    pub effort: bool,
+    /// The agent keeps the conversation, so a reopened session continues it.
+    pub resume: bool,
+    /// `thread/fork` copies the conversation.
+    pub fork: bool,
+    /// `thread/name/set` names the conversation.
+    pub rename: bool,
+    /// `skills/list` lists its skills, which a reload reads again without reconnecting.
+    pub skills_list: bool,
+    /// Its thread starts with VCX's question tool (`dynamicTools`).
+    pub question_tool: bool,
+    /// Its turn/start carries the plan and permission modes, kept for the turns after; the adapters take a new mode
+    /// at once (`vcx/mode`).
+    pub turn_modes: bool,
+    /// A model is changed between turns by reopening its thread, which answers with the model it had.
+    pub model_switch: bool,
+    /// `/plan`, `/compact` and `/review` go to it as typed.
+    pub slash_commands: bool,
+    /// `vcx --resume last` opens the folder's last thread of it, from the pointer saved when it opened.
+    pub resume_pointer: bool,
+}
+
+/// A terminal's own command list, as Commands.swift lists them.
+pub struct Catalog {
+    /// `/codex:` before a name picks it from this catalog.
+    pub namespace: &'static str,
+    pub names: &'static str,
+    /// A native name and the VCX command it is.
+    pub aliases: &'static [(&'static str, &'static str)],
+    pub source: &'static str,
+    /// Why one VCX does not run is unavailable, in `/help`.
+    pub unavailable: &'static str,
+    /// The catalog as a refused command names it.
+    pub described: &'static str,
+}
+
+impl Catalog {
+    pub fn lists(&self, name: &str) -> bool {
+        self.names.split(' ').any(|known| known == name)
+    }
+}
+
+/// Where the subagents a session runs are counted from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subagents {
+    /// Its background task list, the agents among them.
+    Background,
+    /// The subagent items of its turns.
+    Items,
+    None,
+}
+
+/// Where the context window of its model is known from before the first turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContextWindow {
+    /// As last reported for the model.
+    Remembered,
+    /// Its config and model cache (`config/read`).
+    Configured,
+    Unknown,
+}
+
+/// Declares the providers once: the enum, `ALL` and the one match that reaches each module.
+macro_rules! providers {
+    ($($(#[$attribute:meta])* $variant:ident => $module:ident),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+        pub enum Provider {
+            $($(#[$attribute])* $variant),+
+        }
+
+        impl Provider {
+            /// In the Swift app's fallback order.
+            pub const ALL: [Provider; [$(stringify!($variant)),+].len()] = [$(Self::$variant),+];
+
+            pub const fn facts(self) -> &'static Facts {
+                match self {
+                    $(Self::$variant => &$module::FACTS),+
+                }
+            }
+        }
+    };
+}
+
+// Codex is the default: a bare thread id is its, and a session is Codex's until its account is known.
+providers!(Claude => claude, #[default] Codex => codex, Qwen => qwen, Agy => agy);
+
+impl Provider {
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|provider| provider.name() == name)
+    }
+
+    pub const fn name(self) -> &'static str {
+        self.facts().name
+    }
+
+    pub const fn label(self) -> &'static str {
+        self.facts().label
+    }
+
+    /// The provider whose agent named `thread`.
+    pub fn of_thread(thread: &str) -> Self {
+        let prefixed = |provider: &Self| provider.facts().thread_prefixed && thread.strip_prefix(provider.name()).is_some_and(|rest| rest.starts_with(':'));
+        Self::ALL.into_iter().find(prefixed).unwrap_or_default()
+    }
+
+    /// `thread` as its agent resumes it: `<name>:<id>` for a provider that prefixes its threads.
+    pub fn native_thread(self, thread: &str) -> String {
+        if self.facts().thread_prefixed { format!("{self}:{thread}") } else { thread.to_owned() }
+    }
+
+    /// A built-in connection: one account under its own name, never in his saved list.
+    pub const fn built_in(self) -> bool {
+        self.facts().login.is_none()
+    }
+}
+
+impl fmt::Display for Provider {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
+
+impl serde::Serialize for Provider {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Provider {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
+        Self::named(&name).ok_or_else(|| serde::de::Error::custom(format!("unknown provider {name}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_provider_of_a_thread_from_its_prefix_and_a_bare_id_as_codex() {
+        let threads = ["claude:x", "qwen:y", "agy:z", "codex:w", "019a", "claudes:x"];
+
+        let providers = threads.map(Provider::of_thread);
+
+        assert_eq!(providers, [Provider::Claude, Provider::Qwen, Provider::Agy, Provider::Codex, Provider::Codex, Provider::Codex]);
+    }
+
+    #[test]
+    fn names_each_provider_as_his_settings_do_and_reads_them_back() {
+        let names = Provider::ALL.map(Provider::name);
+
+        assert_eq!(names, ["claude", "codex", "qwen", "agy"]);
+        assert_eq!(names.map(|name| Provider::named(name).unwrap()), Provider::ALL);
+        assert_eq!((Provider::named("auto"), serde_json::to_value(Provider::Agy).unwrap()), (None, serde_json::json!("agy")));
+    }
+
+    #[test]
+    fn offers_steer_and_send_now_only_where_the_adapter_answers_them() {
+        let [claude, codex, qwen, agy] = Provider::ALL.map(|provider| provider.facts().features);
+
+        assert!(codex.steer && codex.compact && !codex.send_now);
+        assert!(claude.steer && claude.send_now && claude.unsend && !claude.compact);
+        assert!(!agy.steer && !agy.effort && agy.resume);
+        assert!(!qwen.steer && !qwen.resume);
+    }
+}

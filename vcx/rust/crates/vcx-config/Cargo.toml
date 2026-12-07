@@ -7,5 +7,6 @@ publish.workspace = true
 
 [dependencies]
 libc.workspace = true
+serde = "1"
 serde_json.workspace = true
 uuid.workspace = true

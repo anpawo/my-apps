@@ -2506,6 +2506,7 @@ name = "vcx-config"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "serde",
  "serde_json",
  "uuid",
 ]
@@ -2526,6 +2527,7 @@ version = "0.1.0"
 dependencies = [
  "pulldown-cmark",
  "serde_json",
+ "vcx-config",
 ]
 
 [[package]]
@@ -2552,6 +2554,7 @@ dependencies = [
  "serde_json",
  "tao",
  "uuid",
+ "vcx-config",
  "vcx-model",
  "vcx-proto",
  "vcx-testkit",

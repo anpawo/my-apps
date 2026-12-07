@@ -6,61 +6,11 @@ use crate::Connection;
 use crate::rpc::AgentError;
 use serde_json::{Value, json};
 use std::time::Duration;
+pub use vcx_config::provider::{Features, Provider};
 
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(15);
 const CLAUDE_CATALOG_TIMEOUT: Duration = Duration::from_secs(25);
 const MCP_PAGE: u64 = 100;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Provider {
-    Codex,
-    Claude,
-    Agy,
-    Qwen,
-}
-
-impl Provider {
-    pub fn named(name: &str) -> Option<Self> {
-        Some(match name {
-            "codex" => Self::Codex,
-            "claude" => Self::Claude,
-            "agy" => Self::Agy,
-            "qwen" => Self::Qwen,
-            _ => return None,
-        })
-    }
-
-    /// The actions each adapter answers instead of refusing, as their Swift request switches do.
-    pub fn features(self) -> Features {
-        let codex = self == Self::Codex;
-        let claude = self == Self::Claude;
-        Features {
-            steer: codex || claude,
-            compact: codex,
-            review: codex,
-            send_now: claude,
-            unsend: claude,
-            images: true,
-            effort: codex || claude,
-            resume: self != Self::Qwen,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Features {
-    /// A message sent during a turn joins it (`turn/steer`) instead of waiting for its end.
-    pub steer: bool,
-    pub compact: bool,
-    pub review: bool,
-    /// A queued message can interrupt the turn to go now (`vcx/sendNow`) or be taken back (`vcx/unsend`).
-    pub send_now: bool,
-    pub unsend: bool,
-    pub images: bool,
-    pub effort: bool,
-    /// The agent keeps the conversation, so a reopened session continues it.
-    pub resume: bool,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
@@ -200,16 +150,6 @@ async fn mcp_servers(connection: &Connection, thread: &str) -> Result<Vec<String
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn offers_steer_and_send_now_only_where_the_adapter_answers_them() {
-        let (codex, claude, agy, qwen) = (Provider::Codex.features(), Provider::Claude.features(), Provider::Agy.features(), Provider::Qwen.features());
-
-        assert!(codex.steer && codex.compact && !codex.send_now);
-        assert!(claude.steer && claude.send_now && claude.unsend && !claude.compact);
-        assert!(!agy.steer && !agy.effort && agy.resume);
-        assert!(!qwen.steer && !qwen.resume);
-    }
 
     #[test]
     fn reads_models_and_their_efforts_from_a_model_list() {

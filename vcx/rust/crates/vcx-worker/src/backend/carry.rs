@@ -36,7 +36,8 @@ fn pending_json(pending: &Option<(Account, Option<String>)>) -> Value {
 
 fn account_of(account: &Value) -> Option<Account> {
     let text = |key: &str| account[key].as_str().map(str::to_owned);
-    Some(Account { id: text("id")?, name: text("name").unwrap_or_default(), provider: text("provider")?, home: text("home"), enabled: account["enabled"].as_bool().unwrap_or(true) })
+    let provider = vcx_config::Provider::named(account["provider"].as_str()?)?;
+    Some(Account { id: text("id")?, name: text("name").unwrap_or_default(), provider, home: text("home"), enabled: account["enabled"].as_bool().unwrap_or(true) })
 }
 
 fn pending_of(state: &Value) -> Option<(Account, Option<String>)> {
@@ -211,7 +212,7 @@ mod tests {
 
     #[test]
     fn a_connection_that_failed_to_open_is_tried_again_by_the_next_image() {
-        let account = Account { id: "codex-work".into(), name: "Work".into(), provider: "codex".into(), home: Some("/tmp/codex-work".into()), enabled: true };
+        let account = Account { id: "codex-work".into(), name: "Work".into(), provider: vcx_config::Provider::Codex, home: Some("/tmp/codex-work".into()), enabled: true };
         let pending = Some((account, Some("T".to_owned())));
 
         let carried = pending_of(&pending_json(&pending));

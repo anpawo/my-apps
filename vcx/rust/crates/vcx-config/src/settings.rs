@@ -4,6 +4,7 @@
 
 use crate::homes::{private_folder, write_private, PRIVATE_FILE};
 use crate::json::{Document, Json, Style};
+use crate::provider::Provider;
 use std::fs;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -16,7 +17,6 @@ const TOKEN_ENDING: &str = "tokenEnding";
 /// `{"name": "Work Gemini", "enabled": false, "removed": true}`, each key only once he set it. `accounts` holds his
 /// logins alone.
 const CONNECTIONS: &str = "connections";
-const BUILT_IN: [(&str, &str); 2] = [("qwen", "Qwen"), ("agy", "Antigravity")];
 pub const QWEN_URL: &str = "http://100.100.151.8:8087/v1/chat/completions";
 pub const QWEN_PROXY: &str = "socks5h://127.0.0.1:1056";
 pub const QWEN_MODEL: &str = "qwen4-35b-a3b";
@@ -35,16 +35,12 @@ pub const QWEN_PC_SERVICES: [(&str, &str, &str); 4] = [
 ];
 /// The `/qwen` host: the PC through the tailnet's SOCKS (on the server of its model); the Mac runs no model.
 pub const QWEN_HOSTS: [(&str, &str, &str); 1] = [("pc", QWEN_URL, QWEN_PROXY)];
-/// The Swift app's fallback order; `background.py` leaves agy out.
-pub const PROVIDERS: [&str; 4] = ["claude", "codex", "qwen", "agy"];
-/// What `auto` and a fallback may pick: his precise tasks need Claude or Codex; Qwen and agy run only when chosen.
-pub const FALLBACK_PROVIDERS: [&str; 2] = ["claude", "codex"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     pub id: String,
     pub name: String,
-    pub provider: String,
+    pub provider: Provider,
     /// The provider's home (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`); none for the default one.
     pub home: Option<String>,
     pub enabled: bool,
@@ -74,15 +70,15 @@ fn pc_url(model: &str) -> &'static str {
 }
 
 impl Account {
-    fn new(id: &str, name: &str, provider: &str) -> Self {
-        Account { id: id.into(), name: name.into(), provider: provider.into(), home: None, enabled: true }
+    fn new(id: &str, name: &str, provider: Provider) -> Self {
+        Account { id: id.into(), name: name.into(), provider, home: None, enabled: true }
     }
 
     fn from_json(value: &Json) -> Option<Self> {
         Some(Account {
             id: value.get("id")?.as_str()?.to_owned(),
             name: value.get("name").and_then(Json::as_str).unwrap_or_default().to_owned(),
-            provider: value.get("provider")?.as_str()?.to_owned(),
+            provider: Provider::named(value.get("provider")?.as_str()?)?,
             home: value.get("home").and_then(Json::as_str).map(str::to_owned),
             enabled: value.get("enabled").and_then(Json::as_bool).unwrap_or(true),
         })
@@ -92,7 +88,7 @@ impl Account {
         let mut value = Json::default();
         value.set("id", Json::from(self.id.as_str()));
         value.set("name", Json::from(self.name.as_str()));
-        value.set("provider", Json::from(self.provider.as_str()));
+        value.set("provider", Json::from(self.provider.name()));
         if let Some(home) = &self.home {
             value.set("home", Json::from(home.as_str()));
         }
@@ -103,7 +99,7 @@ impl Account {
 
 /// The accounts a file without any holds, as the Swift app's `Preferences` declares them.
 pub fn default_accounts() -> Vec<Account> {
-    vec![Account::new("claude-default", "Default Claude", "claude"), Account::new("codex-default", "Default Codex", "codex")]
+    Provider::ALL.into_iter().filter(|provider| !provider.built_in()).map(|provider| Account::new(&format!("{provider}-default"), &format!("Default {}", provider.label()), provider)).collect()
 }
 
 #[derive(Debug, Clone, Default)]
@@ -241,7 +237,7 @@ impl Settings {
 
     /// Whether `id` is a connection that is no login: Qwen, agy, or a Qwen server he added.
     fn connects(&self, id: &str) -> bool {
-        BUILT_IN.iter().any(|(built_in, _)| *built_in == id) || self.qwen().servers.iter().any(|url| url == id)
+        Provider::named(id).is_some_and(Provider::built_in) || self.qwen().servers.iter().any(|url| url == id)
     }
 
     fn kept(&self, id: &str, key: &str) -> Option<&Json> {
@@ -272,18 +268,19 @@ impl Settings {
     }
 
     /// Qwen or agy: one account each unless he deleted it, under the name and state he gave it or its own.
-    fn built_in(&self, id: &str) -> Vec<Account> {
+    fn built_in(&self, provider: Provider) -> Vec<Account> {
+        let id = provider.name();
         if self.kept(id, "removed").and_then(Json::as_bool) == Some(true) {
             return Vec::new();
         }
         let given = self.kept(id, "name").and_then(Json::as_str);
-        BUILT_IN.iter().filter(|(built_in, _)| *built_in == id).map(|(_, name)| Account { enabled: self.kept_enabled(id), ..Account::new(id, given.unwrap_or(name), id) }).collect()
+        vec![Account { enabled: self.kept_enabled(id), ..Account::new(id, given.unwrap_or(provider.label()), provider) }]
     }
 
     /// Everything the Accounts tab has a block for: his logins, Qwen and agy, then his Qwen servers, each under its URL.
     pub fn connections(&self) -> Vec<Account> {
         let servers = self.qwen().servers;
-        let named = |url: &String| Account { enabled: self.kept_enabled(url), ..Account::new(url, self.kept(url, "name").and_then(Json::as_str).unwrap_or(url), "qwen") };
+        let named = |url: &String| Account { enabled: self.kept_enabled(url), ..Account::new(url, self.kept(url, "name").and_then(Json::as_str).unwrap_or(url), Provider::Qwen) };
         self.ordered().into_iter().chain(servers.iter().map(named)).collect()
     }
 
@@ -402,23 +399,23 @@ impl Settings {
     }
 
     /// Every account, disabled ones and the built-in Qwen and agy he kept included, in his fallback order; one the order
-    /// does not name comes after those it names, in the Swift app's order (`PROVIDERS`, then the file's).
+    /// does not name comes after those it names, in the Swift app's order (`Provider::ALL`, then the file's).
     pub fn ordered(&self) -> Vec<Account> {
         let accounts = self.accounts();
-        let mut all: Vec<Account> = PROVIDERS.into_iter().flat_map(|name| match name {
-            "qwen" | "agy" => self.built_in(name),
-            _ => accounts.iter().filter(|account| account.provider == name).cloned().collect(),
+        let mut all: Vec<Account> = Provider::ALL.into_iter().flat_map(|provider| match provider.built_in() {
+            true => self.built_in(provider),
+            false => accounts.iter().filter(|account| account.provider == provider).cloned().collect(),
         }).collect();
         let order = self.fallback_order();
         all.sort_by_key(|account| order.iter().position(|id| *id == account.id).unwrap_or(order.len()));
         all
     }
 
-    /// The enabled accounts to try for `provider` (`auto` for his order alone): the provider's own first, then the
+    /// The enabled accounts to try for `provider` (none for `auto`, his order alone): the provider's own first, then the
     /// Claude and Codex ones, each in his fallback order.
-    pub fn candidates(&self, provider: &str) -> Vec<Account> {
-        let (mut first, others): (Vec<Account>, Vec<Account>) = self.enabled().into_iter().partition(|account| account.provider == provider);
-        first.extend(others.into_iter().filter(|account| FALLBACK_PROVIDERS.contains(&account.provider.as_str())));
+    pub fn candidates(&self, provider: Option<Provider>) -> Vec<Account> {
+        let (mut first, others): (Vec<Account>, Vec<Account>) = self.enabled().into_iter().partition(|account| Some(account.provider) == provider);
+        first.extend(others.into_iter().filter(|account| account.provider.facts().fallback));
         first
     }
 
@@ -454,11 +451,11 @@ impl Settings {
     pub fn page(&self, now: f64) -> serde_json::Value {
         let accounts: Vec<serde_json::Value> = self.accounts().into_iter().map(|account| {
             let after = self.limit(&account.id).filter(|reset| *reset > now);
-            serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider, "enabled": account.enabled, "home": account.home, "availableAfter": after, "tokenEnding": self.account_token_ending(&account.id)})
+            serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider.name(), "enabled": account.enabled, "home": account.home, "availableAfter": after, "tokenEnding": self.account_token_ending(&account.id)})
         }).collect();
         let order: Vec<serde_json::Value> = self.ordered().into_iter().map(|account| {
             let after = self.limit(&account.id).filter(|reset| *reset > now);
-            serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider, "enabled": account.enabled, "availableAfter": after})
+            serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider.name(), "enabled": account.enabled, "availableAfter": after})
         }).collect();
         let qwen = self.qwen();
         let connections = self.get(CONNECTIONS).map(Json::to_value).filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
@@ -474,7 +471,7 @@ impl Settings {
     }
 
     /// The candidates whose limit has passed at `now` (seconds since 1970).
-    pub fn available(&self, provider: &str, now: f64) -> Vec<Account> {
+    pub fn available(&self, provider: Option<Provider>, now: f64) -> Vec<Account> {
         self.candidates(provider).into_iter().filter(|account| self.limit(&account.id).is_none_or(|reset| reset <= now)).collect()
     }
 }
@@ -600,7 +597,7 @@ mod tests {
     #[test]
     fn keeps_the_end_of_a_token_on_the_account_added_with_it() {
         let mut settings = Settings::parse(b"").unwrap();
-        settings.add_account(&Account { id: "T1".into(), name: "Claude account 2".into(), provider: "claude".into(), home: None, enabled: true });
+        settings.add_account(&Account { id: "T1".into(), name: "Claude account 2".into(), provider: Provider::Claude, home: None, enabled: true });
 
         let (set, missing) = (settings.set_account_token_ending("T1", "-123"), settings.set_account_token_ending("T2", "-456"));
         let page = settings.page(0.0);
@@ -654,25 +651,25 @@ mod tests {
     #[test]
     fn orders_candidates_with_the_chosen_provider_first_and_falls_back_to_claude_or_codex_only() {
         let mut settings = Settings::default();
-        settings.add_account(&Account { id: "c2".into(), name: "Second".into(), provider: "claude".into(), home: Some("/p".into()), enabled: false });
+        settings.add_account(&Account { id: "c2".into(), name: "Second".into(), provider: Provider::Claude, home: Some("/p".into()), enabled: false });
 
         let ids = |accounts: Vec<Account>| accounts.into_iter().map(|account| account.id).collect::<Vec<_>>();
 
-        assert_eq!(ids(settings.candidates("auto")), ["claude-default", "codex-default"]);
-        assert_eq!(ids(settings.candidates("qwen")), ["qwen", "claude-default", "codex-default"]);
+        assert_eq!(ids(settings.candidates(None)), ["claude-default", "codex-default"]);
+        assert_eq!(ids(settings.candidates(Some(Provider::Qwen))), ["qwen", "claude-default", "codex-default"]);
     }
 
     #[test]
     fn follows_his_fallback_order_and_keeps_the_accounts_it_does_not_name_after_it() {
         let mut settings = Settings::default();
-        settings.add_account(&Account { id: "c2".into(), name: "Second".into(), provider: "claude".into(), home: Some("/p".into()), enabled: false });
+        settings.add_account(&Account { id: "c2".into(), name: "Second".into(), provider: Provider::Claude, home: Some("/p".into()), enabled: false });
         settings.set_fallback_order(&["agy".into(), "c2".into(), "codex-default".into()]);
 
         let ids = |accounts: Vec<Account>| accounts.into_iter().map(|account| account.id).collect::<Vec<_>>();
 
         assert_eq!(ids(settings.ordered()), ["agy", "c2", "codex-default", "claude-default", "qwen"]);
-        assert_eq!(ids(settings.candidates("auto")), ["codex-default", "claude-default"]);
-        assert_eq!(ids(settings.candidates("claude")), ["claude-default", "codex-default"]);
+        assert_eq!(ids(settings.candidates(None)), ["codex-default", "claude-default"]);
+        assert_eq!(ids(settings.candidates(Some(Provider::Claude))), ["claude-default", "codex-default"]);
         assert_eq!(ids(settings.enabled()), ["agy", "codex-default", "claude-default", "qwen"]);
         assert_eq!(settings.page(0.0)["fallbackOrder"][1], serde_json::json!({"id": "c2", "name": "Second", "provider": "claude", "enabled": false, "availableAfter": null}));
     }
@@ -682,7 +679,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.set_limit("claude-default", 100.0).unwrap();
 
-        let at = |now| settings.available("claude", now).into_iter().map(|account| account.id).collect::<Vec<_>>();
+        let at = |now| settings.available(Some(Provider::Claude), now).into_iter().map(|account| account.id).collect::<Vec<_>>();
 
         assert_eq!(at(99.0), ["codex-default"]);
         assert_eq!(at(100.0), ["claude-default", "codex-default"]);
@@ -738,7 +735,7 @@ mod tests {
         let removed = (settings.remove_account(SERVER), settings.remove_account(SERVER));
 
         assert_eq!(changed, (true, true));
-        assert_eq!(shown, Some(Account { enabled: false, ..Account::new(SERVER, "Lab", "qwen") }));
+        assert_eq!(shown, Some(Account { enabled: false, ..Account::new(SERVER, "Lab", Provider::Qwen) }));
         assert!(asked.is_empty());
         assert_eq!(removed, (true, false));
         assert!(settings.qwen().servers.is_empty());

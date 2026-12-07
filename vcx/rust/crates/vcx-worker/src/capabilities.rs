@@ -58,17 +58,18 @@ pub struct Local {
     pub hooks: Vec<String>,
 }
 
-fn skill_insert(provider: &str, name: &str) -> String {
+fn skill_insert(provider: Provider, name: &str) -> String {
     if APP_COMMANDS.contains(&name) { format!("/{provider}:skill:{name} ") } else { format!("/{name} ") }
 }
 
-fn command(name: &str, detail: &str, source: &str, provider: &str) -> Command {
+fn command(name: &str, detail: &str, source: &str, provider: Provider) -> Command {
     Command { name: format!("/{name}"), detail: detail.to_owned(), source: source.to_owned(), insert: skill_insert(provider, name), is_current: false }
 }
 
 /// `/claude:skill:sm` and `/codex:sm` name the skill `/sm` names.
 fn without_namespace(text: &str) -> String {
-    ["/claude:", "/codex:", "/agy:"].iter().find_map(|prefix| text.strip_prefix(prefix)).map_or_else(|| text.to_owned(), |rest| format!("/{}", rest.strip_prefix("skill:").unwrap_or(rest)))
+    let rest = Provider::ALL.into_iter().filter(|provider| provider.facts().skill_prefix.is_some()).find_map(|provider| text.strip_prefix('/')?.strip_prefix(provider.name())?.strip_prefix(':'));
+    rest.map_or_else(|| text.to_owned(), |rest| format!("/{}", rest.strip_prefix("skill:").unwrap_or(rest)))
 }
 
 fn unavailable(error: &str) -> Vec<String> {
@@ -83,7 +84,7 @@ impl Capabilities {
             self.provider_commands = commands.iter().flat_map(|entry| {
                 let detail = entry["description"].as_str().unwrap_or("Claude command");
                 let aliases = entry["aliases"].as_array().into_iter().flatten().filter_map(Value::as_str);
-                entry["name"].as_str().into_iter().chain(aliases).map(|name| command(name, detail, "Claude", "claude")).collect::<Vec<_>>()
+                entry["name"].as_str().into_iter().chain(aliases).map(|name| command(name, detail, "Claude", Provider::Claude)).collect::<Vec<_>>()
             }).collect();
             self.skills = read.skills;
             self.builtin_commands = read.commands;
@@ -134,8 +135,8 @@ impl Capabilities {
             .filter(|entry| entry.path().join("SKILL.md").is_file())
             .filter_map(|entry| entry.file_name().into_string().ok()).collect();
         self.legacy_command_paths = legacy_commands(&home.join(".claude"), cwd).into_iter().filter(|(name, _)| !skills.contains(name)).collect();
-        self.provider_commands = skills.iter().map(|name| command(name, "Antigravity skill", "Antigravity", "agy"))
-            .chain(self.legacy_command_paths.keys().map(|name| command(name, "Claude command", "Claude command", "agy"))).collect();
+        self.provider_commands = skills.iter().map(|name| command(name, "Antigravity skill", "Antigravity", Provider::Agy))
+            .chain(self.legacy_command_paths.keys().map(|name| command(name, "Claude command", "Claude command", Provider::Agy))).collect();
         self.skills = skills.into_iter().chain(self.legacy_command_paths.keys().cloned()).collect();
         self.skills.sort();
     }
@@ -143,9 +144,9 @@ impl Capabilities {
     pub fn codex_skills(&mut self, listed: &Value, legacy: BTreeMap<String, String>) {
         let entries: Vec<&Value> = listed["data"].as_array().into_iter().flatten().flat_map(|group| group["skills"].as_array().into_iter().flatten()).filter(|skill| skill["enabled"] != false).collect();
         self.skill_paths = entries.iter().filter_map(|skill| Some((skill["name"].as_str()?.to_owned(), skill["path"].as_str()?.to_owned()))).rev().collect();
-        self.provider_commands = entries.iter().filter_map(|skill| Some(command(skill["name"].as_str()?, skill["description"].as_str().unwrap_or("Codex skill"), "Codex skill", "codex"))).collect();
+        self.provider_commands = entries.iter().filter_map(|skill| Some(command(skill["name"].as_str()?, skill["description"].as_str().unwrap_or("Codex skill"), "Codex skill", Provider::Codex))).collect();
         self.legacy_command_paths = legacy.into_iter().filter(|(name, _)| !self.skill_paths.contains_key(name)).collect();
-        let legacy = self.legacy_command_paths.keys().map(|name| command(name, "Claude command translated for Codex", "Claude command", "codex"));
+        let legacy = self.legacy_command_paths.keys().map(|name| command(name, "Claude command translated for Codex", "Claude command", Provider::Codex));
         self.provider_commands.extend(legacy);
         let names: BTreeSet<String> = entries.iter().filter_map(|skill| skill["name"].as_str().map(str::to_owned)).chain(self.legacy_command_paths.keys().cloned()).collect();
         self.skills = names.into_iter().collect();
@@ -153,7 +154,7 @@ impl Capabilities {
 
     /// The Swift `providerSkill` and its send: a Codex skill goes as `$name` with its skill piece, a Claude command
     /// Codex lacks as a prompt that runs its file, anything else as `/name`; the chat shows it without its namespace.
-    pub fn skill(&self, provider: &str, source: &str) -> Option<Skill> {
+    pub fn skill(&self, provider: Provider, source: &str) -> Option<Skill> {
         let (original, argument) = source.split_once(' ').map_or((source, ""), |(original, argument)| (original, argument.trim()));
         if original.starts_with("/vcx:") {
             return None;
@@ -167,7 +168,7 @@ impl Capabilities {
             let text = format!("Run the Claude command /{name} from {path} using the available tools. Read the complete command file first. Substitute $ARGUMENTS with the following arguments, and $1, $2, etc. with their positional values. Preserve the command's restrictions and use normal approval checks for shell commands. If an instruction cannot be enforced, stop and explain it.\nArguments: {argument}");
             return Some(Skill { text, piece: None, shown });
         }
-        let prefix = if provider == "codex" { "$" } else { "/" };
+        let prefix = provider.facts().skill_prefix.unwrap_or("/");
         let text = if argument.is_empty() { format!("{prefix}{name}") } else { format!("{prefix}{name} {argument}") };
         let piece = self.skill_paths.get(name).map(|path| json!({"type": "skill", "name": name, "path": path}));
         Some(Skill { text, piece, shown })
@@ -184,9 +185,9 @@ pub fn typed_skill(item: &mut serde_json::Map<String, Value>) {
     }
 }
 
-/// The provider's own folder: the account's, else his `~/.claude` or `~/.codex`.
+/// The provider's own folder: the account's, else its default one in his home (`~/.claude`, `~/.codex`).
 pub fn provider_home(account: &Account, home: &Path) -> PathBuf {
-    account.home.as_ref().map_or_else(|| home.join(if account.provider == "claude" { ".claude" } else { ".codex" }), PathBuf::from)
+    account.home.as_ref().map_or_else(|| home.join(account.provider.facts().home), PathBuf::from)
 }
 
 impl Local {
@@ -428,7 +429,7 @@ mod tests {
     }
 
     fn codex_skill(name: &str, path: Option<&str>) -> Capabilities {
-        let mut capabilities = Capabilities { provider_commands: vec![command(name, "Fixture", "Codex skill", "codex")], ..Capabilities::default() };
+        let mut capabilities = Capabilities { provider_commands: vec![command(name, "Fixture", "Codex skill", Provider::Codex)], ..Capabilities::default() };
         capabilities.skill_paths.extend(path.map(|path| (name.to_owned(), path.to_owned())));
         capabilities
     }
@@ -437,7 +438,7 @@ mod tests {
     fn sends_a_codex_skill_as_its_dollar_name_with_the_skill_piece_and_shows_the_slash() {
         let capabilities = codex_skill("sm", Some("/fixture/SKILL.md"));
 
-        let skill = capabilities.skill("codex", "/codex:skill:sm be brief").unwrap();
+        let skill = capabilities.skill(Provider::Codex, "/codex:skill:sm be brief").unwrap();
 
         assert_eq!(skill, Skill { text: "$sm be brief".into(), piece: Some(json!({"type": "skill", "name": "sm", "path": "/fixture/SKILL.md"})), shown: "/sm be brief".into() });
     }
@@ -447,7 +448,7 @@ mod tests {
         let mut capabilities = codex_skill("release", None);
         capabilities.legacy_command_paths.insert("release".into(), "/home/.claude/commands/release.md".into());
 
-        let skill = capabilities.skill("codex", "/claude:skill:release staging").unwrap();
+        let skill = capabilities.skill(Provider::Codex, "/claude:skill:release staging").unwrap();
 
         assert!(skill.text.starts_with("Run the Claude command /release from /home/.claude/commands/release.md ") && skill.text.ends_with("Arguments: staging"), "{}", skill.text);
         assert_eq!((skill.piece, skill.shown.as_str()), (None, "/release staging"));
@@ -457,8 +458,8 @@ mod tests {
     fn leaves_a_bare_vcx_command_to_vcx_unless_a_namespace_names_the_skill() {
         let capabilities = codex_skill("stop", None);
 
-        assert_eq!(capabilities.skill("codex", "/stop"), None);
-        assert_eq!(capabilities.skill("codex", "/codex:stop").map(|skill| skill.text), Some("$stop".into()));
+        assert_eq!(capabilities.skill(Provider::Codex, "/stop"), None);
+        assert_eq!(capabilities.skill(Provider::Codex, "/codex:stop").map(|skill| skill.text), Some("$stop".into()));
         assert_eq!(capabilities.provider_commands[0].insert, "/codex:skill:stop ");
     }
 
@@ -490,8 +491,8 @@ mod tests {
         assert!(capabilities.hooks[0].starts_with("bridge.py · SessionStart"));
         assert_eq!(capabilities.mcp, ["my-rag · configured", "off · disabled"]);
         assert_eq!(capabilities.skills, ["review", "sm"]);
-        assert_eq!(capabilities.skill("agy", "/agy:skill:sm").unwrap().text, "/sm");
-        assert!(capabilities.skill("agy", "/review branch").unwrap().text.ends_with("Arguments: branch"));
+        assert_eq!(capabilities.skill(Provider::Agy, "/agy:skill:sm").unwrap().text, "/sm");
+        assert!(capabilities.skill(Provider::Agy, "/review branch").unwrap().text.ends_with("Arguments: branch"));
     }
 
     #[test]

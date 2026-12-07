@@ -5,10 +5,11 @@ use crate::login;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use tao::event_loop::EventLoopWindowTarget;
+use vcx_config::Provider;
 
 #[derive(Debug, PartialEq)]
 pub enum Local {
-    SignIn(String),
+    SignIn(Provider),
     /// A Claude account added from a pasted subscription token.
     AddToken(String),
     CancelSignIn,
@@ -30,13 +31,7 @@ pub fn read(text: &str, cwd: &str, home: &str) -> Local {
     let (token, argument) = text.trim().split_once(char::is_whitespace).map_or((text.trim(), ""), |(token, argument)| (token, argument.trim()));
     let verb = format!("/{}", token.to_lowercase().rsplit(':').next().unwrap_or_default().trim_matches('/'));
     match verb.as_str() {
-        "/login" => match argument.split_once(char::is_whitespace).map_or((argument, ""), |(first, rest)| (first, rest.trim())) {
-            ("cancel", "") => Local::CancelSignIn,
-            ("dismiss", "") => Local::DismissSignIn,
-            (provider, "") if login::PROVIDERS.contains(&provider) => Local::SignIn(provider.to_owned()),
-            ("claude", token) => Local::AddToken(token.to_owned()),
-            _ => Local::Notice("Use /login claude, /login codex, /login claude <token> or /login cancel.".into()),
-        },
+        "/login" => login_command(argument),
         "/window" => {
             let folder = if argument.is_empty() { PathBuf::from(cwd) } else { resolved(argument, cwd, home) };
             if folder.is_dir() { Local::Window(folder) } else { Local::Notice("Directory does not exist.".into()) }
@@ -46,6 +41,19 @@ pub fn read(text: &str, cwd: &str, home: &str) -> Local {
         "/preview" => Local::PreviewLast,
         "/details" | "/focus" => Local::ToggleDetails,
         _ => Local::Notice(format!("{verb} is not in VCX Rust yet.")),
+    }
+}
+
+/// `/login <provider>` signs in to a provider with a login of its own; one that takes a token adds it from the rest.
+fn login_command(argument: &str) -> Local {
+    let (first, rest) = argument.split_once(char::is_whitespace).map_or((argument, ""), |(first, rest)| (first, rest.trim()));
+    let login = Provider::named(first).and_then(|provider| Some((provider, provider.facts().login.as_ref()?)));
+    match (first, rest, login) {
+        ("cancel", "", _) => Local::CancelSignIn,
+        ("dismiss", "", _) => Local::DismissSignIn,
+        (_, "", Some((provider, _))) => Local::SignIn(provider),
+        (_, token, Some((_, login))) if login.token => Local::AddToken(token.to_owned()),
+        _ => Local::Notice("Use /login claude, /login codex, /login claude <token> or /login cancel.".into()),
     }
 }
 
@@ -67,7 +75,7 @@ pub(crate) fn run(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, key: 
                 return None;
             }
             let proxy = app.proxy.clone();
-            let start = login::Start { provider: &provider, shared: &app.homes.shared, home: Path::new(&home), program: None };
+            let start = login::Start { provider, shared: &app.homes.shared, home: Path::new(&home), program: None };
             match login::start(start, move |message| drop(proxy.send_event(AppEvent::Login(message)))) {
                 Ok(running) => app.login = Some(running),
                 Err(problem) => app.windows.get_mut(&key)?.pane.note(problem),
@@ -122,7 +130,7 @@ mod tests {
 
         let commands = [read("/login claude"), read("/login codex"), read("/login cancel"), read("/login dismiss"), read("/login")];
 
-        assert_eq!(commands[..4], [Local::SignIn("claude".into()), Local::SignIn("codex".into()), Local::CancelSignIn, Local::DismissSignIn]);
+        assert_eq!(commands[..4], [Local::SignIn(Provider::Claude), Local::SignIn(Provider::Codex), Local::CancelSignIn, Local::DismissSignIn]);
         assert_eq!(commands[4], Local::Notice("Use /login claude, /login codex, /login claude <token> or /login cancel.".into()));
     }
 

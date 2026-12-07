@@ -300,7 +300,7 @@ impl AgyConnection {
 }
 
 impl AgentConnection for Rc<AgyConnection> {
-    const KIND: &'static str = "agy";
+    const KIND: &'static str = vcx_config::Provider::Agy.name();
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
         AgyConnection::request(self, method, params, timeout)

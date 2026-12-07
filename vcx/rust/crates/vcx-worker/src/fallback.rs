@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn says_why_each_account_could_not_take_over_in_fallback_order() {
-        let account = |id: &str, name: &str| Account { id: id.into(), name: name.into(), provider: "claude".into(), home: None, enabled: true };
+        let account = |id: &str, name: &str| Account { id: id.into(), name: name.into(), provider: vcx_config::Provider::Claude, home: None, enabled: true };
         let wednesday_6pm = 1_796_835_600.0;
         let accounts = [(account("a", "Marius' Claude"), Some(wednesday_6pm)), (account("b", "Basile's Claude"), None), (account("c", "Spare"), Some(1.0))];
         let failures = [("b".to_owned(), "The token of Basile's Claude could not be read from the keychain.".to_owned())];

@@ -2,7 +2,7 @@
 //! `rollbackRecordTransition` and `archiveRetired`: the record left behind is archived once the next one is open,
 //! and put back as it was if the next one fails to open.
 
-use super::{AMBIGUOUS, GONE, Retiring, draft_is_empty, provider_of, wait_for_exit};
+use super::{AMBIGUOUS, GONE, Retiring, draft_is_empty, wait_for_exit};
 use crate::backend::{REQUEST_TIMEOUT, SessionBackend, text};
 use crate::fallback;
 use crate::records::{self, NativeSource, Object};
@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::path::Path;
 use std::rc::Rc;
-use vcx_config::Account;
+use vcx_config::{Account, Provider};
 
 const DRAFTED: &str = "Send or clear your draft before switching conversations.";
 const UNSAVED: &str = "Could not save the current conversation before switching.";
@@ -19,7 +19,7 @@ const NO_ACCOUNT: &str = "No enabled account available.";
 const ARCHIVE_UNFINISHED: &str = "The previous conversation remains saved. Its archive could not finish: ";
 const FORK_CODEX_ONLY: &str = "Fork is available for Codex conversations.";
 const NO_FORK: &str = "Codex did not return a forked conversation.";
-const NAMESPACED_HOMES: [&str; 2] = ["claude", "codex"];
+
 
 /// The source a record resumes, the profile that opens it, and whether it is the record's latest thread.
 struct Resumed {
@@ -119,8 +119,8 @@ impl SessionBackend {
         let settings = self.settings();
         let next = match id {
             Some(id) => {
-                let provider = provider_of(id);
-                let profiles: Vec<Account> = settings.candidates(provider).into_iter().filter(|account| account.provider == provider && account.enabled).collect();
+                let provider = Provider::of_thread(id);
+                let profiles: Vec<Account> = settings.candidates(Some(provider)).into_iter().filter(|account| account.provider == provider && account.enabled).collect();
                 let [profile] = profiles.as_slice() else { return Err(AMBIGUOUS.into()) };
                 profile.clone()
             }
@@ -248,7 +248,7 @@ impl SessionBackend {
         let saved = records::newest_record_file(&state, id).and_then(|path| records::read_object(&path)).or_else(|| archived.clone()).ok_or(GONE)?;
         let mut sources = NativeSource::list(saved.get("nativeSources"));
         if let (Some(thread), Some(provider)) = (text(&saved, "threadId"), self.saved_provider(&saved)) {
-            let latest = self.native_source(thread, &self.stored_account(&saved, &provider), text(&saved, "nativeHistoryPath").map(str::to_owned), false);
+            let latest = self.native_source(thread, &self.stored_account(&saved, provider), text(&saved, "nativeHistoryPath").map(str::to_owned), false);
             if !sources.iter().any(|source| source.provider == latest.provider && source.thread_id == latest.thread_id) {
                 sources.push(latest);
             }
@@ -272,9 +272,9 @@ impl SessionBackend {
         let record = records::read_object(&path).filter(|record| text(record, "accountId").is_some() && text(record, "threadId").is_some()).ok_or("The saved conversation is invalid.")?;
         self.adopt_choices(&record);
         let resumed = self.resumed(&record, requested)?;
-        if self.native_history() && !resumed.source.pending_creation && resumed.source.provider != "qwen" {
+        if self.native_history() && !resumed.source.pending_creation && resumed.source.provider.facts().features.resume {
             // Watcher reopens closed sessions, whose Claude transcripts chats.py deletes once chats.sqlite holds them.
-            if resumed.source.provider == "claude" {
+            if resumed.source.provider.facts().pruned_by_chats {
                 self.restore_claude_transcript(&resumed.source.thread_id).await;
             }
             if self.archive(&state).source_files(std::slice::from_ref(&resumed.source)).await?.is_empty() {
@@ -297,7 +297,7 @@ impl SessionBackend {
     fn resumed(&self, record: &Object, requested: Option<NativeSource>) -> Result<Resumed, String> {
         let provider = self.saved_provider(record);
         let raw = text(record, "threadId").and_then(|thread| thread.rsplit(':').next()).map(str::to_lowercase);
-        let is_latest = |source: &NativeSource| Some(&source.provider) == provider.as_ref() && Some(source.thread_id.to_lowercase()) == raw;
+        let is_latest = |source: &NativeSource| Some(source.provider) == provider && Some(source.thread_id.to_lowercase()) == raw;
         let source = requested.or_else(|| self.session.borrow().native_sources.iter().rev().find(|source| is_latest(source)).cloned()).ok_or("The saved native source is unavailable.")?;
         let latest = is_latest(&source);
         let saved = source.account_id.clone().or_else(|| latest.then(|| text(record, "accountId").map(str::to_owned)).flatten());
@@ -310,7 +310,7 @@ impl SessionBackend {
             }
         };
         let mut account = selected.ok_or("The saved account is unavailable. Enable its exact profile before resuming this conversation.")?;
-        if NAMESPACED_HOMES.contains(&account.provider.as_str()) {
+        if account.provider.facts().login.is_some() {
             account.home = Some(source.home.clone());
         }
         Ok(Resumed { source, account, latest })
@@ -320,7 +320,7 @@ impl SessionBackend {
     /// transcript, settings and draft come back.
     async fn reopen(self: &Rc<Self>, id: &str, path: &Path, record: &Object, resumed: Resumed, reason: Option<&str>) -> Result<(), String> {
         let resume = (!resumed.source.pending_creation).then(|| resumed.source.native_thread());
-        *self.provider_choice.borrow_mut() = Some(resumed.account.provider.clone());
+        *self.provider_choice.borrow_mut() = Some(resumed.account.provider.name().to_owned());
         *self.account_choice.borrow_mut() = Some(resumed.account.id.clone());
         let generation = self.session.borrow().draft_generation;
         let previous = {
@@ -355,7 +355,7 @@ impl SessionBackend {
         self.records.borrow_mut().archived_for_close = false;
         let mut session = self.session.borrow_mut();
         session.effort = if latest { text(record, "effort").map(str::to_owned) } else { None };
-        session.planning = latest && account.provider == "codex" && record.get("planning") == Some(&Value::Bool(true));
+        session.planning = latest && account.provider.facts().features.turn_modes && record.get("planning") == Some(&Value::Bool(true));
         session.conversation_name = text(record, "conversationName").map(str::to_owned);
         session.needs_attention = record.get("needsAttention").and_then(Value::as_bool).unwrap_or(false);
         if session.needs_attention {
@@ -369,7 +369,7 @@ impl SessionBackend {
         let saved_context = text(record, "injectedContext").unwrap_or_default();
         session.injected_context = if source.pending_creation && !saved_context.is_empty() {
             saved_context.to_owned()
-        } else if account.provider == "qwen" || resume.is_none() {
+        } else if !account.provider.facts().features.resume || resume.is_none() {
             fallback::handoff_context(&session)
         } else {
             String::new()
@@ -387,7 +387,7 @@ impl SessionBackend {
         self.idle()?;
         let (ready, codex, thread, planning, name) = {
             let session = self.session.borrow();
-            (session.ready, session.provider == "codex", session.thread_id.clone().unwrap_or_default(), session.planning, session.conversation_name.clone())
+            (session.ready, session.provider.facts().features.fork, session.thread_id.clone().unwrap_or_default(), session.planning, session.conversation_name.clone())
         };
         if !ready || !codex {
             return Err(FORK_CODEX_ONLY.into());

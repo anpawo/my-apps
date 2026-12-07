@@ -20,11 +20,11 @@ use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use vcx_agents::claude_stream::usage_limit;
 use vcx_agents::process::{last_error_line, log_tail};
-use vcx_agents::capabilities::{self as agent_capabilities, Provider};
+use vcx_agents::capabilities as agent_capabilities;
 use vcx_agents::directory::working_directory;
 use vcx_agents::rpc::METHOD_NOT_FOUND;
 use vcx_agents::{AgentError, Connection, Inbound, Incoming};
-use vcx_config::{Account, Settings, SettingsFile};
+use vcx_config::{Account, Provider, Settings, SettingsFile};
 
 pub mod carry;
 pub(crate) mod commands;
@@ -59,7 +59,7 @@ pub struct Config {
     /// A test's agent in place of the provider's command: no sign-in check and no usage read.
     pub fixture: Option<Vec<String>>,
     /// A test's provider; a fixture without one speaks Codex, as the Swift worker's always does.
-    pub provider: Option<String>,
+    pub provider: Option<Provider>,
     /// His settings folder: the default provider, the accounts, the mode and Qwen's endpoint.
     pub settings: PathBuf,
     pub store: Store,
@@ -134,11 +134,6 @@ fn object(value: Value) -> Object {
     }
 }
 
-/// What a Qwen connection is started with (`provider.rs`): a setting outside it leaves a running Qwen alone.
-fn qwen_start(settings: &Settings) -> (String, String, String, Vec<String>) {
-    let qwen = settings.qwen();
-    (qwen.url, qwen.proxy, qwen.model, settings.enabled_qwen_servers())
-}
 
 impl SessionBackend {
     /// Makes the runtime of a new or cold-reopened session and starts its agent in the background.
@@ -272,9 +267,9 @@ impl SessionBackend {
         }
         let settings = self.settings();
         let saved = self.recovery.borrow().as_ref().and_then(|state| text(state, "accountID")).map(str::to_owned);
-        let account = provider::choose(&settings, self.config.provider.as_deref(), saved.as_deref(), fallback::now());
-        *self.provider_choice.borrow_mut() = Some(self.config.provider.clone().unwrap_or_else(|| settings.default_provider()));
-        self.session.borrow_mut().status = format!("Connecting to {}…", provider::label(&account.provider));
+        let account = provider::choose(&settings, self.config.provider, saved.as_deref(), fallback::now());
+        *self.provider_choice.borrow_mut() = Some(self.config.provider.map_or_else(|| settings.default_provider(), |provider| provider.name().to_owned()));
+        self.session.borrow_mut().status = format!("Connecting to {}…", account.provider.label());
         let resume = self.resume_target(params);
         let opened = async {
             let (agent, incoming, version) = self.start_agent(&account, &settings).await?;
@@ -296,7 +291,7 @@ impl SessionBackend {
             (session.cwd.clone(), session.fleet_context_file.clone())
         };
         let environment = provider::environment(account, &vcx_config::homes::home_directory(), &fleet);
-        let version = self.config.versions.read(&account.provider, &environment).await;
+        let version = self.config.versions.read(account.provider, &environment).await;
         let log = self.log_path();
         self.log_start.set(std::fs::metadata(&log).map_or(0, |meta| meta.len()));
         let mode = self.preferred_mode(settings);
@@ -340,13 +335,13 @@ impl SessionBackend {
         *self.incoming.borrow_mut() = Some(Rc::clone(&incoming));
         tokio::task::spawn_local(Rc::clone(self).pump(incoming, generation));
         let mut session = self.session.borrow_mut();
-        session.provider = account.provider.clone();
+        session.provider = account.provider;
         match &version {
-            Some(version) => session.archive_client_versions.insert(account.provider.clone(), json!(version)),
-            None => session.archive_client_versions.remove(&account.provider),
+            Some(version) => session.archive_client_versions.insert(account.provider.name().to_owned(), json!(version)),
+            None => session.archive_client_versions.remove(account.provider.name()),
         };
         session.client_version = version;
-        session.provider_label = provider::label(&account.provider);
+        session.provider_label = account.provider.label().to_owned();
         session.model = session.provider_label.clone();
         if session.account["id"] != json!(account.id) {
             // Usage windows are merged report after report, so another account's never carry over.
@@ -421,7 +416,7 @@ impl SessionBackend {
         let previous = self.session.borrow().account["id"].clone();
         self.session.borrow_mut().flush();
         // A resumed provider thread already holds the conversation; Qwen keeps none of its own.
-        let handoff = if keep_rows && (resume.is_none() || account.provider == "qwen") { fallback::handoff_context(&self.session.borrow()) } else { String::new() };
+        let handoff = if keep_rows && (resume.is_none() || !account.provider.facts().features.resume) { fallback::handoff_context(&self.session.borrow()) } else { String::new() };
         self.install(account, agent, incoming, version, self.preferred_mode(&settings));
         self.session.borrow_mut().injected_context = handoff;
         if let Err(error) = self.open(resume.as_deref(), keep_rows).await {
@@ -445,7 +440,7 @@ impl SessionBackend {
     /// His accounts of the session's provider that are not resting, the one `/account` chose first.
     fn available(&self, settings: &Settings) -> Vec<Account> {
         let choice = self.provider_choice.borrow().clone().unwrap_or_else(|| settings.default_provider());
-        let mut accounts = settings.available(&choice, fallback::now());
+        let mut accounts = settings.available(Provider::named(&choice), fallback::now());
         if let Some(chosen) = self.account_choice.borrow().as_ref() {
             if let Some(index) = accounts.iter().position(|account| &account.id == chosen) {
                 let account = accounts.remove(index);
@@ -488,7 +483,7 @@ impl SessionBackend {
     fn fallback_accounts(&self) -> Vec<(Account, Option<f64>)> {
         let settings = self.settings();
         let choice = self.provider_choice.borrow().clone().unwrap_or_else(|| settings.default_provider());
-        settings.candidates(&choice).into_iter().map(|account| (settings.limit(&account.id), account)).map(|(reset, account)| (account, reset)).collect()
+        settings.candidates(Provider::named(&choice)).into_iter().map(|account| (settings.limit(&account.id), account)).map(|(reset, account)| (account, reset)).collect()
     }
 
     /// The Swift `limitReached`: the account rests until its limit resets and the prompt goes to the next one.
@@ -553,9 +548,9 @@ impl SessionBackend {
     fn current_account(&self) -> Account {
         let session = self.session.borrow();
         let id = session.account["id"].as_str().unwrap_or_default().to_owned();
-        let provider = session.provider.clone();
+        let provider = session.provider;
         drop(session);
-        self.settings().candidates(&provider).into_iter().find(|account| account.id == id).unwrap_or_else(|| provider::choose(&Settings::default(), Some(&provider), None, fallback::now()))
+        self.settings().candidates(Some(provider)).into_iter().find(|account| account.id == id).unwrap_or_else(|| provider::choose(&Settings::default(), Some(provider), None, fallback::now()))
     }
 
     /// The Swift `restartAfterCrash`: an agent that stopped on its own is restarted once on its conversation; a second
@@ -725,7 +720,7 @@ impl SessionBackend {
         let account = known.into_iter().find(|account| account.id == id || account.name.eq_ignore_ascii_case(id)).ok_or("Choose an account from /account.")?;
         let changed = match operation {
             "use" => {
-                *self.provider_choice.borrow_mut() = Some(account.provider.clone());
+                *self.provider_choice.borrow_mut() = Some(account.provider.name().to_owned());
                 *self.account_choice.borrow_mut() = Some(account.id.clone());
                 return self.reconnect("account changed").await;
             }
@@ -760,7 +755,8 @@ impl SessionBackend {
         // Another account's state leaves a connected window on the one it runs; a Qwen lists its servers' models.
         let reached = {
             let session = self.session.borrow();
-            !session.ready || session.account["id"] == json!(account.id) || (session.provider == "qwen" && qwen_start(&after) != qwen_start(&settings))
+            let restarts = session.provider.facts().start_settings.is_some_and(|start| start(&after) != start(&settings));
+            !session.ready || session.account["id"] == json!(account.id) || restarts
         };
         if !reached {
             return Ok(());
@@ -788,7 +784,7 @@ impl SessionBackend {
         let mut params = json!({"cwd": cwd, "approvalPolicy": model::approval_policy(&mode), "sandbox": model::sandbox(&mode)});
         let account = self.current_account();
         params["developerInstructions"] = json!(instructions::developer_instructions(&account, &cwd, &vcx_config::homes::home_directory()));
-        if account.provider == "codex" && resume.is_none() {
+        if account.provider.facts().features.question_tool && resume.is_none() {
             params["dynamicTools"] = json!([question::tool()]);
         }
         if let Some(thread) = resume {
@@ -846,12 +842,11 @@ impl SessionBackend {
     async fn refresh_capabilities(self: &Rc<Self>) {
         let Ok(agent) = self.agent() else { return };
         let generation = self.generation.get();
-        let (provider, cwd, thread) = {
+        let (kind, cwd, thread) = {
             let session = self.session.borrow();
-            (session.provider.clone(), session.cwd.clone(), session.thread_id.clone().unwrap_or_default())
+            (session.provider, session.cwd.clone(), session.thread_id.clone().unwrap_or_default())
         };
-        let Some(kind) = Provider::named(&provider) else { return };
-        if kind == Provider::Codex {
+        if kind.facts().features.skills_list {
             let _ = self.refresh_codex_skills().await;
             if self.generation.get() != generation {
                 return;
@@ -1282,7 +1277,7 @@ impl SessionBackend {
     /// The skill or Claude command `text` names, as the agent takes it.
     fn skill(&self, text: &str) -> Option<Skill> {
         let session = self.session.borrow();
-        session.capabilities.skill(&session.provider, text)
+        session.capabilities.skill(session.provider, text)
     }
 
     /// The Swift `setModel` action: Codex only, between turns, with the effort the next turn would run at unless
@@ -1290,7 +1285,7 @@ impl SessionBackend {
     async fn set_model(&self, model: &str, effort: Option<&str>) -> Result<(), String> {
         let usable = {
             let session = self.session.borrow();
-            session.provider == "codex" && session.ready && !session.busy && !session.changing && session.models.iter().any(|known| known == model)
+            session.provider.facts().features.model_switch && session.ready && !session.busy && !session.changing && session.models.iter().any(|known| known == model)
         };
         if !usable {
             return Err(MODEL_UNAVAILABLE.into());
@@ -1316,16 +1311,16 @@ impl SessionBackend {
         if !allowed {
             return Err("Reasoning effort is unavailable for this model.".into());
         }
-        let (thread, cwd, mode, previous_limit, codex) = {
+        let (thread, cwd, mode, previous_limit, switched) = {
             let mut session = self.session.borrow_mut();
             let thread = session.thread_id.clone().ok_or("No conversation is open.")?;
             let previous_limit = session.context_limit;
-            let codex = session.provider == "codex";
-            if codex && session.model != model {
+            let switched = session.provider.facts().features.model_switch;
+            if switched && session.model != model {
                 session.context_limit = None;
             }
             session.changing = true;
-            (thread, session.cwd.clone(), session.active_mode.clone(), previous_limit, codex)
+            (thread, session.cwd.clone(), session.active_mode.clone(), previous_limit, switched)
         };
         let instructions = instructions::developer_instructions(&self.current_account(), &cwd, &vcx_config::homes::home_directory());
         let params = json!({"threadId": thread, "model": model, "excludeTurns": true, "approvalPolicy": model::approval_policy(&mode), "sandbox": model::sandbox(&mode), "developerInstructions": instructions, "effort": effort});
@@ -1334,7 +1329,7 @@ impl SessionBackend {
         match result {
             Ok(result) => self.session.borrow_mut().model_changed(&object(result), model, effort),
             // Before the first turn, Codex has a live thread but no rollout to reopen. The next turn applies the model.
-            Err(error) if codex && error.contains("no rollout found for thread id") => {
+            Err(error) if switched && error.contains("no rollout found for thread id") => {
                 self.session.borrow_mut().model_changed(&Object::new(), model, effort);
             }
             Err(error) => {

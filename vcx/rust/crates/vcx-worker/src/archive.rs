@@ -8,11 +8,12 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use vcx_config::Provider;
 
 pub const FAILED: &str = "Could not archive or restore the conversation. Existing history has been retained.";
 const SCRIPT: &str = "conversation_archive.py";
 const PYTHON: &str = "/usr/bin/python3";
-const PRUNED_PROVIDERS: [&str; 4] = ["claude", "codex", "agy", "qwen"];
+
 /// A test worker keeps native history only while this file exists in its runtime home.
 pub const TEST_FLAG: &str = "native-history";
 const TEMPORARY: &str = "/tmp";
@@ -23,8 +24,6 @@ pub const TEST_VERSIONS: &str = "client-versions";
 const ENV: &str = "/usr/bin/env";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_VERSION_BYTES: usize = 4096;
-/// Qwen keeps no native history of its own, so it reports no version.
-const UNVERSIONED: &str = "qwen";
 
 /// Where a worker keeps native history. A test worker keeps it only once `flag` exists, and only inside `confined`:
 /// every state folder, provider home and lock folder is checked against it before use.
@@ -75,17 +74,16 @@ pub enum Versions {
 
 impl Versions {
     /// The Swift `nativeClientVersion`: what the provider prints for `--version`, trimmed; `None` on any failure.
-    pub async fn read(&self, provider: &str, environment: &[(String, String)]) -> Option<String> {
-        if provider == UNVERSIONED {
-            return None;
-        }
+    pub async fn read(&self, provider: Provider, environment: &[(String, String)]) -> Option<String> {
+        // Qwen keeps no native history of its own, so it reports no version.
+        let name = provider.facts().command?;
         let mut command = match self {
             Self::Installed => {
                 let mut command = tokio::process::Command::new(ENV);
-                command.arg(provider);
+                command.arg(name);
                 command
             }
-            Self::Fixture(folder) => tokio::process::Command::new(folder.join(provider)),
+            Self::Fixture(folder) => tokio::process::Command::new(folder.join(name)),
         };
         command.arg("--version").env_clear().envs(environment.iter().map(|(key, value)| (key, value)));
         let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().ok()?;
@@ -169,7 +167,7 @@ impl Archive<'_> {
     /// only when `versions` names the version it verified for that provider and the owned source was written by it.
     pub async fn archive(&self, path: &Path, sources: &[NativeSource], owned: &[NativeSource], versions: &Object) -> Result<(), String> {
         let listed = |sources: &[NativeSource]| sources.iter().map(NativeSource::json).collect::<Vec<_>>();
-        let values = json!({"recordPath": path, "nativeSources": listed(sources), "ownedSources": listed(owned), "pruneProviders": PRUNED_PROVIDERS, "clientVersions": versions, "childExited": true});
+        let values = json!({"recordPath": path, "nativeSources": listed(sources), "ownedSources": listed(owned), "pruneProviders": Provider::ALL.map(Provider::name), "clientVersions": versions, "childExited": true});
         self.call("archive", values, sources).await.map(drop)
     }
 }

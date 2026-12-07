@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event_loop::EventLoopWindowTarget;
+use vcx_config::Provider;
 use vcx_shell::session::Message;
 
 /// A message for a window that never becomes idle, or never opens, is dropped after an hour (as `vcx --send`).
@@ -17,8 +18,6 @@ const QUEUE_LIFE: Duration = Duration::from_secs(3600);
 pub(crate) const ID_PREFIX_CHARS: usize = 4;
 /// The longest stall a windowless check of the freeze watchdog may ask for.
 const STALL_LIMIT: Duration = Duration::from_secs(10);
-const PROVIDERS: [&str; 4] = ["claude", "codex", "qwen", "agy"];
-const CHOICES: [&str; 5] = ["auto", "claude", "codex", "qwen", "agy"];
 
 pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, request: Request) -> Option<i32> {
     let body = &request.body;
@@ -236,7 +235,7 @@ fn provider(win: &crate::app::Win) -> &'static str {
 }
 
 fn thread_provider(thread: &str) -> &'static str {
-    PROVIDERS.iter().copied().find(|provider| thread.starts_with(&format!("{provider}:"))).unwrap_or("codex")
+    Provider::of_thread(thread).name()
 }
 
 fn link_session(app: &mut App, request: &Value) -> Result<Value, String> {
@@ -344,7 +343,7 @@ fn set_model(app: &mut App, change: &Value) -> Result<Value, String> {
     let key = addressed(app, &change["to"], change)?;
     let win = &app.windows[&key];
     let provider = change["provider"].as_str().unwrap_or_else(|| provider(win));
-    if !CHOICES.contains(&provider) {
+    if provider != "auto" && Provider::named(provider).is_none() {
         return Err(format!("Unknown provider {provider}."));
     }
     let words: Vec<&str> = ["/model", provider].into_iter().chain(["model", "effort"].iter().filter_map(|key| change[key].as_str())).collect();
