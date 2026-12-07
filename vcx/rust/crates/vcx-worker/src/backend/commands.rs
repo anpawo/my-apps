@@ -9,13 +9,14 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use vcx_config::settings::QWEN_HOSTS;
-use vcx_config::SettingsFile;
+use vcx_config::provider::Catalog;
+use vcx_config::{Provider, Settings, SettingsFile};
 
 /// What a command answers: nothing, or the composer's menu to open (`/model `).
 type Reply = Option<String>;
 
 const FRONTEND_COMMANDS: [&str; 7] = ["/window", "/settings", "/login", "/attach", "/preview", "/quit", "/exit"];
-const PROVIDER_CHOICES: [&str; 5] = ["auto", "claude", "codex", "qwen", "agy"];
+
 const MODEL_SHORTCUTS: [(&str, &str); 3] = [("/codex", "codex"), ("/fable", "claude fable"), ("/opus", "claude opus")];
 const MODE_TIMEOUT: Duration = Duration::from_secs(20);
 const RELEASE_DATE_DIGITS: usize = 8;
@@ -67,38 +68,23 @@ const APP_COMMANDS: [(&str, &str); 38] = [
     ("exit", "Save and close this instance"),
 ];
 
-// shortcut: Codex 0.166.0's built-ins and the Claude CLI reference, as Commands.swift lists them; refresh both together.
-const CODEX_NATIVE: &str = "model presets daybreak ide permissions keymap vim setup-default-sandbox experimental approve memories skills import hooks review rename new archive delete resume fork worktree app init compact config recap plan voice goal agents side btw copy export raw tui diff mention status daemon warnings cd pwd usage debug-config title statusline theme pets mcp apps plugins logout quit exit feedback ps stop clear subagents cwd pet clean";
-const CLAUDE_NATIVE: &str = "add-dir advisor agents artifact-capabilities artifact-diagramming artifacts auto-mode-setup autocompact autofix-pr background batch branch btw bug cd chrome claude-api claude-in-chrome clear code-review color compact config context copy cost dataviz debug deep-research design design-login design-sync desktop diff doctor effort exit export fast feedback fewer-permission-prompts focus fork goal heapdump help hooks ide import init insights install-github-app install-slack-app keybindings list-agents login logout loop mcp memory mobile model output-style passes permissions plan plugin plugin-authoring powerup pr-comments privacy-settings radio rate-limit-options recap release-notes reload-plugins reload-skills remote-control remote-env rename restart resume review rewind run run-skill-generator sandbox schedule scroll-speed security-review setup-bedrock setup-vertex simplify skill-doctor skills slides stats status statusline stickers stop subtask tasks team-onboarding teleport terminal-setup theme tui ultraplan ultrareview update-config upgrade usage usage-credits verify vim voice web-setup workflow-authoring workflows";
-const CLAUDE_ALIASES: [(&str, &str); 9] = [("permissions", "perms"), ("config", "settings"), ("cd", "dir"), ("context", "tokens"), ("cost", "tokens"), ("memory", "instructions"), ("restart", "reconnect"), ("reload-skills", "skills"), ("reload-plugins", "reconnect")];
-const CODEX_ALIASES: [(&str, &str); 3] = [("pwd", "dir"), ("cwd", "dir"), ("clean", "stop")];
-
-fn listed(catalog: &str, name: &str) -> bool {
-    catalog.split(' ').any(|known| known == name)
-}
-
-fn alias(provider: &str, name: &str) -> Option<&'static str> {
-    let codex = if provider == "codex" { CODEX_ALIASES.iter().find(|(from, _)| *from == name) } else { None };
-    codex.or_else(|| CLAUDE_ALIASES.iter().find(|(from, _)| *from == name)).map(|(_, to)| *to)
+/// A native name's vcx command, from the first of `catalogs` that maps it.
+fn alias(catalogs: &[&Catalog], name: &str) -> Option<&'static str> {
+    catalogs.iter().flat_map(|catalog| catalog.aliases).find(|(from, _)| *from == name).map(|(_, to)| *to)
 }
 
 /// The vcx command `original` names for `provider`: `/vcx:x` is vcx's own, `/codex:x` and `/claude:x` a native name,
-/// and a native alias (`/cwd`, `/permissions`) its vcx command.
-fn resolve(provider: &str, original: &str) -> String {
+/// and a native alias (`/cwd`, `/permissions`) its vcx command. A name from one of its catalogs takes the aliases of
+/// that catalog and the ones after it; a bare name, those of all.
+fn resolve(provider: Provider, original: &str) -> String {
     let mut verb = original.replace("/vcx:", "/");
     let explicit = original.starts_with("/vcx:");
     let bare = original.strip_prefix('/').unwrap_or(original);
-    if provider == "codex" {
-        match original.strip_prefix("/codex:").filter(|name| listed(CODEX_NATIVE, name)) {
-            Some(name) => verb = format!("/{}", alias("codex", name).unwrap_or(name)),
-            None if !explicit => verb = alias("codex", bare).map_or(verb, |mapped| format!("/{mapped}")),
-            None => {}
-        }
-    }
-    if provider == "claude" || provider == "codex" {
-        match original.strip_prefix("/claude:").filter(|name| listed(CLAUDE_NATIVE, name)) {
-            Some(name) => verb = format!("/{}", alias("claude", name).unwrap_or(name)),
-            None if provider == "claude" && !explicit => verb = alias("claude", bare).map_or(verb, |mapped| format!("/{mapped}")),
+    let catalogs = provider.facts().catalogs;
+    for (index, catalog) in catalogs.iter().enumerate() {
+        match original.strip_prefix(catalog.namespace).filter(|name| catalog.lists(name)) {
+            Some(name) => verb = format!("/{}", alias(&catalogs[index..], name).unwrap_or(name)),
+            None if index == 0 && !explicit => verb = alias(catalogs, bare).map_or(verb, |mapped| format!("/{mapped}")),
             None => {}
         }
     }
@@ -144,19 +130,19 @@ pub(crate) fn latest_models(models: &[String], aliases: &Object) -> Vec<String> 
     models.iter().zip(&versions).filter(|(_, version)| version.as_ref().is_none_or(|(family, number)| newest.get(family.as_str()) == Some(&number.as_slice()) && shown.insert(family.as_str()))).map(|(model, _)| model.clone()).collect()
 }
 
-fn help(provider: &str) -> String {
+fn help(provider: Provider) -> String {
     let available = |name: &str| APP_COMMANDS.iter().any(|(known, _)| *known == name) || ["compact", "review"].contains(&name);
-    let native = |catalog: &str, source: &str, unavailable: &str| -> Vec<String> {
-        catalog.split(' ').map(|name| {
-            let mapped = alias(provider, name).unwrap_or(name);
+    let catalogs = provider.facts().catalogs;
+    let native = |catalog: &Catalog| -> Vec<String> {
+        let (source, unavailable) = (catalog.source, catalog.unavailable);
+        catalog.names.split(' ').map(|name| {
+            let mapped = alias(catalogs, name).unwrap_or(name);
             if available(mapped) { format!("/{name} · {source}: Use through vcx /{mapped}") } else { format!("/{name} · {source} terminal: Unavailable in vcx ({unavailable})") }
         }).collect()
     };
     let mut lines: Vec<String> = APP_COMMANDS.iter().map(|(name, detail)| format!("/{name} · vcx: {detail}")).collect();
-    match provider {
-        "codex" => lines.extend(native(CODEX_NATIVE, "Codex", "Codex terminal action")),
-        "claude" => lines.extend(native(CLAUDE_NATIVE, "Claude", "Claude CLI reference")),
-        _ => {}
+    if let Some(catalog) = catalogs.first() {
+        lines.extend(native(catalog));
     }
     lines.join("\n") + HELP_KEYS
 }
@@ -232,9 +218,9 @@ impl SessionBackend {
     }
 
     async fn run_command(self: &Rc<Self>, text: &str) -> Result<Reply, String> {
-        let provider = self.session.borrow().provider.clone();
+        let provider = self.session.borrow().provider;
         let original = text.split_whitespace().next().unwrap_or_default();
-        let verb = resolve(&provider, original);
+        let verb = resolve(provider, original);
         let typed = text.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
         let argument = if ["/reload-skills", "/claude:reload-skills"].contains(&original) { "reload" } else { typed };
         match verb.as_str() {
@@ -277,8 +263,8 @@ impl SessionBackend {
             "/compact" | "/review" => self.native_action(&verb, argument).await.map(|()| None),
             "/allow" | "/decline" | "/answer" => self.answer_pending(&verb, argument).map(|()| None),
             "/details" | "/focus" => Ok(None),
-            _ if (provider == "codex" && listed(CODEX_NATIVE, &verb[1..])) || (provider == "claude" && listed(CLAUDE_NATIVE, &verb[1..])) => {
-                let catalog = if provider == "codex" { "the Codex terminal catalog" } else { "the Claude CLI reference" };
+            _ if provider.facts().catalogs.first().is_some_and(|catalog| catalog.lists(&verb[1..])) => {
+                let catalog = provider.facts().catalogs[0].described;
                 self.session.borrow_mut().notice(&format!("{verb} is listed from {catalog} but is not implemented in vcx. It was not sent to the model. Use /help for available vcx actions."));
                 Ok(None)
             }
@@ -329,7 +315,7 @@ impl SessionBackend {
             return Ok(self.queue_model_change(shortcut.is_some(), source, argument, &args));
         }
         let choice = args[0].clone();
-        if !PROVIDER_CHOICES.contains(&choice.as_str()) {
+        if choice != "auto" && Provider::named(&choice).is_none() {
             if !self.session.borrow().ready {
                 return Err("Reconnect before changing models.".into());
             }
@@ -360,7 +346,7 @@ impl SessionBackend {
 
     /// During a turn the current provider's menus still open; the final choice waits for the turn to end.
     fn queue_model_change(&self, shortcut: bool, source: &str, argument: &str, args: &[String]) -> Reply {
-        let current = self.session.borrow().provider == args[0];
+        let current = Provider::named(&args[0]) == Some(self.session.borrow().provider);
         if !shortcut && current && args.len() == 1 {
             return Some(format!("/model {} ", args[0]));
         }
@@ -377,7 +363,8 @@ impl SessionBackend {
     async fn take_provider(self: &Rc<Self>, choice: &str) -> Result<(), String> {
         let settings = self.settings();
         let previous = self.provider_choice.replace(Some(choice.to_owned()));
-        let candidates = if choice == "auto" { self.available(&settings) } else { settings.candidates(choice).into_iter().filter(|account| account.provider == choice).collect() };
+        let provider = Provider::named(choice);
+        let candidates = if choice == "auto" { self.available(&settings) } else { settings.candidates(provider).into_iter().filter(|account| Some(account.provider) == provider).collect() };
         let chosen = self.account_choice.borrow().clone();
         let next = candidates.iter().find(|account| choice != "auto" && Some(&account.id) == chosen.as_ref()).or(candidates.first()).cloned();
         let Some(next) = next else {
@@ -420,11 +407,11 @@ impl SessionBackend {
     /// The Swift `switchMode`: Codex takes `mode` with its next turn, the adapters at once; an agent that is not
     /// ready or refuses it is reconnected in it.
     async fn apply_mode(self: &Rc<Self>, mode: &str) -> Result<(), String> {
-        let (ready, codex) = {
+        let (ready, turn_modes) = {
             let session = self.session.borrow();
-            (session.ready, session.provider == "codex")
+            (session.ready, session.provider.facts().features.turn_modes)
         };
-        let switched = match (ready, codex) {
+        let switched = match (ready, turn_modes) {
             (false, _) => false,
             (true, true) => true,
             (true, false) => self.request("vcx/mode", json!({"mode": mode}), MODE_TIMEOUT).await.is_ok(),
@@ -433,7 +420,7 @@ impl SessionBackend {
             return self.reconnect("permission mode changed").await;
         }
         let mut session = self.session.borrow_mut();
-        session.mode_override |= codex;
+        session.mode_override |= turn_modes;
         session.active_mode = mode.to_owned();
         let label = if mode == "bypass" { "Bypass / YOLO" } else { "Ask for approval" };
         session.notice(&format!("Permission mode changed to {label}."));
@@ -468,14 +455,14 @@ impl SessionBackend {
 
     async fn rename(self: &Rc<Self>, name: &str) -> Result<(), String> {
         self.idle()?;
-        let (ready, codex, thread) = {
+        let (ready, renames, thread) = {
             let session = self.session.borrow();
-            (session.ready, session.provider == "codex", session.thread_id.clone().unwrap_or_default())
+            (session.ready, session.provider.facts().features.rename, session.thread_id.clone().unwrap_or_default())
         };
         if !ready || name.is_empty() {
             return Err("Use /rename <name> in a connected conversation.".into());
         }
-        if codex {
+        if renames {
             self.request("thread/name/set", json!({"threadId": thread, "name": name}), super::REQUEST_TIMEOUT).await?;
         }
         self.session.borrow_mut().conversation_name = Some(name.to_owned());
@@ -486,18 +473,18 @@ impl SessionBackend {
     /// `/plan [on|off|<prompt>]`: Codex's plan mode, kept for the next turns; Claude reads `/plan` itself.
     async fn plan(self: &Rc<Self>, argument: &str) -> Result<(), String> {
         self.idle()?;
-        let (ready, provider, label) = {
+        let (ready, features, label) = {
             let session = self.session.borrow();
-            (session.ready, session.provider.clone(), session.provider_label.clone())
+            (session.ready, session.provider.facts().features, session.provider_label.clone())
         };
         if !ready {
             return Err("Reconnect first.".into());
         }
-        if provider == "claude" {
+        if features.slash_commands {
             let text = if argument.is_empty() { "/plan".to_owned() } else { format!("/plan {argument}") };
             return Rc::clone(self).send(&text, &[], None, None, false).await.map(|_| ());
         }
-        if provider != "codex" {
+        if !features.turn_modes {
             return Err(format!("{label} has no native plan mode in VCX."));
         }
         let planning = !["off", "execute", "default"].contains(&argument);
@@ -540,7 +527,8 @@ impl SessionBackend {
             return Err(refusal.into());
         }
         let mut changed = true;
-        let before = super::qwen_start(&self.settings());
+        let start = |settings: &Settings| Provider::Qwen.facts().start_settings.map(|start| start(settings));
+        let before = start(&self.settings());
         let after = SettingsFile::new(&self.config.settings).update(|settings| {
             let mut qwen = settings.qwen();
             match key {
@@ -559,7 +547,7 @@ impl SessionBackend {
                 }
                 "url" => {
                     // An endpoint set after he deleted Qwen is the one it comes back on.
-                    settings.restore_account("qwen");
+                    settings.restore_account(Provider::Qwen.name());
                     qwen.url = value.to_owned();
                 }
                 _ => qwen.proxy = value.to_owned(),
@@ -572,7 +560,7 @@ impl SessionBackend {
         // A value saved as it was leaves a connected Qwen running.
         let reached = {
             let session = self.session.borrow();
-            session.provider == "qwen" && (!session.ready || super::qwen_start(&after) != before || (key == "model" && session.model != value))
+            session.provider == Provider::Qwen && (!session.ready || start(&after) != before || (key == "model" && session.model != value))
         };
         if reached {
             if key == "model" {
@@ -591,7 +579,7 @@ impl SessionBackend {
             "/hooks" | "/skills" | "/mcp" | "/instructions" => {
                 let name = &verb[1..];
                 if argument == "reload" {
-                    if verb == "/skills" && self.session.borrow().provider == "codex" {
+                    if verb == "/skills" && self.session.borrow().provider.facts().features.skills_list {
                         self.refresh_codex_skills().await?;
                     } else {
                         self.idle()?;
@@ -627,7 +615,7 @@ impl SessionBackend {
                 std::iter::once(format!("{} · {label}", session.repository)).chain(session.repository_changes.iter().cloned()).collect::<Vec<_>>().join("\n")
             }
             "/status" => self.status_text(),
-            _ => help(&self.session.borrow().provider),
+            _ => help(self.session.borrow().provider),
         };
         self.session.borrow_mut().notice(&message);
         Ok(())
@@ -646,24 +634,23 @@ impl SessionBackend {
     /// commands.
     async fn native_action(self: &Rc<Self>, verb: &str, argument: &str) -> Result<(), String> {
         self.idle()?;
-        let (ready, provider, thread) = {
+        let (ready, features, thread) = {
             let session = self.session.borrow();
-            (session.ready, session.provider.clone(), session.thread_id.clone().unwrap_or_default())
+            (session.ready, session.provider.facts().features, session.thread_id.clone().unwrap_or_default())
         };
         if !ready {
             return Err("Reconnect first.".into());
         }
-        match provider.as_str() {
-            "codex" if verb == "/compact" => self.request("thread/compact/start", json!({"threadId": thread}), super::REQUEST_TIMEOUT).await.map(|_| ()),
-            "codex" => {
-                let target = if argument.is_empty() { json!({"type": "uncommittedChanges"}) } else { json!({"type": "custom", "instructions": argument}) };
-                self.request("review/start", json!({"threadId": thread, "target": target, "delivery": "inline"}), super::REQUEST_TIMEOUT).await.map(|_| ())
-            }
-            "claude" => {
-                let text = if argument.is_empty() { verb.to_owned() } else { format!("{verb} {argument}") };
-                Rc::clone(self).send(&text, &[], None, None, false).await.map(|_| ())
-            }
-            _ => Err("Qwen has no native compact/review command. Ask it to review in a message.".into()),
+        if verb == "/compact" && features.compact {
+            self.request("thread/compact/start", json!({"threadId": thread}), super::REQUEST_TIMEOUT).await.map(|_| ())
+        } else if verb == "/review" && features.review {
+            let target = if argument.is_empty() { json!({"type": "uncommittedChanges"}) } else { json!({"type": "custom", "instructions": argument}) };
+            self.request("review/start", json!({"threadId": thread, "target": target, "delivery": "inline"}), super::REQUEST_TIMEOUT).await.map(|_| ())
+        } else if features.slash_commands {
+            let text = if argument.is_empty() { verb.to_owned() } else { format!("{verb} {argument}") };
+            Rc::clone(self).send(&text, &[], None, None, false).await.map(|_| ())
+        } else {
+            Err("Qwen has no native compact/review command. Ask it to review in a message.".into())
         }
     }
 
@@ -738,10 +725,10 @@ mod tests {
 
     #[test]
     fn maps_native_names_and_aliases_to_vcx_commands() {
-        let (codex_alias, claude_alias, native, explicit) = (resolve("codex", "/cwd"), resolve("claude", "/permissions"), resolve("codex", "/codex:pwd"), resolve("codex", "/vcx:status"));
+        let (codex_alias, claude_alias, native, explicit) = (resolve(Provider::Codex, "/cwd"), resolve(Provider::Claude, "/permissions"), resolve(Provider::Codex, "/codex:pwd"), resolve(Provider::Codex, "/vcx:status"));
 
         assert_eq!((codex_alias.as_str(), claude_alias.as_str(), native.as_str(), explicit.as_str()), ("/dir", "/perms", "/dir", "/status"));
-        assert_eq!(resolve("qwen", "/permissions"), "/permissions", "only Claude and Codex have these aliases");
+        assert_eq!(resolve(Provider::Qwen, "/permissions"), "/permissions", "only Claude and Codex have these aliases");
     }
 
     #[test]

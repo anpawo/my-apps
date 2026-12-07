@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
-use vcx_config::{Account, Settings};
+use vcx_config::{Account, Provider, Settings};
 
 /// Claude's usage endpoint answers HTTP 429 when polled, so a reopened popover within a minute shows the last read.
 pub const CACHE_LIFE: Duration = Duration::from_secs(60);
@@ -22,7 +22,7 @@ const FIVE_HOURS_MINUTES: i64 = 300;
 const WEEK_MINUTES: i64 = 10_080;
 const NO_WINDOW: &str = "–";
 /// The id his settings give the built-in Antigravity.
-const AGY_ACCOUNT: &str = "agy";
+const AGY_ACCOUNT: &str = Provider::Agy.name();
 const READING: &str = "Reading…";
 /// `agy -p /quota`'s last output, in the worker's state folder: it takes seconds to run.
 const AGY_FILE: &str = "antigravity-quota.txt";
@@ -69,7 +69,7 @@ pub fn read(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Lin
             lines
         }
     });
-    let accounts = settings.candidates("auto");
+    let accounts = settings.candidates(None);
     let mut lines = claude_lines(settings, &accounts, home, state, now, true);
     lines.extend(codex_lines(&accounts, home, state, now));
     lines.extend(agy.join().unwrap_or_default());
@@ -80,7 +80,7 @@ pub fn read(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Lin
 /// What reads at once, with no network and no agy run: the sessions' shared reads, Codex's rollouts, the last
 /// Antigravity read and the web counts, shown while `read` runs.
 pub fn quick(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Line> {
-    let accounts = settings.candidates("auto");
+    let accounts = settings.candidates(None);
     let mut lines = claude_lines(settings, &accounts, home, state, now, false);
     lines.extend(codex_lines(&accounts, home, state, now));
     let agy: Vec<Line> = fs::read_to_string(state.join(AGY_FILE)).map(|output| antigravity(&output, now)).unwrap_or_default().into_iter().map(|line| line.of(AGY_ACCOUNT)).collect();
@@ -91,8 +91,8 @@ pub fn quick(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Li
 
 fn codex_lines(accounts: &[Account], home: &Path, state: &Path, now: f64) -> Vec<Line> {
     let mut lines = Vec::new();
-    for account in accounts.iter().filter(|account| account.provider == "codex") {
-        let codex_home = account.home.as_ref().map_or_else(|| home.join(".codex"), PathBuf::from);
+    for account in accounts.iter().filter(|account| account.provider == Provider::Codex) {
+        let codex_home = account.home.as_ref().map_or_else(|| home.join(account.provider.facts().home), PathBuf::from);
         let name = account_name("Codex", account);
         let newest = [codex_rate_limits(&codex_home), vcx_config::usage::read(state, &account.id)].into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1));
         lines.push(newest.map_or_else(|| Line::new(&name, "No Codex turn yet", ""), |(rate, _)| line(&name, &rate, now)).of(&account.id));
@@ -108,7 +108,7 @@ fn web_lines(home: &Path) -> [Line; 4] {
 /// A session's read younger than `CACHE_LIFE` and holding both windows stands for the endpoint, which answers HTTP 429
 /// when polled; a fresh read is shared back, and a failed one falls back on the last shared read.
 fn claude_lines(settings: &Settings, accounts: &[Account], home: &Path, state: &Path, now: f64, ask: bool) -> Vec<Line> {
-    let claude: Vec<&Account> = accounts.iter().filter(|account| account.provider == "claude").collect();
+    let claude: Vec<&Account> = accounts.iter().filter(|account| account.provider == Provider::Claude).collect();
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return Vec::new() };
     runtime.block_on(async {
         let mut lines = Vec::new();
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn names_an_account_unless_it_is_the_default_one() {
-        let account = |name: &str| Account { id: "a".into(), name: name.into(), provider: "claude".into(), home: None, enabled: true };
+        let account = |name: &str| Account { id: "a".into(), name: name.into(), provider: Provider::Claude, home: None, enabled: true };
 
         assert_eq!([account_name("Claude", &account("Default Claude")), account_name("Claude", &account("Work"))], ["Claude", "Claude · Work"]);
     }

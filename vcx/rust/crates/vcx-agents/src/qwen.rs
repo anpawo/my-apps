@@ -628,7 +628,7 @@ impl QwenConnection {
 }
 
 impl AgentConnection for Rc<QwenConnection> {
-    const KIND: &'static str = "qwen";
+    const KIND: &'static str = vcx_config::Provider::Qwen.name();
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
         QwenConnection::request(self, method, params, timeout)

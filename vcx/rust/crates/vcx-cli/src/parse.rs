@@ -15,7 +15,6 @@ pub const USAGE: &str = "usage: vcx-rust [--cwd FOLDER] [--resume [ID]] [--focus
        vcx-rust --chart CSV --time COLUMN --series COLUMN [--series COLUMN] [--title TITLE] [--scale linear|log]
        vcx-rust -p [--provider auto|claude|codex|qwen] [--output-format text|json|stream-json] [PROMPT…]
        vcx-rust --ensure-qwen | --runtime-protocol | --version | --help";
-pub const PROVIDERS: [&str; 5] = ["auto", "claude", "codex", "qwen", "agy"];
 /// The flags that start `background.py` instead of a window, as the Swift launcher picks them.
 pub const BACKGROUND: [&str; 4] = ["-p", "--print", "--headless", "--ensure-qwen"];
 
@@ -216,7 +215,7 @@ fn set_dir(arguments: &[String], cwd: &Path) -> Result<Command, String> {
 fn set_model(arguments: &[String]) -> Result<Command, String> {
     let usage = || "--set-model needs a window, then a provider, a model or both, and an effort if wanted.".to_owned();
     let (to, rest) = arguments.split_first().ok_or_else(usage)?;
-    let provider = rest.first().filter(|word| PROVIDERS.contains(&word.as_str())).cloned();
+    let provider = rest.first().filter(|word| *word == "auto" || vcx_config::Provider::named(word).is_some()).cloned();
     let rest = &rest[usize::from(provider.is_some())..];
     let allowed = if provider.is_some() { 0..=2 } else { 1..=2 };
     if !allowed.contains(&rest.len()) {

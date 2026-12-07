@@ -130,7 +130,7 @@ impl SessionBackend {
         for (id, _, path) in records::snapshot_files(&self.state_path()) {
             let Some(record) = records::read_object(&path) else { continue };
             for source in self.record_sources(&record) {
-                let owned = Some(source.thread_id.to_lowercase()) == native && provider.is_none_or(|provider| provider == source.provider);
+                let owned = Some(source.thread_id.to_lowercase()) == native && provider.is_none_or(|provider| provider == source.provider.name());
                 if owned && !matches.iter().any(|(known, kept)| *known == id && kept.key() == source.key()) {
                     matches.push((id.clone(), source));
                 }

@@ -214,7 +214,7 @@ impl Agent {
 }
 
 impl AgentConnection for Agent {
-    const KIND: &'static str = "codex";
+    const KIND: &'static str = vcx_config::Provider::Codex.name();
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
         Agent::request(self, method, params, timeout)

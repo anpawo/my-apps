@@ -10,6 +10,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 use vcx_config::Account;
+use vcx_config::provider::{ContextWindow, Provider};
 
 /// How often an attached window's usage and repository are read again, as the Swift app's refresh timer does.
 const REFRESH_PERIOD: Duration = Duration::from_secs(60);
@@ -53,8 +54,8 @@ impl SessionBackend {
     /// The usage read a new connection makes: Claude's once per agent, the others' each time.
     pub(super) async fn refresh_connection_usage(self: &Rc<Self>) {
         let generation = self.generation.get();
-        let claude = self.session.borrow().provider == "claude";
-        if self.config.fixture.is_none() && (!claude || self.usage_read.replace(generation) != generation) {
+        let once = self.session.borrow().provider.facts().usage_rate_limited;
+        if self.config.fixture.is_none() && (!once || self.usage_read.replace(generation) != generation) {
             self.refresh_usage(true).await;
         }
     }
@@ -98,7 +99,7 @@ impl SessionBackend {
         let directory = self.session.borrow().cwd.clone();
         let backend = Rc::clone(self);
         self.detach(async move {
-            let anyone = Account { id: String::new(), name: String::new(), provider: String::new(), home: None, enabled: true };
+            let anyone = Account { id: String::new(), name: String::new(), provider: Provider::default(), home: None, enabled: true };
             let environment = provider::environment(&anyone, &vcx_config::homes::home_directory(), "");
             let (label, url) = repository::pull_request(&root, &branch, &environment).await;
             repository::remember(&key, (fallback::now(), label.clone(), url.clone()));
@@ -142,15 +143,16 @@ impl SessionBackend {
     pub(super) async fn refresh_context_limit(&self) {
         let (provider, model, cwd) = {
             let session = self.session.borrow();
-            (session.provider.clone(), session.model.clone(), session.cwd.clone())
+            (session.provider, session.model.clone(), session.cwd.clone())
         };
-        if provider == "claude" {
-            let mut session = self.session.borrow_mut();
-            session.context_limit = session.remembered_window(&model);
-            return;
-        }
-        if provider != "codex" {
-            return;
+        match provider.facts().context_window {
+            ContextWindow::Remembered => {
+                let mut session = self.session.borrow_mut();
+                session.context_limit = session.remembered_window(&model);
+                return;
+            }
+            ContextWindow::Unknown => return,
+            ContextWindow::Configured => {}
         }
         let generation = self.generation.get();
         let config = self.request("config/read", json!({"cwd": cwd, "includeLayers": false}), CONFIG_TIMEOUT).await.ok();

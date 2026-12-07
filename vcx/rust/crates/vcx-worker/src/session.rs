@@ -13,6 +13,7 @@ use vcx_agents::directory::shell_directory;
 use vcx_agents::claude_stream::usage_limit;
 use vcx_agents::qwen_text::strip_recall;
 use vcx_agents::{Event, Kind, Stream, TurnStatus};
+use vcx_config::provider::{ContextWindow, Provider, Subagents};
 use vcx_model::item;
 
 pub type Object = serde_json::Map<String, Value>;
@@ -124,7 +125,7 @@ pub struct Session {
     pub cwd: String,
     pub conversation_directory: String,
     pub state_directory: String,
-    pub provider: String,
+    pub provider: Provider,
     pub provider_label: String,
     pub account: Value,
     pub model: String,
@@ -290,14 +291,15 @@ fn configured_claude_effort(home: Option<&str>, cwd: &str, model: &str) -> Optio
 
 impl Session {
     pub fn new(cwd: &str, state_directory: &str) -> Self {
+        let first = crate::provider::built_in(Provider::default());
         Self {
             cwd: cwd.to_owned(),
             conversation_directory: cwd.to_owned(),
             state_directory: state_directory.to_owned(),
-            provider: "codex".into(),
-            provider_label: "Codex".into(),
-            account: json!({"id": "codex-default", "name": "Default Codex", "provider": "codex"}),
-            model: "Codex".into(),
+            provider: first.provider,
+            provider_label: first.provider.label().into(),
+            account: json!({"id": first.id, "name": first.name, "provider": first.provider}),
+            model: first.provider.label().into(),
             status: "Connecting…".into(),
             tokens: "Not reported".into(),
             usage_loading: true,
@@ -519,13 +521,13 @@ impl Session {
         if let Some(model) = text(params, "model") {
             self.model = model.to_owned();
         }
-        let claude = self.provider == "claude";
-        if let Some(known) = self.remembered_window(&self.model).filter(|_| claude) {
+        let remembered = self.provider.facts().context_window == ContextWindow::Remembered;
+        if let Some(known) = self.remembered_window(&self.model).filter(|_| remembered) {
             self.context_limit = Some(known);
         }
         self.default_effort = match text(params, "reasoningEffort") {
             Some(effort) => Some(effort.to_owned()),
-            None if claude => self.configured_effort(),
+            None if self.provider.facts().configured_effort => self.configured_effort(),
             None => None,
         };
     }
@@ -556,7 +558,7 @@ impl Session {
     }
 
     fn remember_models(&self) {
-        if self.provider.is_empty() || self.models.is_empty() {
+        if self.models.is_empty() {
             return;
         }
         let entry = json!({
@@ -564,10 +566,10 @@ impl Session {
             "modelAliases": self.model_aliases, "modelEfforts": self.model_efforts, "modelDefaultEfforts": self.model_default_efforts,
         });
         let mut all = self.provider_models();
-        if all.get(&self.provider) == Some(&entry) {
+        if all.get(self.provider.name()) == Some(&entry) {
             return;
         }
-        all.insert(self.provider.clone(), entry);
+        all.insert(self.provider.name().to_owned(), entry);
         let _ = std::fs::DirBuilder::new().recursive(true).mode(PRIVATE_FOLDER).create(&self.state_directory);
         if let Ok(data) = serde_json::to_vec(&all) {
             let _ = vcx_config::homes::write_private(&Path::new(&self.state_directory).join(PROVIDER_MODELS_FILE), &data);
@@ -846,7 +848,7 @@ impl Session {
         match &event.kind {
             Kind::ItemStarted { item } | Kind::ItemCompleted { item } => {
                 let started = matches!(event.kind, Kind::ItemStarted { .. });
-                if self.provider == "codex" {
+                if self.provider.facts().subagents == Subagents::Items {
                     self.update_codex_subagents(item);
                 }
                 let mut data = item.clone();
@@ -1035,7 +1037,7 @@ impl Session {
         self.last_rate_at = now;
         vcx_config::usage::record(Path::new(&self.state_directory), self.account["id"].as_str().unwrap_or_default(), &Value::Object(limits.clone()), now);
         self.redraw_usage(now);
-        usage::exhausted_reset(limits, now).filter(|_| self.provider == "codex").map(Effect::Rest)
+        usage::exhausted_reset(limits, now).filter(|_| self.provider.facts().rests_when_spent).map(Effect::Rest)
     }
 
     /// The Swift `refreshUsage` gate: whether the usage endpoint is read now. Claude's answers HTTP 429 when polled, so
@@ -1044,7 +1046,7 @@ impl Session {
         if !force {
             self.adopt_shared_usage(now);
         }
-        if self.provider == "claude" && !force {
+        if self.provider.facts().usage_rate_limited && !force {
             if !self.last_rate.is_empty() {
                 self.redraw_usage(now);
             }
@@ -1233,14 +1235,14 @@ impl Session {
         self.planning = false;
         self.model = text(result, "model").unwrap_or(&self.provider_label).to_owned();
         self.archive_service = text(result, "modelProvider").unwrap_or_default().to_owned();
-        self.default_effort = text(result, "reasoningEffort").map(str::to_owned).or_else(|| if self.provider == "claude" { self.configured_effort() } else { None });
+        self.default_effort = text(result, "reasoningEffort").map(str::to_owned).or_else(|| if self.provider.facts().configured_effort { self.configured_effort() } else { None });
         if let Some(policy) = text(result, "approvalPolicy") {
             let full = result.get("sandbox").and_then(|sandbox| sandbox.get("type")).and_then(Value::as_str) == Some("dangerFullAccess");
             self.active_mode = if policy == "never" && full { "bypass" } else { "ask" }.into();
         }
         self.context.clear();
         self.context_used = None;
-        self.context_limit = if self.provider == "claude" { self.remembered_window(&self.model) } else { None };
+        self.context_limit = if self.provider.facts().context_window == ContextWindow::Remembered { self.remembered_window(&self.model) } else { None };
         self.instruction_sources(result);
         for turn in history.iter().filter_map(Value::as_object) {
             self.group = None;
@@ -1376,7 +1378,7 @@ impl Session {
             if let Some(effort) = &self.effort {
                 params["effort"] = json!(effort);
             }
-            if self.provider == "codex" {
+            if self.provider.facts().features.turn_modes {
                 let effort = self.effort.clone().or_else(|| self.default_effort.clone());
                 params["collaborationMode"] = json!({"mode": if self.planning { "plan" } else { "default" }, "settings": {"model": self.model, "reasoning_effort": effort, "developer_instructions": null}});
                 // Codex takes a new mode with a turn and keeps it for the turns after.
@@ -1486,7 +1488,7 @@ impl Session {
     pub fn begin_send_now(&mut self) -> Option<SendNow> {
         let row = self.rows.last().filter(|row| row.kind == "user")?;
         let id = row.items.first().filter(|id| self.busy && self.sending_now.is_none() && self.turn_prompt.as_ref() != Some(*id))?.clone();
-        if self.provider == "claude" {
+        if self.provider.facts().features.send_now {
             return self.queued(row).then_some(SendNow::Queued(id));
         }
         self.sending_now = Some(id);
@@ -1517,16 +1519,16 @@ impl Session {
     /// The Swift `effectiveEffort`: the effort the next turn runs at.
     pub fn effective_effort(&self) -> Option<String> {
         let default = || self.model_default_efforts.get(&self.model).and_then(Value::as_str).map(str::to_owned);
-        self.effort.clone().or_else(|| self.default_effort.clone()).or_else(default).or_else(|| (self.provider == "qwen").then(|| "off".to_owned()))
+        self.effort.clone().or_else(|| self.default_effort.clone()).or_else(default).or_else(|| self.provider.facts().fallback_effort.map(str::to_owned))
     }
 
     /// The thread reopened on `model`; an already loaded Codex thread returns its old model, and turn/start applies the
     /// selection.
     pub fn model_changed(&mut self, result: &Object, model: &str, effort: Option<String>) {
-        self.model = if self.provider == "codex" { model } else { text(result, "model").unwrap_or(model) }.to_owned();
-        self.default_effort = text(result, "reasoningEffort").map(str::to_owned).or_else(|| match self.provider.as_str() {
-            "claude" => self.configured_effort(),
-            _ => self.model_default_efforts.get(&self.model).and_then(Value::as_str).map(str::to_owned),
+        self.model = if self.provider.facts().features.model_switch { model } else { text(result, "model").unwrap_or(model) }.to_owned();
+        self.default_effort = text(result, "reasoningEffort").map(str::to_owned).or_else(|| match self.provider.facts().configured_effort {
+            true => self.configured_effort(),
+            false => self.model_default_efforts.get(&self.model).and_then(Value::as_str).map(str::to_owned),
         });
         self.effort = effort;
     }
@@ -1769,7 +1771,7 @@ mod tests {
     #[test]
     fn a_codex_turn_carries_the_mode_chosen_during_the_session() {
         let mut session = opened();
-        (session.provider, session.active_mode, session.mode_override) = ("codex".into(), "ask".into(), true);
+        (session.provider, session.active_mode, session.mode_override) = (Provider::Codex, "ask".into(), true);
 
         let outgoing = session.begin_send("hi", &[], None, None, false).unwrap();
 
@@ -1798,7 +1800,7 @@ mod tests {
 
     fn claude(state: &Path, home: &Path) -> Session {
         let mut session = Session::new(&home.to_string_lossy(), &state.to_string_lossy());
-        (session.provider, session.provider_label, session.model) = ("claude".into(), "Claude".into(), "Claude".into());
+        (session.provider, session.provider_label, session.model) = (Provider::Claude, "Claude".into(), "Claude".into());
         session.account = json!({"id": "claude-default", "provider": "claude", "home": home});
         session.opened(json!({"thread": {"id": "T"}, "model": "Claude"}).as_object().unwrap(), &[], false);
         session
@@ -1977,7 +1979,7 @@ mod tests {
         let mut session = opened();
 
         let rested = session.event(&event(limits.clone()));
-        session.provider = "claude".into();
+        session.provider = Provider::Claude;
         let kept = session.event(&event(limits));
 
         assert_eq!(rested, [Effect::Rest(reset)]);
@@ -1990,7 +1992,7 @@ mod tests {
     fn a_turn_reporting_only_the_weekly_window_keeps_the_five_hour_one() {
         let state = scratch();
         let mut session = Session::new("/tmp", &state.to_string_lossy());
-        (session.provider, session.account) = ("claude".into(), json!({"id": "claude-a", "provider": "claude"}));
+        (session.provider, session.account) = (Provider::Claude, json!({"id": "claude-a", "provider": "claude"}));
         let full = json!({"primary": {"usedPercent": 3.0, "windowDurationMins": 300, "resetsAt": 4e9}, "secondary": {"usedPercent": 70.0, "windowDurationMins": 10080}});
 
         session.rate_limits(full.as_object().unwrap());
@@ -2007,7 +2009,7 @@ mod tests {
         let state = scratch();
         let session = |account: &str| {
             let mut session = Session::new("/tmp", &state.to_string_lossy());
-            (session.provider, session.ready, session.account) = ("claude".into(), true, json!({"id": account, "provider": "claude"}));
+            (session.provider, session.ready, session.account) = (Provider::Claude, true, json!({"id": account, "provider": "claude"}));
             session
         };
         let (mut reader, mut other, mut elsewhere) = (session("claude-a"), session("claude-a"), session("claude-b"));
@@ -2031,7 +2033,7 @@ mod tests {
         for session in [&mut codex, &mut claude] {
             session.state_directory = state.to_string_lossy().into_owned();
         }
-        claude.provider = "claude".into();
+        claude.provider = Provider::Claude;
         claude.last_rate = json!({"primary": {"usedPercent": 5.0, "windowDurationMins": 300, "resetsAt": now + 120.0}}).as_object().unwrap().clone();
 
         let codex_reads = [codex.begin_usage_refresh(false, now), codex.begin_usage_refresh(false, now + 59.0), codex.begin_usage_refresh(false, now + 60.0), codex.begin_usage_refresh(true, now + 61.0)];
@@ -2085,7 +2087,7 @@ mod tests {
     #[test]
     fn shift_return_on_claude_sends_only_a_prompt_still_in_its_queue() {
         let mut session = opened();
-        session.provider = "claude".into();
+        session.provider = Provider::Claude;
         session.begin_send("first", &[], None, None, false).unwrap();
         started(&mut session);
         let waiting = session.begin_send("now", &[], None, None, false).unwrap();

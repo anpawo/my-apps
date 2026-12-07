@@ -1,6 +1,7 @@
 //! What the rest of the Mac sees of a session: Fleet's card, the session list, the window list kept for a restart.
 
 use serde_json::Value;
+use vcx_config::provider::{Provider, Subagents};
 use vcx_model::{Object, SessionState, item};
 
 /// Fleet reads the last rows only, and a few items of each (Swift `FleetPresence.publish`).
@@ -64,10 +65,10 @@ impl Summary {
             return None;
         }
         let provider = self.account.as_ref()?.get("provider")?.as_str()?;
-        let subagents = match provider {
-            "claude" => self.background.iter().filter(|task| task["kind"] == "local_agent" || task["agent"].is_string()).count() as u64,
-            "codex" => self.codex_subagents,
-            _ => 0,
+        let subagents = match Provider::named(provider).map(|provider| provider.facts().subagents) {
+            Some(Subagents::Background) => self.background.iter().filter(|task| task["kind"] == "local_agent" || task["agent"].is_string()).count() as u64,
+            Some(Subagents::Items) => self.codex_subagents,
+            Some(Subagents::None) | None => 0,
         };
         Some((provider, 1 + subagents))
     }

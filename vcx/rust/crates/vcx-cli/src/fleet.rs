@@ -10,7 +10,6 @@ use vcx_config::process::alive;
 const NAME_CHARS: usize = 24;
 const NAME_WORDS: usize = 3;
 const UNNAMED: &str = "VCX session";
-const PROVIDERS: [&str; 4] = ["claude", "codex", "qwen", "agy"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Listed {
@@ -49,7 +48,7 @@ pub fn list(folder: &Path) -> Vec<Listed> {
 /// The provider a thread id names (`claude:…`); a Codex thread has no prefix.
 pub fn provider(thread: Option<&str>) -> &'static str {
     let thread = thread.unwrap_or_default();
-    PROVIDERS.iter().copied().find(|provider| thread.starts_with(&format!("{provider}:"))).unwrap_or("codex")
+    vcx_config::Provider::of_thread(thread).name()
 }
 
 /// The window's one name, the same in its sidebar card, `--sessions`, `--send` and Fleet: its Fleet label's first

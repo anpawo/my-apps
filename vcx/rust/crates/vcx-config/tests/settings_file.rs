@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 use vcx_config::homes::home_directory;
 use vcx_config::json::Json;
-use vcx_config::{Account, Qwen, SettingsFile, Style};
+use vcx_config::{Account, Provider, Qwen, SettingsFile, Style};
 
 const SWIFT: &[u8] = include_bytes!("fixtures/swift-settings.json");
 const PYTHON: &[u8] = include_bytes!("fixtures/python-settings.json");
@@ -113,7 +113,7 @@ fn changes_only_the_limit_it_sets_and_keeps_a_key_it_does_not_know() {
 #[test]
 fn writes_a_new_account_and_limit_that_background_py_reads() {
     let scratch = Scratch::new(Some(SWIFT));
-    let account = Account { id: "A1".into(), name: "Third/é".into(), provider: "codex".into(), home: Some("/tmp/codex home".into()), enabled: true };
+    let account = Account { id: "A1".into(), name: "Third/é".into(), provider: Provider::Codex, home: Some("/tmp/codex home".into()), enabled: true };
 
     scratch.file().update(|settings| {
         settings.add_account(&account);
@@ -141,7 +141,7 @@ fn reads_what_background_py_marks_as_limited() {
     assert!(status.success());
     assert_eq!(settings.style(), Style::Python);
     assert!(settings.limit("claude-default").unwrap() > before);
-    assert!(settings.available("claude", before).iter().all(|account| account.id != "claude-default"));
+    assert!(settings.available(Some(Provider::Claude), before).iter().all(|account| account.id != "claude-default"));
 }
 
 #[test]

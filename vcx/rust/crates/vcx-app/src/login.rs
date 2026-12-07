@@ -9,9 +9,9 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use vcx_config::{Account, SettingsFile};
+use vcx_config::provider::Login;
+use vcx_config::{Account, Provider, SettingsFile};
 
-pub const PROVIDERS: [&str; 2] = ["claude", "codex"];
 /// The panel shows the end of what the login printed (Swift keeps the last 16 KB).
 const KEPT_OUTPUT: usize = 16384;
 /// A subscription is what he pays for: an inherited, metered API key must never be used instead.
@@ -48,7 +48,7 @@ impl Running {
 }
 
 pub struct Start<'a> {
-    pub provider: &'a str,
+    pub provider: Provider,
     /// His shared settings folder, where `Accounts/` lives.
     pub shared: &'a Path,
     pub home: &'a Path,
@@ -58,15 +58,16 @@ pub struct Start<'a> {
 
 /// Starts the login; `report` gets each panel message, from other threads, the last one once it ends.
 pub fn start(start: Start, report: impl Fn(Value) + Send + 'static) -> Result<Running, String> {
-    let provider = start.provider.to_owned();
+    let provider = start.provider;
+    let login = provider.facts().login.as_ref().ok_or_else(|| format!("{} has no sign-in.", provider.label()))?;
     let id = uuid::Uuid::new_v4().to_string().to_uppercase();
-    let profile = start.shared.join("Accounts").join(&provider).join(&id);
+    let profile = start.shared.join("Accounts").join(provider.name()).join(&id);
     vcx_config::private_folder(&profile)?;
-    link_his_setup(&provider, start.home, &profile)?;
-    let program = start.program.unwrap_or_else(|| provider_login(&provider));
+    link_his_setup(provider, login, start.home, &profile)?;
+    let program = start.program.unwrap_or_else(|| provider_login(login));
     let (mut reader, writer) = std::io::pipe().map_err(|error| error.to_string())?;
     let mut command = Command::new(&program[0]);
-    command.args(&program[1..]).env_clear().envs(environment(&provider, start.home, &profile)).stdin(Stdio::null());
+    command.args(&program[1..]).env_clear().envs(environment(login, start.home, &profile)).stdin(Stdio::null());
     command.stdout(writer.try_clone().map_err(|error| error.to_string())?).stderr(writer);
     let mut child = command.spawn().map_err(|error| format!("Cannot start the {provider} sign-in: {error}."))?;
     // The pipe's write end lives in the child only, so the read below ends with it.
@@ -89,7 +90,7 @@ pub fn start(start: Start, report: impl Fn(Value) + Send + 'static) -> Result<Ru
         let succeeded = child.wait().is_ok_and(|status| status.success());
         done.store(true, Ordering::SeqCst);
         let text = match succeeded {
-            true => add_account(&settings, &provider, &id, &profile).map_or_else(|problem| problem, |()| ADDED.to_owned()),
+            true => add_account(&settings, provider, &id, &profile).map_or_else(|problem| problem, |()| ADDED.to_owned()),
             false if cancelled.load(Ordering::SeqCst) => String::new(),
             false => FAILED.to_owned(),
         };
@@ -98,19 +99,14 @@ pub fn start(start: Start, report: impl Fn(Value) + Send + 'static) -> Result<Ru
     Ok(running)
 }
 
-fn provider_login(provider: &str) -> Vec<String> {
-    let login: &[&str] = if provider == "claude" { &["claude", "auth", "login", "--claudeai"] } else { &["codex", "login", "--device-auth"] };
-    std::iter::once("/usr/bin/env").chain(login.iter().copied()).map(str::to_owned).collect()
+fn provider_login(login: &Login) -> Vec<String> {
+    std::iter::once("/usr/bin/env").chain(login.sign_in.iter().copied()).map(str::to_owned).collect()
 }
 
 /// The new profile reads his own settings, instructions and skills, as the Swift sign-in links them.
-fn link_his_setup(provider: &str, home: &Path, profile: &Path) -> Result<(), String> {
-    let (folder, names): (&str, &[&str]) = match provider {
-        "claude" => (".claude", &["settings.json", "CLAUDE.md", "skills", "agents", "commands", "plugins"]),
-        _ => (".codex", &["config.toml", "AGENTS.md", "skills", "plugins"]),
-    };
-    for name in names {
-        let source = home.join(folder).join(name);
+fn link_his_setup(provider: Provider, login: &Login, home: &Path, profile: &Path) -> Result<(), String> {
+    for name in login.linked {
+        let source = home.join(provider.facts().home).join(name);
         if source.exists() {
             symlink(&source, profile.join(name)).map_err(|error| format!("Cannot link {}: {error}.", source.display()))?;
         }
@@ -118,7 +114,7 @@ fn link_his_setup(provider: &str, home: &Path, profile: &Path) -> Result<(), Str
     Ok(())
 }
 
-fn environment(provider: &str, home: &Path, profile: &Path) -> Vec<(String, String)> {
+fn environment(login: &Login, home: &Path, profile: &Path) -> Vec<(String, String)> {
     let mut environment: Vec<(String, String)> = std::env::vars().filter(|(key, _)| !key.starts_with("CLAUDE") && !METERED_KEYS.contains(&key.as_str()) && key != "PATH" && key != "CODEX_HOME").collect();
     let inherited = std::env::var("PATH").unwrap_or_default();
     let mut path: Vec<String> = Vec::new();
@@ -128,23 +124,21 @@ fn environment(provider: &str, home: &Path, profile: &Path) -> Vec<(String, Stri
         }
     }
     environment.push(("PATH".into(), path.join(":")));
-    environment.push((if provider == "claude" { "CLAUDE_CONFIG_DIR" } else { "CODEX_HOME" }.into(), profile.to_string_lossy().into_owned()));
+    environment.push((login.variable.into(), profile.to_string_lossy().into_owned()));
     environment
 }
 
 /// Named after how many accounts of the provider there are, as the Swift app names it.
-fn add_account(settings: &SettingsFile, provider: &str, id: &str, profile: &Path) -> Result<(), String> {
+fn add_account(settings: &SettingsFile, provider: Provider, id: &str, profile: &Path) -> Result<(), String> {
     settings.update(|settings| {
-        let account = Account { id: id.to_owned(), name: next_name(settings, provider), provider: provider.to_owned(), home: Some(profile.to_string_lossy().into_owned()), enabled: true };
+        let account = Account { id: id.to_owned(), name: next_name(settings, provider), provider, home: Some(profile.to_string_lossy().into_owned()), enabled: true };
         settings.add_account(&account);
     }).map(drop)
 }
 
-fn next_name(settings: &vcx_config::Settings, provider: &str) -> String {
+fn next_name(settings: &vcx_config::Settings, provider: Provider) -> String {
     let number = settings.accounts().iter().filter(|account| account.provider == provider).count() + 1;
-    let mut name: String = provider[..1].to_uppercase();
-    name.push_str(&provider[1..]);
-    format!("{name} account {number}")
+    format!("{} account {number}", provider.label())
 }
 
 /// A Claude account that runs on `token` in place of a sign-in: the token goes to his keychain, the account to his
@@ -158,7 +152,7 @@ pub fn add_token(settings: &SettingsFile, token: &str) -> Result<(), String> {
 /// It has no folder of its own: it reads his default Claude setup and sessions, on another login.
 fn add_token_account(settings: &SettingsFile, id: &str, ending: &str) -> Result<(), String> {
     settings.update(|settings| {
-        settings.add_account(&Account { id: id.to_owned(), name: next_name(settings, "claude"), provider: "claude".into(), home: None, enabled: true });
+        settings.add_account(&Account { id: id.to_owned(), name: next_name(settings, Provider::Claude), provider: Provider::Claude, home: None, enabled: true });
         settings.set_account_token_ending(id, ending);
     }).map(drop)
 }
@@ -202,7 +196,7 @@ mod tests {
     fn run(folder: &Path, script: &str) -> (Vec<Value>, Running) {
         let (sent, received) = mpsc::channel();
         let sent = Mutex::new(sent);
-        let start = Start { provider: "claude", shared: &folder.join("shared"), home: &folder.join("home"), program: Some(vec!["/bin/sh".into(), "-c".into(), script.into()]) };
+        let start = Start { provider: Provider::Claude, shared: &folder.join("shared"), home: &folder.join("home"), program: Some(vec!["/bin/sh".into(), "-c".into(), script.into()]) };
         let running = super::start(start, move |message| drop(sent.lock().unwrap().send(message))).unwrap();
         let mut messages = Vec::new();
         while let Ok(message) = received.recv_timeout(WAIT) {
@@ -232,7 +226,7 @@ mod tests {
         assert!(messages.contains(&message("Open https://claude.example/x\n", true)), "{messages:?}");
         assert_eq!(messages.last(), Some(&message(ADDED, false)));
         assert!(!running.is_running());
-        assert_eq!((added.name.as_str(), added.provider.as_str(), added.enabled), ("Claude account 2", "claude", true));
+        assert_eq!((added.name.as_str(), added.provider, added.enabled), ("Claude account 2", Provider::Claude, true));
         assert_eq!((seen, mode, linked), (profile.to_string_lossy().into_owned(), 0o700, folder.join("home/.claude/skills")));
     }
 
@@ -253,7 +247,7 @@ mod tests {
         let folder = scratch("cancelled");
         let (sent, received) = mpsc::channel();
         let sent = Mutex::new(sent);
-        let start = Start { provider: "codex", shared: &folder.join("shared"), home: &folder.join("home"), program: Some(vec!["/bin/sleep".into(), "30".into()]) };
+        let start = Start { provider: Provider::Codex, shared: &folder.join("shared"), home: &folder.join("home"), program: Some(vec!["/bin/sleep".into(), "30".into()]) };
         let running = super::start(start, move |message| drop(sent.lock().unwrap().send(message))).unwrap();
 
         running.cancel();
@@ -273,7 +267,7 @@ mod tests {
         let settings = file.load().unwrap();
         let added = settings.accounts().into_iter().find(|account| account.id == "T1").unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
-        assert_eq!((added.name.as_str(), added.provider.as_str(), added.home, added.enabled), ("Claude account 2", "claude", None, true));
+        assert_eq!((added.name.as_str(), added.provider, added.home, added.enabled), ("Claude account 2", Provider::Claude, None, true));
         assert_eq!(settings.account_token_ending("T1").as_deref(), Some("-123"));
     }
 

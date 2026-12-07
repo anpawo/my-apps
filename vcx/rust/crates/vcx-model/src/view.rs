@@ -6,6 +6,7 @@ use crate::{assets, markdown, requests};
 use crate::state::{Changes, Object, Row, SessionState};
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use vcx_config::Provider;
 
 pub const CONTRACT_VERSION: u32 = 1;
 
@@ -18,7 +19,8 @@ const PAGE_META_KEYS: [&str; 44] = [
     "changing", "recordID", "threadID", "hooks", "skills", "builtinCommands", "mcp", "instructions", "recalledRules", "recalledRuleSections",
 ];
 const MODEL_PREFIXES: [&str; 4] = ["claude-", "claude ", "codex-", "codex "];
-const AGENT_PROVIDERS: [&str; 5] = ["claude", "codex", "qwen", "agy", "agent"];
+/// The sender of a message whose agent is not named.
+const ANY_AGENT: &str = "agent";
 
 pub fn full(state: &SessionState) -> Value {
     let mut view = Object::new();
@@ -271,7 +273,7 @@ fn agent_message(text: &str) -> Option<AgentMessage<'_>> {
     let (provider, rest) = text.split_once(" from [")?;
     let (name, quoted) = rest.split_once("]: \"")?;
     let body = quoted.strip_suffix('"')?;
-    AGENT_PROVIDERS.contains(&provider).then_some(AgentMessage { provider, name, body })
+    (provider == ANY_AGENT || Provider::named(provider).is_some()).then_some(AgentMessage { provider, name, body })
 }
 
 fn home_relative(path: &str) -> String {

@@ -625,7 +625,7 @@ impl ClaudeConnection {
 }
 
 impl AgentConnection for Rc<ClaudeConnection> {
-    const KIND: &'static str = "claude";
+    const KIND: &'static str = vcx_config::Provider::Claude.name();
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Answer> {
         ClaudeConnection::request(self, method, params, timeout)
