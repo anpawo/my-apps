@@ -15,10 +15,10 @@
   --gutter: 7px;
   /* The chat's sides: off the side panel and the window's right edge, so the chat does not touch either. */
   --side-gap: 31.5px;
-  /* The composer and its status sit inset from the chat's sides, as Jarvis Terminal's do: a quarter of what the column
-     has past 600 px, up to 160 px a side, so a narrow window keeps its whole width for the text and the chips. Its
-     percentage is of the column, resolved where the padding uses it. */
-  --composer-inset: clamp(0px, (100% - 600px) / 4, 160px);
+  /* The chat, the composer and its status share one inset from the column's sides, as Jarvis Terminal's do: 5/24 of
+     what the column has past 600 px, up to 133 px a side, so a narrow window keeps its whole width for the text and the
+     chips. Its percentage is of the column, resolved where the padding uses it. */
+  --column-inset: clamp(0px, (100% - 600px) * 5 / 24, 133px);
   --accent: rgb(110 59 191);
   --accent-wash: rgb(110 59 191 / 0.08);
   --accent-wash-strong: rgb(110 59 191 / 0.1);
@@ -45,8 +45,7 @@ html, body { height: 100%; margin: 0; }
 body { padding-top: var(--titlebar, 0px); }
 body { display: flex; flex-direction: column; }
 
-/* The chat as wide as the composer, given back a third of its inset on each side. */
-#transcript { --transcript-top: 28px; flex: 1; overflow-y: auto; padding: var(--transcript-top) calc(var(--side-gap) + var(--composer-inset) * 2 / 3) 12px; }
+#transcript { --transcript-top: 28px; flex: 1; overflow-y: auto; padding: var(--transcript-top) calc(var(--side-gap) + var(--column-inset)) 12px; }
 #rows, footer > * { width: 100%; max-width: var(--column); margin-inline: auto; }
 #rows { display: flex; flex-direction: column; gap: 24px; }
 /* Swift's empty conversation: the accent sparkle, a bold line and what VCX is for. */
@@ -329,7 +328,7 @@ details > summary::-webkit-details-marker { display: none; }
 .question-hint { color: rgb(0 0 0 / 0.5); font-size: 11px; }
 #question .secret { width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
 
-footer { padding: 8px calc(var(--side-gap) + var(--composer-inset)) 20px; }
+footer { padding: 8px calc(var(--side-gap) + var(--column-inset)) 20px; }
 #status { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
 #dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: background 200ms ease-out; }
 #dot.ready { background: var(--ready); }
