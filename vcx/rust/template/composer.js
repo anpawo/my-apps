@@ -27,6 +27,8 @@
   const PICTURES_SHOW_MS = 250;
   // The address pills' glide, template 32.
   const PILL_GLIDE_MS = 300;
+  // The one new-line shortcut the text area carries out by itself; any other is typed in for it.
+  const NATIVE_NEW_LINE = 'shift+enter';
   const PROVIDERS = ['claude', 'codex', 'qwen', 'agy'];
   // Their values run as soon as they are chosen; the others go into the composer to be read before Return.
   const RUN_AT_ONCE = ['/model ', '/provider ', '/perms ', '/resume '];
@@ -310,13 +312,11 @@
   function drawMarks() {
     const text = input.value;
     const words = text.includes('/') ? commandWords() : null;
-    const attachments = placed(text).filter(isAttachment);
-    input.classList.toggle('has-attachment-pills', attachments.length > 0);
-    const spans = attachments.map(({ at, token, chip }) => {
-      const pill = make('span', 'attachment-pill ' + chip.kind + '-pill');
-      if (chip.kind === 'image' && chip.preview) pill.dataset.src = chip.preview;
-      pill.append(make('span', 'bracket', '['), token.slice(1, -1), make('span', 'bracket', ']'));
-      return { at, end: at + token.length, node: pill };
+    // An image's token stays plain text; its unseen span here is what the hover preview (app.js) hit-tests.
+    const spans = placed(text).filter(({ chip }) => chip.kind === 'image' && chip.preview).map(({ at, token, chip }) => {
+      const node = make('span', 'image-token', token);
+      node.dataset.src = chip.preview;
+      return { at, end: at + token.length, node };
     });
     for (const match of words ? text.matchAll(COMMAND_WORD) : []) {
       if (!words.has(match[1])) continue;
@@ -735,12 +735,14 @@
   }
 
   // Up arrow on an empty composer brings back the prompts sent before, newest first; Down goes forward again.
-  function recall(direction) {
+  // `withdraws` and `recalls`: which of the two shortcuts the key is, as each has keys of its own.
+  function recall(direction, withdraws = true, recalls = true) {
     const sent = promptOrder.map(id => prompts.get(id)).filter(Boolean);
     if ((history === null && (input.value !== '' || direction > 0)) || sent.length === 0) return false;
     const index = Math.max(0, Math.min(sent.length, (history ?? sent.length) + direction));
     const prompt = sent[index];
-    const withdraw = history === null && prompt?.queued;
+    const withdraw = withdraws && history === null && prompt?.queued;
+    if (!withdraw && !recalls) return false;
     chips.clear();
     let text = prompt ? prompt.text : '';
     (prompt ? prompt.images : []).forEach((path, place) => {
@@ -817,33 +819,28 @@
     canRestoreSelection = false;
     pointing = false;
     // Keys pressed while an input method composes belong to it: Return confirms the character, it does not send.
-    if (event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey) return;
-    const listed = Boolean(palette.kind);
+    if (event.isComposing || event.keyCode === 229) return;
+    const listed = Boolean(palette.kind), is = id => window.vcxKeys.is(event, id);
+    const commanded = event.metaKey || event.ctrlKey, bare = !commanded && !event.shiftKey && !event.altKey;
     const handled = (() => {
-      switch (event.key) {
-        case 'Enter':
-          if (event.shiftKey && input.value === '' && meta.busy) return post({ type: 'sendNow' }), true;
-          if (event.shiftKey || event.altKey) return false;
-          return listed ? enterInPalette() : submit(), true;
-        case 'Tab':
-          if (event.shiftKey || event.altKey) return false;
-          return listed ? (choose(palette.options[palette.selected]), true) : unfold();
-        case 'Escape':
-          if (!listed) return false;
-          palette.dismissed = palette.key;
-          closePalette();
-          putBackDraft();
-          return true;
-        case 'Backspace':
-          return deleteAttachmentBefore();
-        case 'ArrowUp':
-        case 'ArrowDown':
-          if (event.shiftKey || event.altKey) return false;
-          if (listed) return move(event.key === 'ArrowUp' ? -1 : 1), true;
-          return recall(event.key === 'ArrowUp' ? -1 : 1);
-        default:
-          return false;
+      if (is('sendNow') && input.value === '' && meta.busy) return post({ type: 'sendNow' }), true;
+      if (is('newline')) return window.vcxKeys.combo(event) === NATIVE_NEW_LINE ? false : (replace(input.selectionStart, input.selectionEnd, '\n'), true);
+      if (is('send')) return listed ? enterInPalette() : submit(), true;
+      if (listed && is('complete')) return choose(palette.options[palette.selected]), true;
+      if (!listed && is('expandPaste')) return unfold();
+      if (listed && bare && ['ArrowUp', 'ArrowDown'].includes(event.key)) return move(event.key === 'ArrowUp' ? -1 : 1), true;
+      if (listed && is('close')) {
+        palette.dismissed = palette.key;
+        closePalette();
+        putBackDraft();
+        return true;
       }
+      const withdraws = is('withdraw'), recalls = is('recallPrevious');
+      if (withdraws || recalls) return recall(-1, withdraws, recalls);
+      if (is('recallNext')) return recall(1);
+      // A Return no shortcut names does nothing, where the text area would break the line.
+      if (event.key === 'Enter') return true;
+      return event.key === 'Backspace' && !commanded && deleteAttachmentBefore();
     })();
     if (handled) event.preventDefault();
   }
@@ -1118,12 +1115,12 @@
   // and so changes the page: the observer, started before any handler runs, tells the two apart without a list of them.
   const escapeWatch = new MutationObserver(() => {});
   addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
+    if (!window.vcxKeys.is(event, 'stop')) return;
     escapeWatch.disconnect();
     escapeWatch.observe(document.documentElement, { attributes: true, childList: true, subtree: true });
   }, true);
   addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
+    if (!window.vcxKeys.is(event, 'stop')) return;
     const changed = escapeWatch.takeRecords().length > 0;
     escapeWatch.disconnect();
     if (!changed && !event.defaultPrevented && !event.isComposing && meta.busy) post({ type: 'stop', source: 'Escape' });

@@ -96,19 +96,16 @@
   const ASK_POP_MS = 100;
   const ASK_GAP_PX = 4;
   const ASK_RISE_PX = 8;
-  // Swift `SettingsPopup.shortcuts`.
-  const SHORTCUTS = [
-    [['\u21a9'], 'Send the prompt'], [['\u21e7', '\u21a9'], 'New line; on an empty composer, send the waiting prompt now'], [['\u2325', '\u21a9'], 'New line'],
-    [['\u2191'], 'Withdraw the unread prompt, or recall the previous one'], [['\u2193'], 'Next prompt in history'], [['\u21e5'], 'Expand the last paste, or complete a command'],
-    [['esc'], 'Close find, a preview or a panel, else stop the turn'], [['1\u20139'], 'Pick an option of the open question'],
-    [['\u2318', 'F'], 'Find in the transcript'], [['\u2318', ','], 'Settings'], [['\u2318', '\u21e7', 'N'], 'New window'], [['\u2318', 'O'], 'Open project'],
-    [['\u2318', 'W'], 'Close window'], [['\u2318', 'Q'], 'Close session'], [['\u2303', 'click'], 'Define the word; drag to widen it'], [['\u2303'], 'Held, select the word under the pointer'],
-  ];
+  // What the Keys panel says on a group's band: how to change a shortcut, then what the picked one waits for.
+  const KEYS_HINTS = { none: 'Click a row to change it', picked: 'Click its keys or its name', keys: 'Press the new keys, \u232b for its own', click: 'Click here with the new keys held', name: 'Return keeps it, empty for its own' };
 
   const $ = id => document.getElementById(id);
   const post = message => window.ipc.postMessage(JSON.stringify(message));
   const state = { meta: {}, rows: new Map(), order: [], notes: { link: '', problem: '' }, progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
   const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null, adding: false, editing: null, ask: null };
+  // The shortcut picked in the Keys panel, which of its two halves is being changed ('keys' or 'name'), and why the
+  // keys just pressed were refused.
+  const keysPanel = { picked: null, editing: null, said: '' };
   let keyAt = -Infinity, forwardOnly = false;
   const shown = { chips: new Map(), separators: new Map(), kinds: null, tasks: '', taskPlaces: '', title: '', status: '', request: '' };
   let popover = null;
@@ -335,7 +332,7 @@
     if (at) {
       btn.onclick = () => open(box.hidden);
       addEventListener('pointerdown', e => !box.hidden && !at.contains(e.target) && open(false));
-      addEventListener('keydown', e => e.key === 'Escape' && !box.hidden && open(false));
+      addEventListener('keydown', e => window.vcxKeys.is(e, 'close') && !box.hidden && open(false));
     }
     refresh();
   }
@@ -1367,6 +1364,7 @@
   }
 
   function closeSettings() {
+    pickShortcut(null);
     sheet.open = false;
     $('settings').hidden = true;
     $('settings-veil').hidden = true;
@@ -1719,15 +1717,101 @@
     ];
   }
 
-  // The keyboard shortcuts (WT-121).
+  // The keyboard shortcuts (WT-121), a block per group. A click picks a row; in the picked row a click on the keys
+  // records new ones, and a click on the name edits it.
   function shortcutRows() {
-    return [part('Keyboard shortcuts', SHORTCUTS.map(([keys, action]) => {
-      const row = make('div', 'shortcut');
-      const caps = make('span', 'caps');
-      caps.append(...keys.map(key => make('kbd', '', key)));
-      row.append(caps, make('span', 'action', action));
-      return row;
-    }))];
+    const groups = window.vcxKeys.groups, picked = keysPanel.picked;
+    return groups.map(([title, rows], index) => {
+      const here = rows.find(row => row.id === picked);
+      const hint = here ? keysPanel.said || KEYS_HINTS[keysPanel.editing === 'keys' && here.kind === 'click' ? 'click' : keysPanel.editing || 'picked'] : !picked && index === 0 ? KEYS_HINTS.none : undefined;
+      return part(title, rows.map(shortcutRow), hint);
+    });
+  }
+
+  function shortcutRow(row) {
+    const picked = keysPanel.picked === row.id, editing = picked && keysPanel.editing;
+    const node = make('div', 'shortcut');
+    node.dataset.id = row.id;
+    node.setAttribute('aria-selected', String(picked));
+    // A picked row's halves are buttons of their own; the row itself is the button until then.
+    if (!picked) {
+      node.role = 'button';
+      node.tabIndex = 0;
+      node.addEventListener('keydown', event => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), pickShortcut(row.id)));
+    }
+    const caps = make(picked ? 'button' : 'span', 'caps');
+    if (editing === 'keys') caps.append(make('span', 'recording', '\u2026'));
+    else caps.append(...window.vcxKeys.caps(row.keys).map(key => make('kbd', '', key)));
+    const action = editing === 'name' ? make('input', 'action') : make(picked ? 'button' : 'span', 'action', row.name);
+    if (editing === 'name') {
+      action.value = row.name;
+      action.spellcheck = false;
+      action.setAttribute('aria-label', 'Shortcut name');
+      action.addEventListener('blur', () => keysPanel.editing === 'name' && nameShortcut(row.id, action.value));
+    }
+    for (const half of [caps, action]) if (half.tagName === 'BUTTON') half.type = 'button';
+    node.append(caps, action);
+    node.addEventListener('click', event => {
+      event.stopPropagation();
+      if (!picked) pickShortcut(row.id);
+      else if (event.target.closest('.caps')) pickShortcut(row.id, 'keys');
+      else if (event.target.closest('.action')) pickShortcut(row.id, 'name');
+    });
+    return node;
+  }
+
+  function drawKeys() {
+    const panel = $('settings').querySelector('.panel[data-tab="Keys"]');
+    const held = panel.contains(document.activeElement) && document.activeElement.closest('.shortcut');
+    panel.replaceChildren(...shortcutRows());
+    const row = keysPanel.picked ? panel.querySelector(`.shortcut[data-id="${keysPanel.picked}"]`) : held && panel.querySelector(`.shortcut[data-id="${held.dataset.id}"]`);
+    const field = row && (row.querySelector('input') || (keysPanel.editing === 'keys' ? row.querySelector('.caps') : row.querySelector('button') || row));
+    if (!field) return;
+    field.focus();
+    if (field.tagName === 'INPUT') field.select();
+  }
+
+  // Picks a row, or none; `editing` starts the change of its keys or of its name. While one is changed, every key and
+  // press goes through `changeShortcut` first (keys.js).
+  function pickShortcut(id, editing = null) {
+    const was = keysPanel.picked || keysPanel.editing;
+    Object.assign(keysPanel, { picked: id, editing: id && editing, said: '' });
+    window.vcxKeys.record(keysPanel.editing ? changeShortcut : null);
+    if (sheet.open && (id || was)) drawKeys();
+  }
+
+  function nameShortcut(id, name) {
+    keysPanel.editing = null;
+    window.vcxKeys.change(id, { name: name.trim() });
+    pickShortcut(id);
+  }
+
+  // False leaves the event to the page; anything else keeps it from every other script.
+  function changeShortcut(event) {
+    const { picked: id, editing } = keysPanel, row = event.target.closest?.('.shortcut');
+    const inside = row && row.dataset.id === id;
+    const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+    if (event.type === 'mousedown' && !inside) {
+      // A press elsewhere ends the change, a typed name kept, and acts as it would.
+      if (editing === 'name') nameShortcut(id, $('settings').querySelector('.shortcut input').value);
+      pickShortcut(row ? id : null);
+      return false;
+    }
+    if (editing === 'name') {
+      if (event.type !== 'keydown' || !bare || !['Enter', 'Escape'].includes(event.key)) return false;
+      if (event.key === 'Enter') nameShortcut(id, $('settings').querySelector('.shortcut input').value);
+      else pickShortcut(id);
+      return true;
+    }
+    if (event.type === 'click' && !inside) return false;
+    if (event.type === 'keydown' && bare && event.key === 'Escape') return pickShortcut(id), true;
+    const keys = event.type === 'keydown' && bare && event.key === 'Backspace' ? '' : window.vcxKeys.recorded(id, event);
+    if (keys === null) return true;
+    keysPanel.said = keys && window.vcxKeys.refusal(id, keys);
+    if (keysPanel.said) return drawKeys(), true;
+    window.vcxKeys.change(id, { keys });
+    pickShortcut(id);
+    return true;
   }
 
   function drawSettings() {
@@ -1735,7 +1819,7 @@
     if (!sheet.open) return;
     node.hidden = false;
     // A list being dragged is not redrawn under the pointer; its drop draws it. Nor is a field he is typing in.
-    if (node.querySelector('.rank .held, .entry input:focus')) return;
+    if (node.querySelector('.rank .held, .entry input:focus, .shortcut input:focus')) return;
     const signature = JSON.stringify([state.meta, state.settings, state.rows.size, state.login, state.quota]);
     if (signature === sheet.signature) return;
     sheet.signature = signature;
@@ -1823,6 +1907,7 @@
     else if (message.type === 'windowKey') keyAt = performance.now();
     else if (message.type === 'quota') state.quota = message.lines || [];
     else if (message.type === 'settings') state.settings = ordered(message);
+    else if (message.type === 'shortcuts') window.vcxKeys.take(message.shortcuts);
     // A typed /settings: the core asks the page to open the sheet (Swift `showingSettings`).
     else if (message.type === 'openSettings' && !sheet.open) openSettings();
     else if (message.type === 'login') {
@@ -1898,6 +1983,9 @@
     draw();
   };
   document.addEventListener('click', close);
+  document.addEventListener('click', () => keysPanel.picked && pickShortcut(null));
+  // Another window changed a shortcut, or this one did: the panel shows it, a name being typed left alone.
+  document.addEventListener('vcx:keys', () => sheet.open && keysPanel.editing !== 'name' && drawKeys());
   // The click that brings the window forward reaches the page (Rust `front`): it acts on the side panel, so a task
   // card answers at once, and anywhere else it only brings the window forward. It is the one press older than the
   // news of the window coming forward.
@@ -1920,11 +2008,11 @@
     drawNotice();
   });
   document.addEventListener('keydown', event => {
-    if (event.key === ',' && event.metaKey) {
+    if (window.vcxKeys.is(event, 'settings')) {
       event.preventDefault();
       return sheet.open ? closeSettings() : openSettings();
     }
-    if (event.key !== 'Escape' || !(popover || capability.open || sheet.open)) return;
+    if (!window.vcxKeys.is(event, 'close') || !(popover || capability.open || sheet.open)) return;
     if (sheet.ask) return sheet.ask();
     event.preventDefault();
     event.stopPropagation();

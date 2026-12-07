@@ -20,6 +20,10 @@ const FIND_KEY: &str = "f";
 /// The application menu holds index 0; the File menu follows it, as in the Swift app.
 const FILE_MENU_INDEX: isize = 1;
 const COMMAND: NSEventModifierFlags = NSEventModifierFlags::Command;
+/// The items whose keys the Keys panel changes (`template/keys.js`): the shortcut's id, the item's action, its own keys.
+const BOUND: [(&str, MenuAction, &str); 3] = [("find", MenuAction::Find, "cmd+f"), ("closeWindow", MenuAction::DetachWindow, "cmd+w"), ("closeSession", MenuAction::CloseWindow, "cmd+q")];
+/// AppKit's characters for the keys that type none.
+const NAMED_KEYS: [(&str, char); 9] = [("enter", '\r'), ("tab", '\t'), ("escape", '\u{1b}'), ("backspace", '\u{8}'), ("space", ' '), ("arrowup", '\u{f700}'), ("arrowdown", '\u{f701}'), ("arrowleft", '\u{f702}'), ("arrowright", '\u{f703}')];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuAction {
@@ -43,11 +47,11 @@ pub struct Entry {
     pub action: MenuAction,
 }
 
-/// A capital key implies Shift, as in AppKit: "N" with Command is ⇧⌘N.
+/// New Window and Open Project are reached with the pointer alone: they have no keys.
 pub fn file_entries() -> [Entry; 3] {
     [
-        Entry { title: "New Window", key: "N", modifiers: COMMAND, action: MenuAction::NewWindow },
-        Entry { title: "Open Project…", key: "o", modifiers: COMMAND, action: MenuAction::OpenProject },
+        Entry { title: "New Window", key: "", modifiers: COMMAND, action: MenuAction::NewWindow },
+        Entry { title: "Open Project…", key: "", modifiers: COMMAND, action: MenuAction::OpenProject },
         Entry { title: "Close Window", key: "w", modifiers: COMMAND, action: MenuAction::DetachWindow },
     ]
 }
@@ -180,6 +184,47 @@ fn find_last_in_edit(bar: &NSMenu, target: &FileMenuTarget) {
     edit.addItem(&item);
 }
 
+/// The page's name for keys ("shift+cmd+j") as a menu item's character and modifiers; none for keys no menu can take:
+/// a key it has no character for, or keys without ⌘ or ⌃, which would act while he types.
+pub fn key_equivalent(keys: &str) -> Option<(String, NSEventModifierFlags)> {
+    let (held, key) = match keys.strip_suffix("++") {
+        Some(held) => (held, "+"),
+        None => keys.rsplit_once('+').unwrap_or(("", keys)),
+    };
+    let mut modifiers = NSEventModifierFlags::empty();
+    for name in held.split('+').filter(|name| !name.is_empty()) {
+        modifiers |= match name {
+            "ctrl" => NSEventModifierFlags::Control,
+            "alt" => NSEventModifierFlags::Option,
+            "shift" => NSEventModifierFlags::Shift,
+            "cmd" => COMMAND,
+            _ => return None,
+        };
+    }
+    let mut typed = key.chars();
+    let character = match (typed.next(), typed.next()) {
+        (Some(character), None) => character,
+        _ => NAMED_KEYS.iter().find(|(name, _)| *name == key)?.1,
+    };
+    modifiers.intersects(COMMAND | NSEventModifierFlags::Control).then(|| (character.to_string(), modifiers))
+}
+
+/// Gives each item of `BOUND` the keys he chose (`shortcuts`: id to `{"keys": …}`), or its own; keys no menu can take
+/// leave the item without any.
+pub fn bind(mtm: MainThreadMarker, shortcuts: &serde_json::Value) {
+    let Some(bar) = NSApplication::sharedApplication(mtm).mainMenu() else { return };
+    for (id, action, own) in BOUND {
+        let keys = shortcuts[id]["keys"].as_str().filter(|keys| !keys.is_empty()).unwrap_or(own);
+        let (key, modifiers) = key_equivalent(keys).unwrap_or_else(|| (String::new(), COMMAND));
+        for menu in (0..bar.numberOfItems()).filter_map(|index| bar.itemAtIndex(index)?.submenu()) {
+            for item in (0..menu.numberOfItems()).filter_map(|index| menu.itemAtIndex(index)).filter(|item| item.action() == Some(selector(action))) {
+                item.setKeyEquivalent(&NSString::from_str(&key));
+                item.setKeyEquivalentModifierMask(modifiers);
+            }
+        }
+    }
+}
+
 /// Sends the action of the item titled `title`, in whichever menu holds it, as a click on it would; false if none.
 pub fn perform(mtm: MainThreadMarker, title: &str) -> bool {
     let Some(bar) = NSApplication::sharedApplication(mtm).mainMenu() else { return false };
@@ -256,11 +301,28 @@ mod tests {
 
     #[test]
     fn offers_the_swift_file_menu_titles_keys_and_modifiers() {
-        let expected = [("New Window", "N", COMMAND), ("Open Project…", "o", COMMAND), ("Close Window", "w", COMMAND)];
+        let expected = [("New Window", "", COMMAND), ("Open Project…", "", COMMAND), ("Close Window", "w", COMMAND)];
 
         let offered: Vec<(&str, &str, NSEventModifierFlags)> = file_entries().iter().map(|entry| (entry.title, entry.key, entry.modifiers)).collect();
 
         assert_eq!(offered, expected);
+    }
+
+    #[test]
+    fn turns_the_pages_keys_into_a_menu_items_character_and_modifiers() {
+        let shift_command = COMMAND | NSEventModifierFlags::Shift;
+
+        let read = ["cmd+j", "shift+cmd+j", "ctrl+arrowup", "cmd++", "cmd+,"].map(key_equivalent);
+
+        let expected = [("j", COMMAND), ("j", shift_command), ("\u{f700}", NSEventModifierFlags::Control), ("+", COMMAND), (",", COMMAND)].map(|(key, modifiers)| Some((key.to_owned(), modifiers)));
+        assert_eq!(read, expected);
+    }
+
+    #[test]
+    fn gives_no_menu_keys_that_would_act_while_he_types_or_that_it_cannot_name() {
+        let read = ["j", "shift+j", "enter", "cmd+pageup", "hyper+j"].map(key_equivalent);
+
+        assert_eq!(read, [None, None, None, None, None]);
     }
 
     #[test]

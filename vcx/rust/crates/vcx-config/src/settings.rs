@@ -367,6 +367,28 @@ impl Settings {
         self.ordered().into_iter().filter(|account| account.enabled).collect()
     }
 
+    /// The shortcuts he changed in the Keys panel, by id: `{"keys": "cmd+j", "name": "Search"}`, either one alone.
+    pub fn shortcuts(&self) -> serde_json::Value {
+        self.get("shortcuts").map(Json::to_value).filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}))
+    }
+
+    /// `keys` and `name` change only when given; an empty one brings the shortcut's own back.
+    pub fn set_shortcut(&mut self, id: &str, keys: Option<&str>, name: Option<&str>) {
+        let mut shortcuts = self.shortcuts();
+        let mut changed = shortcuts[id].as_object().cloned().unwrap_or_default();
+        for (field, value) in [("keys", keys), ("name", name)] {
+            match value {
+                Some("") => drop(changed.remove(field)),
+                Some(value) => drop(changed.insert(field.to_owned(), value.into())),
+                None => {}
+            }
+        }
+        if let Some(all) = shortcuts.as_object_mut() {
+            if changed.is_empty() { all.remove(id); } else { all.insert(id.to_owned(), changed.into()); }
+        }
+        self.set("shortcuts", Json::from_value(&shortcuts));
+    }
+
     /// What the Settings sheet draws, as one page message: an account still limited at `now` carries the time it
     /// comes back (seconds since 1970).
     pub fn page(&self, now: f64) -> serde_json::Value {
@@ -490,6 +512,19 @@ impl Drop for Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_a_changed_shortcut_until_its_own_keys_and_name_come_back() {
+        let mut settings = Settings::default();
+
+        settings.set_shortcut("find", Some("cmd+j"), None);
+        settings.set_shortcut("find", None, Some("Search"));
+        let changed = settings.shortcuts();
+        settings.set_shortcut("find", Some(""), Some(""));
+
+        assert_eq!(changed, serde_json::json!({"find": {"keys": "cmd+j", "name": "Search"}}));
+        assert_eq!(settings.shortcuts(), serde_json::json!({}));
+    }
 
     #[test]
     fn gives_the_settings_sheet_its_accounts_with_the_time_a_limited_one_comes_back() {

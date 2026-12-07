@@ -44,6 +44,8 @@ const MIN_WINDOW_SIZE: (f64, f64) = (980.0, 560.0);
 /// A windowless window's size, never on screen: the Swift place needs a screen.
 const WINDOWLESS_SIZE: (f64, f64) = (1100.0, 760.0);
 const EXIT_FAILED: i32 = 1;
+/// No shortcut's id, keys or name is longer.
+const SHORTCUT_TEXT_MAX_BYTES: usize = 120;
 const CANNOT_CLOSE: &str = "Cannot close before saving the draft: ";
 /// A page still loading never answers a script: a report gives up on it after this long and says so.
 const PAGE_READ_WAIT: Duration = Duration::from_secs(2);
@@ -290,6 +292,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
     let proxy = event_loop.create_proxy();
     let to_menu = proxy.clone();
     menus::install(mtm, move |action| drop(to_menu.send_event(AppEvent::Menu(action))));
+    menus::bind(mtm, &options.homes.shared_settings().load().map(|settings| settings.shortcuts()).unwrap_or_default());
     let to_loop = proxy.clone();
     // A successor answers the old app alone until it is gone (`handoff`).
     let socket = if predecessor.is_some() { handoff::socket(&options.homes) } else { options.homes.control() };
@@ -790,6 +793,9 @@ impl App {
                 if local::shown(&self.login_message) {
                     win.pane.to_page(&self.login_message);
                 }
+                if let Ok(settings) = self.homes.shared_settings().load() {
+                    win.pane.to_page(&shortcuts_message(&settings.shortcuts()));
+                }
                 self.show_tasks();
                 self.show_progress();
                 self.sync_linked(&host);
@@ -812,6 +818,24 @@ impl App {
                 }
                 Err(problem) => win.pane.note(problem),
             },
+            // One page checked the change; it is kept as told, short of anything that is no shortcut's id, keys or name.
+            Note::Shortcut { id, keys, name } => {
+                let fits = |text: &str| text.len() <= SHORTCUT_TEXT_MAX_BYTES;
+                if !id.bytes().all(|byte| byte.is_ascii_alphanumeric()) || ![Some(&id), keys.as_ref(), name.as_ref()].into_iter().flatten().all(|text| fits(text)) {
+                    return;
+                }
+                match self.homes.shared_settings().update(|settings| settings.set_shortcut(&id, keys.as_deref(), name.as_deref())) {
+                    Ok(settings) => {
+                        let shortcuts = settings.shortcuts();
+                        if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+                            menus::bind(mtm, &shortcuts);
+                        }
+                        let message = shortcuts_message(&shortcuts);
+                        self.windows.values().for_each(|win| win.pane.to_page(&message));
+                    }
+                    Err(problem) => win.pane.note(problem),
+                }
+            }
             // A check reads none of his accounts: the popover stays empty.
             Note::Quota if self.windowless => win.pane.to_page(&quota::message(&[])),
             Note::Quota => {
@@ -1332,6 +1356,11 @@ impl App {
         let pid = std::process::id();
         let _ = report.answer.send(json!({"pid": pid, "windows": windows, "metrics": metrics::report(pid as i32), "delays": metrics::spread(&self.delays), "menus": objc2_foundation::MainThreadMarker::new().map(menus::outline)}));
     }
+}
+
+/// The shortcuts he changed, for every page's `keys.js`.
+fn shortcuts_message(shortcuts: &Value) -> Value {
+    json!({"type": "shortcuts", "shortcuts": shortcuts})
 }
 
 fn describe(win: &Win, page: Option<Value>) -> Value {
