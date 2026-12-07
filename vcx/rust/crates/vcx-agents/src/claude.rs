@@ -693,6 +693,15 @@ mod tests {
 
         assert_eq!(shown.map(Option::unwrap), ["claude-fable-5-2", "claude-fable-5-2", "claude-opus-5-5", "claude-opus-5-5"]);
     }
+
+    #[test]
+    fn a_token_account_counts_as_a_subscription_and_an_api_key_does_not() {
+        let methods = ["claude.ai", "oauth_token", "api_key"];
+
+        let accepted = methods.map(|method| subscription(&json!({"loggedIn": true, "authMethod": method})));
+
+        assert_eq!(accepted, [true, true, false]);
+    }
 }
 
 /// PNG, JPEG, GIF or WebP as Claude takes them; other formats would need a conversion the worker cannot make.
@@ -720,5 +729,10 @@ async fn signed_in(environment: Option<&[(String, String)]>) -> Result<(), Agent
     let refused = || failure("Sign in with a Claude subscription in Settings. vcx does not use API-key billing.");
     let output = tokio::time::timeout(AUTH_TIMEOUT, command.output()).await.map_err(|_| refused())?.map_err(|_| refused())?;
     let status: Value = serde_json::from_slice(&output.stdout).map_err(|_| refused())?;
-    if status["loggedIn"] == true && status["authMethod"] == "claude.ai" { Ok(()) } else { Err(refused()) }
+    if subscription(&status) { Ok(()) } else { Err(refused()) }
+}
+
+/// A sign-in reports `claude.ai`; an account added with a `claude setup-token` token reports `oauth_token`.
+fn subscription(status: &Value) -> bool {
+    status["loggedIn"] == true && matches!(status["authMethod"].as_str(), Some("claude.ai" | "oauth_token"))
 }
