@@ -24,7 +24,7 @@
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   }
 
-  const controlOnly = event => event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+  const keys = window.vcxKeys;
 
   function paint(ranges) {
     if (!painted) return;
@@ -118,7 +118,7 @@
   }
 
   addEventListener('mousedown', event => {
-    if (event.button !== 0 || !controlOnly(event)) return;
+    if (event.button !== 0 || !keys.is(event, 'define')) return;
     if (press(event.clientX, event.clientY, true)) event.preventDefault();
   }, true);
 
@@ -130,7 +130,7 @@
       if (drag.cancelled) return;
       const word = wordAt(event.clientX, event.clientY);
       if (word) paint([drag.range = union(drag.start, word)]);
-    } else if (controlOnly(event) && event.buttons === 0) {
+    } else if (keys.is(event, 'gather') && event.buttons === 0) {
       const word = wordAt(event.clientX, event.clientY);
       if (word) gather(word);
     }
@@ -146,13 +146,13 @@
   // Control-click is also the context menu's click: the menu never opens over the transcript, and a click WebKit hands
   // only as a contextmenu event still asks.
   addEventListener('contextmenu', event => {
-    if (!controlOnly(event) || !event.target.closest || !event.target.closest(SCOPE)) return;
+    if (!keys.is(event, 'define') || !event.target.closest || !event.target.closest(SCOPE)) return;
     event.preventDefault();
     if (!drag && performance.now() - askedAt > SAME_CLICK_MS) press(event.clientX, event.clientY, false);
   }, true);
 
   addEventListener('keydown', event => {
-    if (event.key === 'Control' && !event.metaKey && !event.altKey && !event.shiftKey && !drag && pointer) {
+    if (keys.isModifier(event) && keys.is(event, 'gather') && !drag && pointer) {
       const word = wordAt(pointer.x, pointer.y);
       if (word) gather(word);
     }
@@ -166,7 +166,7 @@
   }, true);
 
   addEventListener('keyup', event => {
-    if (event.key === 'Control' && !drag) drop();
+    if (keys.isModifier(event) && !keys.is(event, 'gather') && !drag) drop();
   }, true);
   addEventListener('blur', () => drag || drop());
 })();

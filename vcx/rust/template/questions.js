@@ -2,7 +2,6 @@
 // The agent's questions for Marius, one at a time above the composer, as the Swift `QuestionPanel`: numbered options,
 // Cancel, a hidden field for a secret. The page sends the answer; the core hands it to the worker.
 (() => {
-  const DIGITS = /^[1-9]$/;
   const $ = id => document.getElementById(id);
   const panel = $('question');
   let request = null;
@@ -139,12 +138,13 @@
 
   // Numbers choose and Return confirms while nothing is being typed: the composer is empty or nothing editable has the focus.
   addEventListener('keydown', event => {
-    if (!question() || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+    if (!question() || event.isComposing) return;
     const target = event.target;
     const composer = $('input');
     const typing = target.closest && target.closest('input, textarea, [contenteditable="true"]');
     if (typing && !(target === composer && !composer.value)) return;
-    if (DIGITS.test(event.key) ? choose(Number(event.key)) : event.key === 'Enter' && question().multiple && reply('')) {
+    const digit = window.vcxKeys.digit(event), plain = !event.metaKey && !event.ctrlKey && !event.altKey;
+    if (digit ? choose(digit) : plain && event.key === 'Enter' && question().multiple && reply('')) {
       event.preventDefault();
       event.stopPropagation();
     }

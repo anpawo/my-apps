@@ -66,6 +66,8 @@ pub enum Note {
     ChooseDirectory,
     /// The Settings sheet opened: it asks for his accounts and what the session runs on.
     Settings,
+    /// The Keys panel changed a shortcut: the app keeps it and tells every window.
+    Shortcut { id: String, keys: Option<String>, name: Option<String> },
     /// The quota popover opened: it asks for every agent's quota.
     Quota,
     /// A command the app runs, as typed: `/login claude`, `/window ~/projects`.
@@ -323,6 +325,7 @@ impl Pane {
             FromPage::ChooseDirectory => vec![Note::ChooseDirectory],
             FromPage::Quota => vec![Note::Quota],
             FromPage::Settings => vec![Note::Settings],
+            FromPage::Shortcut { id, keys, name } => vec![Note::Shortcut { id, keys, name }],
         }
     }
 
