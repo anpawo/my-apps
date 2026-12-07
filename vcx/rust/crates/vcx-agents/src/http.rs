@@ -1,5 +1,6 @@
-//! The one HTTP call Qwen needs: a JSON POST to Ollama over plain http, through a SOCKS5 proxy when one is set
-//! (his PC's Ollama sits behind one), its answer read whole or line by line as it streams.
+//! The HTTP calls Qwen needs: a JSON POST to its model server, and the GET that asks one what it serves, over plain
+//! http, through a SOCKS5 proxy when one is set (his PC's servers sit behind one), the answer read whole or line by
+//! line as it streams.
 
 use std::io;
 use std::time::Duration;
@@ -64,6 +65,15 @@ pub struct Response {
 }
 
 pub async fn post_json(endpoint: &Endpoint, via: Option<&(String, u16)>, body: &[u8]) -> io::Result<Response> {
+    send("POST", endpoint, via, Some(body)).await
+}
+
+/// A GET with no body, for what a server reports rather than what it is asked: its model list.
+pub async fn get(endpoint: &Endpoint, via: Option<&(String, u16)>) -> io::Result<Response> {
+    send("GET", endpoint, via, None).await
+}
+
+async fn send(method: &str, endpoint: &Endpoint, via: Option<&(String, u16)>, body: Option<&[u8]>) -> io::Result<Response> {
     let mut stream = match via {
         Some((host, port)) => {
             let mut stream = connect(host, *port).await?;
@@ -73,9 +83,14 @@ pub async fn post_json(endpoint: &Endpoint, via: Option<&(String, u16)>, body: &
         None => connect(&endpoint.host, endpoint.port).await?,
     };
     let host = if endpoint.port == 80 { endpoint.host.clone() } else { format!("{}:{}", endpoint.host, endpoint.port) };
-    let head = format!("POST {} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nAccept: application/x-ndjson, application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", endpoint.path, body.len());
+    let head = match body {
+        Some(body) => format!("{method} {} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nAccept: application/x-ndjson, application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", endpoint.path, body.len()),
+        None => format!("{method} {} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nConnection: close\r\n\r\n", endpoint.path),
+    };
     stream.write_all(head.as_bytes()).await?;
-    stream.write_all(body).await?;
+    if let Some(body) = body {
+        stream.write_all(body).await?;
+    }
     stream.flush().await?;
     let mut reader = BufReader::new(stream);
     let (status, headers) = read_head(&mut reader).await?;

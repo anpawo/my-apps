@@ -18,6 +18,15 @@ pub const QWEN_MODEL: &str = "qwen4-35b-a3b";
 /// one worth the PC's GPU), Qwen3.6 with MTP on llama-server, and the weaker 9B abliterated one on Ollama.
 pub const QWEN_PC_MODELS: [(&str, &str); 3] =
     [(QWEN_MODEL, QWEN_URL), ("qwen3.6-35b-a3b", "http://100.100.151.8:8080/v1/chat/completions"), ("qwen3.5-9b-abl", "http://100.100.151.8:11434/api/chat")];
+/// The PC's model servers, in the order the model menu lists them: name, base URL, and the shape it answers in
+/// (`openai` `/v1/models` and `/v1/chat/completions`, or `ollama` `/api/tags` and `/api/chat`). What each one serves is
+/// asked of it, never kept here.
+pub const QWEN_PC_SERVICES: [(&str, &str, &str); 4] = [
+    ("extensa", "http://100.100.151.8:8087", "openai"),
+    ("llama-server", "http://100.100.151.8:8080", "openai"),
+    ("gemma", "http://100.100.151.8:8090", "openai"),
+    ("ollama", "http://100.100.151.8:11434", "ollama"),
+];
 /// The `/qwen` host: the PC through the tailnet's SOCKS (on the server of its model); the Mac runs no model.
 pub const QWEN_HOSTS: [(&str, &str, &str); 1] = [("pc", QWEN_URL, QWEN_PROXY)];
 /// The Swift app's fallback order; `background.py` leaves agy out.
