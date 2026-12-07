@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import uuid
 
 sys.dont_write_bytecode = True
@@ -34,6 +35,10 @@ CHILD = None
 
 class ProviderUnavailable(RuntimeError):
     pass
+
+
+class PCBusy(ProviderUnavailable):
+    """The PC runs his research (a benchmark, the evolve loop's Gemma, another model at work): VCX never waits for it."""
 
 
 def write_json(path, value):
@@ -65,7 +70,8 @@ def toml(value):
 
 def preferences():
     return dict(defaultProvider='auto', mode='bypass', limits={}, accounts=[
-        dict(id='claude-default', provider='claude'), dict(id='codex-default', provider='codex')]) | read_json(CONFIG / 'settings.json')
+        dict(id='claude-default', provider='claude'), dict(id='codex-default', provider='codex')],
+        qwenURL='http://100.100.151.8:8080/v1/chat/completions', qwenProxy='socks5h://127.0.0.1:1056', qwenModel='qwen3.6-35b-a3b') | read_json(CONFIG / 'settings.json')
 
 
 def mark_limit(account, reset=None):
@@ -170,10 +176,188 @@ def stop(signum, _):
     raise SystemExit(128 + signum)
 
 
+def curl_args(prefs, url, seconds):
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username or parts.password:
+        raise ValueError('Invalid Qwen endpoint.')
+    args = ['/usr/bin/curl', '--silent', '--show-error', '--fail-with-body', '--max-time', str(seconds)]
+    proxy = prefs.get('qwenProxy', '')
+    if proxy:
+        parsed = urllib.parse.urlsplit(proxy)
+        if parsed.scheme not in ('socks5', 'socks5h') or not parsed.hostname or not parsed.port or parsed.username or parsed.password:
+            raise ValueError('Invalid Qwen proxy.')
+        args += ['--proxy', proxy]
+    return args + [url]
+
+
+def openai_url(url):
+    return urllib.parse.urlsplit(url).path.rstrip('/').endswith('/chat/completions')
+
+
+def openai_body(body):
+    """An Ollama chat request in the OpenAI shape llama-server reads; each tool result takes the id of the call it
+    answers, in order, as Ollama pairs them by position."""
+    ids, messages = [], []
+    for message in body['messages']:
+        if message.get('tool_calls'):
+            calls = [dict(id=call.get('id') or str(uuid.uuid4()), type='function', function=dict(name=call['function'].get('name'), arguments=json.dumps(call['function'].get('arguments', {}))))
+                     for call in message['tool_calls']]
+            ids += [call['id'] for call in calls]
+            messages.append(dict(role='assistant', content=message.get('content') or '', tool_calls=calls))
+        elif message['role'] == 'tool':
+            messages.append(dict(role='tool', tool_call_id=ids.pop(0) if ids else str(uuid.uuid4()), content=message['content']))
+        elif message.get('images'):
+            parts = [dict(type='image_url', image_url=dict(url='data:image/png;base64,' + image)) for image in message['images']]
+            messages.append(dict(role=message['role'], content=[dict(type='text', text=message['content'])] + parts))
+        else:
+            messages.append(dict(role=message['role'], content=message['content']))
+    request = dict(model=body['model'], messages=messages, stream=False, chat_template_kwargs=dict(enable_thinking=False))
+    if 'tools' in body:
+        request['tools'] = body['tools']
+    if 'format' in body:
+        request['response_format'] = dict(type='json_schema', json_schema=dict(name='answer', schema=body['format']))
+    return request
+
+
+def ollama_answer(response):
+    """The answer in Ollama's shape, from either API."""
+    if 'choices' not in response:
+        return response['message']
+    message = response['choices'][0]['message']
+    answer = dict(role='assistant', content=message.get('content') or '')
+    calls = []
+    for call in message.get('tool_calls') or []:
+        function = call.get('function', {})
+        try:
+            arguments = json.loads(function.get('arguments') or '{}')
+        except ValueError:
+            arguments = {}
+        calls.append(dict(id=call.get('id'), function=dict(name=function.get('name'), arguments=arguments if isinstance(arguments, dict) else {})))
+    if calls:
+        answer['tool_calls'] = calls
+    return answer
+
+
+# What a failed request shows of the server's own error: enough for llama-server's template or load error.
+SERVER_ERROR_SHOWN = 300
+
+
+def server_error(body):
+    """The server's own error from a failed answer (curl --fail-with-body keeps it), as ': <text>' on one line."""
+    try:
+        error = json.loads(body).get('error')
+    except (ValueError, AttributeError):
+        return ''
+    text = error.get('message', '') if isinstance(error, dict) else error if isinstance(error, str) else ''
+    return ': ' + ' '.join(text.split())[:SERVER_ERROR_SHOWN].rstrip('.') if text.strip() else ''
+
+
+# The PC: its tailnet address in qwenURL, its ssh host, and the llama-server ports that hold its GPU (Qwen3.6, the
+# evolve loop's Gemma, Qwen3.6 heretic); only one model fits its 6 GB, so a server awake there blocks the others.
+PC_ADDRESS = '100.100.151.8'
+PC_SSH = 'mr-pc'
+PC_LLAMA_PORTS = {8080: 'Qwen3.6', 8090: 'Gemma (the evolve loop)', 8091: 'Qwen3.6 heretic'}
+PC_CHECK_SECONDS = 15
+PC_UNREADABLE = 'VCX could not check that the PC is free'
+# --ensure-qwen's exit status when the PC is busy, which VCX's worker hands to the next provider.
+ENSURE_BUSY = 3
+PC_CHECK = ("ps -eo args | grep -E '[/]srv/bench/|[b]ench[.]sh' | grep -v 'extensa serve' | wc -l; for p in " + ' '.join(map(str, PC_LLAMA_PORTS)) +
+            "; do curl -s -m 2 http://127.0.0.1:$p/props | tr -d '\\n'; echo; curl -s -m 2 http://127.0.0.1:$p/slots | tr -d '\\n'; echo; done;"
+            " curl -s -m 2 http://127.0.0.1:11434/api/ps | tr -d '\\n'; echo")
+
+
+def llama_state(props, slots):
+    """off, asleep, idle or busy (answering, or loading a model onto the GPU), from a llama-server's /props and /slots."""
+    try:
+        props = json.loads(props) if props.strip() else None
+    except ValueError:
+        return 'busy'
+    if props is None:
+        return 'off'
+    if 'error' in props:
+        return 'busy'
+    if props.get('is_sleeping'):
+        return 'asleep'
+    try:
+        working = any(slot.get('is_processing') for slot in json.loads(slots))
+    except (ValueError, AttributeError, TypeError):
+        working = True
+    return 'busy' if working else 'idle'
+
+
+def pc_busy(prefs, run=command):
+    """Why the PC is not fully free for a VCX Qwen request, or None; one it cannot read counts as busy."""
+    endpoint = urllib.parse.urlsplit(prefs['qwenURL'])
+    if endpoint.hostname != PC_ADDRESS:
+        return None
+    code, out, _ = run(['/usr/bin/ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', PC_SSH, PC_CHECK], timeout=PC_CHECK_SECONDS)
+    lines = out.decode(errors='replace').split('\n')
+    if code or len(lines) < 2 + 2 * len(PC_LLAMA_PORTS) or not lines[0].strip().isdigit():
+        return PC_UNREADABLE
+    if int(lines[0]):
+        return 'a benchmark runs on the PC'
+    target = endpoint.port if openai_url(prefs['qwenURL']) else None
+    for index, (port, name) in enumerate(PC_LLAMA_PORTS.items()):
+        state = llama_state(lines[1 + 2 * index], lines[2 + 2 * index])
+        if port == target and state == 'busy':
+            return name + ' is answering another request'
+        if port != target and state in ('idle', 'busy'):
+            return name + ' holds the GPU'
+    loaded = lines[1 + 2 * len(PC_LLAMA_PORTS)]
+    if target and '"name"' in loaded:
+        return 'ollama holds a model on the GPU'
+    return None
+
+
+def ensure_qwen(prefs, run=command, sleep=time.sleep, now=time.monotonic):
+    reach_qwen(prefs, run, sleep, now)
+    reason = pc_busy(prefs, run)
+    if reason:
+        raise busy(reason)
+
+
+def busy(reason):
+    return PCBusy('Qwen is not used: ' + reason + ', so the PC stays free for research.')
+
+
+def reach_qwen(prefs, run=command, sleep=time.sleep, now=time.monotonic):
+    endpoint = urllib.parse.urlsplit(prefs['qwenURL'])
+    # llama-server serves no /api/tags; its /health answers while the model sleeps.
+    probe_path = '/health' if openai_url(prefs['qwenURL']) else '/api/tags'
+    tags = urllib.parse.urlunsplit(endpoint._replace(path=probe_path, query='', fragment=''))
+    probe = curl_args(prefs, tags, 3)
+    if run(probe, timeout=5)[0] == 0:
+        return
+    if endpoint.hostname in ('localhost', '127.0.0.1', '::1'):
+        raise ProviderUnavailable('The local Qwen server is unavailable.')
+    if endpoint.hostname == PC_ADDRESS:
+        # A PC that answers ssh is on: its Qwen server is stopped or cannot load (another model holds the GPU), which
+        # waking it would not change.
+        reason = pc_busy(prefs, run)
+        if reason and reason != PC_UNREADABLE:
+            raise busy(reason)
+        if reason is None:
+            raise ProviderUnavailable('Qwen is unavailable: the PC is on, but its Qwen server is stopped.')
+    if not prefs.get('qwenWake', False):
+        raise ProviderUnavailable('Qwen is unavailable. Automatic Windows wake is disabled.')
+    wake = HOME / '.local/bin/wake-pc'
+    if not wake.is_file():
+        raise ProviderUnavailable('Qwen is unavailable and the Windows wake helper is missing.')
+    code, _, _ = run(['/opt/homebrew/bin/python3', str(wake)], timeout=150)
+    if code:
+        raise ProviderUnavailable('The Windows wake request failed. Check the Freebox wake setup.')
+    deadline = now() + 60
+    while now() < deadline:
+        if run(probe, timeout=5)[0] == 0:
+            return
+        sleep(2)
+    raise ProviderUnavailable('Windows was sent a wake request, but Qwen did not become ready.')
+
+
 def options(argv):
     parser = argparse.ArgumentParser(prog='vcx -p')
     parser.add_argument('-p', '--print', '--headless', action='store_true')
-    parser.add_argument('--provider', choices=['auto', 'claude', 'codex'])
+    parser.add_argument('--provider', choices=['auto', 'claude', 'codex', 'qwen'])
     parser.add_argument('--codex', action='store_true')
     parser.add_argument('--cwd', '-C', default=os.getcwd())
     parser.add_argument('--resume', '-r')
@@ -219,10 +403,12 @@ def options(argv):
 def candidates(prefs, args, current=None):
     preferred = args.provider or ('codex' if args.codex else prefs['defaultProvider'])
     order = ['claude', 'codex']
-    if preferred in order:
+    if preferred != 'auto':
         order = [preferred] + [p for p in order if p != preferred]
-    accounts = prefs['accounts']
+    accounts = prefs['accounts'] + [dict(id='qwen', provider='qwen')]
     result = [a for provider in order for a in accounts if a['provider'] == provider and a.get('enabled', True)]
+    if args.subscription_only:
+        result = [a for a in result if a['provider'] in ('claude', 'codex')]
     order = {key: index for index, key in enumerate(prefs.get('fallbackOrder', []))}
     result.sort(key=lambda a: (preferred != 'auto' and a['provider'] != preferred, order.get(a['id'], len(order))))
     if current and preferred == 'auto':
@@ -357,14 +543,12 @@ class Runner:
         self.record = {'cwd': str(Path(args.cwd).resolve()), 'rows': []}
         if args.resume and not args.resume.startswith('native:'):
             try:
-                record_id = str(uuid.UUID(args.resume.removeprefix('qwen:'))).upper()
+                record_id = str(uuid.UUID(args.resume)).upper()
                 key = hashlib.sha256(self.record['cwd'].encode()).hexdigest()[:24]
                 if (STATE / 'native' / key / (record_id + '.json')).is_file():
                     args.resume = 'native:' + record_id
             except ValueError:
                 pass
-            if args.resume.startswith('qwen:'):
-                raise ValueError('The saved Qwen conversation was not found in this working folder.')
         self.backend = args.resume
         self.account = None
         self.lock = None
@@ -420,6 +604,9 @@ class Runner:
                     and provider != 'claude' and not (provider == 'codex' and args.codex_mcp_config)):
                 failures.append(provider + ': this task needs Claude restricted file tools')
                 continue
+            if provider == 'qwen' and args.tools and set(args.tools.split(',')) & {'WebSearch', 'WebFetch'}:
+                failures.append('qwen: this task requires web verification')
+                continue
             prior = self.context()
             same = not args.no_session_persistence and (self.account == account['id'] or self.account is None and provider == owner)
             resume = self.backend if same else None
@@ -434,8 +621,10 @@ class Runner:
                     require_subscription(account)
                 if provider == 'claude':
                     result = self.claude(account, task, resume)
-                else:
+                elif provider == 'codex':
                     result = self.codex(account, task, resume)
+                else:
+                    result = self.qwen(account, task)
             except ProviderUnavailable as error:
                 failures.append(provider + ': ' + str(error))
                 continue
@@ -454,6 +643,8 @@ class Runner:
             except (ValueError, RuntimeError, OSError) as error:
                 failed = True
                 result = {'is_error': True, 'result': provider + ': ' + str(error), '_rows': self.activity}
+            if failed and provider == 'qwen':
+                result['session_id'] = 'qwen:' + self.record_id
             activity = tool_activity(result)
             if not failed and result.get('is_error') and AUTH.search(result.get('result', '')) and not activity:
                 failures.append(provider + ': authentication unavailable')
@@ -717,6 +908,101 @@ class Runner:
             result.update(_events=emitted, _streamed=True)
         return result
 
+    def qwen(self, account, content):
+        if self.args.mcp_config or self.args.codex_mcp_config:
+            raise ProviderUnavailable('This task requires an MCP-capable provider.')
+        ensure_qwen(self.prefs)
+        args = self.args
+        system = '\n\n'.join(filter(None, [args.system_prompt, args.append_system_prompt])) or 'You are Qwen in Vibe Code X. Complete the user request accurately. Check project instructions before changing files.'
+        if args.tools is None:
+            instructions = [HOME / '.claude/CLAUDE.md']
+            for directory in reversed([Path(args.cwd), *Path(args.cwd).parents]):
+                instructions += [directory / name for name in ('AGENTS.md', 'CLAUDE.md')]
+            for path in dict.fromkeys(instructions):
+                if path.is_file():
+                    system += '\n\nInstructions from ' + str(path) + ':\n' + path.read_text()
+            skills = []
+            for root in [HOME / '.agents/skills', HOME / '.claude/skills', Path(args.cwd) / '.agents/skills', Path(args.cwd) / '.claude/skills']:
+                skills += list(root.glob('*/SKILL.md'))
+            for path in dict.fromkeys(p.resolve() for p in skills):
+                metadata = re.match(r'---\s*\n(.*?)\n---', path.read_text(), re.S)
+                if metadata:
+                    system += '\n\nAvailable skill: ' + str(path) + '\n' + metadata[1]
+            system += '\nRead the matching SKILL.md with run_command before performing a task that needs a listed skill.'
+        messages = [{'role': 'system', 'content': system}]
+        if self.context():
+            messages.append({'role': 'user', 'content': 'Previous conversation:\n' + self.context()})
+        message = {'role': 'user', 'content': content_text(content)}
+        images = [p['source']['data'] for p in content if p.get('type') == 'image']
+        if images:
+            message['images'] = images
+        messages.append(message)
+        enabled = args.tools is None or 'Bash' in args.tools.split(',')
+        if args.disallowedTools and 'Bash' in args.disallowedTools.split(','):
+            enabled = False
+        if enabled and (args.permission_mode not in (None, 'bypassPermissions', 'default') or not bypass_allowed(args, self.prefs)):
+            raise ValueError('Qwen requires command approval; no command was run in the background.')
+        tool = {'type': 'function', 'function': {'name': 'run_command', 'description': 'Run a shell command in the working folder.',
+                'parameters': {'type': 'object', 'properties': {'command': {'type': 'string'}}, 'required': ['command']}}}
+        rows = self.activity
+        for _ in range(args.max_turns or 30):
+            body = dict(model=self.prefs['qwenModel'], messages=messages, stream=False, think=False, keep_alive='5m')
+            if enabled:
+                body['tools'] = [tool]
+            if args.json_schema:
+                body['format'] = json.loads(args.json_schema)
+            if openai_url(self.prefs['qwenURL']):
+                body = openai_body(body)
+            cmd = curl_args(self.prefs, self.prefs['qwenURL'], 120) + ['-H', 'Content-Type: application/json', '--data-binary', '@-']
+            code, out, _ = command(cmd, json.dumps(body).encode(), timeout=125)
+            if code:
+                return {'is_error': True, 'result': 'Qwen request failed (' + str(code) + ')' + server_error(out) + '.', '_rows': rows}
+            response = json.loads(out)
+            if response.get('error'):
+                error = response['error']
+                return {'is_error': True, 'result': error.get('message', str(error)) if isinstance(error, dict) else error, '_rows': rows}
+            answer = ollama_answer(response)
+            messages.append(answer)
+            calls = answer.get('tool_calls', [])
+            if not calls:
+                text = answer.get('content', '').rsplit('</think>', 1)[-1].strip()
+                if '<think>' in text:
+                    text = ''
+                return {'is_error': not bool(text), 'result': text or 'Qwen returned no final answer.', 'session_id': 'qwen:' + self.record_id, '_rows': rows}
+            for call in calls:
+                function = call.get('function', {})
+                script = function.get('arguments', {}).get('command', '')
+                if not enabled or function.get('name') != 'run_command' or not script or '\0' in script or len(script) > 65536:
+                    raise ValueError('Qwen requested a tool that this task does not allow.')
+                if tool_denied({'tool_name': 'Bash', 'tool_input': {'command': script}}, args.disallowedTools):
+                    messages.append({'role': 'tool', 'tool_name': 'run_command', 'content': 'The command is denied by this task. Do not retry it.'})
+                    continue
+                settings = read_json(HOME / '.codex/hooks.json') if args.setting_sources != '' else {}
+                custom = json.loads(args.settings) if args.settings and args.settings.lstrip().startswith('{') else read_json(Path(args.settings)) if args.settings else {}
+                allowed = True
+                for group in settings.get('hooks', {}).get('PreToolUse', []) + custom.get('hooks', {}).get('PreToolUse', []):
+                    if not re.search(group.get('matcher') or '.*', 'Bash'):
+                        continue
+                    for hook in group.get('hooks', []):
+                        if hook.get('type') != 'command':
+                            raise ValueError('Qwen cannot preserve this hook type.')
+                        payload = json.dumps(dict(tool_name='Bash', tool_input={'command': script}, cwd=self.record['cwd'])).encode()
+                        status, output, _ = command(['/bin/sh', '-c', hook['command']], payload, environment(account), timeout=hook.get('timeout', 30))
+                        decision = json.loads(output) if output.strip() else {}
+                        if status or decision.get('hookSpecificOutput', {}).get('permissionDecision') == 'deny':
+                            allowed = False
+                if not allowed:
+                    messages.append({'role': 'tool', 'tool_name': 'run_command', 'content': 'The command was blocked by the permission hook. Do not retry it.'})
+                    continue
+                item = dict(id=str(uuid.uuid4()), type='commandExecution', command=script, aggregatedOutput='Outcome unknown: do not repeat without checking.', status='failed')
+                rows.append({'kind': 'activity', 'items': [item]})
+                code, out, err = command(['/bin/zsh', '-lc', script], env=environment(account), timeout=120)
+                result = 'Exit: ' + str(code) + '\n' + (out + err).decode(errors='replace')[-16384:]
+                messages.append({'role': 'tool', 'tool_name': 'run_command', 'content': result})
+                item.update(aggregatedOutput=result, status='completed' if code == 0 else 'failed')
+        return {'is_error': True, 'result': 'Qwen reached the tool-step limit; the task was not replayed.', '_rows': rows}
+
+
 def emit(result, args):
     events = result.pop('_events', [])
     streamed = result.pop('_streamed', False)
@@ -754,6 +1040,13 @@ def main(argv=None):
         if tool not in allowed and not (web and allowed & {'WebSearch', 'WebFetch'}):
             print('This task does not allow tool ' + tool + '.', file=sys.stderr)
             return 2
+        return 0
+    if (argv or sys.argv[1:]) == ['--ensure-qwen']:
+        try:
+            ensure_qwen(preferences())
+        except ProviderUnavailable as error:
+            print(error)
+            return ENSURE_BUSY if isinstance(error, PCBusy) else 1
         return 0
     args = options(sys.argv[1:] if argv is None else argv)
     os.chdir(args.cwd)

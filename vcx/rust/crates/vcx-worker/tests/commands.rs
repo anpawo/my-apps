@@ -243,21 +243,31 @@ fn reconnects_for_a_mode_change_when_the_agent_is_not_ready() {
 }
 
 #[test]
-fn imports_a_profile_with_a_supported_provider() {
+fn saves_qwen_settings_and_imports_a_profile() {
     let worker = codex("command-settings", json!({}));
     let mut held = held(&worker);
     let profile = worker.directory.join("codex-profile");
     std::fs::create_dir(&profile).unwrap();
 
+    let menu = command(&mut held, "/qwen")["commandQuery"].clone();
+    command(&mut held, "/qwen host mac");
+    command(&mut held, "/qwen url http://localhost:11434/api/chat");
+    command(&mut held, "/qwen proxy none");
+    command(&mut held, "/qwen url ftp://pc.fixture");
+    command(&mut held, "/qwen model none");
     command(&mut held, "/profile gemini ~/x");
     command(&mut held, &format!("/profile codex {}", profile.display()));
     held.follow(noticed("Profile added. Select it with /account."));
 
     let shown = notices(held.replica.state().unwrap());
-    assert!(shown.contains(&"Use /profile claude|codex <profile directory>.".to_owned()));
+    for expected in ["Qwen setting saved.", "Use /qwen host pc.", "Enter an HTTP or HTTPS Ollama URL without credentials.", "Model names cannot be empty.", "Use /profile claude|codex <profile directory>."] {
+        assert!(shown.contains(&expected.to_owned()), "{expected} not in {shown:?}");
+    }
     let settings: Value = serde_json::from_str(&std::fs::read_to_string(worker.directory.join("config/settings.json")).unwrap()).unwrap();
+    assert_eq!((&settings["qwenURL"], &settings["qwenProxy"]), (&json!("http://localhost:11434/api/chat"), &json!("")));
     let imported = settings["accounts"].as_array().unwrap().iter().find(|account| account["home"] == profile.to_str().unwrap()).cloned();
     assert_eq!(imported.map(|account| (account["provider"].clone(), account["name"].clone())), Some((json!("codex"), json!("codex-profile"))));
+    assert_eq!(menu, "/qwen ");
 }
 
 #[test]
@@ -265,10 +275,10 @@ fn saves_the_fallback_order_and_refuses_one_naming_an_unknown_account() {
     let worker = codex("command-fallback", json!({}));
     let mut held = held(&worker);
 
-    command(&mut held, "/fallback codex-default agy claude-default");
+    command(&mut held, "/fallback qwen codex-default agy claude-default");
     command(&mut held, "/fallback qwen nobody");
     held.follow(noticed("Use /fallback <account id>… with each account once."));
 
     let settings: Value = serde_json::from_str(&std::fs::read_to_string(worker.directory.join("config/settings.json")).unwrap()).unwrap();
-    assert_eq!(settings["fallbackOrder"], json!(["codex-default", "agy", "claude-default"]));
+    assert_eq!(settings["fallbackOrder"], json!(["qwen", "codex-default", "agy", "claude-default"]));
 }

@@ -8,23 +8,25 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
+use vcx_config::settings::QWEN_HOSTS;
 use vcx_config::{Account, SettingsFile};
 
 /// What a command answers: nothing, or the composer's menu to open (`/model `).
 type Reply = Option<String>;
 
 const FRONTEND_COMMANDS: [&str; 7] = ["/window", "/settings", "/login", "/attach", "/preview", "/quit", "/exit"];
-const PROVIDER_CHOICES: [&str; 4] = ["auto", "claude", "codex", "agy"];
+const PROVIDER_CHOICES: [&str; 5] = ["auto", "claude", "codex", "qwen", "agy"];
 const MODEL_SHORTCUTS: [(&str, &str); 3] = [("/codex", "codex"), ("/fable", "claude fable"), ("/opus", "claude opus")];
 const MODE_TIMEOUT: Duration = Duration::from_secs(20);
 const RELEASE_DATE_DIGITS: usize = 8;
 const QUESTION: &str = "item/tool/requestUserInput";
+const QWEN_SETTINGS: [&str; 4] = ["url", "proxy", "model", "host"];
 const CHANGING: &str = "A connection change is already in progress.";
 const NOT_REPORTED: &str = "Not reported";
 /// What Swift shows for a folder outside any repository, until the worker reads repositories.
 const HELP_KEYS: &str = "\nType / to search. ↑/↓ select. Tab completes. Return completes the highlighted command; the next Return runs it. Escape dismisses the popup. Shift+Return adds a line. /vcx:<command> explicitly selects vcx commands.";
 
-const APP_COMMANDS: [(&str, &str); 38] = [
+const APP_COMMANDS: [(&str, &str); 39] = [
     ("model", "Choose provider, model, and reasoning effort"),
     ("account", "Use, enable, disable, or rename a subscription account"),
     ("perms", "Choose bypass / YOLO or ask for approval"),
@@ -45,6 +47,7 @@ const APP_COMMANDS: [(&str, &str); 38] = [
     ("settings", "Show configuration and available settings commands"),
     ("login", "Add a Claude or Codex subscription, or cancel sign-in"),
     ("profile", "Import an existing account: claude|codex <folder>"),
+    ("qwen", "Configure url, proxy, or model"),
     ("hooks", "List provider hooks; add reload to refresh"),
     ("skills", "List provider skills; add reload to refresh"),
     ("mcp", "List Model Context Protocol servers; add reload to refresh"),
@@ -184,6 +187,17 @@ fn resolved_path(cwd: &str, text: &str) -> PathBuf {
     path
 }
 
+/// An http or https URL with a host and no credentials, as Swift's `URL` check for `/qwen url` reads it.
+fn valid_ollama_url(text: &str) -> bool {
+    let Some((scheme, rest)) = text.split_once("://") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = match authority.strip_prefix('[') {
+        Some(bracketed) => bracketed.split(']').next(),
+        None => authority.split(':').next(),
+    };
+    ["http", "https"].contains(&scheme.to_ascii_lowercase().as_str()) && !authority.contains('@') && host.is_some_and(|host| !host.is_empty())
+}
+
 impl SessionBackend {
     /// The `command` action, as the Swift worker answers it: the frontend's own commands are refused, any other
     /// answers a menu to open or nothing, its error shown as a notice.
@@ -235,7 +249,6 @@ impl SessionBackend {
                 self.switch_thread(Some(argument), true).await;
                 Ok(None)
             }
-            "/qwen" => Err("Qwen has been unlinked from VCX.".into()),
             "/fallback" => self.order_fallbacks(argument).map(|()| None),
             "/fork" => self.fork().await.map(|()| None),
             "/reconnect" => {
@@ -248,7 +261,7 @@ impl SessionBackend {
                 Rc::clone(self).stop("Stop command").await;
                 Ok(None)
             }
-            "/dir" | "/rename" | "/plan" | "/effort" | "/profile" => self.conversation_setting(&verb, argument).await,
+            "/dir" | "/rename" | "/plan" | "/effort" | "/profile" | "/qwen" => self.conversation_setting(&verb, argument).await,
             "/hooks" | "/skills" | "/mcp" | "/instructions" | "/tokens" | "/usage" | "/repo" | "/status" | "/help" => self.report(&verb, argument).await.map(|()| None),
             "/compact" | "/review" => self.native_action(&verb, argument).await.map(|()| None),
             "/allow" | "/decline" | "/answer" => self.answer_pending(&verb, argument).map(|()| None),
@@ -282,7 +295,7 @@ impl SessionBackend {
                 self.change_model(&model, Some(argument.to_owned())).await?;
             }
             "/profile" => self.add_profile(argument)?,
-            _ => return Err("Unknown conversation setting.".into()),
+            _ => return self.set_qwen(argument).await,
         }
         Ok(None)
     }
@@ -302,9 +315,6 @@ impl SessionBackend {
             return Err(CHANGING.into());
         }
         let mut args: Vec<String> = format!("{} {argument}", shortcut.unwrap_or_default()).split_whitespace().map(str::to_owned).collect();
-        if args[0] == "qwen" {
-            return Err("Qwen has been unlinked from VCX.".into());
-        }
         if self.session.borrow().busy || self.transferring.get() {
             return Ok(self.queue_model_change(shortcut.is_some(), source, argument, &args));
         }
@@ -522,6 +532,49 @@ impl SessionBackend {
         .and_then(|settings| if settings.fallback_order() == ids { Ok(()) } else { Err("Use /fallback <account id>… with each account once.".into()) })
     }
 
+    /// `/qwen url|proxy|model|host <value>` changes his Qwen settings; a running Qwen reconnects to them.
+    async fn set_qwen(self: &Rc<Self>, argument: &str) -> Result<Reply, String> {
+        self.idle()?;
+        let Some((key, given)) = argument.split_once(' ').filter(|(key, _)| QWEN_SETTINGS.contains(key)) else { return Ok(Some("/qwen ".into())) };
+        let value = if given == "none" { "" } else { given };
+        let refusal = match key {
+            "model" if value.is_empty() => Some("Model names cannot be empty."),
+            "host" if !QWEN_HOSTS.iter().any(|(host, _, _)| *host == value) => Some("Use /qwen host pc."),
+            "url" if !valid_ollama_url(value) => Some("Enter an HTTP or HTTPS Ollama URL without credentials."),
+            "proxy" if !value.is_empty() && !matches!(vcx_agents::http::proxy(value), Ok(Some(_))) => Some("Use socks5://host:port without credentials, or none."),
+            _ => None,
+        };
+        if let Some(refusal) = refusal {
+            return Err(refusal.into());
+        }
+        SettingsFile::new(&self.config.settings).update(|settings| {
+            let mut qwen = settings.qwen();
+            match key {
+                "host" => {
+                    settings.set_qwen_host(value);
+                    return;
+                }
+                "model" => {
+                    settings.set_qwen_model(value);
+                    return;
+                }
+                "url" => qwen.url = value.to_owned(),
+                _ => qwen.proxy = value.to_owned(),
+            }
+            settings.set_qwen(&qwen);
+        })?;
+        if self.session.borrow().provider == "qwen" {
+            if key == "model" {
+                self.session.borrow_mut().model = value.to_owned();
+            }
+            if let Err(error) = self.reconnect("Qwen settings changed").await {
+                self.session.borrow_mut().notice(&error);
+            }
+        }
+        self.session.borrow_mut().notice("Qwen setting saved.");
+        Ok(None)
+    }
+
     async fn report(self: &Rc<Self>, verb: &str, argument: &str) -> Result<(), String> {
         let message = match verb {
             "/hooks" | "/skills" | "/mcp" | "/instructions" => {
@@ -599,7 +652,7 @@ impl SessionBackend {
                 let text = if argument.is_empty() { verb.to_owned() } else { format!("{verb} {argument}") };
                 Rc::clone(self).send(&text, &[], None, None, false).await.map(|_| ())
             }
-            _ => Err("This provider has no native compact or review command.".into()),
+            _ => Err("Qwen has no native compact/review command. Ask it to review in a message.".into()),
         }
     }
 
@@ -687,4 +740,11 @@ mod tests {
         assert_eq!((relative, parent, quoted), (PathBuf::from("/a/b/c"), PathBuf::from("/a/c/d"), PathBuf::from("/x y")));
     }
 
+    #[test]
+    fn accepts_an_ollama_url_only_over_http_with_a_host_and_no_credentials() {
+        let accepted = ["http://localhost:11434/api/chat", "https://[::1]:1/x"].map(valid_ollama_url);
+        let refused = ["ftp://host", "http://user:pass@host", "http://", "localhost:11434"].map(valid_ollama_url);
+
+        assert_eq!((accepted, refused), ([true, true], [false; 4]));
+    }
 }

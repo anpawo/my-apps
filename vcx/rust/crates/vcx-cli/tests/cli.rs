@@ -153,13 +153,12 @@ fn set_model_takes_a_provider_a_model_or_both_then_an_effort() {
     assert_eq!(set(&["--set-model", "self", "claude", "opus", "high"]).unwrap(), model(Some("claude"), Some("opus"), Some("high")));
     assert_eq!(set(&["--set-model", "self", "gpt-5.5"]).unwrap(), model(None, Some("gpt-5.5"), None));
     assert!(set(&["--set-model", "self"]).is_err());
-    assert!(set(&["--set-model", "self", "agy", "a", "b", "c"]).is_err());
-    assert!(set(&["--set-model", "self", "qwen"]).is_err());
+    assert!(set(&["--set-model", "self", "qwen", "a", "b", "c"]).is_err());
 }
 
 #[test]
-fn hands_print_and_headless_to_background_py_untouched() {
-    for flag in ["-p", "--print", "--headless"] {
+fn hands_print_headless_and_ensure_qwen_to_background_py_untouched() {
+    for flag in ["-p", "--print", "--headless", "--ensure-qwen"] {
         let line = words(&["--provider", "codex", flag, "--output-format", "json", "say hi"]);
 
         let command = parse(&line, Path::new("/")).unwrap();
@@ -338,7 +337,7 @@ fn runs_background_py_with_its_words_in_the_rust_worker_folders() {
     let script = root.join("background.py");
     fs::write(&script, "import json, os, sys\nprint(json.dumps({'words': sys.argv[1:], 'config': os.environ['VCX_CONFIG_HOME'], 'state': os.environ['VCX_STATE_HOME'], 'runtime': os.environ['VCX_RUNTIME_HOME']}))\n").unwrap();
     let context = Context { background: Some(script), ..context(&root) };
-    let line = words(&["-p", "--provider", "codex", "--output-format", "json", "say hi"]);
+    let line = words(&["-p", "--provider", "qwen", "--output-format", "json", "say hi"]);
 
     let output = background(&context, &line).unwrap().output().unwrap();
 

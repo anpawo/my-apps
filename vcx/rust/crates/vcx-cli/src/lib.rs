@@ -9,7 +9,7 @@
 //!   words (the first prompt), `--sessions`, `--send <window> [--from <window>] <text…|->`, `--set-dir <window|self>
 //!   <folder>`, `--set-model <window|self> [provider] [model] [effort]`, `--close <window>`, `--version`, `--help`,
 //!   `--runtime-protocol`; and `--windowless` (new: the app with no window shown, for checks).
-//! - Handed to `background.py`, as the Swift app does: `-p`/`--print`/`--headless`, and with them
+//! - Handed to `background.py`, as the Swift app does: `-p`/`--print`/`--headless`, `--ensure-qwen`, and with them
 //!   `--provider`, `--codex`, `--output-format`, `--input-format`, `--model`, `--resume`, `--fork-session`,
 //!   `--session-id`, `--session-id-format`, `--system-prompt`, `--append-system-prompt`,
 //!   `--append-system-prompt-file`, `--json-schema`, `--tools`, `--allowedTools`, `--disallowedTools`,

@@ -4,6 +4,7 @@
 
 mod common;
 
+use common::{Ollama, answers};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use vcx_conformance::Target;
@@ -11,6 +12,8 @@ use vcx_conformance::peer::{Held, answered, prompt, user_rows};
 use vcx_model::SessionState;
 use vcx_testkit::RustWorker;
 
+const QWEN_PROMPT: &str = "Run the shell command `echo vcx` once, then reply with the single word: done.";
+const HANDOFF: &str = "Context from this conversation";
 /// A Claude that, the first time, exits as Claude does on a conversation it cannot find, then replays a recorded turn.
 const FAILS_TO_RESUME_ONCE: &str = "import os, sys\nflag = sys.argv[1]\nif not os.path.exists(flag):\n    open(flag, 'w').close()\n    sys.stderr.write('No conversation found with session ID: fixture\\n')\n    sys.exit(1)\nos.execv('/usr/bin/python3', ['/usr/bin/python3', '-I'] + sys.argv[2:])\n";
 
@@ -45,20 +48,6 @@ fn send(held: &mut Held, text: &str) {
     held.lease.perform(&held.peer.client, "send", prompt(text)).expect("the worker takes the message");
 }
 
-#[test]
-fn rejects_switching_an_open_conversation_to_qwen() {
-    let worker = codex("provider-switch", json!({"defaultProvider":"qwen", "qwenWake":true}));
-    let mut held = held(&worker);
-    held.turn("list the files");
-
-    held.lease.perform(&held.peer.client, "command", json!({"text": "/provider qwen"})).unwrap();
-    held.follow(noticed("Qwen has been unlinked from VCX."));
-
-    let state = held.replica.state().unwrap();
-    assert_eq!(meta(state, "providerLabel"), "Codex");
-    assert_eq!(user_rows(state), 1);
-}
-
 fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()
 }
@@ -89,6 +78,25 @@ fn retries_a_rate_limited_turn_on_the_same_account() {
     let state = held.replica.state().unwrap();
     assert!(notices(state).contains(&"Codex is rate limited. Retry 1 of 3 in 10 s.".to_owned()), "{:?}", notices(state));
     assert_eq!(meta(state, "account")["id"], "codex-default");
+}
+
+#[test]
+fn hands_the_conversation_to_the_provider_named_mid_conversation() {
+    let ollama = Ollama::serve(answers("qwen-turn.jsonl"));
+    let worker = codex("provider-switch", json!({"qwenURL": "http://pc.fixture:11434/api/chat", "qwenProxy": format!("socks5h://{}", ollama.address)}));
+    let mut held = held(&worker);
+    held.turn("list the files");
+
+    held.lease.perform(&held.peer.client, "command", json!({"text": "/provider qwen"})).expect("the worker switches provider");
+    held.follow(|state| meta(state, "providerLabel") == "Qwen" && meta(state, "ready") == &json!(true));
+    send(&mut held, QWEN_PROMPT);
+    held.follow(|state| user_rows(state) == 2 && answered(state) && state.rows.last().is_some_and(|row| row.kind == "assistant"));
+
+    let state = held.replica.state().unwrap();
+    assert_eq!(user_rows(state), 2, "the Codex turn stays in the transcript");
+    assert!(notices(state).iter().any(|notice| notice == "Connected to Qwen: provider changed. Recent messages are passed to it as context."), "{:?}", notices(state));
+    let first = ollama.bodies().into_iter().next().unwrap_or_default();
+    assert!(first.contains(HANDOFF) && first.contains("User: list the files"), "{first}");
 }
 
 #[test]

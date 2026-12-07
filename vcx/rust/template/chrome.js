@@ -75,11 +75,12 @@
   // An ERRORS line starts with its date, then a colon or a dash (Swift `capabilityItems`).
   const RULE_DATE = /^[0-9/, -]+?(: | \u2014 )/;
   // The Settings sheet's panels, under the side bar's group titles.
-  const SETTINGS_GROUPS = [['This window', ['Session']], ['Agents', ['Accounts', 'Fallback']], ['VCX', ['Background', 'Keys']]];
+  const SETTINGS_GROUPS = [['This window', ['Session']], ['Agents', ['Accounts', 'Fallback', 'Qwen']], ['VCX', ['Background', 'Keys']]];
   const SETTINGS_TABS = SETTINGS_GROUPS.flatMap(([, names]) => names);
-  const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Fallback: 'order', Background: 'activity', Keys: 'keyboard' };
+  const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Fallback: 'order', Qwen: 'cpu', Background: 'activity', Keys: 'keyboard' };
   // A dropped fallback order is read back once the worker has written it.
   const FALLBACK_READ_BACK_MS = 400;
+  const QWEN_HOSTS = { pc: 'Windows PC' };
   // Swift `SettingsPopup`'s own figures: the resends after a dropped connection, the conversation a new turn is handed.
   const NETWORK_RESUMES = 3;
   const RECENT_KB = 48;
@@ -865,7 +866,7 @@
     drawPopover();
   }
 
-  const MODEL_PROVIDERS = [['claude', 'Claude'], ['codex', 'Codex'], ['agy', 'Antigravity']];
+  const MODEL_PROVIDERS = [['claude', 'Claude'], ['codex', 'Codex'], ['qwen', 'Qwen'], ['agy', 'Antigravity']];
 
   // Swift `statusCommand`: the permission chip opens the composer's palette on its command.
   function statusCommand(text) {
@@ -1328,7 +1329,7 @@
     sheet.open = true;
     sheet.signature = '';
     $('settings-veil').hidden = false;
-    // The core answers with the accounts, the limits and what runs in the background.
+    // The core answers with the accounts, the limits, Qwen and what runs in the background.
     post({ type: 'settings' });
     drawSettings();
     sheet.choose($('settings').querySelector(`.card[data-card="${tab}"]`));
@@ -1459,6 +1460,16 @@
     return { ...settings, fallbackOrder: [...settings.fallbackOrder].sort((a, b) => place(a) - place(b)) };
   }
 
+  function qwenSettings() {
+    const qwen = state.settings && state.settings.qwen;
+    if (!qwen) return waiting('Reading the Qwen settings…');
+    return [part('Qwen', [
+      fact('Runs on', QWEN_HOSTS[qwen.host] || 'Custom endpoint', '/qwen host '),
+      fact('Endpoint', qwen.url || '', '/qwen url ', true),
+      fact('Proxy', qwen.proxy || 'None', '/qwen proxy ', true),
+      fact('Model', qwen.model || '', '/qwen model ', true),
+    ])];
+  }
 
   function job(title, status, detail) {
     return part(title, [make('p', 'about', detail)], status);
@@ -1499,7 +1510,7 @@
     const signature = JSON.stringify([state.meta, state.settings, state.rows.size]);
     if (signature === sheet.signature) return;
     sheet.signature = signature;
-    const content = { Session: sessionSettings, Accounts: accountSettings, Fallback: fallbackSettings, Background: backgroundJobs, Keys: shortcutRows };
+    const content = { Session: sessionSettings, Accounts: accountSettings, Fallback: fallbackSettings, Qwen: qwenSettings, Background: backgroundJobs, Keys: shortcutRows };
     for (const panel of node.querySelectorAll('.panel')) panel.replaceChildren(...content[panel.dataset.tab]());
   }
 
