@@ -8,8 +8,6 @@ use vcx_config::Settings;
 /// `account` is the worker's `meta.account`; none before the session connects.
 pub fn message(settings: &Settings, account: Option<&Value>, home: &str, now: f64) -> Value {
     let field = |key: &str| account.and_then(|account| account[key].as_str());
-    let (claude, codex) = settings.project_routing_accounts(field("id"), now);
-    let route = claude.or(codex).map(|account| account.name);
     let mut page = settings.page(now);
     // An account on a token has no login of its own: the default folder's email would name another account.
     for account in page["accounts"].as_array_mut().into_iter().flatten().filter(|account| account["tokenEnding"].is_null()) {
@@ -20,7 +18,6 @@ pub fn message(settings: &Settings, account: Option<&Value>, home: &str, now: f6
     page["home"] = json!(home);
     page["account"] = json!(field("name"));
     page["accountId"] = json!(field("id"));
-    page["routeAccount"] = json!(route);
     page
 }
 
@@ -39,13 +36,13 @@ mod tests {
     }
 
     #[test]
-    fn names_the_session_account_and_the_one_routing_starts_with() {
+    fn names_the_session_account_and_when_a_limited_one_is_back() {
         let account = json!({"id": "work", "name": "Work Claude", "provider": "claude"});
 
         let sent = message(&settings(), Some(&account), "/Users/demo", NOW);
 
         assert_eq!(sent["type"], "settings");
-        assert_eq!((&sent["home"], &sent["account"], &sent["routeAccount"]), (&json!("/Users/demo"), &json!("Work Claude"), &json!("Work Claude")));
+        assert_eq!((&sent["home"], &sent["account"]), (&json!("/Users/demo"), &json!("Work Claude")));
         assert_eq!(sent["accounts"][1]["availableAfter"], json!(2000.0));
     }
 
@@ -74,25 +71,5 @@ mod tests {
         let sent = message(&settings, Some(&account), &home.to_string_lossy(), NOW);
 
         assert_eq!((&sent["accounts"][1]["tokenEnding"], &sent["accounts"][1]["signedIn"], &sent["accountId"]), (&json!("-123"), &Value::Null, &json!("home")));
-    }
-
-    #[test]
-    fn routes_through_the_first_available_claude_account_for_another_provider() {
-        let account = json!({"id": "codex", "name": "Codex", "provider": "codex"});
-
-        let sent = message(&settings(), Some(&account), "/Users/demo", NOW);
-
-        assert_eq!((&sent["account"], &sent["routeAccount"]), (&json!("Codex"), &json!("Work Claude")));
-    }
-
-    #[test]
-    fn names_codex_as_the_router_when_claude_is_unavailable() {
-        let mut settings = settings();
-        assert!(settings.set_account_enabled("work", false));
-        let account = json!({"id": "work", "name": "Work Claude", "provider": "claude"});
-
-        let sent = message(&settings, Some(&account), "/Users/demo", NOW);
-
-        assert_eq!(sent["routeAccount"], "Codex");
     }
 }

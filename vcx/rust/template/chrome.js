@@ -1725,15 +1725,13 @@
   function backgroundJobs() {
     const known = state.settings || {}, meta = state.meta, account = known.account || 'the account';
     const running = meta.backgroundTasks || 0;
-    const routing = ['/', known.home].includes(meta.cwd) && ![...state.rows.values()].some(row => row.kind === 'user');
     // Only Claude reports what it left running and starts a turn when one ends.
     const tasks = provider(meta) === 'claude'
       ? [job('Agent background tasks', running ? `${running} running` : 'None running', `Commands and subagents Claude left running after its reply. Subagents keep spending ${account}'s tokens; when either finishes, Claude starts a turn by itself.`)]
-      : [];
+      : [part('', [make('p', 'about', 'Nothing in this window: only Claude leaves work running after its reply.')])];
     return [
       part('', [make('p', 'about', 'Work VCX starts without a prompt from you. Each one spends tokens on the account named.')]),
       ...tasks,
-      job('Project routing', routing ? 'Armed in this window' : 'Done for this window', `Claude Haiku picks a project using the ~/self folder map and skills, with Codex Sol as fallback.${known.routeAccount ? ` Routing starts with ${known.routeAccount}.` : ''} It runs while you type in a window opened in / or ~ and checks again on Enter if the prompt grew by more than a quarter.`),
     ];
   }
 

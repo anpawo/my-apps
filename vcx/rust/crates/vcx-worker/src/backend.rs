@@ -70,8 +70,8 @@ pub struct Config {
     pub errors_home: PathBuf,
     /// The process's watch on the network, which every session of it hears.
     pub connectivity: Rc<Connectivity>,
-    /// The project router's command: Haiku through `claude`, a test's agent, or none (no routing).
-    pub router: Vec<String>,
+    /// Where a test worker writes its pings; his own shows them as notifications.
+    pub pings: Option<PathBuf>,
     /// cleanup.py, run when it exists: the bundle's, or a test's own in its runtime home.
     pub cleanup: Option<PathBuf>,
     /// Where saved conversations keep their native history, and for a test worker whether they keep any.
@@ -121,10 +121,6 @@ pub struct SessionBackend {
     usage_read: Cell<u64>,
     /// Counts the repository reads started: one that ends after a later one began is dropped as stale.
     repository_reads: Cell<u64>,
-    /// The project the draft being typed is about, asked before Enter; an exec drops it.
-    project_guess: RefCell<Option<route::Guess>>,
-    /// The wait before the draft's project is asked, cancelled by the next keystroke.
-    guess_delay: RefCell<Option<tokio::task::JoinHandle<()>>>,
     /// The saved record: its lock, its native leases and its archive.
     records: RefCell<records::Records>,
 }
@@ -200,8 +196,6 @@ impl SessionBackend {
             detached: Cell::new(0),
             usage_read: Cell::new(0),
             repository_reads: Cell::new(0),
-            project_guess: RefCell::default(),
-            guess_delay: RefCell::default(),
             records: RefCell::new(records::Records::new(native)),
         });
         backend.config.connectivity.watch(&backend);
@@ -986,6 +980,7 @@ impl SessionBackend {
                 Effect::Rest(reset) => self.rest_current(reset),
                 Effect::RefreshRepository => self.detach(Rc::clone(self).refresh_repository()),
                 Effect::ContinueWith(prompt) => self.detach(Rc::clone(self).continue_with(prompt)),
+                Effect::RouteByAnswer => self.route_by_answer(),
             }
         }
         let idle = !self.session.borrow().busy && !self.transferring.get();
@@ -1076,7 +1071,7 @@ impl SessionBackend {
             self.schedule();
             return Ok(Object::new());
         }
-        let routing = self.routing(text, retry);
+        let routing = self.routing(text, images, retry);
         let outgoing = self.session.borrow_mut().begin_send(text, images, draft, generation, retry);
         self.schedule();
         let Some(mut outgoing) = outgoing else { return Ok(Object::new()) };
@@ -1093,8 +1088,8 @@ impl SessionBackend {
             }
             self.session.borrow_mut().show_typed(&outgoing.id, &skill.shown);
         }
-        if let Some(earlier) = routing {
-            if let Err(error) = self.route(&mut outgoing, text, &earlier).await {
+        if let Some(routes) = routing {
+            if let Err(error) = self.route(&mut outgoing, &routes, text, images).await {
                 self.session.borrow_mut().send_failed(&outgoing, &error);
                 self.schedule();
                 return Ok(Object::new());
@@ -1163,8 +1158,6 @@ impl SessionBackend {
             let mut session = self.session.borrow_mut();
             if generation >= session.draft_generation && generation > self.consumed_generation.get() {
                 session.set_draft(draft.clone(), generation);
-                drop(session);
-                self.guess_project();
             }
         }
         let result = match action {

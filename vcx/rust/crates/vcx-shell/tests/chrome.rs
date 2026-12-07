@@ -992,7 +992,7 @@ fn escape(page: &Page) -> Result<(), String> {
 
 /// What the core answers a `settings` post with: vcx-config's `Settings::page`, plus what the session runs in the background.
 fn settings() -> Value {
-    json!({"type": "settings", "home": "/Users/demo", "account": "Work Claude", "routeAccount": "Work Claude",
+    json!({"type": "settings", "home": "/Users/demo", "account": "Work Claude",
         "provider": "claude", "mode": "bypass",
         "fallbackOrder": [{"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "availableAfter": null},
             {"id": "codex-default", "name": "Default Codex", "provider": "codex", "enabled": false, "availableAfter": 4_102_444_800_u64},
@@ -1203,15 +1203,13 @@ fn adds_a_claude_account_from_a_pasted_token_behind_the_sheet(page: &Page) -> Re
 fn says_what_runs_in_the_background_and_on_which_account(page: &Page) -> Result<(), String> {
     let mut snapshot = demo()?;
     snapshot["backgroundTasks"] = json!(2);
-    snapshot["cwd"] = json!("/Users/demo");
-    snapshot["rows"] = json!([]);
     page.show(&snapshot)?;
     settings_row(page, "Session")?;
     page.deliver(settings())?;
 
     let shown = tab(page, "Background")?;
 
-    same(&shown["parts"], json!([["Agent background tasks", "2 running"], ["Project routing", "Armed in this window"]]), "the work that brings in an agent, with its state")?;
+    same(&shown["parts"], json!([["Agent background tasks", "2 running"]]), "the work that brings in an agent, with its state")?;
     check(shown["rows"][1][0].as_str().is_some_and(|detail| detail.contains("Work Claude's tokens")), "the account the tasks spend")
 }
 
@@ -1224,7 +1222,8 @@ fn leaves_background_tasks_out_of_a_window_that_is_not_claude(page: &Page) -> Re
 
     let shown = tab(page, "Background")?;
 
-    same(&shown["parts"], json!([["Project routing", "Done for this window"]]), "the jobs of a Qwen window")
+    same(&shown["parts"], json!([]), "the jobs of a Qwen window")?;
+    check(shown["rows"][1][0].as_str().is_some_and(|line| line.starts_with("Nothing in this window")), "the line that says so")
 }
 
 fn lists_the_keyboard_shortcuts_by_group_with_shared_keys_in_two_groups(page: &Page) -> Result<(), String> {

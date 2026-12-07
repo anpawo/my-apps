@@ -83,6 +83,8 @@ pub enum Effect {
     RefreshRepository,
     /// The turn was stopped for the prompt waiting on it (its id): a turn with no input now answers it.
     ContinueWith(String),
+    /// The first prompt named no project and its answer ended at `/`: the answer's words are the last try.
+    RouteByAnswer,
 }
 
 /// How the prompt waiting for the running turn goes now (Shift+Return).
@@ -215,6 +217,10 @@ pub struct Session {
     pub client_version: Option<String>,
     /// The files the running turn edited.
     turn_edits: Vec<String>,
+    /// The first prompt named no project: the words of its answer are tried once its turn completes.
+    pub answer_route: bool,
+    /// The project found once the agent had started elsewhere: the next prompt tells it to cd there.
+    project_note: Option<String>,
     /// Prompts, agent events and notices go to the trace in `state_directory`: a worker's sessions, never a test's model.
     pub tracing: bool,
     draft_revision: u64,
@@ -890,6 +896,9 @@ impl Session {
                 effects.extend(self.turn_completed(status, error.as_deref(), restarting));
                 let moved = self.turn_moved();
                 effects.extend(self.edited_elsewhere().or(moved));
+                if *status == TurnStatus::Completed && error.is_none() && std::mem::take(&mut self.answer_route) && self.cwd == "/" {
+                    effects.push(Effect::RouteByAnswer);
+                }
                 if restarting {
                     effects.push(Effect::KeepGoing);
                 }
@@ -1087,9 +1096,21 @@ impl Session {
         prompts.map(text).filter(|prompt| !prompt.is_empty()).collect()
     }
 
-    /// A window at `/`, or at his home before its first prompt, asks which project its prompt is about.
+    /// What the agent said, for the project its first answer names.
+    pub fn answer_text(&self) -> String {
+        let items = self.rows.iter().flat_map(|row| row.items.iter()).filter_map(|id| self.items.get(id));
+        items.filter(|item| text(item, "type") == Some("agentMessage")).filter_map(|item| text(item, "text")).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The first prompt of a window at `/` or his home is routed to the project it names.
     pub fn routable(&self, home: &str) -> bool {
-        self.cwd == "/" || (self.cwd == home && self.user_prompts() == 0)
+        (self.cwd == "/" || self.cwd == home) && self.user_prompts() == 0
+    }
+
+    /// The session works in `project` from now on, and its agent, started elsewhere, is told with the next prompt.
+    pub fn follow_project(&mut self, project: &str) -> Effect {
+        self.project_note = Some(project.to_owned());
+        self.move_directory(project)
     }
 
     /// The Swift `moveDirectory`: the session works in `directory`, whose repository is read again.
@@ -1344,6 +1365,9 @@ impl Session {
         if !self.injected_context.is_empty() {
             content.insert(0, json!({"type": "text", "text": self.injected_context}));
         }
+        if let Some(project) = &self.project_note {
+            content.insert(0, json!({"type": "text", "text": format!("This chat's project folder is {project}: cd there before working on it.")}));
+        }
         let mut params = json!({"threadId": self.thread_id.clone().unwrap_or_default(), "input": content, "clientUserMessageId": id});
         if was_busy {
             params["expectedTurnId"] = json!(self.turn_id);
@@ -1368,6 +1392,7 @@ impl Session {
 
     pub fn send_succeeded(&mut self, result: &Value) {
         self.injected_context.clear();
+        self.project_note = None;
         if self.busy && self.turn_id.is_none() {
             self.turn_id = result.get("turn").and_then(|turn| turn.get("id")).and_then(Value::as_str).map(str::to_owned);
         }

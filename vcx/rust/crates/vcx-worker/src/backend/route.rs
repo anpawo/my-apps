@@ -1,123 +1,87 @@
-//! The Swift `Session`'s project routing: a window opened at `/` or `~` starts its first task in the task's project,
-//! `/` when none fits; each later prompt asks again while it stays at `/`. The prompt is already in the chat; the
-//! agent moves to its project behind it.
+//! Project routing by his word table (`project::table`): a window opened at `/` or `~` starts its first task in the
+//! project its prompt names, else the one the text of its pictures names, `/` when neither does. The prompt is
+//! already in the chat; the agent starts in the project behind it. At `/`, the words of the agent's first answer are
+//! the second and last try: a project found there is told to the agent with the next prompt, none pings him and the
+//! window stays at `/`.
 
 use super::SessionBackend;
-use crate::project;
 use crate::session::Outgoing;
+use crate::{picture, project};
 use serde_json::json;
+use std::io::Write;
+use std::path::Path;
+use std::process::Stdio;
 use std::rc::Rc;
-use std::time::Duration;
-use tokio::sync::watch;
 
-/// The router takes 2 to 3 s; started this long after the draft last changed, Enter rarely waits on it.
-const GUESS_DELAY: Duration = Duration::from_millis(500);
 const ROOT: &str = "/";
-const CHOOSING: &str = "Choosing the project…";
+const READING: &str = "Reading the picture…";
 const WORKING: &str = "Working…";
-
-/// A route asked while the prompt was typed: its text, and the answer once the router gave it.
-pub(super) struct Guess {
-    text: String,
-    route: watch::Receiver<Option<Option<String>>>,
-}
-
-fn home() -> String {
-    vcx_config::homes::home_directory().to_string_lossy().into_owned()
-}
+const NOTIFIER: &str = "/usr/bin/osascript";
+/// Run with the title, then the text: his own form of a ping (code-ping.py).
+const NOTIFY: [&str; 6] = ["-e", "on run a", "-e", "display notification (item 2 of a) with title (item 1 of a) sound name \"Glass\"", "-e", "end run"];
+const PING_TITLE: &str = "VCX: no project found";
+const PING_PROMPT_CHARS: usize = 80;
 
 impl SessionBackend {
-    async fn ask_router(&self, prompts: Vec<String>) -> Option<String> {
+    /// His word table, when `text` and `images` are the first prompt of a window at `/` or `~`.
+    pub(super) fn routing(&self, text: &str, images: &[String], retry: bool) -> Option<project::Routes> {
         let home = vcx_config::homes::home_directory();
-        let (claude, codex) = self.settings().project_routing_accounts(Some(&self.current_account().id), crate::fallback::now());
-        if let Some(claude) = claude
-            && let Ok(route) = project::route(&self.config.router, &prompts, &claude, &home).await
-        {
-            return route;
-        }
-        let codex = codex?;
-        let command = project::CODEX_ROUTER.map(str::to_owned);
-        let router = if self.config.fixture.is_some() { self.config.router.as_slice() } else { &command };
-        project::route(router, &prompts, &codex, &home).await.ok().flatten()
-    }
-
-    /// The prompts sent before `text` when sending it asks the router.
-    pub(super) fn routing(&self, text: &str, retry: bool) -> Option<Vec<String>> {
-        let session = self.session.borrow();
-        (!self.config.router.is_empty() && !retry && !session.busy && !text.is_empty() && session.routable(&home())).then(|| session.sent_prompts())
-    }
-
-    /// The Swift `guessProject`: the route of the draft being typed, asked once it rests.
-    pub(super) fn guess_project(self: &Rc<Self>) {
-        if let Some(delay) = self.guess_delay.borrow_mut().take() {
-            delay.abort();
-        }
-        let text = {
+        let first = {
             let session = self.session.borrow();
-            if self.config.router.is_empty() || session.busy || !session.routable(&home()) {
-                return;
-            }
-            session.draft.iter().filter_map(|piece| piece.get("text").and_then(serde_json::Value::as_str)).collect::<String>().trim().to_owned()
+            !retry && !session.busy && !(text.trim().is_empty() && images.is_empty()) && session.routable(&home.to_string_lossy())
         };
-        if text.is_empty() || text.starts_with('/') || self.project_guess.borrow().as_ref().is_some_and(|guess| guess.text == text) {
+        first.then(|| project::table(&self.config.settings)).flatten()
+    }
+
+    /// Starts a new agent in the project the prompt names before `outgoing` goes, at `/` when it names none.
+    pub(super) async fn route(self: &Rc<Self>, outgoing: &mut Outgoing, routes: &project::Routes, text: &str, images: &[String]) -> Result<(), String> {
+        let home = vcx_config::homes::home_directory();
+        let mut project = project::folder(routes, &home, text);
+        if project.is_none() && !images.is_empty() {
+            self.session.borrow_mut().status = READING.into();
+            self.schedule();
+            let pictures = images.to_vec();
+            let read = tokio::task::spawn_blocking(move || pictures.iter().map(|path| picture::text(Path::new(path))).collect::<Vec<_>>().join("\n"));
+            project = project::folder(routes, &home, &read.await.unwrap_or_default());
+            self.session.borrow_mut().status = WORKING.into();
+        }
+        self.session.borrow().trace("route", json!({"try": "prompt", "project": project}));
+        let found = project.is_some();
+        let project = project.unwrap_or_else(|| ROOT.into());
+        if project != self.session.borrow().cwd {
+            self.reopen_in(outgoing, &project).await?;
+        }
+        self.session.borrow_mut().answer_route = !found;
+        Ok(())
+    }
+
+    /// The second and last try, once the first answer is in. The agent holds the chat where it stands, so it is told
+    /// to cd with the next prompt, as a session that found its project itself.
+    pub(super) fn route_by_answer(self: &Rc<Self>) {
+        let Some(routes) = project::table(&self.config.settings) else { return };
+        let (answer, prompt) = {
+            let session = self.session.borrow();
+            (session.answer_text(), session.sent_prompts().into_iter().next().unwrap_or_default())
+        };
+        let project = project::folder(&routes, &vcx_config::homes::home_directory(), &answer);
+        self.session.borrow().trace("route", json!({"try": "answer", "project": project}));
+        let Some(project) = project else { return self.ping(&prompt) };
+        let moved = self.session.borrow_mut().follow_project(&project);
+        self.run_effects(vec![moved]);
+    }
+
+    /// Tells him no project was found for the window whose first prompt is `prompt`.
+    fn ping(&self, prompt: &str) {
+        let shown: String = prompt.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(PING_PROMPT_CHARS).collect();
+        let text = if shown.is_empty() { "This window stays at /.".to_owned() } else { format!("This window stays at /: {shown}") };
+        if let Some(pings) = &self.config.pings {
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(pings) {
+                let _ = writeln!(file, "{text}");
+            }
             return;
         }
-        let backend = Rc::clone(self);
-        let delay = tokio::task::spawn_local(async move {
-            tokio::time::sleep(GUESS_DELAY).await;
-            let mut prompts = backend.session.borrow().sent_prompts();
-            prompts.push(text.clone());
-            let (sender, route) = watch::channel(None);
-            *backend.project_guess.borrow_mut() = Some(Guess { text, route });
-            // Not under the delay's handle: a later keystroke cancels the wait, never a route already asked.
-            tokio::task::spawn_local(async move {
-                let route = backend.ask_router(prompts).await;
-                let _ = sender.send(Some(route));
-            });
-        });
-        *self.guess_delay.borrow_mut() = Some(delay);
-    }
-
-    /// Reuse a folder guessed from at least three quarters of the prompt, or ask with the full prompt.
-    async fn project_route(&self, prompt: &str, earlier: &[String]) -> Option<String> {
-        if let Some(delay) = self.guess_delay.borrow_mut().take() {
-            delay.abort();
-        }
-        let guess = self.project_guess.borrow_mut().take();
-        let text = prompt.trim();
-        let fits = |guess: &Guess| text.starts_with(&guess.text) && guess.text.chars().count() * 4 >= text.chars().count() * 3;
-        if let Some(mut route) = guess.filter(fits).map(|guess| guess.route) {
-            if let Ok(answer) = route.wait_for(Option::is_some).await
-                && let Some(project) = (*answer).clone().flatten()
-            {
-                return Some(project);
-            }
-        }
-        self.ask_router(earlier.iter().cloned().chain(std::iter::once(text.to_owned())).collect()).await
-    }
-
-    /// Moves the session to the project `text` is about before `outgoing` goes: a chat that already holds prompts is
-    /// told to cd there, a first prompt starts a new agent in it.
-    pub(super) async fn route(self: &Rc<Self>, outgoing: &mut Outgoing, text: &str, earlier: &[String]) -> Result<(), String> {
-        self.session.borrow_mut().status = CHOOSING.into();
-        self.schedule();
-        let project = self.project_route(text, earlier).await.unwrap_or_else(|| ROOT.into());
-        if project == self.session.borrow().cwd {
-            self.session.borrow_mut().status = WORKING.into();
-            return Ok(());
-        }
-        if earlier.is_empty() {
-            return self.reopen_in(outgoing, &project).await;
-        }
-        // The agent already holds the chat where it stands: it is told to cd, as a session that found its project itself.
-        if let Some(input) = outgoing.params["input"].as_array_mut() {
-            input.insert(0, json!({"type": "text", "text": format!("This chat's project folder is {project}: cd there before working on it.")}));
-        }
-        outgoing.params["cwd"] = json!(project);
-        let moved = self.session.borrow_mut().move_directory(&project);
-        self.session.borrow_mut().status = WORKING.into();
-        self.run_effects(vec![moved]);
-        Ok(())
+        // Not awaited: tokio reaps it once it ends.
+        let _ = tokio::process::Command::new(NOTIFIER).args(NOTIFY).args([PING_TITLE, &text]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     }
 
     async fn reopen_in(self: &Rc<Self>, outgoing: &mut Outgoing, project: &str) -> Result<(), String> {

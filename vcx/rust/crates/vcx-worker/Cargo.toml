@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 jiff = "0.2"
 libc.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 uuid.workspace = true
