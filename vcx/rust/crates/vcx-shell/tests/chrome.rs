@@ -628,19 +628,6 @@ fn puts_the_draft_back_once_the_command_the_mode_chip_opened_ran(page: &Page) ->
     same(&composer_value(page)?, json!(DRAFT), "the draft once the command ran")
 }
 
-fn puts_the_draft_back_on_escape_after_a_settings_row_wrote_its_command(page: &Page) -> Result<(), String> {
-    page.show(&demo()?)?;
-    page.type_into("#input", DRAFT)?;
-    settings_row(page, "Session")?;
-
-    page.click("#settings .panel.on .fact:nth-child(4)")?;
-    let command = composer_value(page)?;
-    escape_in_the_composer(page)?;
-
-    same(&command, json!("/perms "), "the composer's command")?;
-    same(&composer_value(page)?, json!(DRAFT), "the draft after Escape")
-}
-
 fn asks_the_core_for_the_quota_and_draws_it(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
     page.open_popover("tokens", "quota")?;
@@ -1035,7 +1022,9 @@ fn opens_the_settings_on_the_session_tab_and_asks_the_core_for_the_rest(page: &P
     same(&page.wait_post("settings")?, json!({"type": "settings"}), "the settings post")?;
     let shown = page.dump()?["settings"].clone();
     same(&shown["tab"], json!("Session"), "the first tab")?;
-    same(&shown["rows"], json!([["Provider", "Claude"], ["Model", "Fable 5.2"], ["Effort", "high"], ["Permissions", "Ask for approval"], ["Working directory", "/Users/demo/projects/vcx"]]), "the session's settings")
+    same(&shown["rows"], json!([["Provider", "Claude", "Codex", "Qwen", "Antigravity"], ["Model", "Fable 5.2"], ["Effort", "high"], ["Permissions", "Ask for approval", "Bypass / YOLO"], ["Working directory", "Set"]]), "the session's settings")?;
+    same(&shown["pressed"], json!(["Claude", "Ask for approval"]), "the choices in use")?;
+    same(&shown["fields"], json!(["/Users/demo/projects/vcx"]), "the folder, to type over")
 }
 
 fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String> {
@@ -1050,8 +1039,8 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
     let qwen = tab(page, "Accounts")?["rows"].clone();
     same(&waiting[0], json!(["Reading the accounts…"]), "the accounts before the core answers")?;
     same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Add"]]), "each account's block and its state")?;
-    same(&names(&accounts), json!(["Provider", "Account", "Profile", "Provider", "Account", "Available after", "Add model or connection"]), "the accounts and the one way in")?;
-    same(&json!([&accounts[0][1], &accounts[2][1], &accounts[3][1]]), json!(["Claude", "~/.claude-work", "Codex"]), "each account's line")?;
+    same(&names(&accounts), json!(["Provider", "Account", "This window", "Provider", "Account", "Available after", "This window", "Add model or connection"]), "the accounts and the one way in")?;
+    same(&json!([&accounts[0][1], &accounts[2][1], &accounts[3][1]]), json!(["Claude", "Use this account", "Codex"]), "each account's line")?;
     same(&json!([&accounts[1][1], &accounts[4][1]]), json!(["work@example.com", "Not signed in"]), "who each subscription is signed in as")?;
     same(qwen.as_array().unwrap().last().unwrap(), json!(["Add model or connection", "Claude, Codex or a local URL"]), "the one way in, under everything")
 }
@@ -1076,18 +1065,44 @@ fn lists_the_connections_he_has_and_opens_the_one_way_in(page: &Page) -> Result<
     let shown = tab(page, "Accounts")?;
     let (rows, parts) = (shown["rows"].clone(), shown["parts"].clone());
     same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Add"]]), "the connections he has, then the way in")?;
-    same(&names(&rows), json!(["Provider", "Account", "Profile", "Provider", "Account", "Available after",
+    same(&names(&rows), json!(["Provider", "Account", "This window", "Provider", "Account", "Available after", "This window",
         "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove", "Add model or connection"]), "each connection's settings, an account row on the subscriptions only")?;
-    same(&rows[9], json!(["qwen3.5-9b-abl", "Model"]), "the model its service serves")?;
-    same(&rows[11], json!(["Remove", "10.0.0.5:9000"]), "a server he added, and its removal")?;
+    same(&shown["fields"], json!(["None", "qwen3.5-9b-abl"]), "the proxy and the model, to type over")?;
+    same(&rows[10], json!(["qwen3.5-9b-abl", "Model"]), "the model its service serves")?;
+    same(&rows[12], json!(["Remove", "10.0.0.5:9000"]), "a server he added, and its removal")?;
 
-    let open = "[...document.querySelectorAll('#settings .fact')].find(node => node.innerText.includes('Add model or connection')).click()";
-    page.eval(open)?;
+    page.eval(OPEN_ADD)?;
     page.settle()?;
-    let asked = tab(page, "Accounts")?["rows"].clone();
-    same(&names(&asked), json!(["Provider", "Account", "Profile", "Provider", "Account", "Available after", "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove",
-        "Claude or Codex account", "Local model", "Import profile", "Cancel"]), "the two kinds of connection, and a way back")?;
-    same(&asked[13], json!(["Local model", "URL of a service to talk to"]), "a local one is a URL")
+    let asked = tab(page, "Accounts")?;
+    same(&names(&asked["rows"]), json!(["Provider", "Account", "This window", "Provider", "Account", "Available after", "This window", "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove",
+        "Claude account", "Codex account", "Claude token", "Local model", "Cancel"]), "the kinds of connection, and a way back")?;
+    same(&json!(asked["fields"].as_array().map(|fields| fields[2..].to_vec())), json!(["What claude setup-token prints", "URL of a service to talk to"]), "a token is pasted, a local one is a URL")
+}
+
+const OPEN_ADD: &str = "[...document.querySelectorAll('#settings .fact')].find(node => node.innerText.includes('Add model or connection')).click()";
+
+fn adds_a_claude_account_from_a_pasted_token_behind_the_sheet(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    settings_row(page, "Session")?;
+    let mut sent = settings();
+    sent["accountId"] = json!("claude-work");
+    sent["accounts"].as_array_mut().unwrap().push(json!({"id": "claude-token", "name": "Claude account 2", "provider": "claude", "enabled": true, "home": null, "signedIn": null, "tokenEnding": "-123", "availableAfter": null}));
+    page.deliver(sent)?;
+    let rows = tab(page, "Accounts")?["rows"].clone();
+    page.eval(OPEN_ADD)?;
+    page.settle()?;
+
+    let left = page.eval("(() => { const field = document.querySelector('#settings .entry input.secret'); field.focus(); field.value = ' sk-ant-oat01-abc '; field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); return field.value; })()")?;
+    let command = page.wait_post("command")?;
+    page.deliver(json!({"type": "login", "text": "Account added. Enable the accounts to use for fallback.", "signingIn": false}))?;
+
+    let shown = tab(page, "Accounts")?;
+    same(&json!([&rows[2], &rows[8], &rows[9]]), json!([["This window", "In use"], ["Account", "Token …-123"], ["This window", "Use this account"]]), "the window's account, and the one on a token")?;
+    same(&command, json!({"type": "command", "text": "/login claude sk-ant-oat01-abc"}), "the token sent to the core")?;
+    same(&left, json!(""), "the field once the token left")?;
+    same(&shown["parts"][3], json!(["Account status"]), "what the core answered, in the sheet")?;
+    same(&shown["rows"][10], json!(["Account added. Enable the accounts to use for fallback."]), "its words")?;
+    same(&composer_value(page)?, json!(""), "the composer")
 }
 
 fn says_what_runs_in_the_background_and_on_which_account(page: &Page) -> Result<(), String> {
@@ -1118,15 +1133,16 @@ fn lists_the_keyboard_shortcuts(page: &Page) -> Result<(), String> {
     same(&rows[1], json!(["⇧", "↩", "New line; on an empty composer, send the waiting prompt now"]), "a shortcut's keys and action")
 }
 
-fn puts_a_settings_command_in_the_composer_and_closes(page: &Page) -> Result<(), String> {
+fn runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
+    page.type_into("#input", DRAFT)?;
     settings_row(page, "Session")?;
 
-    page.click("#settings .panel.on .fact:nth-child(4)")?;
+    page.click("#settings .panel.on .fact:nth-child(4) .choice:last-child")?;
 
-    same(&page.dump()?["settings"], Value::Null, "the sheet after the choice")?;
-    same(&page.eval("document.getElementById('input').value")?, json!("/perms "), "the composer's command")?;
-    same(&page.eval("!document.getElementById('palette').hidden")?, json!(true), "the palette open on it")
+    same(&page.wait_post("command")?, json!({"type": "command", "text": "/perms bypass"}), "the command sent to the core")?;
+    same(&page.dump()?["settings"]["tab"], json!("Session"), "the sheet after the choice")?;
+    same(&composer_value(page)?, json!(DRAFT), "the composer's draft")
 }
 
 fn opens_the_settings_on_the_tab_whose_row_is_clicked_and_leaves_the_head_inert(page: &Page) -> Result<(), String> {
@@ -1206,7 +1222,7 @@ fn keeps_the_sheet_680_by_540_and_each_value_inside_its_block(page: &Page) -> Re
     settings_row(page, "Session")?;
 
     let size = page.eval("(r => [r.width, r.height])(document.getElementById('settings').getBoundingClientRect())")?;
-    let inside = page.eval("[...document.querySelectorAll('#settings .panel.on .fact')].every(block => { const b = block.getBoundingClientRect(), v = block.querySelector('.val').getBoundingClientRect(); return v.right <= b.right && v.left >= b.left; })")?;
+    let inside = page.eval("[...document.querySelectorAll('#settings .panel.on .fact')].every(block => { const b = block.getBoundingClientRect(), v = block.lastElementChild.getBoundingClientRect(); return v.right <= b.right && v.left >= b.left; })")?;
     same(&size, json!([680, 540]), "the sheet's size")?;
     same(&inside, json!(true), "every value inside its block")
 }
@@ -1393,7 +1409,6 @@ const TESTS: [(&str, Test); 72] = [
     ("puts the perms command in the composer from the mode chip", puts_the_perms_command_in_the_composer_from_the_mode_chip),
     ("puts the draft back on Escape after the mode chip wrote its command", puts_the_draft_back_on_escape_after_the_mode_chip_wrote_its_command),
     ("puts the draft back once the command the mode chip opened ran", puts_the_draft_back_once_the_command_the_mode_chip_opened_ran),
-    ("puts the draft back on Escape after a settings row wrote its command", puts_the_draft_back_on_escape_after_a_settings_row_wrote_its_command),
     ("asks the core for the quota and draws it", asks_the_core_for_the_quota_and_draws_it),
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
@@ -1420,7 +1435,8 @@ const TESTS: [(&str, Test); 72] = [
     ("lists the connections he has and opens the one way in", lists_the_connections_he_has_and_opens_the_one_way_in),
     ("says what runs in the background and on which account", says_what_runs_in_the_background_and_on_which_account),
     ("lists the keyboard shortcuts", lists_the_keyboard_shortcuts),
-    ("puts a settings command in the composer and closes", puts_a_settings_command_in_the_composer_and_closes),
+    ("runs a settings choice behind the sheet and leaves the composer alone", runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone),
+    ("adds a Claude account from a pasted token behind the sheet", adds_a_claude_account_from_a_pasted_token_behind_the_sheet),
     ("opens the settings with command comma and closes them on Escape", opens_the_settings_with_command_comma_and_closes_them_on_escape),
     ("keeps the sheet 680 by 540 and each value inside its block", keeps_the_sheet_680_by_540_and_each_value_inside_its_block),
     ("opens the settings when the core asks", opens_the_settings_when_the_core_asks),

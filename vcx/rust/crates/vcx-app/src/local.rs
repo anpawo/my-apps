@@ -9,6 +9,8 @@ use tao::event_loop::EventLoopWindowTarget;
 #[derive(Debug, PartialEq)]
 pub enum Local {
     SignIn(String),
+    /// A Claude account added from a pasted subscription token.
+    AddToken(String),
     CancelSignIn,
     DismissSignIn,
     Window(PathBuf),
@@ -28,11 +30,12 @@ pub fn read(text: &str, cwd: &str, home: &str) -> Local {
     let (token, argument) = text.trim().split_once(char::is_whitespace).map_or((text.trim(), ""), |(token, argument)| (token, argument.trim()));
     let verb = format!("/{}", token.to_lowercase().rsplit(':').next().unwrap_or_default().trim_matches('/'));
     match verb.as_str() {
-        "/login" => match argument {
-            "cancel" => Local::CancelSignIn,
-            "dismiss" => Local::DismissSignIn,
-            provider if login::PROVIDERS.contains(&provider) => Local::SignIn(provider.to_owned()),
-            _ => Local::Notice("Use /login claude, /login codex or /login cancel.".into()),
+        "/login" => match argument.split_once(char::is_whitespace).map_or((argument, ""), |(first, rest)| (first, rest.trim())) {
+            ("cancel", "") => Local::CancelSignIn,
+            ("dismiss", "") => Local::DismissSignIn,
+            (provider, "") if login::PROVIDERS.contains(&provider) => Local::SignIn(provider.to_owned()),
+            ("claude", token) => Local::AddToken(token.to_owned()),
+            _ => Local::Notice("Use /login claude, /login codex, /login claude <token> or /login cancel.".into()),
         },
         "/window" => {
             let folder = if argument.is_empty() { PathBuf::from(cwd) } else { resolved(argument, cwd, home) };
@@ -69,6 +72,10 @@ pub(crate) fn run(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, key: 
                 Ok(running) => app.login = Some(running),
                 Err(problem) => app.windows.get_mut(&key)?.pane.note(problem),
             }
+        }
+        Local::AddToken(token) => {
+            let added = login::add_token(&app.homes.shared_settings(), &token);
+            app.show_login(login::message(&added.map_or_else(|problem| problem, |()| login::ADDED.to_owned()), false));
         }
         Local::CancelSignIn => {
             if let Some(running) = &app.login {
@@ -116,7 +123,17 @@ mod tests {
         let commands = [read("/login claude"), read("/login codex"), read("/login cancel"), read("/login dismiss"), read("/login")];
 
         assert_eq!(commands[..4], [Local::SignIn("claude".into()), Local::SignIn("codex".into()), Local::CancelSignIn, Local::DismissSignIn]);
-        assert_eq!(commands[4], Local::Notice("Use /login claude, /login codex or /login cancel.".into()));
+        assert_eq!(commands[4], Local::Notice("Use /login claude, /login codex, /login claude <token> or /login cancel.".into()));
+    }
+
+    #[test]
+    fn takes_a_token_for_claude_only() {
+        let read = |text: &str| read(text, "/", "/");
+
+        let commands = [read("/login claude  sk-ant-oat01-abc "), read("/login codex sk-ant-oat01-abc")];
+
+        assert_eq!(commands[0], Local::AddToken("sk-ant-oat01-abc".into()));
+        assert!(matches!(commands[1], Local::Notice(_)));
     }
 
     #[test]

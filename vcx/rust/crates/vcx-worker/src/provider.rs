@@ -58,7 +58,12 @@ fn profile(account: &Account, home: &Path) -> Option<String> {
 
 /// The agent's environment; `fleet` is its session's Fleet file.
 pub fn environment(account: &Account, home: &Path, fleet: &str) -> Vec<(String, String)> {
-    environment_from(std::env::vars().collect(), account, home, fleet)
+    let mut environment = environment_from(std::env::vars().collect(), account, home, fleet);
+    // An account added with a token has no login of its own: Claude takes the token over the default login's.
+    if account.provider == "claude" && account.home.is_none() {
+        environment.extend(vcx_agents::token::read(&account.id).map(|token| (vcx_agents::token::VARIABLE.to_owned(), token)));
+    }
+    environment
 }
 
 /// `inherited` is the worker's own environment: a Fleet file there belongs to another session.

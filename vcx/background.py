@@ -27,6 +27,8 @@ CONFIG = Path(os.environ.get('VCX_CONFIG_HOME', HOME / 'Library/Application Supp
 STATE = Path(os.environ.get('VCX_STATE_HOME', HOME / '.local/state/vcx'))
 RESTORE_SECONDS = 60
 AUTH_TIMEOUT_SECONDS = 10
+KEYCHAIN_TIMEOUT_SECONDS = 5
+TOKEN_SERVICE = 'VCX account token'
 LIMIT_PAUSE_SECONDS = 300
 QUOTA = re.compile(r'usage.?limit|rate.?limit|weekly limit|hit your limit|out of credits|credit balance.*(?:low|exhaust)|insufficient.?quota', re.I)
 AUTH = re.compile(r'not logged in|authentication (?:failed|required)|unauthorized|invalid (?:api key|authentication)|refresh token.*(?:expired|invalid)|please (?:run.*login|log in|login)', re.I)
@@ -92,7 +94,22 @@ def environment(account):
     env['PATH'] = str(HOME / '.local/bin') + ':/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
     if account.get('home'):
         env['CLAUDE_CONFIG_DIR' if account['provider'] == 'claude' else 'CODEX_HOME'] = account['home']
+    token = account_token(account)
+    if token:
+        env['CLAUDE_CODE_OAUTH_TOKEN'] = token
     return env
+
+
+def account_token(account):
+    # An account added with a token keeps it in his keychain under its id (vcx-agents token.rs).
+    if account['provider'] != 'claude' or not account.get('tokenEnding'):
+        return None
+    try:
+        found = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', TOKEN_SERVICE, '-a', account['id'], '-w'],
+                               capture_output=True, text=True, timeout=KEYCHAIN_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return found.stdout.strip() if found.returncode == 0 else None
 
 
 def command(args, data=None, env=None, timeout=None, cwd=None, on_line=None):
@@ -434,7 +451,7 @@ def require_subscription(account):
         if provider == 'claude':
             code, out, _ = command(['claude', 'auth', 'status', '--json'], env=environment(account), timeout=AUTH_TIMEOUT_SECONDS)
             status = json.loads(out)
-            if code == 0 and isinstance(status, dict) and status.get('loggedIn') is True and status.get('authMethod') == 'claude.ai':
+            if code == 0 and isinstance(status, dict) and status.get('loggedIn') is True and status.get('authMethod') in ('claude.ai', 'oauth_token'):
                 return
         elif provider == 'codex':
             code, out, err = command(['codex', 'login', 'status'], env=environment(account), timeout=AUTH_TIMEOUT_SECONDS)

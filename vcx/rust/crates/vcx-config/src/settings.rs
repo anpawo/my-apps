@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 pub const DEFAULT_PROVIDER: &str = "auto";
 pub const DEFAULT_MODE: &str = "bypass";
+const TOKEN_ENDING: &str = "tokenEnding";
 pub const QWEN_URL: &str = "http://100.100.151.8:8087/v1/chat/completions";
 pub const QWEN_PROXY: &str = "socks5h://127.0.0.1:1056";
 pub const QWEN_MODEL: &str = "qwen4-35b-a3b";
@@ -207,6 +208,18 @@ impl Settings {
         self.change_account(id, "name", Json::from(name))
     }
 
+    /// The end of the token an account was added with, shown in place of a login's email; the token itself is in
+    /// his keychain.
+    pub fn set_account_token_ending(&mut self, id: &str, ending: &str) -> bool {
+        self.change_account(id, TOKEN_ENDING, Json::from(ending))
+    }
+
+    pub fn account_token_ending(&self, id: &str) -> Option<String> {
+        let accounts = self.get("accounts")?.as_array()?;
+        let account = accounts.iter().find(|item| item.get("id").and_then(Json::as_str) == Some(id))?;
+        account.get(TOKEN_ENDING)?.as_str().map(str::to_owned)
+    }
+
     /// Each account's limit: the time, in seconds since 1970, before which it is not tried.
     pub fn limits(&self) -> Vec<(String, f64)> {
         let Some(limits) = self.get("limits") else { return Vec::new() };
@@ -336,7 +349,7 @@ impl Settings {
     pub fn page(&self, now: f64) -> serde_json::Value {
         let accounts: Vec<serde_json::Value> = self.accounts().into_iter().map(|account| {
             let after = self.limit(&account.id).filter(|reset| *reset > now);
-            serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider, "enabled": account.enabled, "home": account.home, "availableAfter": after})
+            serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider, "enabled": account.enabled, "home": account.home, "availableAfter": after, "tokenEnding": self.account_token_ending(&account.id)})
         }).collect();
         let order: Vec<serde_json::Value> = self.ordered().into_iter().map(|account| {
             let after = self.limit(&account.id).filter(|reset| *reset > now);
@@ -469,6 +482,19 @@ mod tests {
         assert!(page["accounts"][1]["availableAfter"].is_null());
         assert_eq!((page["accounts"][1]["provider"].as_str(), page["accounts"][1]["enabled"].as_bool()), (Some("codex"), Some(true)));
         assert_eq!(page["qwen"], serde_json::json!({"host": "custom", "url": "http://localhost:11434/api/chat", "proxy": "", "model": QWEN_MODEL, "wake": false, "servers": []}));
+    }
+
+    #[test]
+    fn keeps_the_end_of_a_token_on_the_account_added_with_it() {
+        let mut settings = Settings::parse(b"").unwrap();
+        settings.add_account(&Account { id: "T1".into(), name: "Claude account 2".into(), provider: "claude".into(), home: None, enabled: true });
+
+        let (set, missing) = (settings.set_account_token_ending("T1", "-123"), settings.set_account_token_ending("T2", "-456"));
+        let page = settings.page(0.0);
+
+        assert_eq!((set, missing), (true, false));
+        assert_eq!((settings.account_token_ending("T1").as_deref(), settings.account_token_ending("claude-default")), (Some("-123"), None));
+        assert_eq!((&page["accounts"][2]["tokenEnding"], &page["accounts"][0]["tokenEnding"]), (&serde_json::json!("-123"), &serde_json::Value::Null));
     }
 
     #[test]

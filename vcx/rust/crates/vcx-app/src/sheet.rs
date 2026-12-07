@@ -16,12 +16,14 @@ pub fn message(settings: &Settings, account: Option<&Value>, home: &str, now: f6
     let route = claude.or(codex).map(|account| account.name);
     let fallbacks: Vec<String> = settings.available(&provider, now).into_iter().filter(|candidate| Some(candidate.id.as_str()) != field("id")).map(|candidate| candidate.name).collect();
     let mut page = settings.page(now);
-    for account in page["accounts"].as_array_mut().into_iter().flatten() {
+    // An account on a token has no login of its own: the default folder's email would name another account.
+    for account in page["accounts"].as_array_mut().into_iter().flatten().filter(|account| account["tokenEnding"].is_null()) {
         let signed_in = vcx_agents::identity::signed_in(account["provider"].as_str().unwrap_or_default(), account["home"].as_str().map(Path::new), Path::new(home));
         account["signedIn"] = json!(signed_in);
     }
     page["home"] = json!(home);
     page["account"] = json!(field("name"));
+    page["accountId"] = json!(field("id"));
     page["routeAccount"] = json!(route);
     page["rateLimitRetries"] = json!(RATE_LIMIT_RETRIES);
     page["fallbacks"] = json!(fallbacks);
@@ -64,6 +66,20 @@ mod tests {
         let sent = message(&settings(), None, &home.to_string_lossy(), NOW);
 
         assert_eq!((&sent["accounts"][0]["signedIn"], &sent["accounts"][2]["signedIn"]), (&json!("home@example.com"), &Value::Null));
+    }
+
+    #[test]
+    fn names_no_login_for_an_account_on_a_token() {
+        let home = std::env::temp_dir().join(format!("vcx-sheet-token-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".claude.json"), json!({"oauthAccount": {"emailAddress": "home@example.com"}}).to_string()).unwrap();
+        let mut settings = settings();
+        assert!(settings.set_account_token_ending("home", "-123"));
+        let account = json!({"id": "home", "name": "Home Claude", "provider": "claude"});
+
+        let sent = message(&settings, Some(&account), &home.to_string_lossy(), NOW);
+
+        assert_eq!((&sent["accounts"][1]["tokenEnding"], &sent["accounts"][1]["signedIn"], &sent["accountId"]), (&json!("-123"), &Value::Null, &json!("home")));
     }
 
     #[test]

@@ -61,7 +61,7 @@ pub fn read(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Lin
         }
     });
     let accounts = settings.candidates("auto");
-    let mut lines = claude_lines(&accounts, home, state, now, true);
+    let mut lines = claude_lines(settings, &accounts, home, state, now, true);
     lines.extend(codex_lines(&accounts, home, state, now));
     lines.extend(agy.join().unwrap_or_default());
     lines.extend(web_lines(home));
@@ -72,7 +72,7 @@ pub fn read(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Lin
 /// Antigravity read and the web counts, shown while `read` runs.
 pub fn quick(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Line> {
     let accounts = settings.candidates("auto");
-    let mut lines = claude_lines(&accounts, home, state, now, false);
+    let mut lines = claude_lines(settings, &accounts, home, state, now, false);
     lines.extend(codex_lines(&accounts, home, state, now));
     let agy = fs::read_to_string(state.join(AGY_FILE)).map(|output| antigravity(&output, now)).unwrap_or_default();
     lines.extend(if agy.is_empty() { vec![Line::new("Antigravity", READING, "")] } else { agy });
@@ -98,13 +98,18 @@ fn web_lines(home: &Path) -> [Line; 4] {
 
 /// A session's read younger than `CACHE_LIFE` and holding both windows stands for the endpoint, which answers HTTP 429
 /// when polled; a fresh read is shared back, and a failed one falls back on the last shared read.
-fn claude_lines(accounts: &[Account], home: &Path, state: &Path, now: f64, ask: bool) -> Vec<Line> {
+fn claude_lines(settings: &Settings, accounts: &[Account], home: &Path, state: &Path, now: f64, ask: bool) -> Vec<Line> {
     let claude: Vec<&Account> = accounts.iter().filter(|account| account.provider == "claude").collect();
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return Vec::new() };
     runtime.block_on(async {
         let mut lines = Vec::new();
         for account in claude {
             let name = account_name("Claude", account);
+            // The usage the keychain login reports is another account's.
+            if settings.account_token_ending(&account.id).is_some() {
+                lines.push(Line::new(&name, NO_WINDOW, NO_WINDOW));
+                continue;
+            }
             let shared = vcx_config::usage::read(state, &account.id);
             let whole = |rate: &Value| ["primary", "secondary"].iter().all(|key| rate.get(*key).is_some());
             if let Some((rate, _)) = shared.as_ref().filter(|(rate, at)| !ask || now - at < CACHE_LIFE.as_secs_f64() && whole(rate)) {

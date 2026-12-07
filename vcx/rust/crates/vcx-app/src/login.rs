@@ -18,7 +18,7 @@ const KEPT_OUTPUT: usize = 16384;
 const METERED_KEYS: [&str; 4] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"];
 const FIXED_PATH: [&str; 6] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 const STARTED: &str = "Complete sign-in in your browser.";
-const ADDED: &str = "Account added. Enable the accounts to use for fallback.";
+pub(crate) const ADDED: &str = "Account added. Enable the accounts to use for fallback.";
 const FAILED: &str = "Sign-in did not complete. You can retry or use an existing profile.";
 
 /// The panel's message; an empty text hides it.
@@ -135,11 +135,31 @@ fn environment(provider: &str, home: &Path, profile: &Path) -> Vec<(String, Stri
 /// Named after how many accounts of the provider there are, as the Swift app names it.
 fn add_account(settings: &SettingsFile, provider: &str, id: &str, profile: &Path) -> Result<(), String> {
     settings.update(|settings| {
-        let number = settings.accounts().iter().filter(|account| account.provider == provider).count() + 1;
-        let mut name: String = provider[..1].to_uppercase();
-        name.push_str(&provider[1..]);
-        let account = Account { id: id.to_owned(), name: format!("{name} account {number}"), provider: provider.to_owned(), home: Some(profile.to_string_lossy().into_owned()), enabled: true };
+        let account = Account { id: id.to_owned(), name: next_name(settings, provider), provider: provider.to_owned(), home: Some(profile.to_string_lossy().into_owned()), enabled: true };
         settings.add_account(&account);
+    }).map(drop)
+}
+
+fn next_name(settings: &vcx_config::Settings, provider: &str) -> String {
+    let number = settings.accounts().iter().filter(|account| account.provider == provider).count() + 1;
+    let mut name: String = provider[..1].to_uppercase();
+    name.push_str(&provider[1..]);
+    format!("{name} account {number}")
+}
+
+/// A Claude account that runs on `token` in place of a sign-in: the token goes to his keychain, the account to his
+/// settings with only the token's end.
+pub fn add_token(settings: &SettingsFile, token: &str) -> Result<(), String> {
+    let id = uuid::Uuid::new_v4().to_string().to_uppercase();
+    vcx_agents::token::store(&id, token)?;
+    add_token_account(settings, &id, &vcx_agents::token::ending(token))
+}
+
+/// It has no folder of its own: it reads his default Claude setup and sessions, on another login.
+fn add_token_account(settings: &SettingsFile, id: &str, ending: &str) -> Result<(), String> {
+    settings.update(|settings| {
+        settings.add_account(&Account { id: id.to_owned(), name: next_name(settings, "claude"), provider: "claude".into(), home: None, enabled: true });
+        settings.set_account_token_ending(id, ending);
     }).map(drop)
 }
 
@@ -241,6 +261,20 @@ mod tests {
         let messages: Vec<Value> = std::iter::from_fn(|| received.recv_timeout(WAIT).ok()).take(2).collect();
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(messages, [message(STARTED, true), message("", false)]);
+    }
+
+    #[test]
+    fn adds_a_token_account_on_the_default_claude_folder_with_the_tokens_end() {
+        let folder = scratch("token");
+        let file = SettingsFile::new(folder.join("shared"));
+
+        add_token_account(&file, "T1", "-123").unwrap();
+
+        let settings = file.load().unwrap();
+        let added = settings.accounts().into_iter().find(|account| account.id == "T1").unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!((added.name.as_str(), added.provider.as_str(), added.home, added.enabled), ("Claude account 2", "claude", None, true));
+        assert_eq!(settings.account_token_ending("T1").as_deref(), Some("-123"));
     }
 
     #[test]
