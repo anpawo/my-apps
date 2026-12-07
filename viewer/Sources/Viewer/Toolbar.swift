@@ -57,7 +57,8 @@ func volumeSymbol(_ volume: Float) -> String {
     func clearSearch() { searchItem.searchField.stringValue = "" }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.sidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.markdown, Self.volume, Self.more, Self.search]
+        // After the separator, the toggle rides the sidebar's right edge instead of sitting over the list.
+        [.sidebarTrackingSeparator, Self.sidebar, .flexibleSpace, Self.markdown, Self.volume, Self.more, Self.search]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -100,6 +101,8 @@ func volumeSymbol(_ volume: Float) -> String {
         item.label = "Sidebar"
         item.toolTip = "Show or hide the sidebar"
         item.isBordered = false
+        // Navigational: drawn before the title, against the sidebar's edge, not after it.
+        item.isNavigational = true
         item.target = self
         item.action = #selector(clicked(_:))
         actions[id] = .sidebar
