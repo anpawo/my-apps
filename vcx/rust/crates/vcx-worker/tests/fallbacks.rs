@@ -100,6 +100,24 @@ fn hands_the_conversation_to_the_provider_named_mid_conversation() {
 }
 
 #[test]
+fn reconnects_a_qwen_window_only_for_a_qwen_setting_that_changed() {
+    let ollama = Ollama::serve(Vec::new());
+    let url = "http://pc.fixture:11434/api/chat";
+    let worker = codex("qwen-settings", json!({"qwenURL": url, "qwenProxy": format!("socks5h://{}", ollama.address)}));
+    let mut held = held(&worker);
+    held.lease.perform(&held.peer.client, "command", json!({"text": "/provider qwen"})).expect("the worker switches provider");
+    held.follow(|state| meta(state, "providerLabel") == "Qwen" && meta(state, "ready") == &json!(true));
+
+    for change in [format!("/qwen url {url}"), "/qwen model other-model".to_owned()] {
+        held.lease.perform(&held.peer.client, "command", json!({"text": change})).expect("the worker saves the setting");
+    }
+    held.follow(|state| notices(state).iter().filter(|notice| *notice == "Qwen setting saved.").count() == 2);
+
+    let shown = notices(held.replica.state().unwrap());
+    assert_eq!(shown.iter().filter(|notice| notice.contains("Qwen settings changed")).count(), 1, "{shown:?}");
+}
+
+#[test]
 fn asks_for_approval_when_his_mode_is_ask_and_after_perms_ask() {
     let asking = codex("mode-ask", json!({"mode": "ask"}));
     let bypassing = codex("mode-perms", json!({}));
@@ -164,6 +182,20 @@ fn renames_the_account_in_use_without_reconnecting() {
     let state = held.replica.state().unwrap();
     assert_eq!(meta(state, "account")["id"], in_use.as_str());
     assert!(!notices(state).iter().any(|notice| notice.contains("onnected to")), "{:?}", notices(state));
+}
+
+#[test]
+fn reconnects_for_an_account_state_only_when_the_window_runs_that_account() {
+    let accounts = json!({"accounts": [{"id": "codex-a", "name": "A", "provider": "codex"}, {"id": "codex-b", "name": "B", "provider": "codex"}]});
+    let worker = codex("state", accounts);
+    let mut held = held(&worker);
+
+    for change in ["/account disable codex-b", "/account enable codex-b", "/account disable codex-a"] {
+        held.lease.perform(&held.peer.client, "command", json!({"text": change})).expect("the worker changes the account");
+    }
+    held.follow(|state| meta(state, "account")["id"] == "codex-b" && meta(state, "ready") == &json!(true));
+
+    assert_eq!(notices(held.replica.state().unwrap()), ["Connected to Codex: account settings changed."]);
 }
 
 #[test]

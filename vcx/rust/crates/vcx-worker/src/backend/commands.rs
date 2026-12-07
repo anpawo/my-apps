@@ -540,7 +540,8 @@ impl SessionBackend {
             return Err(refusal.into());
         }
         let mut changed = true;
-        SettingsFile::new(&self.config.settings).update(|settings| {
+        let before = super::qwen_start(&self.settings());
+        let after = SettingsFile::new(&self.config.settings).update(|settings| {
             let mut qwen = settings.qwen();
             match key {
                 "host" => {
@@ -568,7 +569,12 @@ impl SessionBackend {
         if !changed {
             return Err(if argument.starts_with("server remove") { "That server is not listed." } else { "That server is already listed." }.into());
         }
-        if self.session.borrow().provider == "qwen" {
+        // A value saved as it was leaves a connected Qwen running.
+        let reached = {
+            let session = self.session.borrow();
+            session.provider == "qwen" && (!session.ready || super::qwen_start(&after) != before || (key == "model" && session.model != value))
+        };
+        if reached {
             if key == "model" {
                 self.session.borrow_mut().model = value.to_owned();
             }

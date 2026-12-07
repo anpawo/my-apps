@@ -140,6 +140,12 @@ fn object(value: Value) -> Object {
     }
 }
 
+/// What a Qwen connection is started with (`provider.rs`): a setting outside it leaves a running Qwen alone.
+fn qwen_start(settings: &Settings) -> (String, String, String, Vec<String>) {
+    let qwen = settings.qwen();
+    (qwen.url, qwen.proxy, qwen.model, settings.enabled_qwen_servers())
+}
+
 impl SessionBackend {
     /// Makes the runtime of a new or cold-reopened session and starts its agent in the background.
     pub fn start(params: &Object, config: Rc<Config>) -> Result<Rc<Self>, String> {
@@ -712,6 +718,9 @@ impl SessionBackend {
         if operation == "add" {
             let mut restored = false;
             SettingsFile::new(&self.config.settings).update(|settings| restored = settings.restore_account(id))?;
+            if restored && self.session.borrow().ready {
+                return Ok(());
+            }
             return if restored { self.reconnect("account settings changed").await } else { Err("Use /account add qwen or /account add agy for one you removed; /login adds a Claude or Codex account.".into()) };
         }
         let settings = self.settings();
@@ -751,7 +760,15 @@ impl SessionBackend {
                 settings.set_account_enabled(&account.id, operation == "enable");
             }),
         };
-        changed?;
+        let after = changed?;
+        // Another account's state leaves a connected window on the one it runs; a Qwen lists its servers' models.
+        let reached = {
+            let session = self.session.borrow();
+            !session.ready || session.account["id"] == json!(account.id) || (session.provider == "qwen" && qwen_start(&after) != qwen_start(&settings))
+        };
+        if !reached {
+            return Ok(());
+        }
         self.reconnect("account settings changed").await
     }
 
