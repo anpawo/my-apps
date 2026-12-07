@@ -2,6 +2,7 @@ pub mod app;
 mod confirm;
 pub mod control;
 pub mod desktops;
+mod dock;
 pub mod fleet;
 mod focus;
 mod freeze;
