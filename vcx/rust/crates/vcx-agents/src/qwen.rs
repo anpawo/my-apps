@@ -3,6 +3,7 @@
 
 use crate::http::{self, Endpoint};
 use crate::qwen_openai;
+use crate::qwen_pc::{self, PcModel};
 use crate::qwen_text::{self, SHOWN_OUTPUT_LIMIT, TOOL_OUTPUT_LIMIT, WINDOW};
 use crate::rpc::{AgentError, Incoming};
 use crate::shape::{new_id, now, obj, object, text};
@@ -64,6 +65,10 @@ struct State {
 pub struct QwenConnection {
     state: RefCell<State>,
     options: QwenOptions,
+    /// The chat URL in use: his setting's, until `/model` picks a model that another PC service serves.
+    url: RefCell<String>,
+    /// What the PC's services last reported they serve; empty until the model menu asks them.
+    models: RefCell<Vec<PcModel>>,
     events: mpsc::UnboundedSender<Incoming>,
     permissions: RefCell<HashMap<String, oneshot::Sender<bool>>>,
     task: RefCell<Option<JoinHandle<()>>>,
@@ -127,8 +132,16 @@ impl QwenConnection {
             context_tokens: 0,
             open: Vec::new(),
         };
-        let connection = Rc::new(Self { state: RefCell::new(state), options, events, permissions: RefCell::default(), task: RefCell::new(None), command: Cell::new(None), closed: Cell::new(false) });
+        let url = RefCell::new(options.url.clone());
+        let connection = Rc::new(Self {
+            state: RefCell::new(state), options, url, models: RefCell::default(), events, permissions: RefCell::default(), task: RefCell::new(None), command: Cell::new(None), closed: Cell::new(false),
+        });
         Ok((connection, incoming))
+    }
+
+    /// The chat URL this connection asks, which a model on another of the PC's services moves.
+    fn url(&self) -> String {
+        self.url.borrow().clone()
     }
 
     pub fn thread(&self) -> String {
@@ -158,6 +171,10 @@ impl QwenConnection {
                 }
                 if let Some(model) = text(&params, "model") {
                     state.model = model.to_owned();
+                    // A model of another PC service takes its chat URL with it; one it does not report keeps his.
+                    if let Some(found) = self.models.borrow().iter().find(|served| served.id == model) {
+                        *self.url.borrow_mut() = found.url.clone();
+                    }
                 }
                 Ok(json!({"thread": {"id": state.thread}, "model": state.model}))
             }
@@ -167,7 +184,17 @@ impl QwenConnection {
                 self.state.borrow_mut().mode = if text(&params, "mode") == Some("bypass") { "bypass" } else { "ask" }.into();
                 Ok(json!({}))
             }
-            "model/list" => Ok(json!({"data": [{"id": self.options.model, "model": self.options.model}]})),
+            "model/list" => {
+                // What the PC's services put out, plus the model in use when none of them reports it.
+                let mut models = qwen_pc::discover(&self.options.proxy).await;
+                let current = self.state.borrow().model.clone();
+                if !models.iter().any(|served| served.id == current) {
+                    models.insert(0, PcModel { id: current, url: self.url(), server: "custom" });
+                }
+                let data: Vec<Value> = models.iter().map(|served| json!({"id": served.id, "model": served.id, "server": served.server})).collect();
+                *self.models.borrow_mut() = models;
+                Ok(json!({"data": data}))
+            }
             "turn/start" => self.start_turn(&params),
             "turn/steer" => Err(failure(BUSY)),
             "turn/interrupt" => {
@@ -182,7 +209,7 @@ impl QwenConnection {
         if self.task.borrow().is_some() {
             return Err(failure(BUSY));
         }
-        let endpoint = http::endpoint(&self.options.url).map_err(failure)?;
+        let endpoint = http::endpoint(&self.url()).map_err(failure)?;
         let proxy = http::proxy(&self.options.proxy).map_err(failure)?;
         if let Some(path) = text(params, "cwd") {
             if let Some(folder) = directory::working_directory(path, &self.options.cwd) {
@@ -347,7 +374,7 @@ impl QwenConnection {
     }
 
     fn openai(&self) -> bool {
-        qwen_openai::is_openai(&self.options.url)
+        qwen_openai::is_openai(&self.url())
     }
 
     fn chat_body(&self, mut body: Object, messages: Option<Vec<Object>>) -> Vec<u8> {
