@@ -87,6 +87,8 @@
   const NETWORK_RESUMES = 3;
   const RECENT_KB = 48;
   const MS_PER_SECOND = 1000;
+  // The used share that starts a quota line's week (`32% - reset Thu 18h00`); a dash or a problem has none.
+  const WEEK_USED = /^\d+%/;
   // Swift `SettingsPopup.shortcuts`.
   const SHORTCUTS = [
     [['\u21a9'], 'Send the prompt'], [['\u21e7', '\u21a9'], 'New line; on an empty composer, send the waiting prompt now'], [['\u2325', '\u21a9'], 'New line'],
@@ -1342,6 +1344,8 @@
     $('settings-veil').hidden = false;
     // The core answers with the accounts, the limits, Qwen and what runs in the background.
     post({ type: 'settings' });
+    // Each account's week, for its block.
+    post({ type: 'quota' });
     drawSettings();
     sheet.choose($('settings').querySelector(`.card[data-card="${tab}"]`));
     showPanel(tab);
@@ -1445,17 +1449,21 @@
     ].filter(Boolean))];
   }
 
+  function weekUsage(account) {
+    const used = (state.quota || []).find(line => line.account === account.id)?.week.match(WEEK_USED);
+    return used ? `${used[0]} this week` : '';
+  }
+
   function accountSettings() {
     const known = state.settings;
     if (!known) return waiting('Reading the accounts…');
     const parts = (known.accounts || []).map(account => {
-      const after = availableAfter(account), used = account.id === known.accountId;
+      const used = account.id === known.accountId;
       return part(account.name, [
         fact('Provider', capitalized(account.provider)),
         SIGN_IN_PROVIDERS.includes(account.provider) && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
-        after && fact('Available after', after),
         used ? fact('This window', 'In use') : choice('This window', 'Use this account', () => act(`/account ${account.id}`)),
-      ].filter(Boolean), after ? 'Resting' : account.enabled ? 'Enabled' : 'Disabled');
+      ].filter(Boolean), account.enabled ? weekUsage(account) : 'Disabled');
     });
     parts.push(...qwenConnections(known.qwen || {}));
     if (state.login) parts.push(signInStatus(state.login));
@@ -1628,7 +1636,7 @@
     node.hidden = false;
     // A list being dragged is not redrawn under the pointer; its drop draws it. Nor is a field he is typing in.
     if (node.querySelector('.rank .held, .entry input:focus')) return;
-    const signature = JSON.stringify([state.meta, state.settings, state.rows.size, state.login]);
+    const signature = JSON.stringify([state.meta, state.settings, state.rows.size, state.login, state.quota]);
     if (signature === sheet.signature) return;
     sheet.signature = signature;
     const content = { Session: sessionSettings, Accounts: accountSettings, Fallback: fallbackSettings, Background: backgroundJobs, Keys: shortcutRows };
