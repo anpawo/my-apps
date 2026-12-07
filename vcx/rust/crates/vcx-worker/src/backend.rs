@@ -70,8 +70,6 @@ pub struct Config {
     pub errors_home: PathBuf,
     /// The process's watch on the network, which every session of it hears.
     pub connectivity: Rc<Connectivity>,
-    /// Where a test worker writes its pings; his own shows them as notifications.
-    pub pings: Option<PathBuf>,
     /// cleanup.py, run when it exists: the bundle's, or a test's own in its runtime home.
     pub cleanup: Option<PathBuf>,
     /// Where saved conversations keep their native history, and for a test worker whether they keep any.
