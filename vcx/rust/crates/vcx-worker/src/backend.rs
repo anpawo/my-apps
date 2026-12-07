@@ -703,10 +703,10 @@ impl SessionBackend {
         self.stop("the network coming back").await;
     }
 
-    /// `/account <id or name>` uses it; `/account enable|disable <id>` and `/account rename <id> <name>` change his settings.
+    /// `/account <id or name>` uses it; `/account enable|disable|remove <id>` and `/account rename <id> <name>` change his settings.
     async fn change_account(self: &Rc<Self>, argument: &str) -> Result<(), String> {
         let args: Vec<&str> = argument.splitn(3, ' ').collect();
-        let operation = if ["enable", "disable", "rename"].contains(&args[0]) { args[0] } else { "use" };
+        let operation = if ["enable", "disable", "rename", "remove"].contains(&args[0]) { args[0] } else { "use" };
         let id = if operation == "use" { argument } else { args.get(1).copied().unwrap_or_default() };
         let settings = self.settings();
         let account = settings.accounts().into_iter().find(|account| account.id == id || account.name.eq_ignore_ascii_case(id)).ok_or("Choose an account from /account.")?;
@@ -721,6 +721,17 @@ impl SessionBackend {
                 SettingsFile::new(&self.config.settings).update(|settings| {
                     settings.set_account_name(&account.id, &name);
                 })
+            }
+            "remove" => {
+                let removed = SettingsFile::new(&self.config.settings).update(|settings| {
+                    settings.remove_account(&account.id);
+                });
+                if removed.is_ok() {
+                    vcx_agents::token::forget(&account.id);
+                    // A window set to it goes back to what its provider offers.
+                    self.account_choice.borrow_mut().take_if(|chosen| *chosen == account.id);
+                }
+                removed
             }
             _ => SettingsFile::new(&self.config.settings).update(|settings| {
                 settings.set_account_enabled(&account.id, operation == "enable");

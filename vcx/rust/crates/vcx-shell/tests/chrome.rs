@@ -1022,9 +1022,8 @@ fn opens_the_settings_on_the_session_tab_and_asks_the_core_for_the_rest(page: &P
     same(&page.wait_post("settings")?, json!({"type": "settings"}), "the settings post")?;
     let shown = page.dump()?["settings"].clone();
     same(&shown["tab"], json!("Session"), "the first tab")?;
-    same(&shown["rows"], json!([["Provider", "Claude", "Codex", "Qwen", "Antigravity"], ["Model", "Fable 5.2"], ["Effort", "high"], ["Permissions", "Ask for approval", "Bypass / YOLO"], ["Working directory", "Set"]]), "the session's settings")?;
-    same(&shown["pressed"], json!(["Claude", "Ask for approval"]), "the choices in use")?;
-    same(&shown["fields"], json!(["/Users/demo/projects/vcx"]), "the folder, to type over")
+    same(&shown["rows"], json!([["Model", "Fable 5.2 - high"], ["Directory", "~/projects/vcx"], ["Mode", "ask"], ["Context", "42K tokens"], ["Repository", "@main"]]), "the running model, then the status bar's other pills")?;
+    same(&json!([&shown["pressed"], &shown["fields"]]), json!([[], []]), "nothing to press or type: the tab only tells")
 }
 
 fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String> {
@@ -1036,13 +1035,13 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
 
     let shown = tab(page, "Accounts")?;
     let (accounts, parts) = (shown["rows"].clone(), shown["parts"].clone());
-    let qwen = tab(page, "Accounts")?["rows"].clone();
     same(&waiting[0], json!(["Reading the accounts…"]), "the accounts before the core answers")?;
-    same(&parts, json!([["Work Claude"], ["Default Codex", "Disabled"], ["Add"]]), "each account's block, bare until its week is read")?;
-    same(&names(&accounts), json!(["Provider", "Account", "This window", "Provider", "Account", "This window", "Add model or connection"]), "the accounts and the one way in")?;
-    same(&json!([&accounts[0][1], &accounts[2][1], &accounts[3][1]]), json!(["Claude", "Use this account", "Codex"]), "each account's line")?;
-    same(&json!([&accounts[1][1], &accounts[4][1]]), json!(["work@example.com", "Not signed in"]), "who each subscription is signed in as")?;
-    same(qwen.as_array().unwrap().last().unwrap(), json!(["Add model or connection", "Claude, Codex or a local URL"]), "the one way in, under everything")
+    same(&parts, json!([["Work Claude"], ["Default Codex", "Disabled"], ["Qwen · pc.local:11434", "In use"], ["Antigravity"], ["Add"]]), "each account, the Qwen endpoint and Antigravity, bare until a week is read")?;
+    same(&names(&accounts), json!(["Provider", "Account", "Provider", "Account", "Endpoint", "Proxy", "Model", "Provider", "Account", "Add model or connection"]), "what each block tells, and the one way in")?;
+    same(&json!([&accounts[0][1], &accounts[2][1]]), json!(["Claude", "Codex"]), "each account's provider")?;
+    same(&json!([&accounts[1][1], &accounts[3][1]]), json!(["work@example.com", "Not signed in"]), "who each subscription is signed in as")?;
+    same(&json!([&accounts[4][1], &accounts[5][1], &accounts[6][1]]), json!(["http://pc.local:11434/api/chat", "None", "qwen3.5-9b-abl"]), "the Qwen endpoint no window has read yet")?;
+    same(accounts.as_array().unwrap().last().unwrap(), json!(["Add model or connection", "Claude, Codex or a local URL"]), "the one way in, under everything")
 }
 
 fn lists_the_connections_he_has_and_opens_the_one_way_in(page: &Page) -> Result<(), String> {
@@ -1063,20 +1062,52 @@ fn lists_the_connections_he_has_and_opens_the_one_way_in(page: &Page) -> Result<
     page.deliver(sent)?;
 
     let shown = tab(page, "Accounts")?;
-    let (rows, parts) = (shown["rows"].clone(), shown["parts"].clone());
-    same(&parts, json!([["Work Claude"], ["Default Codex", "Disabled"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Add"]]), "the connections he has, then the way in")?;
-    same(&names(&rows), json!(["Provider", "Account", "This window", "Provider", "Account", "This window",
-        "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove", "Add model or connection"]), "each connection's settings, an account row on the subscriptions only")?;
-    same(&shown["fields"], json!(["None", "qwen3.5-9b-abl"]), "the proxy and the model, to type over")?;
-    same(&rows[9], json!(["qwen3.5-9b-abl", "Model"]), "the model its service serves")?;
-    same(&rows[11], json!(["Remove", "10.0.0.5:9000"]), "a server he added, and its removal")?;
+    open_block(page, "qwen http://pc.local:11434")?;
+    let used = tab(page, "Accounts")?;
+    open_block(page, "qwen http://10.0.0.5:9000")?;
+    let added = tab(page, "Accounts")?;
+    same(&shown["parts"], json!([["Work Claude"], ["Default Codex", "Disabled"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Antigravity"], ["Add"]]), "the connections he has, then the way in")?;
+    same(&names(&shown["rows"]), json!(["Provider", "Account", "Provider", "Account", "Endpoint", "Proxy", "Model", "Endpoint", "Provider", "Account", "Add model or connection"]), "what each connection tells, an account row on the subscriptions only")?;
+    same(&shown["fields"], json!([]), "nothing to type over until a block is opened")?;
+    same(&json!(used["rows"].as_array().map(|rows| rows[4..8].to_vec())), json!([["Endpoint", "Set"], ["Proxy", "Set"], ["Model", "Set"], ["qwen3.5-9b-abl", "Model"]]), "the endpoint in use, opened: its values and the model its service serves")?;
+    same(&used["fields"], json!(["http://pc.local:11434/api/chat", "None", "qwen3.5-9b-abl"]), "the endpoint, the proxy and the model, to type over")?;
+    same(&json!(added["rows"].as_array().map(|rows| rows[7..9].to_vec())), json!([["Endpoint", "Use this one"], ["Delete", "10.0.0.5:9000"]]), "a server he added, opened: Qwen moved to it, or its removal")?;
 
     page.eval(OPEN_ADD)?;
     page.settle()?;
     let asked = tab(page, "Accounts")?;
-    same(&names(&asked["rows"]), json!(["Provider", "Account", "This window", "Provider", "Account", "This window", "Endpoint", "Proxy", "Model", "qwen3.5-9b-abl", "Endpoint", "Remove",
-        "Claude account", "Codex account", "Claude token", "Local model", "Cancel"]), "the kinds of connection, and a way back")?;
-    same(&json!(asked["fields"].as_array().map(|fields| fields[2..].to_vec())), json!(["What claude setup-token prints", "URL of a service to talk to"]), "a token is pasted, a local one is a URL")
+    same(&json!(asked["rows"].as_array().map(|rows| rows[11..].to_vec()).map(|rows| names(&json!(rows)))), json!(["Claude account", "Codex account", "Claude token", "Local model", "Cancel"]), "the kinds of connection, and a way back")?;
+    same(&asked["fields"], json!(["What claude setup-token prints", "URL of a service to talk to"]), "a token is pasted, a local one is a URL")
+}
+
+/// Clicks the block of the Accounts tab named `id`, which opens it or closes it again.
+fn open_block(page: &Page, id: &str) -> Result<(), String> {
+    page.eval(&format!("[...document.querySelectorAll('#settings .panel.on .part')].find(part => part.dataset.block === '{id}').querySelector('.fact').click()"))?;
+    page.eval("document.getAnimations().forEach(motion => motion.finish())")?;
+    page.settle()
+}
+
+fn opens_an_account_on_a_click_to_rename_disable_or_delete_it(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    settings_row(page, "Session")?;
+    page.deliver(settings())?;
+    tab(page, "Accounts")?;
+
+    open_block(page, "claude-work")?;
+    let opened = tab(page, "Accounts")?;
+    page.eval("document.querySelector('#settings .panel.on .fact.danger').click()")?;
+    let question = page.eval("(ask => ask.hidden ? null : [...ask.querySelectorAll('p, button')].map(node => node.textContent))(document.getElementById('settings-ask'))")?;
+    page.eval("document.querySelector('#settings-ask .drop').click()")?;
+    let command = page.wait_post("command")?;
+    page.eval("document.querySelector('#settings .panel.on .band.opens').click()")?;
+    page.settle()?;
+
+    same(&json!([&opened["parts"][0], &opened["parts"][1]]), json!([["Work Claude", "Done"], ["Default Codex", "Disabled"]]), "the block clicked, open, the others as they were")?;
+    same(&json!(opened["rows"].as_array().map(|rows| rows[..3].to_vec())), json!([["Name", "Rename"], ["State", "Enabled", "Disabled"], ["Delete", "Work Claude"]]), "what he can change of it")?;
+    same(&json!([&opened["fields"], &opened["pressed"]]), json!([["Work Claude"], ["Enabled"]]), "its name to type over and its state")?;
+    same(&question, json!(["Delete Work Claude from VCX?", "Keep", "Delete"]), "the question before it is deleted")?;
+    same(&command, json!({"type": "command", "text": "/account remove claude-work"}), "the removal sent to the core")?;
+    same(&page.dump()?["settings"]["parts"][0], json!(["Work Claude"]), "the block once its band is clicked")
 }
 
 fn shows_each_account_its_week_in_place_of_its_state(page: &Page) -> Result<(), String> {
@@ -1088,12 +1119,15 @@ fn shows_each_account_its_week_in_place_of_its_state(page: &Page) -> Result<(), 
     let asked = page.wait_post("quota")?;
 
     page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40% - reset Thu 18h00", "account": "claude-work"},
-        {"agent": "Claude · Claude account 2", "fiveHour": "–", "week": "–", "account": "claude-token"}, {"agent": "Grok web", "fiveHour": "–", "week": "7/25 today - reset 00h00", "account": ""}]}))?;
+        {"agent": "Claude · Claude account 2", "fiveHour": "–", "week": "–", "account": "claude-token"}, {"agent": "Antigravity · Gemini", "fiveHour": "–", "week": "100% - reset Sun 09h05", "account": "agy"},
+        {"agent": "Grok web", "fiveHour": "–", "week": "7/25 today - reset 00h00", "account": ""}]}))?;
 
     let shown = tab(page, "Accounts")?;
+    let hues = page.eval("[...document.querySelectorAll('#settings .panel.on .band .week')].map(week => getComputedStyle(week).color)")?;
     same(&asked, json!({"type": "quota"}), "the quota asked when the sheet opens")?;
-    same(&shown["parts"], json!([["Work Claude", "40% this week"], ["Default Codex", "Disabled"], ["Claude account 2"], ["Add"]]), "the week on its account, none for an unread one, even resting")?;
-    same(&names(&shown["rows"]), json!(["Provider", "Account", "This window", "Provider", "Account", "This window", "Provider", "Account", "This window", "Add model or connection"]), "no line for when a resting account comes back")
+    same(&shown["parts"], json!([["Work Claude", "40% wk"], ["Default Codex", "Disabled"], ["Claude account 2"], ["Qwen · pc.local:11434", "In use"], ["Antigravity", "100% wk"], ["Add"]]), "the week on its account, none for an unread one, even resting")?;
+    same(&hues, json!(["rgb(95, 115, 17)", "rgb(115, 17, 17)"]), "each week in the usage pill's hue for its share: green toward red")?;
+    same(&names(&shown["rows"]), json!(["Provider", "Account", "Provider", "Account", "Provider", "Account", "Endpoint", "Proxy", "Model", "Provider", "Account", "Add model or connection"]), "no line for when a resting account comes back, no button to move the window")
 }
 
 const OPEN_ADD: &str = "[...document.querySelectorAll('#settings .fact')].find(node => node.innerText.includes('Add model or connection')).click()";
@@ -1114,11 +1148,11 @@ fn adds_a_claude_account_from_a_pasted_token_behind_the_sheet(page: &Page) -> Re
     page.deliver(json!({"type": "login", "text": "Account added. Enable the accounts to use for fallback.", "signingIn": false}))?;
 
     let shown = tab(page, "Accounts")?;
-    same(&json!([&rows[2], &rows[7], &rows[8]]), json!([["This window", "In use"], ["Account", "Token …-123"], ["This window", "Use this account"]]), "the window's account, and the one on a token")?;
+    same(&json!([&rows[2], &rows[6]]), json!([["This window", "In use"], ["Account", "Token …-123"]]), "the window's account, and the one on a token")?;
     same(&command, json!({"type": "command", "text": "/login claude sk-ant-oat01-abc"}), "the token sent to the core")?;
     same(&left, json!(""), "the field once the token left")?;
-    same(&shown["parts"][3], json!(["Account status"]), "what the core answered, in the sheet")?;
-    same(&shown["rows"][9], json!(["Account added. Enable the accounts to use for fallback."]), "its words")?;
+    same(&shown["parts"][5], json!(["Account status"]), "what the core answered, in the sheet")?;
+    same(&shown["rows"][12], json!(["Account added. Enable the accounts to use for fallback."]), "its words")?;
     same(&composer_value(page)?, json!(""), "the composer")
 }
 
@@ -1154,11 +1188,14 @@ fn runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone(page: &
     page.show(&demo()?)?;
     page.type_into("#input", DRAFT)?;
     settings_row(page, "Session")?;
+    page.deliver(settings())?;
+    tab(page, "Accounts")?;
+    open_block(page, "claude-work")?;
 
-    page.click("#settings .panel.on .fact:nth-child(4) .choice:last-child")?;
+    page.click("#settings .panel.on .part.editing .choices .choice:last-child")?;
 
-    same(&page.wait_post("command")?, json!({"type": "command", "text": "/perms bypass"}), "the command sent to the core")?;
-    same(&page.dump()?["settings"]["tab"], json!("Session"), "the sheet after the choice")?;
+    same(&page.wait_post("command")?, json!({"type": "command", "text": "/account disable claude-work"}), "the command sent to the core")?;
+    same(&page.dump()?["settings"]["tab"], json!("Accounts"), "the sheet after the choice")?;
     same(&composer_value(page)?, json!(DRAFT), "the composer's draft")
 }
 
@@ -1204,20 +1241,25 @@ fn drag_fallback(page: &Page, from: usize, by: i64) -> Result<(), String> {
 fn reorders_the_fallback_accounts_by_drag_and_saves_the_order(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
     settings_row(page, "Session")?;
-    page.deliver(settings())?;
-    tab(page, "Fallback")?;
-    let order = "[...document.querySelectorAll('#settings .panel.on .rank .item b')].map(name => name.textContent)";
+    let mut sent = settings();
+    sent["fallbackOrder"][1]["enabled"] = json!(true);
+    sent["fallbackOrder"].as_array_mut().unwrap().push(json!({"id": "claude-home", "name": "Home Claude", "provider": "claude", "enabled": true, "availableAfter": null}));
+    sent["fallbackOrder"].as_array_mut().unwrap().push(json!({"id": "claude-old", "name": "Old Claude", "provider": "claude", "enabled": false, "availableAfter": null}));
+    page.deliver(sent.clone())?;
+    let shown = tab(page, "Fallback")?;
+    let order = "[...document.querySelectorAll('#settings .panel.on .rank')].map(list => [...list.querySelectorAll('.item b')].map(name => name.textContent))";
     let before = page.eval(order)?;
 
-    drag_fallback(page, 3, -2)?;
+    drag_fallback(page, 2, -2)?;
 
-    same(&page.wait_post("command")?, json!({"type": "command", "text": "/fallback claude-work agy codex-default qwen"}), "the order sent to the worker")?;
+    same(&page.wait_post("command")?, json!({"type": "command", "text": "/fallback claude-home claude-work codex-default qwen agy claude-old"}), "the order sent to the worker, those outside the chain after it")?;
     page.settle()?;
     let after = page.eval(order)?;
-    page.deliver(settings())?;
-    same(&before, json!(["Work Claude", "Default Codex", "Qwen", "Antigravity"]), "the order the core sent")?;
-    same(&after, json!(["Work Claude", "Antigravity", "Default Codex", "Qwen"]), "the order once dropped")?;
-    same(&page.eval(order)?, json!(["Work Claude", "Antigravity", "Default Codex", "Qwen"]), "the dropped order over a read the worker has not written yet")
+    page.deliver(sent)?;
+    same(&shown["parts"], json!([["Order", "Drag to reorder"], ["Outside the chain", "Manual change only"]]), "the chain, then what only a manual change reaches")?;
+    same(&before, json!([["Work Claude", "Default Codex", "Home Claude"], ["Qwen", "Antigravity", "Old Claude"]]), "his enabled Claude and Codex accounts in the chain, the rest outside it")?;
+    same(&after, json!([["Home Claude", "Work Claude", "Default Codex"], ["Qwen", "Antigravity", "Old Claude"]]), "the order once dropped")?;
+    same(&page.eval(order)?, json!([["Home Claude", "Work Claude", "Default Codex"], ["Qwen", "Antigravity", "Old Claude"]]), "the dropped order over a read the worker has not written yet")
 }
 
 fn opens_the_settings_with_command_comma_and_closes_them_on_escape(page: &Page) -> Result<(), String> {
@@ -1386,7 +1428,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 73] = [
+const TESTS: [(&str, Test); 74] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1428,6 +1470,7 @@ const TESTS: [(&str, Test); 73] = [
     ("puts the draft back once the command the mode chip opened ran", puts_the_draft_back_once_the_command_the_mode_chip_opened_ran),
     ("asks the core for the quota and draws it", asks_the_core_for_the_quota_and_draws_it),
     ("shows each account its week in place of its state", shows_each_account_its_week_in_place_of_its_state),
+    ("opens an account on a click to rename, disable or delete it", opens_an_account_on_a_click_to_rename_disable_or_delete_it),
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("lets the click that brings the window forward act on the side panel only", lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only),

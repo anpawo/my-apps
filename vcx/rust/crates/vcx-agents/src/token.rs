@@ -48,6 +48,17 @@ pub fn read(account: &str) -> Option<String> {
     Some(token.trim().to_owned()).filter(|token| valid(token))
 }
 
+/// Takes `account`'s token out of his keychain when the account is deleted; one added by a sign-in has none there.
+pub fn forget(account: &str) {
+    if !plain(account) {
+        return;
+    }
+    let security = Command::new(SECURITY).args(["delete-generic-password", "-s", SERVICE, "-a", account]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    if let Ok(security) = security {
+        finished(security);
+    }
+}
+
 /// Nothing a shell or `security`'s own command line would read as more than one word.
 fn plain(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')

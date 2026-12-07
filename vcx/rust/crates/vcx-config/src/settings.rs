@@ -200,6 +200,14 @@ impl Settings {
         true
     }
 
+    /// Takes the account out of his settings; returns whether it was there.
+    pub fn remove_account(&mut self, id: &str) -> bool {
+        let values = self.account_values();
+        let before = values.len();
+        values.retain(|item| item.get("id").and_then(Json::as_str) != Some(id));
+        values.len() != before
+    }
+
     pub fn set_account_enabled(&mut self, id: &str, enabled: bool) -> bool {
         self.change_account(id, "enabled", Json::from(enabled))
     }
@@ -583,6 +591,17 @@ mod tests {
 
         assert_eq!(settings.accounts()[1], Account { enabled: false, ..default_accounts()[1].clone() });
         assert!(!settings.set_account_enabled("missing", false));
+    }
+
+    #[test]
+    fn removes_an_account_and_leaves_the_others_as_they_were() {
+        let mut settings = Settings::parse(br#"{"mode":"bypass"}"#).unwrap();
+
+        let removed = (settings.remove_account("claude-default"), settings.remove_account("missing"));
+
+        assert_eq!(removed, (true, false));
+        assert_eq!(settings.accounts(), [default_accounts()[1].clone()]);
+        assert!(settings.ordered().iter().all(|account| account.id != "claude-default"));
     }
 
     #[test]
