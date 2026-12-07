@@ -9,7 +9,7 @@ use crate::settings::{self, Settings};
 use crate::windows::{self, Frame, Saved};
 use crate::worker::{self, Reaper};
 use crate::menus::MenuAction;
-use crate::{confirm, desktops, fleet, focus, folder, freeze, local, login, menus, metrics, placement, progress, quota, relaunch, requests, scroll, sheet, takeover, tasks, terminate, update};
+use crate::{confirm, desktops, dock, fleet, focus, folder, freeze, local, login, menus, metrics, placement, progress, quota, relaunch, requests, scroll, sheet, takeover, tasks, terminate, update};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
@@ -259,6 +259,8 @@ pub(crate) struct App {
     successor: Option<handoff::Successor>,
     /// The app this one takes the windows over from, until it is gone.
     predecessor: Option<i32>,
+    /// The way to the pinned Dock tile once that app is gone.
+    dock: Option<dock::Claim>,
     /// Sessions shown by this build whose older saved window must not override a close during the handoff.
     handoff_windows: HashSet<String>,
     /// Windows handed over, waiting to be drawn.
@@ -343,6 +345,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         update_ready: false,
         successor: None,
         predecessor,
+        dock: None,
         handoff_windows: HashSet::new(),
         arrivals: HashMap::new(),
     };
@@ -672,6 +675,9 @@ impl App {
                 self.update_ready |= relaunch::requested();
                 if self.predecessor.is_some_and(|pid| !relaunch::alive(pid)) {
                     self.become_primary(target);
+                }
+                if self.dock.as_mut().is_some_and(dock::Claim::advance) {
+                    self.dock = None;
                 }
                 self.show_arrivals();
                 if self.update_ready && self.successor.is_none() && self.predecessor.is_none() {
