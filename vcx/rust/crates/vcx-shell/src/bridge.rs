@@ -62,6 +62,8 @@ pub enum FromPage {
     Reopen { session: String, cwd: String },
     Quota,
     Settings,
+    /// A shortcut changed in the Keys panel: its keys, its name, or both; an empty one brings the shortcut's own back.
+    Shortcut { id: String, keys: Option<String>, name: Option<String> },
     /// The worker action that reads `what` again: `refreshUsage`, `refreshRepository`, `refreshCapabilities`, `refreshCatalog`.
     Refresh { action: &'static str },
     ChooseDirectory,
@@ -114,6 +116,7 @@ pub fn parse(body: &str) -> Option<FromPage> {
         "chartOpen" => Some(FromPage::Reopen { session: text("session").filter(|session| is_session(session))?, cwd: text("cwd").unwrap_or_default() }),
         "quota" => Some(FromPage::Quota),
         "settings" => Some(FromPage::Settings),
+        "shortcut" => Some(FromPage::Shortcut { id: text("id")?, keys: text("keys"), name: text("name") }),
         "refresh" => Some(FromPage::Refresh { action: REFRESHES.iter().find(|(what, _)| Some(*what) == message.get("what").and_then(Value::as_str))?.1 }),
         "chooseDirectory" => Some(FromPage::ChooseDirectory),
         _ => None,
@@ -339,6 +342,7 @@ mod tests {
         let bodies = [
             r#"{"type":"send","text":"hi","images":["/tmp/a.png"],"draft":[],"generation":4}"#, r#"{"type":"sendNow"}"#, r#"{"type":"command","text":"/model claude opus high"}"#,
             r#"{"type":"title","text":"Fix the bar"}"#, r#"{"type":"focus","id":"A1","scroll":120}"#, r#"{"type":"focusPeer","pid":42,"startedAt":1700000000000}"#, r#"{"type":"quota"}"#, r#"{"type":"refresh","what":"usage"}"#, r#"{"type":"chooseDirectory"}"#, r#"{"type":"settings"}"#,
+            r#"{"type":"shortcut","id":"find","keys":"cmd+j"}"#,
             r#"{"type":"chartOpen","session":"native:R1","cwd":"/tmp"}"#,
         ];
 
@@ -355,6 +359,7 @@ mod tests {
             FromPage::Refresh { action: "refreshUsage" },
             FromPage::ChooseDirectory,
             FromPage::Settings,
+            FromPage::Shortcut { id: "find".into(), keys: Some("cmd+j".into()), name: None },
             FromPage::Reopen { session: "native:R1".into(), cwd: "/tmp".into() },
         ];
         assert_eq!(parsed, expected);

@@ -172,7 +172,7 @@
   input.addEventListener('input', () => run(false));
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter') step(event.shiftKey ? -1 : 1);
-    else if (event.key === 'Escape') close();
+    else if (window.vcxKeys.is(event, 'close')) close();
     else return;
     event.preventDefault();
     event.stopPropagation();
@@ -187,10 +187,8 @@
   $('find-previous').addEventListener('click', () => step(-1));
   $('find-close').addEventListener('click', close);
   addEventListener('keydown', event => {
-    if (!event.metaKey || event.ctrlKey || event.altKey) return;
-    const key = event.key.toLowerCase();
-    if (key === 'f') open();
-    else if (key === 'g' && !bar.hidden) step(event.shiftKey ? -1 : 1);
+    if (window.vcxKeys.is(event, 'find')) open();
+    else if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'g' && !bar.hidden) step(event.shiftKey ? -1 : 1);
     else return;
     event.preventDefault();
     event.stopPropagation();

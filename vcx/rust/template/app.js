@@ -1298,9 +1298,8 @@
 
   function imagePillAt(event) {
     if (event.target !== $('input')) return event.target.closest('.image-pill[data-src]');
-    if (!event.target.classList.contains('has-attachment-pills')) return null;
     // Hit-test the marks through the textarea so clicks and selection still belong to the native editor.
-    return [...document.querySelectorAll('.marks .image-pill[data-src]')].find(pill =>
+    return [...document.querySelectorAll('.marks .image-token[data-src]')].find(pill =>
       [...pill.getClientRects()].some(box => event.clientX >= box.left && event.clientX <= box.right &&
         event.clientY >= box.top && event.clientY <= box.bottom));
   }
@@ -1393,7 +1392,7 @@
     }
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !$('preview').hidden) {
+    if (window.vcxKeys.is(event, 'close') && !$('preview').hidden) {
       event.preventDefault();
       closePreview();
     }
