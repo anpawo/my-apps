@@ -20,8 +20,6 @@ instructions, dynamic tool names) and the session files in the agent's own envir
 `fixture:edit:<absolute path>` writes that file and reports it as a fileChange item before the turn's tool.
 `fixture:cd:<absolute path>` reports a finished `cd '<path>'` command before the turn's tool. `fixture:echo` answers
 with the JSON of the turn's `cwd` and its whole input text.
-Started with `--route` (the worker's test router, in Haiku's place), it reads the question after `-p`, prints the
-folder the first `fixture:route:<folder>` in it names, or `none`, and exits.
 A `routing-timeout` file in the test worker's `VCX_RUNTIME_HOME` fails the next thread/start or thread/resume once, as
 Codex's workspace routing does when it times out, and is removed.
 `fixture:quiet` holds the turn as `fixture:hold` does but shows nothing. A steer holding `fixture:queued` is reported
@@ -68,9 +66,6 @@ HEAVY = re.compile(r'fixture:heavy:(\d+)')
 EDIT = re.compile(r'fixture:edit:(\S+)')
 CD = re.compile(r'fixture:cd:(\S+)')
 ECHO = 'fixture:echo'
-ROUTE = re.compile(r'fixture:route:(\S+)')
-ROUTE_STARTED = re.compile(r'fixture:route-started:(\S+)')
-CLAUDE_ROUTE_STARTED = re.compile(r'fixture:claude-route-started:(\S+)')
 MEBIBYTE = 1024 * 1024
 OPENED = 'fixture:opened'
 ROUTING_TIMEOUT_FLAG = 'routing-timeout'
@@ -364,28 +359,6 @@ def respond_once_present(path, message):
         time.sleep(PENDING_POLL_SECONDS)
     respond(message)
 
-
-if '--route' in sys.argv:
-    if '-p' in sys.argv:
-        question = sys.argv[sys.argv.index('-p') + 1]
-        claude_started = CLAUDE_ROUTE_STARTED.search(question)
-        if claude_started:
-            open(claude_started.group(1), 'a').close()
-        if 'fixture:claude-route-fails' in question:
-            print('none')
-            sys.exit(1)
-        if 'fixture:claude-route-none' in question:
-            print('none')
-            sys.exit(0)
-    else:
-        assert sys.argv[sys.argv.index('--model') + 1] == 'gpt-6.2-sol'
-        question = sys.argv[sys.argv.index('--') + 1]
-    folder = ROUTE.search(question)
-    started = ROUTE_STARTED.search(question)
-    if started:
-        open(started.group(1), 'a').close()
-    print(folder.group(1) if folder else 'none')
-    sys.exit(0)
 
 for line in sys.stdin:
     message = json.loads(line)
