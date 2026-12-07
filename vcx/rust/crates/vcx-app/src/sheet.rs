@@ -5,16 +5,11 @@ use serde_json::{Value, json};
 use std::path::Path;
 use vcx_config::Settings;
 
-/// The waits before a rate-limited turn is resent (Swift `Session.rateLimitRetries`), in seconds.
-pub const RATE_LIMIT_RETRIES: [f64; 3] = [10.0, 30.0, 60.0];
-
 /// `account` is the worker's `meta.account`; none before the session connects.
 pub fn message(settings: &Settings, account: Option<&Value>, home: &str, now: f64) -> Value {
     let field = |key: &str| account.and_then(|account| account[key].as_str());
-    let provider = field("provider").map_or_else(|| settings.default_provider(), str::to_owned);
     let (claude, codex) = settings.project_routing_accounts(field("id"), now);
     let route = claude.or(codex).map(|account| account.name);
-    let fallbacks: Vec<String> = settings.available(&provider, now).into_iter().filter(|candidate| Some(candidate.id.as_str()) != field("id")).map(|candidate| candidate.name).collect();
     let mut page = settings.page(now);
     // An account on a token has no login of its own: the default folder's email would name another account.
     for account in page["accounts"].as_array_mut().into_iter().flatten().filter(|account| account["tokenEnding"].is_null()) {
@@ -25,8 +20,6 @@ pub fn message(settings: &Settings, account: Option<&Value>, home: &str, now: f6
     page["account"] = json!(field("name"));
     page["accountId"] = json!(field("id"));
     page["routeAccount"] = json!(route);
-    page["rateLimitRetries"] = json!(RATE_LIMIT_RETRIES);
-    page["fallbacks"] = json!(fallbacks);
     page
 }
 
@@ -45,15 +38,13 @@ mod tests {
     }
 
     #[test]
-    fn names_the_session_account_and_falls_back_to_the_others_not_limited() {
+    fn names_the_session_account_and_the_one_routing_starts_with() {
         let account = json!({"id": "work", "name": "Work Claude", "provider": "claude"});
 
         let sent = message(&settings(), Some(&account), "/Users/demo", NOW);
 
         assert_eq!(sent["type"], "settings");
         assert_eq!((&sent["home"], &sent["account"], &sent["routeAccount"]), (&json!("/Users/demo"), &json!("Work Claude"), &json!("Work Claude")));
-        assert_eq!(sent["rateLimitRetries"], json!([10.0, 30.0, 60.0]));
-        assert_eq!(sent["fallbacks"], json!(["Codex"]));
         assert_eq!(sent["accounts"][1]["availableAfter"], json!(2000.0));
     }
 
