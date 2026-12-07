@@ -16,6 +16,7 @@ pub fn message(settings: &Settings, account: Option<&Value>, home: &str, now: f6
         let signed_in = vcx_agents::identity::signed_in(account["provider"].as_str().unwrap_or_default(), account["home"].as_str().map(Path::new), Path::new(home));
         account["signedIn"] = json!(signed_in);
     }
+    page["agy"] = json!({"signedIn": vcx_agents::identity::signed_in("agy", None, Path::new(home))});
     page["home"] = json!(home);
     page["account"] = json!(field("name"));
     page["accountId"] = json!(field("id"));
@@ -53,10 +54,12 @@ mod tests {
         let home = std::env::temp_dir().join(format!("vcx-sheet-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(home.join(".claude.json"), json!({"oauthAccount": {"emailAddress": "home@example.com"}}).to_string()).unwrap();
+        std::fs::create_dir_all(home.join(".gemini/antigravity-cli/log")).unwrap();
+        std::fs::write(home.join(".gemini/antigravity-cli/log/cli-1.log"), "I1 OAuth: authenticated successfully as agy@example.com\n").unwrap();
 
         let sent = message(&settings(), None, &home.to_string_lossy(), NOW);
 
-        assert_eq!((&sent["accounts"][0]["signedIn"], &sent["accounts"][2]["signedIn"]), (&json!("home@example.com"), &Value::Null));
+        assert_eq!((&sent["accounts"][0]["signedIn"], &sent["accounts"][2]["signedIn"], &sent["agy"]["signedIn"]), (&json!("home@example.com"), &Value::Null, &json!("agy@example.com")));
     }
 
     #[test]

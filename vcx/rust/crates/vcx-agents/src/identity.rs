@@ -5,6 +5,12 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 use std::path::Path;
 
+/// Where agy writes one log a run, under `home`: its login is in his keychain, and only these name who it is.
+const AGY_LOGS: &str = ".gemini/antigravity-cli/log";
+const AGY_SIGNED_IN: &str = "OAuth: authenticated successfully as ";
+/// A run that has not signed in yet, or failed to, names nobody: the few runs before it are read too.
+const AGY_LOGS_READ: usize = 5;
+
 /// The email of the login in `profile`, or in the provider's default folder under `home` when there is none.
 pub fn signed_in(provider: &str, profile: Option<&Path>, home: &Path) -> Option<String> {
     match provider {
@@ -19,6 +25,15 @@ pub fn signed_in(provider: &str, profile: Option<&Path>, home: &Path) -> Option<
             let claims = auth["tokens"]["id_token"].as_str()?.split('.').nth(1)?;
             let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(claims.trim_end_matches('=')).ok()?).ok()?;
             claims["email"].as_str().map(str::to_owned)
+        }
+        "agy" => {
+            let mut logs: Vec<_> = std::fs::read_dir(home.join(AGY_LOGS)).ok()?.flatten().filter_map(|log| Some((log.metadata().ok()?.modified().ok()?, log.path()))).collect();
+            logs.sort();
+            logs.iter().rev().take(AGY_LOGS_READ).find_map(|(_, log)| {
+                let text = String::from_utf8_lossy(&std::fs::read(log).ok()?).into_owned();
+                let email = text.rsplit_once(AGY_SIGNED_IN)?.1.lines().next()?.trim();
+                Some(email.to_owned()).filter(|email| !email.is_empty())
+            })
         }
         _ => None,
     }
@@ -86,11 +101,30 @@ mod tests {
     }
 
     #[test]
+    fn names_the_agy_login_from_the_newest_run_that_signed_in() {
+        let home = scratch("agy");
+        let logs = home.join(AGY_LOGS);
+        fs::create_dir_all(&logs).unwrap();
+        let written = |name: &str, text: &str, age: u64| {
+            fs::write(logs.join(name), text).unwrap();
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            fs::File::options().write(true).open(logs.join(name)).unwrap().set_modified(at).unwrap();
+        };
+        written("cli-1.log", "I1 OAuth: authenticated successfully as old@example.com\n", 30);
+        written("acp-server-2.log", "W2 not logged in\nI2 OAuth: authenticated successfully as new@example.com\nI2 more\n", 20);
+        written("cli-3.log", "W3 You are not logged into Antigravity.\n", 10);
+
+        let named = signed_in("agy", None, &home);
+
+        assert_eq!(named.as_deref(), Some("new@example.com"));
+    }
+
+    #[test]
     fn names_nobody_for_a_folder_no_login_finished_in() {
         let home = scratch("empty");
 
-        let named = [signed_in("claude", None, &home), signed_in("codex", None, &home), signed_in("qwen", None, &home)];
+        let named = [signed_in("claude", None, &home), signed_in("codex", None, &home), signed_in("agy", None, &home), signed_in("qwen", None, &home)];
 
-        assert_eq!(named, [None, None, None]);
+        assert_eq!(named, [None, None, None, None]);
     }
 }
