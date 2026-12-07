@@ -187,15 +187,19 @@ impl QwenConnection {
                 Ok(json!({}))
             }
             "model/list" => {
-                // What the PC's services put out, plus the model in use when none of them reports it.
-                let mut models = qwen_pc::discover(&self.options.proxy, &self.options.servers).await;
+                // What the PC's services and his own put out, plus the model in use when none of them reports it.
+                let report = qwen_pc::discover(&self.options.proxy, &self.url(), &self.options.servers).await;
+                let mut models = report.models;
                 let current = self.state.borrow().model.clone();
                 if !models.iter().any(|served| served.id == current) {
                     models.insert(0, PcModel { id: current, url: self.url(), server: "custom".to_owned() });
                 }
                 let data: Vec<Value> = models.iter().map(|served| json!({"id": served.id, "model": served.id, "server": served.server})).collect();
+                let services: Vec<Value> = report.services.iter()
+                    .map(|service| json!({"name": service.name, "url": service.url, "answering": service.answering, "models": service.models}))
+                    .collect();
                 *self.models.borrow_mut() = models;
-                Ok(json!({"data": data}))
+                Ok(json!({"data": data, "services": services}))
             }
             "turn/start" => self.start_turn(&params),
             "turn/steer" => Err(failure(BUSY)),

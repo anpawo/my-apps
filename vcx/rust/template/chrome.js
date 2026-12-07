@@ -75,9 +75,9 @@
   // An ERRORS line starts with its date, then a colon or a dash (Swift `capabilityItems`).
   const RULE_DATE = /^[0-9/, -]+?(: | \u2014 )/;
   // The Settings sheet's panels, under the side bar's group titles.
-  const SETTINGS_GROUPS = [['This window', ['Session']], ['Agents', ['Accounts', 'Fallback', 'Qwen']], ['VCX', ['Background', 'Keys']]];
+  const SETTINGS_GROUPS = [['This window', ['Session']], ['Agents', ['Accounts', 'Fallback']], ['VCX', ['Background', 'Keys']]];
   const SETTINGS_TABS = SETTINGS_GROUPS.flatMap(([, names]) => names);
-  const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Fallback: 'order', Qwen: 'cpu', Background: 'activity', Keys: 'keyboard' };
+  const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Fallback: 'order', Background: 'activity', Keys: 'keyboard' };
   // A dropped fallback order is read back once the worker has written it.
   const FALLBACK_READ_BACK_MS = 400;
   const QWEN_HOSTS = { pc: 'Windows PC' };
@@ -1413,6 +1413,42 @@
       ].filter(Boolean), after ? 'Resting' : account.enabled ? 'Enabled' : 'Disabled');
     });
     parts.push(part('Add', [fact('Add account', 'Claude or Codex', '/login '), fact('Import profile', 'Existing account folder', '/profile ')]));
+    parts.push(...qwenConnections(known.qwen || {}));
+    return parts;
+  }
+
+  // The host and port of a URL, as a connection is named.
+  function authority(url) {
+    const rest = String(url).split('://').slice(1).join('://');
+    return rest.split(/[/?#]/)[0] || String(url);
+  }
+
+  // Qwen's connections, listed as the accounts above them: every service asked (the endpoint this window uses, the
+  // PC's own, and the URLs he added), whether it answered and what it serves, then the settings a new one is added
+  // with. A window that does not run Qwen shows what its last Qwen window read.
+  function qwenConnections(qwen) {
+    const meta = state.meta || {}, live = provider(meta) === 'qwen';
+    const read = live ? meta : ((meta.providerModels || {}).qwen || {});
+    const base = url => String(url).replace(/\/(v1\/chat\/completions|api\/chat)$/, '').replace(/\/+$/, '');
+    const servers = qwen.servers || [];
+    const services = (read.modelServices || []).filter(service => service && service.url);
+    for (const url of servers) {
+      if (!services.some(service => base(service.url) === base(url))) services.push({ name: authority(url), url, answering: false, models: [], unread: true });
+    }
+    const parts = services.map(service => {
+      const added = servers.find(url => base(url) === base(service.url));
+      const rows = [fact('Endpoint', service.url, `/qwen url ${service.url}`, true)];
+      for (const model of service.models || []) rows.push(fact(model, 'Model', `/model qwen ${model} `));
+      if (added) rows.push(fact('Remove', service.name, `/qwen server remove ${added}`));
+      const shade = base(service.url) === base(qwen.url || '') ? 'In use' : service.answering ? 'Answering' : service.unread ? 'Not read yet' : 'No answer';
+      return part(`Qwen · ${service.name}`, rows, shade);
+    });
+    if (!parts.length) parts.push(part('Qwen', [make('p', 'none', 'No service read yet. Open a Qwen window (/model qwen), or add one below.')]));
+    parts.push(part('Add a Qwen connection', [
+      fact('Endpoint', 'URL to talk to', '/qwen server add '),
+      fact('Proxy', qwen.proxy || 'None', '/qwen proxy ', true),
+      fact('Model', qwen.model || '', '/qwen model ', true),
+    ], 'Beside the PC’s own'));
     return parts;
   }
 
@@ -1460,33 +1496,6 @@
     return { ...settings, fallbackOrder: [...settings.fallbackOrder].sort((a, b) => place(a) - place(b)) };
   }
 
-  // What Qwen talks to: the endpoint it uses, the models the PC's services and his own servers put out (a click asks
-  // for one), then the servers he added — a click puts its removal in the composer, which waits for Return.
-  function qwenSettings() {
-    const qwen = state.settings && state.settings.qwen;
-    if (!qwen) return waiting('Reading the Qwen settings…');
-    const meta = state.meta || {}, live = provider(meta) === 'qwen';
-    // A window that does not run Qwen shows what the last Qwen window read (`providerModels`, remembered per provider).
-    const known = live ? meta : ((meta.providerModels || {}).qwen || {});
-    const servers = known.modelServers || {};
-    const models = (known.models || []).map(id => fact(id, servers[id] || 'not named', `/model qwen ${id} `));
-    const added = (qwen.servers || []).map(url => fact(url, 'Remove', `/qwen server remove ${url}`, true));
-    const noModels = part('Models', [make('p', 'none', live ? 'No service answered just now.' : 'Open a Qwen window (/model qwen) to read them, or add a URL below.')]);
-    return [
-      part('Qwen', [
-        fact('Runs on', QWEN_HOSTS[qwen.host] || 'Custom endpoint', '/qwen host '),
-        fact('Endpoint', qwen.url || '', '/qwen url ', true),
-        fact('Proxy', qwen.proxy || 'None', '/qwen proxy ', true),
-        fact('Model', qwen.model || '', '/qwen model ', true),
-      ]),
-      models.length ? part('Models', models, live ? 'Click one to use it' : 'Last read in a Qwen window') : noModels,
-      part('Your servers', [
-        ...added,
-        fact('Add server', 'Any URL to talk to', '/qwen server add '),
-      ], added.length ? 'Click one to remove it' : 'Beside the PC’s own'),
-    ];
-  }
-
   function job(title, status, detail) {
     return part(title, [make('p', 'about', detail)], status);
   }
@@ -1526,7 +1535,7 @@
     const signature = JSON.stringify([state.meta, state.settings, state.rows.size]);
     if (signature === sheet.signature) return;
     sheet.signature = signature;
-    const content = { Session: sessionSettings, Accounts: accountSettings, Fallback: fallbackSettings, Qwen: qwenSettings, Background: backgroundJobs, Keys: shortcutRows };
+    const content = { Session: sessionSettings, Accounts: accountSettings, Fallback: fallbackSettings, Background: backgroundJobs, Keys: shortcutRows };
     for (const panel of node.querySelectorAll('.panel')) panel.replaceChildren(...content[panel.dataset.tab]());
   }
 
