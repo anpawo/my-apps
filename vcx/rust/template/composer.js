@@ -43,7 +43,7 @@
     ['rename', 'Name the current conversation', true], ['plan', 'Use Codex plan mode; off returns to implementation', true],
     ['effort', 'Set reasoning effort for the active model', true], ['reconnect', 'Reconnect the current conversation', false],
     ['stop', 'Interrupt the current response', false], ['settings', 'Show configuration and available settings commands', false],
-    ['login', 'Add a Claude or Codex subscription, or cancel sign-in', true], ['profile', 'Import an existing account: claude|codex <folder>', true],
+    ['login', 'Add a Claude or Codex subscription, or cancel sign-in', true],
     ['qwen', 'Configure url, proxy, or model', true], ['hooks', 'List provider hooks; add reload to refresh', false],
     ['skills', 'List provider skills; add reload to refresh', false], ['mcp', 'List Model Context Protocol servers; add reload to refresh', false],
     ['instructions', 'List discovered instruction files', false], ['tokens', 'Show reported token and context usage', false],
