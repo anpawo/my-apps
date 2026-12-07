@@ -1474,8 +1474,8 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
     let finding = format!("The staging certificate expired.\n\n{task}");
     page.patch(&mut state, json!({"items": [{"id": "answer", "type": "agentMessage", "text": finding}]}))?;
     page.settle()?;
-    let steps = "[...document.querySelectorAll('#session-steps-list button')].map(node => [node.getAttribute('aria-label'), getComputedStyle(node.parentElement).backgroundColor])";
-    same(&page.eval(steps)?, json!([["Delete task: Renew the staging certificate (to do)", "rgb(231, 240, 252)"]]), "the actionable finding in blue")?;
+    let steps = "[...document.querySelectorAll('#session-steps-list button')].map(node => [node.getAttribute('aria-label'), getComputedStyle(node.parentElement).borderTopColor])";
+    same(&page.eval(steps)?, json!([["Delete task: Renew the staging certificate (to do)", "rgb(69, 158, 255)"]]), "the actionable finding in blue")?;
     same(&page.eval("document.querySelector('#session-steps').getBoundingClientRect().left >= document.querySelector('#transcript').getBoundingClientRect().right")?, json!(true), "the panel is to the right of the chat")?;
     let answer = "document.querySelector('#rows [data-row=finding] .prose').textContent.trim()";
     same(&page.eval(answer)?, json!("The staging certificate expired."), "the visible answer omits the task block")?;
@@ -1484,7 +1484,7 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
     page.patch(&mut state, json!({"items": [{"id": "update", "type": "agentMessage", "text": completed}],
         "rowUpdates": [{"id": "progress", "kind": "assistant", "itemIDs": ["update"]}], "rowOrder": ["question", "finding", "progress"]}))?;
     page.settle()?;
-    let done = json!([["Delete task: Staging certificate renewed (done)", "rgb(229, 243, 232)"]]);
+    let done = json!([["Delete task: Staging certificate renewed (done)", "rgb(61, 209, 89)"]]);
     same(&page.eval(steps)?, done.clone(), "the same task advances to green once")?;
     same(&page.eval(answer)?, json!("The staging certificate expired."), "a task-only update leaves the answer visible")?;
 
