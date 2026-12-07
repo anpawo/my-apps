@@ -97,8 +97,8 @@
   const ASK_POP_MS = 100;
   const ASK_GAP_PX = 4;
   const ASK_RISE_PX = 8;
-  // What the Keys panel says on a group's band: how to change a shortcut, then what the picked one waits for.
-  const KEYS_HINTS = { none: 'Click a row to change it', picked: 'Click its keys or its name', keys: 'Press the new keys, \u232b for its own', click: 'Click here with the new keys held', name: 'Return keeps it, empty for its own' };
+  // What the Keys panel says on a group's band: what the picked shortcut waits for.
+  const KEYS_HINTS = { picked: 'Click its keys or its name', keys: 'Press the new keys, \u232b for its own', click: 'Click here with the new keys held', name: 'Return keeps it, empty for its own' };
 
   const $ = id => document.getElementById(id);
   const post = message => window.ipc.postMessage(JSON.stringify(message));
@@ -1728,9 +1728,9 @@
   // records new ones, and a click on the name edits it.
   function shortcutRows() {
     const groups = window.vcxKeys.groups, picked = keysPanel.picked;
-    return groups.map(([title, rows], index) => {
+    return groups.map(([title, rows]) => {
       const here = rows.find(row => row.id === picked);
-      const hint = here ? keysPanel.said || KEYS_HINTS[keysPanel.editing === 'keys' && here.kind === 'click' ? 'click' : keysPanel.editing || 'picked'] : !picked && index === 0 ? KEYS_HINTS.none : undefined;
+      const hint = here ? keysPanel.said || KEYS_HINTS[keysPanel.editing === 'keys' && here.kind === 'click' ? 'click' : keysPanel.editing || 'picked'] : undefined;
       return part(title, rows.map(shortcutRow), hint);
     });
   }
