@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use vcx_config::settings::QWEN_HOSTS;
-use vcx_config::{Account, SettingsFile};
+use vcx_config::SettingsFile;
 
 /// What a command answers: nothing, or the composer's menu to open (`/model `).
 type Reply = Option<String>;
@@ -26,7 +26,7 @@ const NOT_REPORTED: &str = "Not reported";
 /// What Swift shows for a folder outside any repository, until the worker reads repositories.
 const HELP_KEYS: &str = "\nType / to search. ↑/↓ select. Tab completes. Return completes the highlighted command; the next Return runs it. Escape dismisses the popup. Shift+Return adds a line. /vcx:<command> explicitly selects vcx commands.";
 
-const APP_COMMANDS: [(&str, &str); 39] = [
+const APP_COMMANDS: [(&str, &str); 38] = [
     ("model", "Choose provider, model, and reasoning effort"),
     ("account", "Use, enable, disable, or rename a subscription account"),
     ("perms", "Choose bypass / YOLO or ask for approval"),
@@ -46,7 +46,6 @@ const APP_COMMANDS: [(&str, &str); 39] = [
     ("stop", "Interrupt the current response"),
     ("settings", "Show configuration and available settings commands"),
     ("login", "Add a Claude or Codex subscription, or cancel sign-in"),
-    ("profile", "Import an existing account: claude|codex <folder>"),
     ("qwen", "Configure url, proxy, or model"),
     ("hooks", "List provider hooks; add reload to refresh"),
     ("skills", "List provider skills; add reload to refresh"),
@@ -273,7 +272,7 @@ impl SessionBackend {
                 Rc::clone(self).stop("Stop command").await;
                 Ok(None)
             }
-            "/dir" | "/rename" | "/plan" | "/effort" | "/profile" | "/qwen" => self.conversation_setting(&verb, argument).await,
+            "/dir" | "/rename" | "/plan" | "/effort" | "/qwen" => self.conversation_setting(&verb, argument).await,
             "/hooks" | "/skills" | "/mcp" | "/instructions" | "/tokens" | "/usage" | "/repo" | "/status" | "/help" => self.report(&verb, argument).await.map(|()| None),
             "/compact" | "/review" => self.native_action(&verb, argument).await.map(|()| None),
             "/allow" | "/decline" | "/answer" => self.answer_pending(&verb, argument).map(|()| None),
@@ -306,7 +305,6 @@ impl SessionBackend {
                 }
                 self.change_model(&model, Some(argument.to_owned())).await?;
             }
-            "/profile" => self.add_profile(argument)?,
             _ => return self.set_qwen(argument).await,
         }
         Ok(None)
@@ -508,25 +506,6 @@ impl SessionBackend {
             return Rc::clone(self).send(argument, &[], None, None, false).await.map(|_| ());
         }
         self.session.borrow_mut().notice(if planning { "Plan mode enabled. Use /plan off to implement." } else { "Implementation mode enabled." });
-        Ok(())
-    }
-
-    /// `/profile claude|codex <folder>`: an existing provider home becomes an account.
-    fn add_profile(&self, argument: &str) -> Result<(), String> {
-        let (provider, folder) = argument.split_once(' ').filter(|(provider, folder)| ["claude", "codex"].contains(provider) && !folder.trim().is_empty()).ok_or("Use /profile claude|codex <profile directory>.")?;
-        let path = resolved_path(&self.session.borrow().cwd, folder.trim());
-        if !path.is_dir() {
-            return Err("Profile directory does not exist.".into());
-        }
-        let home = path.to_string_lossy().into_owned();
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        SettingsFile::new(&self.config.settings).update(|settings| {
-            if !settings.accounts().iter().any(|account| account.home.as_deref() == Some(home.as_str()) && account.provider == provider) {
-                let account = Account { id: uuid::Uuid::new_v4().to_string().to_uppercase(), name, provider: provider.to_owned(), home: Some(home.clone()), enabled: true };
-                settings.add_account(&account);
-            }
-        })?;
-        self.session.borrow_mut().notice("Profile added. Select it with /account.");
         Ok(())
     }
 
