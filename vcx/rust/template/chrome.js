@@ -78,8 +78,8 @@
   const SETTINGS_GROUPS = [['This window', ['Session']], ['Agents', ['Accounts', 'Fallback']], ['VCX', ['Background', 'Keys']]];
   const SETTINGS_TABS = SETTINGS_GROUPS.flatMap(([, names]) => names);
   const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Fallback: 'order', Background: 'activity', Keys: 'keyboard' };
-  // A dropped fallback order is read back once the worker has written it.
-  const FALLBACK_READ_BACK_MS = 400;
+  // What a settings click changed is read back once the worker has written it.
+  const READ_BACK_MS = 400;
   const QWEN_HOSTS = { pc: 'Windows PC' };
   // The providers `/login` signs a subscription in to; every other one is a local model or needs no account.
   const SIGN_IN_PROVIDERS = ['claude', 'codex'];
@@ -912,12 +912,29 @@
     return panel;
   }
 
-  // Every provider, model and effort as a click away, so no command is typed: a provider lists its models (the last ones
-  // any session saw) and picking one switches the session; a model keeps the effort in use when it has it, else its default.
-  function modelPanel() {
-    const meta = state.meta, current = provider(meta), listed = previewed || current;
+  // What `listed` offers, for the model picker and the Settings sheet: its models (each kind's newest; an older one stays
+  // listed while it is the one in use), the command picking one (it keeps the effort in use when the model has it, else
+  // its default) and the efforts of the model in use.
+  function modelOffer(listed) {
+    const meta = state.meta, current = provider(meta);
     const catalog = listed === current ? meta : (meta.providerModels || {})[listed] || {};
     const aliases = catalog.modelAliases || {}, defaults = catalog.modelDefaultEfforts || {}, effortsOf = id => (catalog.modelEfforts || {})[id] || (catalog.modelEfforts || {})[aliases[id]] || [];
+    const all = catalog.models || [], latest = catalog.latestModels || all;
+    const inUse = listed === current ? all.find(id => id === meta.model || aliases[id] === meta.model) : undefined;
+    const resolved = id => aliases[id] && aliases[id] !== id ? aliases[id] : '';
+    const pick = id => {
+      const efforts = effortsOf(id), effort = effectiveEffort(meta);
+      const kept = efforts.includes(effort) ? effort : defaults[id] || defaults[resolved(id)] || efforts[0];
+      return `/model ${listed} ${id}${efforts.length ? ` ${kept}` : ''}`;
+    };
+    const efforts = listed === current ? (meta.modelEfforts || {})[meta.model] || (inUse ? effortsOf(inUse) : []) : [];
+    return { models: inUse && !latest.includes(inUse) ? [...latest, inUse] : latest, inUse, resolved, pick, efforts };
+  }
+
+  // Every provider, model and effort as a click away, so no command is typed: a provider lists its models (the last ones
+  // any session saw) and picking one switches the session.
+  function modelPanel() {
+    const meta = state.meta, current = provider(meta), listed = previewed || current, offer = modelOffer(listed);
     const choice = (label, chosen, action) => {
       const node = button('choice', label, action);
       node.setAttribute('aria-pressed', String(chosen));
@@ -929,12 +946,8 @@
       drawPopover();
     })));
     const panel = [heading('PROVIDER'), providers, heading('MODEL')];
-    // Each kind's newest model only; an older one stays listed while it is the one in use.
-    const all = catalog.models || [], latest = catalog.latestModels || all;
-    const inUse = listed === current ? all.find(id => id === meta.model || aliases[id] === meta.model) : undefined;
-    const models = inUse && !latest.includes(inUse) ? [...latest, inUse] : latest;
-    if (!models.length && listed === current) panel.push(make('p', 'loading', 'Loading…'));
-    else if (!models.length) {
+    if (!offer.models.length && listed === current) panel.push(make('p', 'loading', 'Loading…'));
+    else if (!offer.models.length) {
       // No session has listed this provider's models yet: they come once it runs.
       const label = MODEL_PROVIDERS.find(([name]) => name === listed)[1];
       const row = choice('', false, () => post({ type: 'command', text: `/model ${listed}` }));
@@ -942,22 +955,17 @@
       row.append(make('span', 'name', `Switch to ${label}`));
       panel.push(row);
     }
-    for (const id of models) {
-      const resolved = aliases[id] && aliases[id] !== id ? aliases[id] : '';
-      const row = choice('', id === inUse, () => {
-        const efforts = effortsOf(id), effort = effectiveEffort(meta);
-        const kept = efforts.includes(effort) ? effort : defaults[id] || defaults[resolved] || efforts[0];
-        command(`/model ${listed} ${id}${efforts.length ? ` ${kept}` : ''}`);
-      });
+    for (const id of offer.models) {
+      const resolved = offer.resolved(id);
+      const row = choice('', id === offer.inUse, () => command(offer.pick(id)));
       row.classList.add('model-row');
       row.append(make('span', 'name', resolved ? modelName(resolved) : id));
       if (resolved) row.append(make('span', 'own', id));
       panel.push(row);
     }
-    const efforts = listed === current ? (meta.modelEfforts || {})[meta.model] || (inUse ? effortsOf(inUse) : []) : [];
-    if (efforts.length) {
+    if (offer.efforts.length) {
       const row = make('div', 'choices');
-      row.append(...efforts.map(effort => choice(effort, effort === effectiveEffort(meta), () => command(`/effort ${effort}`))));
+      row.append(...offer.efforts.map(effort => choice(effort, effort === effectiveEffort(meta), () => command(`/effort ${effort}`))));
       panel.push(heading('EFFORT'), row);
     }
     return panel;
@@ -1367,16 +1375,48 @@
     return block;
   }
 
-  // Swift `SettingsPopup.setting`: the name on the left, the value on the right, tinted under the pointer; a click
-  // puts its command in the composer.
-  function fact(name, value, command, code = false) {
-    const row = make('div', 'fact');
-    row.role = 'button';
-    row.tabIndex = 0;
-    const words = make('span', code ? 'val code' : 'val', value);
-    row.append(make('span', 'key', name), words);
-    row.addEventListener('click', () => showCommands(command));
-    row.addEventListener('keydown', event => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), showCommands(command)));
+  // A settings click runs its command behind the sheet, which stays open: nothing goes through the composer.
+  function act(text) {
+    post({ type: 'command', text });
+    setTimeout(() => post({ type: 'settings' }), READ_BACK_MS);
+  }
+
+  // Swift `SettingsPopup.setting`: the name on the left, the value on the right. This one only tells.
+  function fact(name, value, code = false) {
+    const row = make('div', 'fact still');
+    row.append(make('span', 'key', name), make('span', code ? 'val code' : 'val', value));
+    return row;
+  }
+
+  // A setting with few values, each `[label, chosen, command]`: the model picker's chips on the row's right, the one in
+  // use pressed, a click on another runs its command.
+  function options(name, list) {
+    const row = make('div', 'fact still'), group = make('div', 'choices');
+    group.role = 'group';
+    group.ariaLabel = name;
+    group.append(...list.map(([label, chosen, text]) => {
+      const node = button('choice', label, () => chosen || act(text));
+      node.setAttribute('aria-pressed', String(chosen));
+      return node;
+    }));
+    row.append(make('span', 'key', name), group);
+    return row;
+  }
+
+  // A setting he types: Return or the button runs what `command` makes of the text (nothing: the text is not sent).
+  // A secret shows as dots and leaves the field once sent.
+  function entry(name, { value = '', placeholder = '', verb = 'Set', secret = false }, command) {
+    const row = make('label', 'fact still entry'), field = make('input', secret ? 'secret' : '');
+    Object.assign(field, { type: 'text', value, placeholder, spellcheck: false, autocomplete: 'off' });
+    const send = () => {
+      const text = command(field.value.trim());
+      if (!text) return;
+      if (secret) field.value = '';
+      field.blur();
+      act(text);
+    };
+    field.addEventListener('keydown', event => event.key === 'Enter' && (event.preventDefault(), send()));
+    row.append(make('span', 'key', name), field, button('choice', verb, send));
     return row;
   }
 
@@ -1394,13 +1434,14 @@
   }
 
   function sessionSettings() {
-    const meta = state.meta, modelCommand = `/model ${provider(meta)} `, effort = effectiveEffort(meta);
+    const meta = state.meta, current = provider(meta), offer = modelOffer(current), effort = effectiveEffort(meta), bypass = meta.activeMode === 'bypass';
+    const named = id => offer.resolved(id) ? modelName(offer.resolved(id)) : id;
     return [part('This window', [
-      fact('Provider', meta.providerLabel || 'Not connected', '/model '),
-      fact('Model', modelLabel(meta), modelCommand),
-      effort && fact('Effort', effort, `${modelCommand}${meta.model || ''} `),
-      fact('Permissions', meta.activeMode === 'bypass' ? 'Bypass / YOLO' : 'Ask for approval', '/perms '),
-      fact('Working directory', meta.cwd || '', '/dir ', true),
+      options('Provider', MODEL_PROVIDERS.map(([name, label]) => [label, name === current, `/model ${name}`])),
+      offer.models.length ? options('Model', offer.models.map(id => [named(id), id === offer.inUse, offer.pick(id)])) : fact('Model', modelLabel(meta)),
+      offer.efforts.length ? options('Effort', offer.efforts.map(name => [name, name === effort, `/effort ${name}`])) : effort && fact('Effort', effort),
+      options('Permissions', [['Ask for approval', !bypass, '/perms ask'], ['Bypass / YOLO', bypass, '/perms bypass']]),
+      entry('Working directory', { value: meta.cwd || '' }, folder => folder && `/dir ${folder}`),
     ].filter(Boolean))];
   }
 
@@ -1408,17 +1449,31 @@
     const known = state.settings;
     if (!known) return waiting('Reading the accounts…');
     const parts = (known.accounts || []).map(account => {
-      const after = availableAfter(account);
+      const after = availableAfter(account), used = account.id === known.accountId;
       return part(account.name, [
-        fact('Provider', capitalized(account.provider), '/account '),
-        SIGN_IN_PROVIDERS.includes(account.provider) && fact('Account', account.signedIn || 'Not signed in', `/login ${account.provider}`),
-        account.home && fact('Profile', account.home, `/profile ${account.provider} `, true),
-        after && fact('Available after', after, '/usage'),
+        fact('Provider', capitalized(account.provider)),
+        SIGN_IN_PROVIDERS.includes(account.provider) && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
+        after && fact('Available after', after),
+        used ? fact('This window', 'In use') : choice('This window', 'Use this account', () => act(`/account ${account.id}`)),
       ].filter(Boolean), after ? 'Resting' : account.enabled ? 'Enabled' : 'Disabled');
     });
     parts.push(...qwenConnections(known.qwen || {}));
+    if (state.login) parts.push(signInStatus(state.login));
     parts.push(addConnection());
     return parts;
+  }
+
+  // Swift `loginStatus` inside the sheet, which covers the one above the composer: what a sign-in says, and its way out.
+  function signInStatus(login) {
+    return part(login.signingIn ? 'Account sign-in' : 'Account status', [
+      make('p', 'about said', login.text),
+      choice(login.signingIn ? 'Cancel' : 'Dismiss', '', () => {
+        act(login.signingIn ? '/login cancel' : '/login dismiss');
+        state.login = null;
+        drawLogin();
+        redrawSettings();
+      }),
+    ]);
   }
 
   // The host and port of a URL, as a connection is named.
@@ -1443,16 +1498,20 @@
     return services.filter(service => base(service.url) === mine || servers.some(url => base(url) === base(service.url))).map(service => {
       const used = base(service.url) === mine;
       const added = servers.find(url => base(url) === base(service.url));
-      const rows = [fact('Endpoint', service.url, `/qwen url ${service.url}`, true)];
-      if (used) rows.push(fact('Proxy', qwen.proxy || 'None', '/qwen proxy ', true), fact('Model', qwen.model || '', '/qwen model ', true));
-      for (const model of service.models || []) rows.push(fact(model, 'Model', `/model qwen ${model} `));
-      if (added) rows.push(fact('Remove', service.name, `/qwen server remove ${added}`));
+      const rows = [used ? fact('Endpoint', service.url, true) : choice('Endpoint', service.url, () => act(`/qwen url ${service.url}`), true)];
+      if (used) {
+        rows.push(entry('Proxy', { value: qwen.proxy || '', placeholder: 'None' }, proxy => `/qwen proxy ${proxy || 'none'}`),
+          entry('Model', { value: qwen.model || '' }, model => model && `/qwen model ${model}`));
+      }
+      for (const model of service.models || []) rows.push(choice(model, 'Model', () => act(`/model qwen ${model}`)));
+      if (added) rows.push(choice('Remove', service.name, () => act(`/qwen server remove ${added}`)));
       const shade = used ? 'In use' : service.answering ? 'Answering' : service.unread ? 'Not read yet' : 'No answer';
       return part(`Qwen · ${service.name}`, rows, shade);
     });
   }
 
-  // The one way in, under everything: an API account (Claude or Codex) or a local model behind a URL.
+  // The one way in, under everything: a subscription (Claude or Codex) by sign-in, Claude by a token, or a local model
+  // behind a URL.
   function addConnection() {
     if (!sheet.adding) {
       return part('Add', [choice('Add model or connection', 'Claude, Codex or a local URL', () => {
@@ -1460,11 +1519,11 @@
         redrawSettings();
       })]);
     }
-    const pick = (name, value, command) => choice(name, value, () => showCommands(command));
     return part('Add', [
-      pick('Claude or Codex account', 'Subscription sign-in', '/login '),
-      pick('Local model', 'URL of a service to talk to', '/qwen server add '),
-      pick('Import profile', 'Existing account folder', '/profile '),
+      choice('Claude account', 'Subscription sign-in', () => act('/login claude')),
+      choice('Codex account', 'Subscription sign-in', () => act('/login codex')),
+      entry('Claude token', { placeholder: 'What claude setup-token prints', verb: 'Add', secret: true }, token => token && `/login claude ${token}`),
+      entry('Local model', { placeholder: 'URL of a service to talk to', verb: 'Add' }, url => url && `/qwen server add ${url}`),
       choice('Cancel', '', () => {
         sheet.adding = false;
         redrawSettings();
@@ -1472,12 +1531,12 @@
     ], 'Choose one');
   }
 
-  // A settings row whose click runs `run`, for what is not a command (opening the chooser, closing it again).
-  function choice(name, value, run) {
+  // A settings row whose click runs `run`, tinted under the pointer.
+  function choice(name, value, run, code = false) {
     const node = make('div', 'fact');
     node.role = 'button';
     node.tabIndex = 0;
-    node.append(make('span', 'key', name), make('span', 'val', value));
+    node.append(make('span', 'key', name), make('span', code ? 'val code' : 'val', value));
     const fire = () => run();
     node.addEventListener('click', fire);
     node.addEventListener('keydown', event => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), fire()));
@@ -1518,7 +1577,7 @@
     sheet.pendingOrder = ids;
     state.settings = ordered(state.settings);
     command(`/fallback ${ids.join(' ')}`);
-    setTimeout(() => post({ type: 'settings' }), FALLBACK_READ_BACK_MS);
+    setTimeout(() => post({ type: 'settings' }), READ_BACK_MS);
   }
 
   // Until the core sends the order he dropped, that order stands over what it sends.
@@ -1567,13 +1626,16 @@
     const node = $('settings');
     if (!sheet.open) return;
     node.hidden = false;
-    // A list being dragged is not redrawn under the pointer; its drop draws it.
-    if (node.querySelector('.rank .held')) return;
-    const signature = JSON.stringify([state.meta, state.settings, state.rows.size]);
+    // A list being dragged is not redrawn under the pointer; its drop draws it. Nor is a field he is typing in.
+    if (node.querySelector('.rank .held, .entry input:focus')) return;
+    const signature = JSON.stringify([state.meta, state.settings, state.rows.size, state.login]);
     if (signature === sheet.signature) return;
     sheet.signature = signature;
     const content = { Session: sessionSettings, Accounts: accountSettings, Fallback: fallbackSettings, Background: backgroundJobs, Keys: shortcutRows };
+    // The keyboard keeps its place: the redraw replaces the row that had the focus.
+    const reachable = () => [...node.querySelectorAll('.panel.on :is(button, input, [tabindex])')], held = reachable().indexOf(document.activeElement);
     for (const panel of node.querySelectorAll('.panel')) panel.replaceChildren(...content[panel.dataset.tab]());
+    if (held >= 0) (reachable()[held] || node).focus();
   }
 
   // Swift `loginStatus`, above the composer as the permission prompt is: the bar dialog (WT-072) with one button.
@@ -1655,8 +1717,14 @@
     else if (message.type === 'settings') state.settings = ordered(message);
     // A typed /settings: the core asks the page to open the sheet (Swift `showingSettings`).
     else if (message.type === 'openSettings' && !sheet.open) openSettings();
-    else if (message.type === 'login') state.login = message.text ? message : null;
+    else if (message.type === 'login') {
+      state.login = message.text ? message : null;
+      // A sign-in that ended may have added an account.
+      if (sheet.open) post({ type: 'settings' });
+    }
     if (message.meta) {
+      // A reconnection may have moved the window to another account, which the sheet names.
+      if (sheet.open && message.meta.ready && !state.meta.ready) post({ type: 'settings' });
       state.meta = message.meta;
     }
     if (![...(state.meta.requests || []), ...(state.linkedRequests || [])].some(request => request.id === answering)) answering = null;
@@ -1699,6 +1767,8 @@
         tab: sheet.tab,
         parts: [...$('settings').querySelectorAll('.panel.on .band')].map(node => node.innerText.trim().split('\n').filter(Boolean)),
         rows: [...$('settings').querySelectorAll('.panel.on .part-body > *')].map(node => node.innerText.trim().split('\n').filter(Boolean)),
+        pressed: [...$('settings').querySelectorAll('.panel.on .choice[aria-pressed=true]')].map(node => node.textContent),
+        fields: [...$('settings').querySelectorAll('.panel.on .entry input')].map(node => node.value || node.placeholder),
       } : null,
       login: text('login') && { title: $('login').querySelector('.bar p').textContent, text: $('login').querySelector('.body').textContent, button: $('login').querySelector('.foot button').textContent },
       sessionID: { label: [...$('session-id').querySelectorAll('b:not([hidden])')].map(node => node.textContent).join(''), disabled: $('session-id').disabled },
