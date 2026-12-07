@@ -1233,7 +1233,7 @@ fn lists_the_keyboard_shortcuts_by_group_with_shared_keys_in_two_groups(page: &P
 
     let shown = tab(page, "Keys")?;
 
-    same(&shown["parts"], json!([["Textbox", "Click a row to change it"], ["Chat"], ["Window"]]), "the groups")?;
+    same(&shown["parts"], json!([["Textbox"], ["Chat"], ["Window"]]), "the groups")?;
     same(&json!(shown["rows"].as_array().map(Vec::len)), json!(17), "the shortcuts")?;
     same(&shown["rows"][1], json!(["⇧", "↩", "New line"]), "what Shift-Return does in the composer")?;
     same(&shown["rows"][2], json!(["⇧", "↩", "On an empty textbox, send the waiting prompt now"]), "what it does to the turn")?;
