@@ -1,14 +1,15 @@
 /* The composer, drawn as the Swift composer (`Views.swift` `composer`, `CommandPalette`, `Keycap`, `RoundButton`,
-   `Reactive`; `Composer.swift` for its text): a shaded box around monospaced text, round send and stop buttons, the
+   `Reactive`; `Composer.swift` for its text): a lifted box around the text, round send and stop buttons, the
    command palette above it. SwiftUI shadow radii are doubled into CSS blur radii. */
-footer { position: relative; }
+/* A hairline across the chat column parts the chat from the composer, as in Jarvis Terminal. */
+footer { position: relative; border-top: 1px solid rgb(0 0 0 / .1); }
 
-/* The box: black 6.5 % on the page, a 9 % hairline, radius 18, padding 14, no shadow and no focus ring. */
-#composer { --mono: ui-monospace, "SF Mono", Menlo, monospace; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px;
-  border: 1px solid rgb(0 0 0 / .09); border-radius: 18px; background: rgb(0 0 0 / .065); }
+/* The box: half-white on the marble, a 9 % hairline, radius 18, padding 14, Jarvis Terminal's soft lift, no focus ring. */
+#composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px;
+  border: 1px solid rgb(0 0 0 / .09); border-radius: 18px; background: rgb(255 255 255 / .5); box-shadow: var(--lift); }
 /* The text and the marks under it share one cell: the marks layer draws a command's tint and chip behind the letters. */
 #composer > .field { position: relative; display: flex; flex: 1; align-self: flex-end; min-width: 0; }
-#input, #composer .marks { box-sizing: border-box; margin: 0; padding: 4px 5px; border: 0; font: 12px/16px var(--mono); letter-spacing: 0;
+#input, #composer .marks { box-sizing: border-box; margin: 0; padding: 4px 5px; border: 0; font: 14px/20px var(--text-font); letter-spacing: 0;
   white-space: pre-wrap; overflow-wrap: break-word; tab-size: 8; }
 #input { flex: 1; min-width: 0; resize: none; overflow: hidden; background: none; color: #000; caret-color: #000; outline: none;
   transition: height var(--grow, 200ms) ease-out; }
@@ -20,8 +21,8 @@ footer { position: relative; }
 #composer .marks .command { background: rgb(110 59 191 / .16); }
 #composer .marks .locked { background: rgb(0 0 0 / .09); }
 @media (prefers-reduced-motion: reduce) { #input { transition-duration: 1ms; } }
-/* Half a 24 px line's gap to the 34 px buttons above and below: one line or many sit as far from the top as the bottom. */
-#composer > .field { margin-block: 5px; }
+/* Half a 28 px line's gap to the 34 px buttons above and below: one line or many sit as far from the top as the bottom. */
+#composer > .field { margin-block: 3px; }
 
 /* Send and stop: 34 px circles lifted by a white base's shadow; hover tints black 5 % in 0.12 s, a press 10 % and
    pulls the edges in 6 px (scale .94 at most) in 0.08 s (Swift `Reactive`). */
