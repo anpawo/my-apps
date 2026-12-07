@@ -221,7 +221,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 :is(#tasks, #session) .name { overflow: hidden; text-overflow: ellipsis; }
 /* A session card as Jarvis Terminal's: its state colour on the border over a faint wash of it, the open session's wash
    stronger so its text still stands off the border; a soft lift under each. */
-#tasks .card { --wash: 12%; border-color: var(--full); box-shadow: var(--lift); font-family: var(--title-font); font-size: 13.5px; }
+#tasks .card { --wash: 12%; border-color: var(--full); box-shadow: var(--lift); font-family: var(--text-font); font-size: 13.5px; }
 #tasks .card::before { content: none; }
 #tasks .card::after, #tasks .card:not([aria-current]):not(:enabled:hover)::after { border-radius: 9px; background-color: color-mix(in srgb, var(--full) var(--wash), transparent); }
 #tasks .card:enabled:not([aria-current]):hover { --wash: 20%; }
@@ -241,16 +241,20 @@ body #find { right: calc(var(--side-width) + 24px); }
 #session-steps-count { margin: 0 0 7px; padding: 0 8px; color: var(--muted); font-size: 11px; }
 #session-steps-empty { margin: 0; padding: 0 8px; color: var(--muted); }
 #session-steps-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0; padding: 0 2px 2px 0; list-style: none; }
-#session-steps-list li { --step-ink: #1b5396; --step-bg: #e7f0fc; display: flex; align-items: center; gap: 8px;
-  padding: 5px 2px 5px 8px; border-radius: 8px; color: var(--step-ink); background: var(--step-bg);
-  transition: background-color 200ms ease-out, color 200ms ease-out; }
+/* A task drawn as a session card: its state's colour (the session bar's waiting blue, its ready green once done) on the
+   border over a faint wash of it, a soft lift under it; the list keeps room for that shadow on its sides. */
+#session-steps-list { margin-inline: -8px; padding: 2px 8px 16px; }
+#session-steps-list li { --full: rgb(69 158 255); display: flex; align-items: center; gap: 8px;
+  padding: 8px 4px 8px 12px; border: 1px solid var(--full); border-radius: 10px; color: #1f2328;
+  background: color-mix(in srgb, var(--full) 12%, transparent); box-shadow: var(--lift);
+  font: 600 13.5px/1.5 var(--text-font); transition: background-color 200ms ease-out, border-color 200ms ease-out; }
 #session-steps-list button { flex: none; width: 20px; padding: 2px 0; border: 0; border-radius: 4px; background: none;
   color: inherit; font: inherit; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 200ms ease-out; }
 #session-steps-list li:hover button, #session-steps-list button:focus-visible { opacity: .6; pointer-events: auto; }
 #session-steps-list li button:hover { color: var(--failed); opacity: 1; }
 #session-steps-list button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
-#session-steps-list li + li { margin-top: 5px; }
-#session-steps-list li[data-status="done"] { --step-ink: #21643b; --step-bg: #e5f3e8; }
+#session-steps-list li + li { margin-top: 10px; }
+#session-steps-list li[data-status="done"] { --full: rgb(61 209 89); }
 #session-steps-list li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { #session-steps-list :is(li, button) { transition: none; } }
 /* ---- Effect: button in the dashboard's variants. Copy from here ---- */
