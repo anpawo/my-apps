@@ -87,7 +87,6 @@
   const BUILT_IN = { qwen: 'Qwen', agy: 'Antigravity' };
   // Swift `SettingsPopup`'s own figure: the conversation a new turn is handed.
   const RECENT_KB = 48;
-  const MS_PER_SECOND = 1000;
   // The used share that starts a quota line's week (`32% - reset Thu 18h00`); a dash or a problem has none.
   const WEEK_USED = /^(\d+)%/;
   // The status bar's pills the Session tab tells, under the names the sheet gives them.
@@ -1441,11 +1440,6 @@
     return word ? word[0].toUpperCase() + word.slice(1) : '';
   }
 
-  function availableAfter(account) {
-    const reset = (account.availableAfter || 0) * MS_PER_SECOND;
-    return reset > clock() ? new Date(reset).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '';
-  }
-
   function waiting(text) {
     return [part('', [make('p', 'none', text)])];
   }
@@ -1661,12 +1655,13 @@
     // What a fallback may pick: his enabled Claude and Codex accounts. The rest runs only in a window set to it.
     const chained = account => account.enabled && SIGN_IN_PROVIDERS.includes(account.provider);
     const place = (account, index) => {
-      const row = make('div', 'place'), item = make('div', 'item'), after = availableAfter(account), ranked = index !== undefined;
+      const row = make('div', 'place'), item = make('div', 'item'), week = weekUsage(account.id), ranked = index !== undefined;
       item.dataset.id = account.id;
       item.classList.toggle('off', !account.enabled);
       if (ranked) item.innerHTML = icon('grip', 'grip');
       item.append(make('b', '', account.name), make('span', 'kind', capitalized(account.provider)));
-      if (!account.enabled || after) item.append(make('span', 'state', account.enabled ? `Until ${after}` : 'Disabled'));
+      if (!account.enabled) item.append(make('span', 'state', 'Disabled'));
+      else if (week) item.append(week);
       if (ranked) {
         item.insertAdjacentHTML('beforeend', icon('grip', 'grip'));
         row.append(make('span', 'num', String(index + 1)));
