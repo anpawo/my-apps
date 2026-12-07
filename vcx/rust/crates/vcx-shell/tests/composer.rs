@@ -43,6 +43,9 @@ const LONG_PASTE: &str = "line one of a long paste\nline two\nline three";
 /// A 1×1 PNG.
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
+/// An image or a paste in the draft is its token in the text area's own black text, with no pill drawn behind it.
+const PLAIN_TOKENS: &str = "!document.querySelector('#composer .marks .attachment-pill') && getComputedStyle(document.getElementById('input')).color === 'rgb(0, 0, 0)'";
+
 /// What the composer shows, read from the live page.
 const STATE: &str = r#"(() => {
   const input = document.getElementById('input');
@@ -328,6 +331,39 @@ fn sends_on_return_and_keeps_shift_return_as_a_new_line(page: &Page) -> Result<(
     page.value("").map(drop)
 }
 
+fn option_return_does_nothing_in_the_composer(page: &Page) -> Result<(), String> {
+    page.keys("first")?;
+
+    page.press(Key::Return, OPTION)?;
+    page.keys("second")?;
+
+    check(page.quiet("send"), "Option-Return sent the message")?;
+    page.value("firstsecond").map(drop)
+}
+
+fn sends_on_the_keys_he_gave_the_shortcut_and_no_longer_on_return(page: &Page) -> Result<(), String> {
+    page.deliver(json!({"type": "shortcuts", "shortcuts": {"send": {"keys": "ctrl+enter"}}}))?;
+    page.keys("ok")?;
+
+    page.press(Key::Return, NONE)?;
+    let kept = page.quiet("send");
+    // No ⌘ here: the window is never key, and the application drops a ⌘ key no menu takes.
+    page.press(Key::Return, NSEventModifierFlags::Control)?;
+
+    check(kept, "Return still sent the message")?;
+    check(page.next("send")?["text"] == "ok", "the new keys sent something else")
+}
+
+fn breaks_the_line_on_the_keys_he_gave_the_new_line_shortcut(page: &Page) -> Result<(), String> {
+    page.deliver(json!({"type": "shortcuts", "shortcuts": {"newline": {"keys": "alt+enter"}}}))?;
+    page.keys("first")?;
+
+    page.press(Key::Return, OPTION)?;
+    page.keys("second")?;
+
+    page.value("first\nsecond").map(drop)
+}
+
 fn glides_the_sent_message_from_the_composer_into_the_transcript(page: &Page) -> Result<(), String> {
     page.keys("glide")?;
     page.press(Key::Return, NONE)?;
@@ -492,7 +528,7 @@ fn folds_a_long_paste_into_a_chip_and_sends_its_text(page: &Page) -> Result<(), 
     check(folded, "the long paste was left to WebKit")?;
     let state = page.value("see [Paste #1] ")?;
     check(state["chips"] == json!(["Paste #1 · 3 lines"]), format!("chips {}", state["chips"]))?;
-    check(page.eval("!!document.querySelector('.marks .paste-pill') && getComputedStyle(document.querySelector('#input')).color === 'rgba(0, 0, 0, 0)'")? == true, "the paste is rendered as a pill")?;
+    check(page.eval(PLAIN_TOKENS)? == true, "the paste shows as a pill, not as its plain token")?;
     page.press(Key::Return, NONE)?;
     let sent = page.next("send")?;
     check(sent["text"] == format!("see {LONG_PASTE}"), format!("sent {}", sent["text"]))?;
@@ -722,7 +758,7 @@ fn pastes_an_image_through_the_core_and_shows_it_in_its_chip(page: &Page) -> Res
     page.deliver(json!({"type": "attach", "items": [{"kind": "image", "id": image["id"], "path": "/attachments/shot.png"}]}))?;
 
     let state = page.value("[Image #1] ")?;
-    check(page.eval("!!document.querySelector('.marks .image-pill')")? == true, "the image is rendered as a pill")?;
+    check(page.eval(PLAIN_TOKENS)? == true, "the image shows as a pill, not as its plain token")?;
     check(state["chips"] == json!(["Image #1 · shot.png"]) && state["previews"] == 1, format!("{state}"))
 }
 
@@ -739,6 +775,19 @@ fn steps_the_caret_over_an_image_token_and_never_into_it(page: &Page) -> Result<
     page.press(Key::Left, SHIFT)?;
 
     page.state("Shift-Left to select the whole token", |state| state["selection"] == json!([0, end])).map(drop)
+}
+
+fn steps_the_caret_over_a_paste_token_and_never_into_it(page: &Page) -> Result<(), String> {
+    page.paste(LONG_PASTE, false)?;
+    page.value("[Paste #1] ")?;
+    let end = "[Paste #1]".len();
+
+    page.press(Key::Left, NONE)?;
+    page.press(Key::Left, NONE)?;
+
+    page.state("Left at the token's end to jump to its start", |state| state["selection"] == json!([0, 0]))?;
+    page.press(Key::Right, NONE)?;
+    page.state("Right at the token's start to jump to its end", |state| state["selection"] == json!([end, end])).map(drop)
 }
 
 fn backspace_right_after_an_image_token_deletes_the_whole_image(page: &Page) -> Result<(), String> {
@@ -1095,9 +1144,12 @@ fn names_what_a_model_alias_runs_in_the_model_palette(page: &Page) -> Result<(),
     check(models["palette"]["selected"] == 0 && detail == "claude-opus-5-5", format!("{models}, detail {detail}"))
 }
 
-const TESTS: [(&str, Test); 51] = [
+const TESTS: [(&str, Test); 55] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
+    ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
+    ("sends on the keys he gave the shortcut and no longer on Return", sends_on_the_keys_he_gave_the_shortcut_and_no_longer_on_return),
+    ("breaks the line on the keys he gave the new line shortcut", breaks_the_line_on_the_keys_he_gave_the_new_line_shortcut),
     ("glides the sent message from the composer into the transcript", glides_the_sent_message_from_the_composer_into_the_transcript),
     ("sends with a real click and keeps the caret in the composer", sends_with_a_real_click_and_keeps_the_caret_in_the_composer),
     ("answers an open question card instead of sending", answers_an_open_question_card_instead_of_sending),
@@ -1129,6 +1181,7 @@ const TESTS: [(&str, Test); 51] = [
     ("attaches dropped files, folders and images as chips", attaches_dropped_files_folders_and_images_as_chips),
     ("pastes an image through the core and shows it in its chip", pastes_an_image_through_the_core_and_shows_it_in_its_chip),
     ("steps the caret over an image token and never into it", steps_the_caret_over_an_image_token_and_never_into_it),
+    ("steps the caret over a paste token and never into it", steps_the_caret_over_a_paste_token_and_never_into_it),
     ("backspace right after an image token deletes the whole image", backspace_right_after_an_image_token_deletes_the_whole_image),
     ("makes a chip of image data dropped with no file",makes_a_chip_of_image_data_dropped_with_no_file),
     ("flies the sent message into its new bubble only", flies_the_sent_message_into_its_new_bubble_only),

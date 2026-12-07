@@ -1149,14 +1149,78 @@ fn leaves_background_tasks_out_of_a_window_that_is_not_claude(page: &Page) -> Re
     same(&shown["parts"], json!([["Project routing", "Done for this window"]]), "the jobs of a Qwen window")
 }
 
-fn lists_the_keyboard_shortcuts(page: &Page) -> Result<(), String> {
+fn lists_the_keyboard_shortcuts_by_group_with_shared_keys_in_two_groups(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
     settings_row(page, "Session")?;
 
-    let rows = tab(page, "Keys")?["rows"].clone();
+    let shown = tab(page, "Keys")?;
 
-    same(&json!(rows.as_array().map(Vec::len)), json!(16), "the shortcuts")?;
-    same(&rows[1], json!(["⇧", "↩", "New line; on an empty composer, send the waiting prompt now"]), "a shortcut's keys and action")
+    same(&shown["parts"], json!([["Composer", "Click a row to change it"], ["Turn"], ["Transcript"], ["Window"]]), "the groups")?;
+    same(&json!(shown["rows"].as_array().map(Vec::len)), json!(17), "the shortcuts")?;
+    same(&shown["rows"][1], json!(["⇧", "↩", "New line"]), "what Shift-Return does in the composer")?;
+    same(&shown["rows"][6], json!(["⇧", "↩", "On an empty composer, send the waiting prompt now"]), "what it does to the turn")?;
+    let names = shown["rows"].as_array().into_iter().flatten().filter_map(|row| row.as_array()?.last()?.as_str()).collect::<Vec<_>>();
+    check(!names.iter().any(|name| ["New window", "Open project"].contains(name)), "a removed shortcut is listed")
+}
+
+/// The Keys panel open with the row of shortcut `id` picked by one click. The keys pressed next hold no ⌘: the
+/// window is never key, and the application drops a ⌘ key no menu takes.
+fn picked_row(page: &Page, id: &str) -> Result<String, String> {
+    let row = format!("#settings .shortcut[data-id={id}]");
+    page.show(&demo()?)?;
+    settings_row(page, "Keys")?;
+    page.settle()?;
+    page.click(&row)?;
+    Ok(row)
+}
+
+fn row_words(page: &Page, row: &str) -> Result<Value, String> {
+    page.eval(&format!("document.querySelector({row:?}).innerText.trim().split('\\n').filter(Boolean)"))
+}
+
+fn changes_a_shortcuts_keys_after_a_click_on_its_row_then_on_its_keys(page: &Page) -> Result<(), String> {
+    let row = picked_row(page, "find")?;
+    let untouched = page.posted("shortcut").is_empty();
+
+    page.click(&format!("{row} .caps"))?;
+    input::press(&page.webview, input::Key::Char('j'), NSEventModifierFlags::Control)?;
+
+    check(untouched, "the first click on the row already changed it")?;
+    same(&page.wait_post("shortcut")?, json!({"type": "shortcut", "id": "find", "keys": "ctrl+j"}), "the change sent to the core")?;
+    same(&row_words(page, &row)?, json!(["⌃", "J", "Find in the transcript"]), "the row")
+}
+
+fn renames_a_shortcut_after_a_click_on_its_row_then_on_its_name(page: &Page) -> Result<(), String> {
+    let row = picked_row(page, "find")?;
+
+    page.click(&format!("{row} .action"))?;
+    page.type_into(&format!("{row} input"), "Search")?;
+    input::press(&page.webview, input::Key::Return, NSEventModifierFlags::empty())?;
+
+    same(&page.wait_post("shortcut")?, json!({"type": "shortcut", "id": "find", "name": "Search"}), "the change sent to the core")?;
+    same(&row_words(page, &row)?, json!(["⌘", "F", "Search"]), "the row")?;
+    same(&page.dump()?["settings"]["tab"], json!("Keys"), "the sheet after Return")
+}
+
+fn refuses_keys_another_shortcut_has_and_says_whose(page: &Page) -> Result<(), String> {
+    let row = picked_row(page, "send")?;
+
+    page.click(&format!("{row} .caps"))?;
+    input::press(&page.webview, input::Key::Tab, NSEventModifierFlags::empty())?;
+    page.settle()?;
+
+    same(&page.dump()?["settings"]["parts"][0], json!(["Composer", "Already: Complete a command"]), "why the keys were refused")?;
+    check(page.posted("shortcut").is_empty(), "the refused keys were sent to the core")
+}
+
+fn shows_a_shortcut_another_window_changed(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    settings_row(page, "Keys")?;
+
+    page.deliver(json!({"type": "shortcuts", "shortcuts": {"send": {"keys": "cmd+enter", "name": "Send it"}}}))?;
+    page.settle()?;
+
+    same(&row_words(page, "#settings .shortcut[data-id=send]")?, json!(["⌘", "↩", "Send it"]), "the row")
 }
 
 fn runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone(page: &Page) -> Result<(), String> {
@@ -1395,7 +1459,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 74] = [
+const TESTS: [(&str, Test); 78] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1462,7 +1526,11 @@ const TESTS: [(&str, Test); 74] = [
     ("lists the connections he has and opens the one way in", lists_the_connections_he_has_and_opens_the_one_way_in),
     ("says what runs in the background and on which account", says_what_runs_in_the_background_and_on_which_account),
     ("leaves background tasks out of a window that is not Claude", leaves_background_tasks_out_of_a_window_that_is_not_claude),
-    ("lists the keyboard shortcuts", lists_the_keyboard_shortcuts),
+    ("lists the keyboard shortcuts by group, shared keys in two groups", lists_the_keyboard_shortcuts_by_group_with_shared_keys_in_two_groups),
+    ("changes a shortcut's keys after a click on its row, then on its keys", changes_a_shortcuts_keys_after_a_click_on_its_row_then_on_its_keys),
+    ("renames a shortcut after a click on its row, then on its name", renames_a_shortcut_after_a_click_on_its_row_then_on_its_name),
+    ("refuses keys another shortcut has and says whose", refuses_keys_another_shortcut_has_and_says_whose),
+    ("shows a shortcut another window changed", shows_a_shortcut_another_window_changed),
     ("runs a settings choice behind the sheet and leaves the composer alone", runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone),
     ("adds a Claude account from a pasted token behind the sheet", adds_a_claude_account_from_a_pasted_token_behind_the_sheet),
     ("opens the settings with command comma and closes them on Escape", opens_the_settings_with_command_comma_and_closes_them_on_escape),

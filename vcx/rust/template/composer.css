@@ -16,12 +16,6 @@ footer { position: relative; }
 /* Hidden while the sent message flies, as Swift's `showsPlaceholder`. */
 #composer.flying #input::placeholder { color: transparent; }
 #composer .marks { position: absolute; inset: 0; overflow: hidden; color: transparent; pointer-events: none; user-select: none; }
-#input.has-attachment-pills { color: transparent; }
-#input.has-attachment-pills::selection { color: transparent; background: rgb(110 59 191 / .24); }
-#input.has-attachment-pills::placeholder { color: transparent; }
-#composer .field:has(.has-attachment-pills) .marks { color: #000; }
-#composer .marks .attachment-pill { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-#composer .marks .bracket { color: transparent; }
 /* A "/word" naming a command, while typed; once a space follows it, it is locked into a chip (Swift `CommandChip`). */
 #composer .marks .command { background: rgb(110 59 191 / .16); }
 #composer .marks .locked { background: rgb(0 0 0 / .09); }
