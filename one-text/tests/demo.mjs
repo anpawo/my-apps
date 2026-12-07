@@ -91,7 +91,7 @@ await page.mouse.up();
 await pause(2600);
 await page.keyboard.press('Escape');
 await pause(400);
-// Settings: the reel switch and every shortcut.
+// Settings: every shortcut.
 await glide('#gear');
 await page.mouse.down();
 await page.mouse.up();

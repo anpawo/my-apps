@@ -107,7 +107,6 @@ export const stub = demo => {
     if (cmd === 'overrides') return structuredClone(overrides);
     if (cmd === 'set_overrides') { overrides = args.value; return null; }
     if (cmd === 'open_url') return null;
-    if (cmd === 'reel') return new Uint8Array(8).buffer;
     if (cmd === 'update_build') return window.__update || null;
     if (cmd === 'api') {
       if (args.path === '/v1/assets/upload/base64') return { uploadID: 'up1', duration: 1.5 };
