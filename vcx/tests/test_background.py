@@ -563,6 +563,15 @@ class BackgroundTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bg.provider_event(bad)
 
+    def test_claude_notice_of_a_refused_tool_call_does_not_abort_the_task(self):
+        notice = b'{"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"toolu_1","message":"The following parts require approval: sleep 1"}'
+
+        event = bg.provider_event(notice)
+
+        self.assertIsNone(event)
+        with self.assertRaises(ValueError):
+            bg.provider_event(b'{"type":"assistant","message":"not a chat message"}')
+
     def test_disabled_profiles_and_cached_limits_are_respected(self):
         prefs = bg.preferences()
         prefs['provider'] = 'qwen'

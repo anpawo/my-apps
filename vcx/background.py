@@ -524,6 +524,10 @@ def provider_event(line):
     value = json.loads(line)
     if value.get('type') == 'error' and isinstance(value.get('message'), str):
         return value
+    # Claude Code tells a refused tool call twice: a notice whose message is a string ("type": "system", "subtype":
+    # "permission_denied"), then the tool result the model reads. The notice is no chat message: only the result is kept.
+    if value.get('type') == 'system' and isinstance(value.get('message'), str):
+        return None
     for key in ('item', 'message', 'event', 'error', 'usage'):
         # Claude Code tags an API error message with a string: "error": "rate_limit", "server_error"...
         if key in value and not isinstance(value[key], dict) and not (key == 'error' and isinstance(value[key], str)):
