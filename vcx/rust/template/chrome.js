@@ -83,8 +83,7 @@
   const QWEN_HOSTS = { pc: 'Windows PC' };
   // The providers `/login` signs a subscription in to; every other one is a local model or needs no account.
   const SIGN_IN_PROVIDERS = ['claude', 'codex'];
-  // Swift `SettingsPopup`'s own figures: the resends after a dropped connection, the conversation a new turn is handed.
-  const NETWORK_RESUMES = 3;
+  // Swift `SettingsPopup`'s own figure: the conversation a new turn is handed.
   const RECENT_KB = 48;
   const MS_PER_SECOND = 1000;
   // The used share that starts a quota line's week (`32% - reset Thu 18h00`); a dash or a problem has none.
@@ -1606,16 +1605,16 @@
 
   function backgroundJobs() {
     const known = state.settings || {}, meta = state.meta, account = known.account || 'the account';
-    const running = meta.backgroundTasks || 0, retries = known.rateLimitRetries || [], fallbacks = known.fallbacks || [];
+    const running = meta.backgroundTasks || 0;
     const routing = ['/', known.home].includes(meta.cwd) && ![...state.rows.values()].some(row => row.kind === 'user');
+    // Only Claude reports what it left running and starts a turn when one ends.
+    const tasks = provider(meta) === 'claude'
+      ? [job('Agent background tasks', running ? `${running} running` : 'None running', `Commands and subagents Claude left running after its reply. Subagents keep spending ${account}'s tokens; when either finishes, Claude starts a turn by itself.`)]
+      : [];
     return [
       part('', [make('p', 'about', 'Work VCX starts without a prompt from you. Each one spends tokens on the account named.')]),
-      job('Agent background tasks', running ? `${running} running` : 'None running', `Commands and subagents the agent left running keep spending ${account}'s tokens after its reply; when one finishes, Claude starts a turn by itself.`),
+      ...tasks,
       job('Project routing', routing ? 'Armed in this window' : 'Done for this window', `Claude Haiku picks a project using the ~/self folder map and skills, with Codex Sol as fallback.${known.routeAccount ? ` Routing starts with ${known.routeAccount}.` : ''} It runs while you type in a window opened in / or ~ and checks again on Enter if the prompt grew by more than a quarter.`),
-      job('Rate limit retries', `${retries.length} at most`, `A turn stopped by a rate limit (not the plan's usage limit) is resent as "Keep going" on the same account after ${retries.map(seconds => `${Math.trunc(seconds)} s`).join(', ')}.`),
-      job('Network resume', `${NETWORK_RESUMES} at most`, 'A turn a dropped connection killed is resent as "Keep going" once the internet answers again.'),
-      job('Usage limit fallback', fallbacks.length ? fallbacks.join(', ') : 'No fallback', 'An account at its usage limit hands the turn to the next enabled one in the Fallback order.'),
-      job('Resume recovery', 'When needed', `When Claude cannot resume a saved conversation, a new one starts and gets the pending prompt with up to ${RECENT_KB} KB of recent messages.`),
     ];
   }
 

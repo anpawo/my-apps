@@ -992,7 +992,7 @@ fn escape(page: &Page) -> Result<(), String> {
 
 /// What the core answers a `settings` post with: vcx-config's `Settings::page`, plus what the session runs in the background.
 fn settings() -> Value {
-    json!({"type": "settings", "home": "/Users/demo", "account": "Work Claude", "routeAccount": "Work Claude", "rateLimitRetries": [30, 90], "fallbacks": ["Default Codex"],
+    json!({"type": "settings", "home": "/Users/demo", "account": "Work Claude", "routeAccount": "Work Claude",
         "provider": "claude", "mode": "bypass",
         "fallbackOrder": [{"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "availableAfter": null},
             {"id": "codex-default", "name": "Default Codex", "provider": "codex", "enabled": false, "availableAfter": 4_102_444_800_u64},
@@ -1132,12 +1132,21 @@ fn says_what_runs_in_the_background_and_on_which_account(page: &Page) -> Result<
     page.deliver(settings())?;
 
     let shown = tab(page, "Background")?;
-    let rows = shown["rows"].clone();
 
-    same(&shown["parts"], json!([["Agent background tasks", "2 running"], ["Project routing", "Armed in this window"], ["Rate limit retries", "2 at most"],
-        ["Network resume", "3 at most"], ["Usage limit fallback", "Default Codex"], ["Resume recovery", "When needed"]]), "each job's state")?;
-    check(rows[1][0].as_str().is_some_and(|detail| detail.contains("Work Claude's tokens")), "the account the tasks spend")?;
-    check(rows[3][0].as_str().is_some_and(|detail| detail.ends_with("after 30 s, 90 s.")), "the retry delays")
+    same(&shown["parts"], json!([["Agent background tasks", "2 running"], ["Project routing", "Armed in this window"]]), "the work that brings in an agent, with its state")?;
+    check(shown["rows"][1][0].as_str().is_some_and(|detail| detail.contains("Work Claude's tokens")), "the account the tasks spend")
+}
+
+fn leaves_background_tasks_out_of_a_window_that_is_not_claude(page: &Page) -> Result<(), String> {
+    let mut snapshot = demo()?;
+    snapshot["providerLabel"] = json!("Qwen");
+    page.show(&snapshot)?;
+    settings_row(page, "Session")?;
+    page.deliver(settings())?;
+
+    let shown = tab(page, "Background")?;
+
+    same(&shown["parts"], json!([["Project routing", "Done for this window"]]), "the jobs of a Qwen window")
 }
 
 fn lists_the_keyboard_shortcuts(page: &Page) -> Result<(), String> {
@@ -1386,7 +1395,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 73] = [
+const TESTS: [(&str, Test); 74] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1452,6 +1461,7 @@ const TESTS: [(&str, Test); 73] = [
     ("shows the accounts and Qwen the core sends", shows_the_accounts_and_qwen_the_core_sends),
     ("lists the connections he has and opens the one way in", lists_the_connections_he_has_and_opens_the_one_way_in),
     ("says what runs in the background and on which account", says_what_runs_in_the_background_and_on_which_account),
+    ("leaves background tasks out of a window that is not Claude", leaves_background_tasks_out_of_a_window_that_is_not_claude),
     ("lists the keyboard shortcuts", lists_the_keyboard_shortcuts),
     ("runs a settings choice behind the sheet and leaves the composer alone", runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone),
     ("adds a Claude account from a pasted token behind the sheet", adds_a_claude_account_from_a_pasted_token_behind_the_sheet),
