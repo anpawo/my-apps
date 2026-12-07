@@ -76,7 +76,7 @@ final class Inbox: NSObject, ObservableObject {
         index = items.firstIndex { $0.id == was } ?? min(index, max(items.count - 1, 0))
         status?.button?.image = Self.badge(items.count)
         if loaded {
-            items.filter { $0.kind != "guard" && $0.kind != "sweeper" && !known.contains($0.id) }.forEach { notify?($0) }
+            items.filter { $0.kind != "sweeper" && !known.contains($0.id) }.forEach { notify?($0) }
         }
         loaded = true
     }
@@ -286,7 +286,6 @@ final class Inbox: NSObject, ObservableObject {
             args += ["--resume", id]
         }
         if let prompt = item.prompt { args += ["--", try String(contentsOfFile: prompt, encoding: .utf8)] }
-        else if item.kind == "guard" { args += ["--", "\(item.subject): \(item.line)"] }
         else if item.kind == "sweeper" {
             guard item.id.wholeMatch(of: #/sweeper-[a-f0-9]{32}/#) != nil else { throw CocoaError(.fileReadCorruptFile) }
             args += ["--", """
