@@ -8,7 +8,7 @@ Run every 10 s by the fleet.messages LaunchAgent.
   messages.py            one run
   messages.py --test     the self-check, on a made-up index
 """
-import json, os, shutil, sqlite3, sys, tempfile, time
+import json, os, shutil, signal, sqlite3, sys, tempfile, time
 
 SRC = os.path.expanduser("~/.beeper/profiles/server/background/index.db")
 OUT = os.path.expanduser("~/.local/state/fleet/blocks/messages.json")
@@ -16,6 +16,9 @@ OUT = os.path.expanduser("~/.local/state/fleet/blocks/messages.json")
 ICONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
 SHOWN = 3
 SKIP = ("HIDDEN", "REACTION", "MEMBERSHIP", "NOTICE")
+# The same prefix as the messages skill's beeper.py: each reader clears the copies a killed run left (~100 MB each).
+COPY_PREFIX = "beeper-index-"
+STALE_COPY_SECONDS = 10 * 60
 
 THREADS = """
 select threadID id, accountID account, timestamp ts,
@@ -90,8 +93,20 @@ def write(path, value):
     os.replace(tmp, path)
 
 
+def sweep_copies(root):
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        try:
+            if name.startswith(COPY_PREFIX) and time.time() - os.path.getmtime(path) > STALE_COPY_SECONDS:
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            pass
+
+
 def main():
-    with tempfile.TemporaryDirectory() as tmp:
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    sweep_copies(tempfile.gettempdir())
+    with tempfile.TemporaryDirectory(prefix=COPY_PREFIX) as tmp:
         for ext in ("", "-wal", "-shm"):
             if os.path.exists(SRC + ext):
                 shutil.copy2(SRC + ext, os.path.join(tmp, "index.db" + ext))
@@ -167,6 +182,12 @@ def test():
     db.execute("update threads set thread=json_set(thread,'$.unreadCount',0) where threadID='!a'")
     block = build(db, now)
     assert all(not i["text"].startswith("Mat") for i in block["groups"][0]["items"])
+    with tempfile.TemporaryDirectory() as root:
+        for name, age in (("beeper-index-old", STALE_COPY_SECONDS + 60), ("beeper-index-live", 5), ("tmpother", STALE_COPY_SECONDS + 60)):
+            os.mkdir(os.path.join(root, name))
+            os.utime(os.path.join(root, name), (time.time() - age,) * 2)
+        sweep_copies(root)
+        assert sorted(os.listdir(root)) == ["beeper-index-live", "tmpother"], "only stale copies are cleared"
     print("messages.py: all good")
 
 
