@@ -5,6 +5,7 @@
 //! the two pipes, the bytes read and not yet parsed) and `adopt` goes on from there, as `RuntimeSwap.swift` does.
 
 use crate::codex::{self, Inbound};
+use crate::connection::AgentConnection;
 use crate::process::Process;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -209,6 +210,43 @@ impl Agent {
         }
         self.inner.unwritten.set(self.inner.unwritten.get() + 1);
         Ok(())
+    }
+}
+
+impl AgentConnection for Agent {
+    const KIND: &'static str = "codex";
+
+    fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
+        Agent::request(self, method, params, timeout)
+    }
+
+    fn notify(&self, method: &str, params: Option<Value>) -> Result<(), AgentError> {
+        Agent::notify(self, method, params)
+    }
+
+    fn respond(&self, id: &Value, result: Value) -> Result<(), AgentError> {
+        Agent::respond(self, id, result)
+    }
+
+    /// Codex hears the error itself.
+    fn reject(&self, id: &Value, code: i64, message: &str) -> Result<(), AgentError> {
+        Agent::reject(self, id, code, message)
+    }
+
+    fn freeze(&self) -> Option<Value> {
+        Agent::freeze(self).map(|agent| json!({"agent": agent}))
+    }
+
+    fn adopt(state: &Value, _environment: Option<Vec<(String, String)>>) -> io::Result<(Self, mpsc::UnboundedReceiver<Incoming>)> {
+        Agent::adopt(&state["agent"])
+    }
+
+    fn is_closed(&self) -> bool {
+        Agent::is_closed(self)
+    }
+
+    fn close(&self) {
+        Agent::close(self)
     }
 }
 

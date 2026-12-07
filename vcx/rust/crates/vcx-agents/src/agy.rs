@@ -2,6 +2,7 @@
 //! `AgyStream` reads its lines; this owns the process, the JSON-RPC calls and the running prompt.
 
 use crate::agy_stream::AgyStream;
+use crate::connection::AgentConnection;
 use crate::process::{Launch, Line, Lines};
 use crate::rpc::{AgentError, Incoming};
 use crate::shape::{Effect, obj, object, text};
@@ -71,7 +72,7 @@ impl AgyConnection {
             return None;
         }
         let stream = self.stream.borrow().frozen()?;
-        Some(json!({"kind": "agy", "agent": self.process.freeze()?, "stream": stream, "next": self.next.get()}))
+        Some(json!({"agent":self.process.freeze()?, "stream": stream, "next": self.next.get()}))
     }
 
     /// Goes on with the process a previous image froze. Its pipes are taken over whether or not this succeeds: on an
@@ -295,6 +296,44 @@ impl AgyConnection {
         }
         self.fail_pending();
         self.process.close(libc::SIGTERM);
+    }
+}
+
+impl AgentConnection for Rc<AgyConnection> {
+    const KIND: &'static str = "agy";
+
+    fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
+        AgyConnection::request(self, method, params, timeout)
+    }
+
+    /// Only Codex takes notifications (`initialized`); agy has nothing to be told.
+    fn notify(&self, _method: &str, _params: Option<Value>) -> Result<(), AgentError> {
+        Ok(())
+    }
+
+    fn respond(&self, id: &Value, result: Value) -> Result<(), AgentError> {
+        AgyConnection::respond(self, id, result)
+    }
+
+    /// agy hears a declined permission, whatever the session's error.
+    fn reject(&self, id: &Value, _code: i64, _message: &str) -> Result<(), AgentError> {
+        AgyConnection::reject(self, id)
+    }
+
+    fn freeze(&self) -> Option<Value> {
+        AgyConnection::freeze(self)
+    }
+
+    fn adopt(state: &Value, _environment: Option<Vec<(String, String)>>) -> std::io::Result<(Self, mpsc::UnboundedReceiver<Incoming>)> {
+        AgyConnection::adopt(state)
+    }
+
+    fn is_closed(&self) -> bool {
+        AgyConnection::is_closed(self)
+    }
+
+    fn close(&self) {
+        AgyConnection::close(self)
     }
 }
 

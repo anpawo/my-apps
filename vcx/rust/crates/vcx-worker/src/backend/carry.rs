@@ -224,10 +224,10 @@ mod tests {
     fn a_frozen_agent_of_a_provider_that_is_not_carried_is_refused_before_the_exec() {
         let session = serde_json::to_value(Session::new("/work", "/state")).unwrap();
 
-        let carried = ["codex", "claude"].map(|kind| check(&json!({"session": session, "agent": {"kind": kind}})));
-        let refused = check(&json!({"session": session, "agent": {"kind": "agy"}}));
+        let carried = ["codex", "claude", "agy", "qwen"].map(|kind| check(&json!({"session": session, "agent": {"kind": kind}})));
+        let refused = check(&json!({"session": session, "agent": {"kind": "unknown"}}));
 
-        assert_eq!(carried, [Ok(()), Ok(())]);
+        assert_eq!(carried, [Ok(()), Ok(()), Ok(()), Ok(())]);
         assert!(refused.is_err());
     }
 

@@ -4,70 +4,105 @@
 use crate::agy::AgyConnection;
 use crate::claude::ClaudeConnection;
 use crate::qwen::QwenConnection;
-use crate::rpc::{Agent, AgentError};
-use serde_json::{Value, json};
+use crate::rpc::{Agent, AgentError, Incoming};
+use serde_json::Value;
+use std::io;
 use std::rc::Rc;
 use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
 
-#[derive(Clone)]
-pub enum Connection {
-    Codex(Agent),
-    Claude(Rc<ClaudeConnection>),
-    Agy(Rc<AgyConnection>),
-    Qwen(Rc<QwenConnection>),
+/// Everything a session asks of one provider, implemented in that provider's module. No method has a default body,
+/// so a provider that lacks one does not build.
+pub trait AgentConnection: Sized {
+    /// The `kind` its frozen state is stamped with, and the one `Connection::adopt` hands back to it.
+    const KIND: &'static str;
+
+    fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>>;
+    fn notify(&self, method: &str, params: Option<Value>) -> Result<(), AgentError>;
+    fn respond(&self, id: &Value, result: Value) -> Result<(), AgentError>;
+    /// A request the session cannot answer.
+    fn reject(&self, id: &Value, code: i64, message: &str) -> Result<(), AgentError>;
+    /// What a newer image of the worker needs to keep the agent, its `kind` left to `Connection::freeze`, or `None`
+    /// when it cannot be carried over now.
+    fn freeze(&self) -> Option<Value>;
+    /// `environment` is what this image gives the agents it starts; the frozen state carries none.
+    fn adopt(state: &Value, environment: Option<Vec<(String, String)>>) -> io::Result<(Self, UnboundedReceiver<Incoming>)>;
+    fn is_closed(&self) -> bool;
+    fn close(&self);
+}
+
+type Adopted = io::Result<(Connection, UnboundedReceiver<Incoming>)>;
+type Adopter = fn(&Value, Option<Vec<(String, String)>>) -> Adopted;
+
+/// Declares the providers once: the enum and the registry `adopt` reads both come from this list, so a provider
+/// that freezes is always one that can be adopted.
+macro_rules! providers {
+    ($($variant:ident($provider:ty)),+ $(,)?) => {
+        #[derive(Clone)]
+        pub enum Connection {
+            $($variant($provider)),+
+        }
+
+        impl Connection {
+            /// The provider that adopts a frozen state of `kind`.
+            fn adopter(kind: &str) -> Option<Adopter> {
+                $(if kind == <$provider as AgentConnection>::KIND {
+                    let adopt: Adopter = |state, environment| {
+                        <$provider as AgentConnection>::adopt(state, environment).map(|(provider, incoming)| (Self::$variant(provider), incoming))
+                    };
+                    return Some(adopt);
+                })+
+                None
+            }
+        }
+    };
+}
+
+providers!(Codex(Agent), Claude(Rc<ClaudeConnection>), Agy(Rc<AgyConnection>), Qwen(Rc<QwenConnection>));
+
+/// The one place a call reaches a provider. No wildcard arm: a new provider does not build until it is listed here.
+macro_rules! each {
+    ($connection:expr, $provider:ident => $call:expr) => {
+        match $connection {
+            Connection::Codex($provider) => $call,
+            Connection::Claude($provider) => $call,
+            Connection::Agy($provider) => $call,
+            Connection::Qwen($provider) => $call,
+        }
+    };
+}
+
+fn stamped<T: AgentConnection>(provider: &T) -> Option<Value> {
+    let mut state = provider.freeze()?;
+    state["kind"] = T::KIND.into();
+    Some(state)
 }
 
 impl Connection {
     pub async fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, AgentError> {
-        match self {
-            Self::Codex(agent) => agent.request(method, params, timeout).await,
-            Self::Claude(claude) => claude.request(method, params, timeout).await,
-            Self::Agy(agy) => agy.request(method, params, timeout).await,
-            Self::Qwen(qwen) => qwen.request(method, params, timeout).await,
-        }
+        each!(self, provider => AgentConnection::request(provider, method, params, timeout).await)
     }
 
-    /// Only Codex takes notifications (`initialized`); the others have nothing to be told.
     pub fn notify(&self, method: &str, params: Option<Value>) -> Result<(), AgentError> {
-        match self {
-            Self::Codex(agent) => agent.notify(method, params),
-            _ => Ok(()),
-        }
+        each!(self, provider => AgentConnection::notify(provider, method, params))
     }
 
     pub fn respond(&self, id: &Value, result: Value) -> Result<(), AgentError> {
-        match self {
-            Self::Codex(agent) => agent.respond(id, result),
-            Self::Claude(claude) => claude.respond(id, result),
-            Self::Agy(agy) => agy.respond(id, result),
-            Self::Qwen(qwen) => qwen.respond(id, result),
-        }
+        each!(self, provider => AgentConnection::respond(provider, id, result))
     }
 
-    /// A request the session cannot answer: Codex hears the error, the others a declined permission.
     pub fn reject(&self, id: &Value, code: i64, message: &str) -> Result<(), AgentError> {
-        match self {
-            Self::Codex(agent) => agent.reject(id, code, message),
-            Self::Claude(claude) => claude.respond(id, json!({"decision": "decline"})),
-            Self::Agy(agy) => agy.reject(id),
-            Self::Qwen(qwen) => qwen.reject(id),
-        }
+        each!(self, provider => AgentConnection::reject(provider, id, code, message))
     }
 
-    /// What a newer image of the worker needs to keep the agent, or `None` when it cannot be carried over now. Codex
-    /// is carried at any time, Claude, agy and Qwen between two turns.
+    /// Codex is carried at any time, Claude, agy and Qwen between two turns.
     pub fn freeze(&self) -> Option<Value> {
-        match self {
-            Self::Codex(agent) => agent.freeze().map(|agent| json!({"kind": "codex", "agent": agent})),
-            Self::Claude(claude) => claude.freeze(),
-            Self::Agy(agy) => agy.freeze(),
-            Self::Qwen(qwen) => qwen.freeze(),
-        }
+        each!(self, provider => stamped(provider))
     }
 
     /// Whether `adopt` knows the provider of a frozen connection.
     pub fn adoptable(state: &Value) -> bool {
-        matches!(state["kind"].as_str(), Some("codex" | "claude" | "agy" | "qwen"))
+        state["kind"].as_str().and_then(Self::adopter).is_some()
     }
 
     /// The descriptors a frozen connection names: its worker keeps them open across the exec.
@@ -75,33 +110,17 @@ impl Connection {
         Agent::descriptors(&state["agent"])
     }
 
-    /// `environment` is what this image gives the agents it starts: Claude's next process gets it, the frozen state
-    /// carries none.
-    pub fn adopt(state: &Value, environment: Option<Vec<(String, String)>>) -> std::io::Result<(Self, tokio::sync::mpsc::UnboundedReceiver<crate::rpc::Incoming>)> {
-        match state["kind"].as_str() {
-            Some("codex") => Agent::adopt(&state["agent"]).map(|(agent, incoming)| (Self::Codex(agent), incoming)),
-            Some("claude") => ClaudeConnection::adopt(state, environment).map(|(claude, incoming)| (Self::Claude(claude), incoming)),
-            Some("agy") => AgyConnection::adopt(state).map(|(agy, incoming)| (Self::Agy(agy), incoming)),
-            Some("qwen") => QwenConnection::adopt(state, environment).map(|(qwen, incoming)| (Self::Qwen(qwen), incoming)),
-            _ => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "This agent connection cannot be adopted.")),
-        }
+    pub fn adopt(state: &Value, environment: Option<Vec<(String, String)>>) -> Adopted {
+        let unknown = || io::Error::new(io::ErrorKind::InvalidData, "This agent connection cannot be adopted.");
+        let adopt = state["kind"].as_str().and_then(Self::adopter).ok_or_else(unknown)?;
+        adopt(state, environment)
     }
 
     pub fn is_closed(&self) -> bool {
-        match self {
-            Self::Codex(agent) => agent.is_closed(),
-            Self::Claude(claude) => claude.is_closed(),
-            Self::Agy(agy) => agy.is_closed(),
-            Self::Qwen(qwen) => qwen.is_closed(),
-        }
+        each!(self, provider => AgentConnection::is_closed(provider))
     }
 
     pub fn close(&self) {
-        match self {
-            Self::Codex(agent) => agent.close(),
-            Self::Claude(claude) => claude.close(),
-            Self::Agy(agy) => agy.close(),
-            Self::Qwen(qwen) => qwen.close(),
-        }
+        each!(self, provider => AgentConnection::close(provider))
     }
 }

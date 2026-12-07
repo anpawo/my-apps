@@ -1,6 +1,7 @@
 //! Qwen on an Ollama server (`/api/chat`, streamed NDJSON) or an OpenAI-compatible one (`qwen_openai`), driven step by step with one `run_command` tool and
 //! turned into the Codex app-server events a session handles, as `QwenConnection` in `Agents.swift` does.
 
+use crate::connection::AgentConnection;
 use crate::http::{self, Endpoint};
 use crate::qwen_openai;
 use crate::qwen_pc::{self, PcModel};
@@ -154,7 +155,7 @@ impl QwenConnection {
         let (state, options) = (self.state.borrow(), &self.options);
         let models: Vec<Value> = self.models.borrow().iter().map(|served| json!({"id": served.id, "url": served.url, "server": served.server})).collect();
         Some(json!({
-            "kind": "qwen", "url": self.url(), "models": models, "thread": state.thread, "messages": state.messages, "developerInstructions": state.developer_instructions,
+            "url": self.url(), "models": models, "thread": state.thread, "messages": state.messages, "developerInstructions": state.developer_instructions,
             "model": state.model, "mode": state.mode, "cwd": state.cwd, "turn": state.turn, "taskRequest": state.task_request, "paused": state.paused,
             "contextTokens": state.context_tokens,
             "options": {
@@ -623,6 +624,44 @@ impl QwenConnection {
             unsafe { libc::kill(-group, libc::SIGKILL) };
         }
         self.permissions.borrow_mut().clear();
+    }
+}
+
+impl AgentConnection for Rc<QwenConnection> {
+    const KIND: &'static str = "qwen";
+
+    fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
+        QwenConnection::request(self, method, params, timeout)
+    }
+
+    /// Only Codex takes notifications (`initialized`); Qwen has nothing to be told.
+    fn notify(&self, _method: &str, _params: Option<Value>) -> Result<(), AgentError> {
+        Ok(())
+    }
+
+    fn respond(&self, id: &Value, result: Value) -> Result<(), AgentError> {
+        QwenConnection::respond(self, id, result)
+    }
+
+    /// Qwen hears a declined permission, whatever the session's error.
+    fn reject(&self, id: &Value, _code: i64, _message: &str) -> Result<(), AgentError> {
+        QwenConnection::reject(self, id)
+    }
+
+    fn freeze(&self) -> Option<Value> {
+        QwenConnection::freeze(self)
+    }
+
+    fn adopt(state: &Value, environment: Option<Vec<(String, String)>>) -> std::io::Result<(Self, mpsc::UnboundedReceiver<Incoming>)> {
+        QwenConnection::adopt(state, environment)
+    }
+
+    fn is_closed(&self) -> bool {
+        QwenConnection::is_closed(self)
+    }
+
+    fn close(&self) {
+        QwenConnection::close(self)
     }
 }
 
