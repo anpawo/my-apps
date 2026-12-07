@@ -12,8 +12,10 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_PROVIDER: &str = "auto";
 pub const DEFAULT_MODE: &str = "bypass";
 const TOKEN_ENDING: &str = "tokenEnding";
-/// The names he gave the built-in accounts, by id: neither is a login, so they stay out of `accounts`.
-const BUILT_IN_NAMES: &str = "builtInNames";
+/// What he changed on a connection that is no login, by id (`qwen`, `agy`, or the URL of a Qwen server he added):
+/// `{"name": "Work Gemini", "enabled": false, "removed": true}`, each key only once he set it. `accounts` holds his
+/// logins alone.
+const CONNECTIONS: &str = "connections";
 const BUILT_IN: [(&str, &str); 2] = [("qwen", "Qwen"), ("agy", "Antigravity")];
 pub const QWEN_URL: &str = "http://100.100.151.8:8087/v1/chat/completions";
 pub const QWEN_PROXY: &str = "socks5h://127.0.0.1:1056";
@@ -203,8 +205,17 @@ impl Settings {
         true
     }
 
-    /// Takes the account out of his settings; returns whether it was there.
+    /// Takes the account or connection out of his settings; returns whether it was there. A Qwen server leaves his
+    /// list; a built-in one has nothing to leave, so it is kept as removed, without what he had changed on it.
     pub fn remove_account(&mut self, id: &str) -> bool {
+        if self.connects(id) {
+            let mut left = Json::default();
+            if !self.remove_qwen_server(id) {
+                left.set("removed", Json::from(true));
+            }
+            self.connection_values().set(id, left);
+            return true;
+        }
         let values = self.account_values();
         let before = values.len();
         values.retain(|item| item.get("id").and_then(Json::as_str) != Some(id));
@@ -212,24 +223,73 @@ impl Settings {
     }
 
     pub fn set_account_enabled(&mut self, id: &str, enabled: bool) -> bool {
-        self.change_account(id, "enabled", Json::from(enabled))
+        self.change_connection(id, "enabled", Json::from(enabled)) || self.change_account(id, "enabled", Json::from(enabled))
     }
 
     pub fn set_account_name(&mut self, id: &str, name: &str) -> bool {
-        if BUILT_IN.iter().all(|(built_in, _)| *built_in != id) {
-            return self.change_account(id, "name", Json::from(name));
+        self.change_connection(id, "name", Json::from(name)) || self.change_account(id, "name", Json::from(name))
+    }
+
+    /// Brings back a built-in connection he deleted, as it first was; returns whether it was deleted.
+    pub fn restore_account(&mut self, id: &str) -> bool {
+        let removed = self.kept(id, "removed").and_then(Json::as_bool) == Some(true);
+        if removed {
+            self.connection_values().set(id, Json::default());
         }
-        if !matches!(self.get(BUILT_IN_NAMES), Some(Json::Object(_))) {
-            self.set(BUILT_IN_NAMES, Json::default());
+        removed
+    }
+
+    /// Whether `id` is a connection that is no login: Qwen, agy, or a Qwen server he added.
+    fn connects(&self, id: &str) -> bool {
+        BUILT_IN.iter().any(|(built_in, _)| *built_in == id) || self.qwen().servers.iter().any(|url| url == id)
+    }
+
+    fn kept(&self, id: &str, key: &str) -> Option<&Json> {
+        self.get(CONNECTIONS)?.get(id)?.get(key)
+    }
+
+    fn kept_enabled(&self, id: &str) -> bool {
+        self.kept(id, "enabled").and_then(Json::as_bool).unwrap_or(true)
+    }
+
+    fn connection_values(&mut self) -> &mut Json {
+        if !matches!(self.get(CONNECTIONS), Some(Json::Object(_))) {
+            self.set(CONNECTIONS, Json::default());
         }
-        self.document.root.get_mut(BUILT_IN_NAMES).expect("the names were just made an object").set(id, Json::from(name));
+        self.document.root.get_mut(CONNECTIONS).expect("connections was just made an object")
+    }
+
+    fn change_connection(&mut self, id: &str, key: &str, value: Json) -> bool {
+        if !self.connects(id) {
+            return false;
+        }
+        let all = self.connection_values();
+        if !matches!(all.get(id), Some(Json::Object(_))) {
+            all.set(id, Json::default());
+        }
+        all.get_mut(id).expect("the connection was just made an object").set(key, value);
         true
     }
 
-    /// Qwen or agy: one account each, under the name he gave it or its own.
+    /// Qwen or agy: one account each unless he deleted it, under the name and state he gave it or its own.
     fn built_in(&self, id: &str) -> Vec<Account> {
-        let given = self.get(BUILT_IN_NAMES).and_then(|names| names.get(id)).and_then(Json::as_str);
-        BUILT_IN.iter().filter(|(built_in, _)| *built_in == id).map(|(_, name)| Account::new(id, given.unwrap_or(name), id)).collect()
+        if self.kept(id, "removed").and_then(Json::as_bool) == Some(true) {
+            return Vec::new();
+        }
+        let given = self.kept(id, "name").and_then(Json::as_str);
+        BUILT_IN.iter().filter(|(built_in, _)| *built_in == id).map(|(_, name)| Account { enabled: self.kept_enabled(id), ..Account::new(id, given.unwrap_or(name), id) }).collect()
+    }
+
+    /// Everything the Accounts tab has a block for: his logins, Qwen and agy, then his Qwen servers, each under its URL.
+    pub fn connections(&self) -> Vec<Account> {
+        let servers = self.qwen().servers;
+        let named = |url: &String| Account { enabled: self.kept_enabled(url), ..Account::new(url, self.kept(url, "name").and_then(Json::as_str).unwrap_or(url), "qwen") };
+        self.ordered().into_iter().chain(servers.iter().map(named)).collect()
+    }
+
+    /// His Qwen servers left enabled: the ones asked for the models they serve.
+    pub fn enabled_qwen_servers(&self) -> Vec<String> {
+        self.qwen().servers.into_iter().filter(|url| self.kept_enabled(url)).collect()
     }
 
     /// The end of the token an account was added with, shown in place of a login's email; the token itself is in
@@ -341,7 +401,7 @@ impl Settings {
         self.set("fallbackOrder", Json::Array(ids.iter().map(|id| Json::from(id.as_str())).collect()));
     }
 
-    /// Every account, disabled ones and the built-in Qwen and agy included, in his fallback order; one the order
+    /// Every account, disabled ones and the built-in Qwen and agy he kept included, in his fallback order; one the order
     /// does not name comes after those it names, in the Swift app's order (`PROVIDERS`, then the file's).
     pub fn ordered(&self) -> Vec<Account> {
         let accounts = self.accounts();
@@ -401,12 +461,14 @@ impl Settings {
             serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider, "enabled": account.enabled, "availableAfter": after})
         }).collect();
         let qwen = self.qwen();
+        let connections = self.get(CONNECTIONS).map(Json::to_value).filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
         serde_json::json!({
             "type": "settings",
             "provider": self.default_provider(),
             "mode": self.mode(),
             "accounts": accounts,
             "fallbackOrder": order,
+            "connections": connections,
             "qwen": {"host": qwen.host(), "url": qwen.url, "proxy": qwen.proxy, "model": qwen.model, "wake": qwen.wake, "servers": qwen.servers},
         })
     }
@@ -653,6 +715,41 @@ mod tests {
         assert_eq!(renamed, (true, false));
         assert_eq!(names, ["Qwen", "Work Gemini"]);
         assert_eq!(settings.accounts(), default_accounts());
+    }
+
+    #[test]
+    fn disables_and_deletes_a_built_in_account_until_he_brings_it_back() {
+        let mut settings = Settings::parse(br#"{"mode":"bypass"}"#).unwrap();
+        let built_in = |settings: &Settings| -> Vec<(String, bool)> { settings.ordered().into_iter().filter(|account| ["qwen", "agy"].contains(&account.id.as_str())).map(|account| (account.name, account.enabled)).collect() };
+
+        let changed = (settings.set_account_name("agy", "Work Gemini"), settings.set_account_enabled("agy", false), settings.set_account_enabled("qwen", false), settings.remove_account("qwen"));
+        let left = built_in(&settings);
+        let restored = (settings.restore_account("qwen"), settings.restore_account("agy"));
+
+        assert_eq!(changed, (true, true, true, true));
+        assert_eq!(left, [("Work Gemini".to_owned(), false)]);
+        assert!(settings.enabled().iter().all(|account| account.id != "agy"));
+        assert_eq!(restored, (true, false));
+        assert_eq!(built_in(&settings), [("Qwen".to_owned(), true), ("Work Gemini".to_owned(), false)]);
+        assert_eq!(settings.page(0.0)["connections"], serde_json::json!({"agy": {"name": "Work Gemini", "enabled": false}, "qwen": {}}));
+    }
+
+    #[test]
+    fn renames_disables_and_deletes_a_qwen_server_he_added_like_an_account() {
+        const SERVER: &str = "http://10.0.0.5:9000";
+        let mut settings = Settings::parse(br#"{"mode":"bypass"}"#).unwrap();
+        assert!(settings.add_qwen_server(SERVER));
+
+        let changed = (settings.set_account_name(SERVER, "Lab"), settings.set_account_enabled(SERVER, false));
+        let (shown, asked) = (settings.connections().pop(), settings.enabled_qwen_servers());
+        let removed = (settings.remove_account(SERVER), settings.remove_account(SERVER));
+
+        assert_eq!(changed, (true, true));
+        assert_eq!(shown, Some(Account { enabled: false, ..Account::new(SERVER, "Lab", "qwen") }));
+        assert!(asked.is_empty());
+        assert_eq!(removed, (true, false));
+        assert!(settings.qwen().servers.is_empty());
+        assert_eq!(settings.page(0.0)["connections"][SERVER], serde_json::json!({}));
     }
 
     #[test]

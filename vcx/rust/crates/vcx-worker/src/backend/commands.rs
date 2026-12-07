@@ -556,7 +556,11 @@ impl SessionBackend {
                     changed = if verb == "add" { settings.add_qwen_server(url) } else { settings.remove_qwen_server(url) };
                     return;
                 }
-                "url" => qwen.url = value.to_owned(),
+                "url" => {
+                    // An endpoint set after he deleted Qwen is the one it comes back on.
+                    settings.restore_account("qwen");
+                    qwen.url = value.to_owned();
+                }
                 _ => qwen.proxy = value.to_owned(),
             }
             settings.set_qwen(&qwen);
