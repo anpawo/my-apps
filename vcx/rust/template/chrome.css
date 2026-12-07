@@ -424,7 +424,7 @@ body #find { right: calc(var(--side-width) + 24px); }
   border-bottom: 1px solid rgb(0 0 0 / .08); background: rgb(0 0 0 / .035); font-size: 12px; font-weight: 500; }
 #settings .band .band-side { flex: none; color: var(--accent); font-size: 11.5px; }
 /* An account's week, as the status bar's usage pill: its hue on a wash of it. */
-#settings .band .week { padding: 0 6px; border-radius: 5px; background: color-mix(in srgb, var(--tint) 8%, white); color: var(--tint); }
+#settings :is(.band, .rank .item) .week { padding: 0 6px; border-radius: 5px; background: color-mix(in srgb, var(--tint) 8%, white); color: var(--tint); }
 /* A block he can change: the whole of it takes the click that opens it, its band the one that closes it. */
 #settings .opens { cursor: pointer; outline: none; }
 #settings .part.opens { transition: border-color 150ms ease-out, background-color 150ms ease-out; }
@@ -480,7 +480,8 @@ body #find { right: calc(var(--side-width) + 24px); }
 /* ---- End of effect ---- */
 #settings .rank .item .kind { color: rgb(0 0 0 / .45); font-size: 12px; }
 #settings .rank .item .state { margin-left: auto; padding: 0 8px; border-radius: 999px; background: rgb(0 0 0 / .06); color: rgb(0 0 0 / .6); font-size: 11px; line-height: 18px; }
-#settings .rank .item .state + .grip { margin-left: 0; }
+#settings .rank .item .week { flex: none; margin-left: auto; font-size: 11.5px; font-weight: 500; }
+#settings .rank .item :is(.state, .week) + .grip { margin-left: 0; }
 #settings .rank .item.off :is(b, .kind) { opacity: .5; }
 #settings .rank.fixed .item { cursor: default; }
 /* ---- Effect: pill asks before it is removed. Copy from here ---- */
