@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         controller = Controller()
+        if render == nil { controller.lastOpenedStore = .standard }
         NSApp.mainMenu = mainMenu()
     }
 
@@ -32,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // activation, which would pull him to that desktop, and the global keys stay with his copy.
         let background = NSApp.isHidden
         if !background { controller.registerGlobalKeys() }
+        // Files opened from Finder at launch arrived before this call, so only an empty launch gets it.
+        controller.openLastIfEmpty()
         controller.window.makeKeyAndOrderFront(nil)
         // After one run-loop turn: before it the columns have no width yet and the viewer reads as empty.
         DispatchQueue.main.async { [self] in controller.fit.fillScreen() }

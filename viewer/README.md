@@ -4,7 +4,7 @@ One window for images, videos, GIFs, music, PDFs and text or code: load many, sw
 
 ![Viewer: the sidebar of opened files, a Swift file, a video, an image, beside the Swift file colored with line numbers](docs/screenshot.png)
 
-Files opened from Finder, with `open` or dropped on the window join the list of the one window. A folder adds the files inside it that the app opens.
+Files opened from Finder, with `open` or dropped on the window join the list of the one window. A folder adds the files inside it that the app opens. Launched with no file, the list holds the last file opened.
 
 Laid out like Notes: the sidebar lists the files open in the window, in the order they were opened, with a thumbnail and the duration, pixel size, page count or folder, an unsaved text file with a dot; the search field filters them by name. The sidebar stays hidden until the toolbar's sidebar button (or ⌃⌘S) shows it, as in Preview: it slides in over the left of the content, which shrinks to make room; the window keeps its size. A file open alone gives the window its shape, a portrait video a portrait window; a list keeps the viewer 16:9.
 
