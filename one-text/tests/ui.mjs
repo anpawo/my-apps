@@ -433,22 +433,26 @@ const flight = await page.evaluate(async () => {
   // The message above, every frame: it only moves up. A poll lands mid-flight.
   const above = document.querySelector('#thread .msg.pending').previousElementSibling, tops = [];
   const t0 = performance.now();
-  let polled = false;
+  let polled = false, landed;
   while (performance.now() - t0 < 500) {
     if (!polled && performance.now() - t0 > 150) { polled = true; pollThread(); }
     const g = document.querySelector('.bubble.flying');
     out.push(g && rect(g));
     tops.push(above.getBoundingClientRect().top);
+    // Read on the frame it lands: the app's own 3 s poll may confirm the row any time after that.
+    if (!g && out.some(Boolean) && !landed) {
+      const b = document.querySelector('#thread .msg.pending .bubble');
+      landed = b ? [...rect(b), b.style.visibility, b.getBoundingClientRect().top] : null;
+    }
     await new Promise(r => requestAnimationFrame(r));
   }
-  const b = document.querySelector('#thread .msg.pending .bubble');
-  return { from: [f.left, f.top, f.width], out, tops, landed: b && [...rect(b), b.style.visibility] };
+  return { from: [f.left, f.top, f.width], out, tops, landed };
 });
 const flown = flight.out.filter(Boolean);
 check(flight.tops.every((t, i) => !i || t <= flight.tops[i - 1] + 0.5), `the thread above only moves up while a message is sent (${JSON.stringify(flight.tops.map(Math.round))})`);
 check(flown.length >= 8 && Math.abs(flown[0][0] - flight.from[0]) < 1 && Math.abs(flown[0][2] - flight.from[2]) < 1 && monotonic(flown.map(r => r[0])) && monotonic(flown.map(r => r[1])) && monotonic(flown.map(r => r[2])) && flight.out.at(-1) === null && flight.landed?.[3] === '' && Math.abs(flown.at(-1)[0] - flight.landed[0]) < 2,
   `the bubble flies from the field to its place, one way (${flown.length} frames, ${JSON.stringify([flight.from, flown[0], flown.at(-1), flight.landed])})`);
-const beforeEcho = await page.$eval('#thread .msg.pending .bubble', b => b.getBoundingClientRect().top);
+const beforeEcho = flight.landed?.[4];
 await page.waitForTimeout(1200);
 const afterEcho = await page.evaluate(() => { const b = [...document.querySelectorAll('#thread .msg.me:not(.pending) .bubble')].find(b => b.textContent.includes('flying over')); return b && [b.getBoundingClientRect().top, b.closest('.msg').querySelector('.receipt')?.textContent]; });
 check(afterEcho && Math.abs(afterEcho[0] - beforeEcho) < 0.5 && afterEcho[1] === 'Sent', `the confirmed message stays where it landed, Sent under it (${beforeEcho} → ${JSON.stringify(afterEcho)})`);
