@@ -49,9 +49,10 @@ final class StageFit: NSObject, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool { shouldClose() }
 
-    /// Only a drag of the window's edge keeps the shape: zoom, tiling and full screen take the size asked.
+    /// Only a drag of one edge keeps the shape: a corner, zoom, tiling and full screen take the size asked.
     func windowWillResize(_ sender: NSWindow, to size: NSSize) -> NSSize {
-        guard sender.inLiveResize else { return size }
+        let corner = size.width != sender.frame.width && size.height != sender.frame.height
+        guard sender.inLiveResize, !corner else { return size }
         let chrome = chromeSize()
         return NSSize(width: size.width, height: ((size.width - chrome.width) / aspect).rounded() + chrome.height)
     }
