@@ -1047,13 +1047,13 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
 
     let shown = tab(page, "Accounts")?;
     let (accounts, parts) = (shown["rows"].clone(), shown["parts"].clone());
-    let qwen = tab(page, "Qwen")?["rows"].clone();
+    let qwen = tab(page, "Accounts")?["rows"].clone();
     same(&waiting[0], json!(["Reading the accounts…"]), "the accounts before the core answers")?;
-    same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Add"]]), "each account's block and its state")?;
-    same(&names(&accounts), json!(["Provider", "Profile", "Provider", "Available after", "Add account", "Import profile"]), "the accounts")?;
+    same(&parts, json!([["Work Claude", "Enabled"], ["Default Codex", "Resting"], ["Add"], ["Qwen"], ["Add a Qwen connection", "Beside the PC’s own"]]), "each account's block and its state")?;
+    same(&names(&accounts), json!(["Provider", "Profile", "Provider", "Available after", "Add account", "Import profile",
+        "No service read yet. Open a Qwen window (/model qwen), or add one below.", "Endpoint", "Proxy", "Model"]), "the accounts and the Qwen connections under them")?;
     same(&json!([&accounts[0][1], &accounts[1][1], &accounts[2][1]]), json!(["Claude", "~/.claude-work", "Codex"]), "each account's line")?;
-    same(&qwen, json!([["Runs on", "Windows PC"], ["Endpoint", "http://pc.local:11434/api/chat"], ["Proxy", "None"], ["Model", "qwen3.5-9b-abl"],
-        ["Open a Qwen window (/model qwen) to read them, or add a URL below."], ["Add server", "Any URL to talk to"]]), "the Qwen settings")
+    same(&json!(&qwen.as_array().unwrap()[6..]), json!([["No service read yet. Open a Qwen window (/model qwen), or add one below."], ["Endpoint", "URL to talk to"], ["Proxy", "None"], ["Model", "qwen3.5-9b-abl"]]), "the Qwen connections under the accounts")
 }
 
 fn lists_the_models_a_qwen_window_read_and_the_servers_he_added(page: &Page) -> Result<(), String> {
@@ -1062,16 +1062,21 @@ fn lists_the_models_a_qwen_window_read_and_the_servers_he_added(page: &Page) -> 
     snapshot["providerLabel"] = json!("Qwen");
     snapshot["models"] = json!(["qwen4-35b-a3b", "qwen3.5-9b-abl"]);
     snapshot["modelServers"] = json!({"qwen4-35b-a3b": "extensa", "qwen3.5-9b-abl": "ollama"});
+    snapshot["modelServices"] = json!([
+        {"name": "extensa", "url": "http://pc.local:8087/v1/chat/completions", "answering": true, "models": ["qwen4-35b-a3b"]},
+        {"name": "ollama", "url": "http://pc.local:11434/api/chat", "answering": true, "models": ["qwen3.5-9b-abl"]},
+    ]);
     page.show(&snapshot)?;
     settings_row(page, "Session")?;
     let mut sent = settings();
     sent["qwen"]["servers"] = json!(["http://10.0.0.5:9000"]);
     page.deliver(sent)?;
 
-    let rows = tab(page, "Qwen")?["rows"].clone();
-    same(&names(&rows), json!(["Runs on", "Endpoint", "Proxy", "Model", "qwen4-35b-a3b", "qwen3.5-9b-abl", "http://10.0.0.5:9000", "Add server"]), "the Qwen settings")?;
-    same(&rows[4], json!(["qwen4-35b-a3b", "extensa"]), "each model with the service that serves it")?;
-    same(&rows[6], json!(["http://10.0.0.5:9000", "Remove"]), "a server he added, and its removal")
+    let rows = tab(page, "Accounts")?["rows"].clone();
+    same(&names(&rows), json!(["Provider", "Profile", "Provider", "Available after", "Add account", "Import profile",
+        "Endpoint", "qwen4-35b-a3b", "Endpoint", "qwen3.5-9b-abl", "Endpoint", "Remove", "Endpoint", "Proxy", "Model"]), "the connections under the accounts")?;
+    same(&rows[7], json!(["qwen4-35b-a3b", "Model"]), "each model with the service that serves it")?;
+    same(&rows[11], json!(["Remove", "10.0.0.5:9000"]), "a server he added, and its removal")
 }
 
 fn says_what_runs_in_the_background_and_on_which_account(page: &Page) -> Result<(), String> {

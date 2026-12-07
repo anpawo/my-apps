@@ -1,9 +1,10 @@
 //! What the services on his PC — and the endpoints he adds — put out: the models `/model` offers for Qwen, each with
-//! the chat URL of the service that serves it. One model fits the PC's GPU, so the services trade places; asking them
-//! beats a list kept here.
+//! the chat URL of the service that serves it, and every service's own answer (the Settings sheet lists them). One
+//! model fits the PC's GPU, so the services trade places; asking them beats a list kept here.
 
 use crate::http;
 use serde_json::Value;
+use std::collections::HashSet;
 use std::time::Duration;
 
 /// One model a service serves, and where to ask that service for it.
@@ -14,11 +15,26 @@ pub struct PcModel {
     pub server: String,
 }
 
+/// One service asked, whether it answered, and what it serves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Service {
+    pub name: String,
+    /// The chat URL it answers on; the URL he gave when it did not answer.
+    pub url: String,
+    pub answering: bool,
+    pub models: Vec<String>,
+}
+
+/// Every service asked, and the models they put out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    pub models: Vec<PcModel>,
+    pub services: Vec<Service>,
+}
+
 /// One service's model list may take this long before it counts as not answering: a stopped service (its port refused)
 /// fails at once, and a hung one must not hold the window's model menu.
 const PROBE_LIMIT: Duration = Duration::from_secs(3);
-/// A server he added is off the tailnet often enough to deserve less of the window's time than the PC's own.
-const ADDED_LIMIT: Duration = Duration::from_secs(2);
 
 /// The shapes a model server answers in: OpenAI's `/v1/models` and `/v1/chat/completions`, or Ollama's `/api/tags` and
 /// `/api/chat`.
@@ -28,27 +44,55 @@ enum Shape {
     Ollama,
 }
 
-/// Every service in `vcx_config::settings::QWEN_PC_SERVICES` asked at once, then each of `added` in turn, all through
-/// `proxy`. A service that does not answer adds nothing rather than failing: the PC may be off, or run only some of
-/// them.
-pub async fn discover(proxy: &str, added: &[String]) -> Vec<PcModel> {
+/// `current` (the endpoint this window talks to), every service in `vcx_config::settings::QWEN_PC_SERVICES`, then each
+/// of `added`, all asked at once through `proxy`. A service that does not answer is reported as such rather than
+/// failing: the PC may be off, or run only some of them.
+pub async fn discover(proxy: &str, current: &str, added: &[String]) -> Report {
     let via = http::proxy(proxy).ok().flatten();
-    let [one, two, three, four] = vcx_config::settings::QWEN_PC_SERVICES;
-    let (one, two, three, four) = tokio::join!(
-        probe(one.0, one.1, Some(shape_of(one.2)), via.as_ref(), PROBE_LIMIT),
-        probe(two.0, two.1, Some(shape_of(two.2)), via.as_ref(), PROBE_LIMIT),
-        probe(three.0, three.1, Some(shape_of(three.2)), via.as_ref(), PROBE_LIMIT),
-        probe(four.0, four.1, Some(shape_of(four.2)), via.as_ref(), PROBE_LIMIT),
-    );
-    let mut models: Vec<PcModel> = one.into_iter().chain(two).chain(three).chain(four).collect();
-    for url in added {
-        let name = name_of(url);
-        models.extend(probe(&name, url, None, via.as_ref(), ADDED_LIMIT).await);
+    let mut targets: Vec<(String, String, Option<Shape>)> = vec![(name_for(current), current.to_owned(), None)];
+    for (name, base, api) in vcx_config::settings::QWEN_PC_SERVICES {
+        targets.push((name.to_owned(), base.to_owned(), Some(shape_of(api))));
     }
-    // A model two services both serve is one row: the PC's own service speaks first.
-    let mut seen = std::collections::HashSet::new();
-    models.retain(|model| seen.insert(model.id.clone()));
-    models
+    for url in added {
+        targets.push((name_for(url), url.clone(), None));
+    }
+    // One probe each: the endpoint he set is often one of the PC's own, or added twice by hand.
+    let mut seen = HashSet::new();
+    targets.retain(|(_, url, _)| seen.insert(base_of(url)));
+
+    let mut set = tokio::task::JoinSet::new();
+    for (index, (name, url, shape)) in targets.into_iter().enumerate() {
+        let via = via.clone();
+        set.spawn_local(async move {
+            let found = probe(&url, shape, via.as_ref(), PROBE_LIMIT).await;
+            (index, name, url, found)
+        });
+    }
+    let mut asked = Vec::new();
+    while let Some(result) = set.join_next().await {
+        if let Ok(found) = result {
+            asked.push(found);
+        }
+    }
+    // The menu lists the endpoint in use first, then the PC's own services, then his.
+    asked.sort_by_key(|(index, ..)| *index);
+
+    let mut report = Report::default();
+    let mut models = HashSet::new();
+    for (_, name, given, found) in asked {
+        let (chat, served) = match found {
+            Some((chat, served)) => (chat, served),
+            None => (given, Vec::new()),
+        };
+        report.services.push(Service { name: name.clone(), url: chat.clone(), answering: !served.is_empty(), models: served.clone() });
+        // A model two services both serve is one row: the first to answer speaks for it.
+        for id in served {
+            if models.insert(id.clone()) {
+                report.models.push(PcModel { id, url: chat.clone(), server: name.clone() });
+            }
+        }
+    }
+    report
 }
 
 fn shape_of(api: &str) -> Shape {
@@ -57,12 +101,24 @@ fn shape_of(api: &str) -> Shape {
 
 /// A URL he gave, as the two endpoints of each shape it may answer in: `(shape, chat url, model list url)`.
 fn shapes(url: &str) -> [(Shape, String, String); 2] {
-    let trimmed = url.trim().trim_end_matches('/');
-    let base = trimmed.strip_suffix("/v1/chat/completions").or_else(|| trimmed.strip_suffix("/api/chat")).unwrap_or(trimmed);
+    let base = base_of(url);
     [
         (Shape::OpenAi, format!("{base}/v1/chat/completions"), format!("{base}/v1/models")),
         (Shape::Ollama, format!("{base}/api/chat"), format!("{base}/api/tags")),
     ]
+}
+
+/// The URL without the shape path it may carry: what both shapes are built from.
+fn base_of(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches('/');
+    trimmed.strip_suffix("/v1/chat/completions").or_else(|| trimmed.strip_suffix("/api/chat")).unwrap_or(trimmed).to_owned()
+}
+
+/// The name a menu shows for a service: the PC's own name when the URL is one of its services, else the host and port
+/// of what he added.
+fn name_for(url: &str) -> String {
+    let base = base_of(url);
+    vcx_config::settings::QWEN_PC_SERVICES.iter().find(|(_, service, _)| base_of(service) == base).map_or_else(|| name_of(url), |(name, _, _)| (*name).to_owned())
 }
 
 /// The name a menu shows for a server he added: its host and port, without the shape's path.
@@ -73,13 +129,13 @@ fn name_of(url: &str) -> String {
 }
 
 /// What one service reports, or nothing; `shape` is the one it was declared with, `None` for one of his own, whose
-/// shape is tried both ways.
-async fn probe(server: &str, url: &str, shape: Option<Shape>, via: Option<&(String, u16)>, limit: Duration) -> Vec<PcModel> {
+/// shape is tried both ways. Answers the chat URL to use and the model ids it serves.
+async fn probe(url: &str, shape: Option<Shape>, via: Option<&(String, u16)>, limit: Duration) -> Option<(String, Vec<String>)> {
     for (candidate, chat, list) in shapes(url) {
         if shape.is_some_and(|declared| declared != candidate) {
             continue;
         }
-        let Ok(endpoint) = http::endpoint(&list) else { continue };
+        let endpoint = http::endpoint(&list).ok()?;
         let report = async {
             let mut response = http::get(&endpoint, via).await.ok()?;
             let body = response.all().await.ok()?;
@@ -90,9 +146,9 @@ async fn probe(server: &str, url: &str, shape: Option<Shape>, via: Option<&(Stri
         if served.is_empty() {
             continue;
         }
-        return served.into_iter().map(|id| PcModel { id, url: chat.clone(), server: server.to_owned() }).collect();
+        return Some((chat, served));
     }
-    Vec::new()
+    None
 }
 
 /// The model ids in a `/v1/models` (`data[].id`) or `/api/tags` (`models[].name`) answer; Ollama's `:latest` tag is
@@ -129,7 +185,10 @@ mod tests {
         assert_eq!(base[0].2, "http://10.0.0.5:9000/v1/models");
         assert_eq!(base[1].1, "http://10.0.0.5:9000/api/chat");
         assert_eq!(shapes("http://10.0.0.5:9000/api/chat")[1].2, "http://10.0.0.5:9000/api/tags");
+        assert_eq!(base_of("http://10.0.0.5:9000/api/chat"), "http://10.0.0.5:9000");
         assert_eq!(name_of("http://10.0.0.5:9000/v1/chat/completions"), "10.0.0.5:9000");
         assert_eq!(name_of("https://models.example.com/"), "models.example.com");
+        assert_eq!(name_for("http://100.100.151.8:8087/v1/chat/completions"), "extensa");
+        assert_eq!(name_for("http://10.0.0.5:9000"), "10.0.0.5:9000");
     }
 }
