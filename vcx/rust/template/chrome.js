@@ -87,6 +87,7 @@
   const BUILT_IN = { qwen: 'Qwen', agy: 'Antigravity' };
   // Swift `SettingsPopup`'s own figure: the conversation a new turn is handed.
   const RECENT_KB = 48;
+  const MS_PER_SECOND = 1000;
   // The used share that starts a quota line's week (`32% - reset Thu 18h00`); a dash or a problem has none.
   const WEEK_USED = /^(\d+)%/;
   // The status bar's pills the Session tab tells, under the names the sheet gives them.
@@ -1451,13 +1452,30 @@
     return [part('This window', shown.map(chip => fact(PILL_NAMES[chip.kind], chip.text)))];
   }
 
-  // An account's week as the usage pill tells it: `40% wk`, in the pill's hue for that share.
-  function weekUsage(id) {
-    const used = (state.quota || []).map(line => line.account === id && line.week.match(WEEK_USED)).find(Boolean);
-    if (!used) return '';
-    const pill = make('span', 'band-side week', `${used[1]}% wk`);
-    pill.style.setProperty('--tint', usageHue(Number(used[1])));
+  // The share an account's quota line reads for one window (`week`, `fiveHour`); none for a dash or a problem.
+  function usedShare(id, window) {
+    const used = (state.quota || []).map(line => line.account === id && String(line[window] || '').match(WEEK_USED)).find(Boolean);
+    return used ? Number(used[1]) : null;
+  }
+
+  // A share as the usage pill tells it: `40% wk`, in the pill's hue for that share.
+  function usagePill(share, label) {
+    const pill = make('span', 'band-side week', `${share}% ${label}`);
+    pill.style.setProperty('--tint', usageHue(share));
     return pill;
+  }
+
+  function weekUsage(id) {
+    const share = usedShare(id, 'week');
+    return share === null ? '' : usagePill(share, 'wk');
+  }
+
+  // A resting account whose 5-hour share passes its week's rests on the 5-hour limit: that share is the one it shows.
+  function fallbackUsage(account) {
+    const week = usedShare(account.id, 'week'), hours = usedShare(account.id, 'fiveHour');
+    const resting = (account.availableAfter || 0) * MS_PER_SECOND > clock();
+    if (resting && hours !== null && (week === null || hours > week)) return usagePill(hours, '5h');
+    return week === null ? '' : usagePill(week, 'wk');
   }
 
   // A block he can change: a click anywhere on it swaps what it tells for what he can set or delete, and its band
@@ -1655,7 +1673,7 @@
     // What a fallback may pick: his enabled Claude and Codex accounts. The rest runs only in a window set to it.
     const chained = account => account.enabled && SIGN_IN_PROVIDERS.includes(account.provider);
     const place = (account, index) => {
-      const row = make('div', 'place'), item = make('div', 'item'), week = weekUsage(account.id), ranked = index !== undefined;
+      const row = make('div', 'place'), item = make('div', 'item'), week = fallbackUsage(account), ranked = index !== undefined;
       item.dataset.id = account.id;
       item.classList.toggle('off', !account.enabled);
       if (ranked) item.innerHTML = icon('grip', 'grip');
