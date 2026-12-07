@@ -759,7 +759,8 @@ fn lists_its_windows_and_publishes_them_to_fleet_under_its_own_folder() {
     let worker_state = snapshot.parent().and_then(Path::parent).filter(|native| native.ends_with("native")).and_then(Path::parent);
     assert!(worker_state.is_some_and(|state| state.join("conversations.sqlite").is_file()), "Fleet reads the project from the worker's saved conversation: {record}");
     let line = text(&listed);
-    assert!(line.contains(&id[..8]) && line.contains("list me please") && line.contains(folder.to_str().unwrap()), "{line}");
+    // The window's name is its prompt's words that carry meaning.
+    assert!(line.contains(&id[..8]) && line.trim_end().ends_with("\tlist") && line.contains(folder.to_str().unwrap()), "{line}");
 }
 
 #[test]
@@ -956,8 +957,9 @@ fn opens_every_action_on_details_and_folds_them_again_on_focus_without_asking_th
     let folded = wait_for_folds(false);
 
     let report = run.report().unwrap();
-    assert!(before.contains("false"), "the actions start folded: {before}");
-    assert_eq!((opened.matches("true").count(), folded.matches("false").count()), (before.split(',').count(), before.split(',').count()));
+    let actions = opened.split(',').count();
+    assert!(before.is_empty(), "a shut block already drew its actions: {before}");
+    assert_eq!((opened.matches("true").count(), folded.matches("false").count()), (actions, actions));
     assert!(drew_turns(&windows(&report)[0], 1), "a command reached the agent: {report:#}");
 }
 
@@ -1198,15 +1200,16 @@ fn shows_each_window_its_task_else_its_first_prompt_and_marks_its_own_card_curre
     let own = task_file.parent().and_then(Path::file_name).is_some_and(|folder| folder.to_string_lossy().starts_with("vcx-fleet-"));
     assert!(own && !task_file.exists(), "{} is not this session's own new task file", task_file.display());
     let card_reads = |report: &Value, words: &str| windows(report)[0]["page"]["tasks"][0]["text"].as_str().is_some_and(|text| text.contains(words));
-    let untasked = run.wait_for(|report| card_reads(report, "give me a"));
+    let untasked = run.wait_for(|report| card_reads(report, "give task"));
     assert_eq!(windows(&untasked)[0]["page"]["tasks"].as_array().map(Vec::len), Some(1), "a window whose agent wrote no task still has its card");
 
     fs::write(&task_file, "Add a task bar to VCX\n").unwrap();
 
-    let report = run.wait_for(|report| card_reads(report, "Add a task bar to VCX"));
+    // The card is named by the goal's first words.
+    let report = run.wait_for(|report| card_reads(report, "Add a task"));
     fs::remove_file(&task_file).unwrap();
     let card = &windows(&report)[0]["page"]["tasks"][0];
-    assert!(card["text"].as_str().unwrap().contains("Add a task bar to VCX"), "{card}");
+    assert_eq!(card["text"], "Add a task", "{card}");
     assert_eq!((card["state"].as_str(), card["current"].as_bool()), (Some("ready"), Some(true)), "an idle session with no prompt open is ready, done or not");
 }
 

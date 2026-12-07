@@ -11,6 +11,8 @@ use vcx_testkit::SwiftWorker;
 const CHECK_TIMEOUT_SECONDS: &str = "40";
 const REPORT_WAIT: Duration = Duration::from_secs(30);
 const REPORT_POLL: Duration = Duration::from_millis(50);
+/// The rows the demo session draws: its tool activity is a shut block, whose actions are not rows until it opens.
+const DEMO_ROWS: usize = 4;
 
 struct Scratch(PathBuf);
 
@@ -86,15 +88,16 @@ fn draws_a_saved_session_in_a_window_that_is_never_shown() {
     let report = check(&scratch.0, &["--demo", source("fixtures/demo_state.json").to_str().unwrap(), "--picture", picture.to_str().unwrap()]);
 
     assert_eq!(report["visibility"], "hidden");
-    assert_eq!(kinds(&report), ["user", "activity", "assistant", "notice", "user"]);
-    // Tool activity folds into one closed block that shows its count, as the Swift WorkBlock.
+    // Tool activity folds into one closed block that shows its count, as the Swift WorkBlock: shut, its actions
+    // are not drawn.
+    assert_eq!(kinds(&report), ["user", "assistant", "notice", "user"]);
     assert!(report["html"].as_str().unwrap().contains(r#"<span class="count">3 actions</span>"#));
     assert_eq!(report["status"], "Ready");
     assert_eq!(report["chips"][0], "~/projects/vcx", "the folder chip comes first");
     let html = report["html"].as_str().unwrap();
     assert!(html.contains("<table") && !html.contains("<script>alert"), "the answer's Markdown is drawn and its raw HTML is not");
     let widest = report["viewport"][0].as_i64().unwrap();
-    for row in report["rows"].as_array().unwrap().iter().filter(|row| row["kind"] != "activity") {
+    for row in report["rows"].as_array().unwrap() {
         let (left, width, height) = (row["box"][0].as_i64().unwrap(), row["box"][2].as_i64().unwrap(), row["box"][3].as_i64().unwrap());
         assert!(height > 0 && left >= 0 && left + width <= widest, "row {} is laid out inside the page: {}", row["id"], row["box"]);
     }
@@ -111,10 +114,10 @@ fn draws_a_turn_of_a_swift_worker_from_prompt_to_answer() {
 
     let report = check(&scratch.0, &["--socket", worker.socket.to_str().unwrap(), "--cwd", worker.directory.to_str().unwrap(), "--prompt", "hello from the shell"]);
 
-    assert_eq!(kinds(&report), ["user", "activity", "assistant"], "{:#}", report["rows"]);
+    assert_eq!(kinds(&report), ["user", "assistant"], "{:#}", report["rows"]);
     assert_eq!(report["rows"][0]["text"].as_str().unwrap().trim(), "hello from the shell");
-    assert!(report["html"].as_str().unwrap().contains(r#"<span class="title">echo fixture</span>"#));
-    assert!(report["rows"][2]["text"].as_str().unwrap().contains("Fixture answer"));
+    assert!(report["html"].as_str().unwrap().contains(r#"<span class="count">1 action</span>"#), "the fixture's one action is counted on its shut block");
+    assert!(report["rows"][1]["text"].as_str().unwrap().contains("Fixture answer"));
     assert!(report["html"].as_str().unwrap().contains("<strong>bold</strong>"));
     assert_eq!(report["notice"], Value::Null);
 }
@@ -130,9 +133,9 @@ fn takes_real_keys_and_a_real_click_in_a_window_that_is_never_shown() {
 
     let report = check(&scratch.0, &["--socket", worker.socket.to_str().unwrap(), "--cwd", worker.directory.to_str().unwrap(), "--check-type", TYPED]);
 
-    assert_eq!(kinds(&report), ["user", "activity", "assistant"], "{:#}", report["rows"]);
+    assert_eq!(kinds(&report), ["user", "assistant"], "{:#}", report["rows"]);
     assert_eq!(report["rows"][0]["text"].as_str().unwrap().trim(), TYPED, "the worker got the keys in order, sent by the click");
-    assert!(report["rows"][2]["text"].as_str().unwrap().contains("Fixture answer"));
+    assert!(report["rows"][1]["text"].as_str().unwrap().contains("Fixture answer"));
 }
 
 #[test]
@@ -148,7 +151,7 @@ fn takes_text_composed_by_an_input_method_in_a_window_that_is_never_shown() {
 
     assert_eq!(report["rows"][0]["text"].as_str().unwrap().trim(), COMPOSED);
     assert!(report["html"].as_str().unwrap().contains(r#"data-composed="5""#), "each character went through a composition");
-    assert_eq!(kinds(&report), ["user", "activity", "assistant"], "the marked text sent nothing before the click: {:#}", report["rows"]);
+    assert_eq!(kinds(&report), ["user", "assistant"], "the marked text sent nothing before the click: {:#}", report["rows"]);
 }
 
 #[test]
@@ -163,7 +166,7 @@ fn returns_to_the_built_in_template_when_the_folder_one_never_starts() {
 
     assert_eq!(report["template"], "VCX default");
     assert!(report["notice"].as_str().unwrap().contains("did not start"), "{}", report["notice"]);
-    assert_eq!(kinds(&report).len(), 5);
+    assert_eq!(kinds(&report).len(), DEMO_ROWS);
 }
 
 #[test]
@@ -191,8 +194,8 @@ fn applies_template_edits_to_the_open_page_and_survives_a_broken_one() {
     let script_edited = |report: &Value| report["html"].as_str().unwrap().contains(r#"data-edited="yes""#);
     assert_eq!((&restyled["background"], &restyled["reloads"], script_edited(&restyled)), (&json!(EDITED_BACKGROUND), &json!(0), false), "a style edit is applied without loading the page again");
     assert_eq!((&reloaded["background"], &reloaded["reloads"], script_edited(&reloaded)), (&json!(EDITED_BACKGROUND), &json!(1), true));
-    assert_eq!(kinds(&reloaded).len(), 5, "the page loaded again shows the session again");
-    assert_eq!((script_edited(&broken), kinds(&broken).len()), (true, 5), "the broken edit gave way to the page before it");
+    assert_eq!(kinds(&reloaded).len(), DEMO_ROWS, "the page loaded again shows the session again");
+    assert_eq!((script_edited(&broken), kinds(&broken).len()), (true, DEMO_ROWS), "the broken edit gave way to the page before it");
     assert!(broken["notice"].as_str().unwrap().contains("did not start"), "{}", broken["notice"]);
 }
 
