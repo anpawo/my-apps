@@ -150,6 +150,8 @@
   const QUESTION_CLOSE_MS = 80;
   // Open and taller than this share of the transcript, the question scrolls inside its bubble.
   const QUESTION_CAP = 0.6;
+  // A pinned question slides off the top, or back on, in 0.2 s as the next question comes into view or leaves it.
+  const PIN_SLIDE_MS = 200;
   // Swift's thumbnail trims a screenshot's shadow: the picture is cut to its pixels at least this opaque.
   const OPAQUE_ALPHA = 230;
   const THUMBNAIL_PX = 360;
@@ -1217,28 +1219,68 @@
     openQuestion(bubble, !open);
   }
 
-  // The stuck question (its section scrolled under it) casts a shadow that sets it above the transcript.
+  // The stuck question (its section scrolled under it) casts a shadow that sets it above the transcript. It pins only
+  // while none of his other questions is in view: once the next one shows, it slides off and stays in its place.
   let lifted = null;
+  let unpinning = null;
   function liftPinned() {
     const view = transcript.getBoundingClientRect();
     const hit = document.elementFromPoint(list.getBoundingClientRect().left + 1, view.top + 1);
     const section = hit && hit.closest('.turn');
     const heading = section && section.querySelector(':scope > .row.heading');
-    const stuck = heading && section.getBoundingClientRect().top < view.top - 1 ? heading : null;
+    const passed = Boolean(heading) && section.getBoundingClientRect().top < view.top - 1;
+    const next = passed ? nextQuestion(section) : null;
+    const crowded = Boolean(next) && next.getBoundingClientRect().top < view.bottom;
+    // Set only on a change: DOMTokenList writes the attribute even when it holds the class already.
+    if (heading && !passed && heading.classList.contains('unpinned')) heading.classList.remove('unpinned');
+    if (crowded && heading === lifted) return slideOff(heading);
+    if (unpinning) unpinning.cancel();
+    unpinning = null;
+    if (crowded && !heading.classList.contains('unpinned')) heading.classList.add('unpinned');
+    const stuck = passed && !crowded ? heading : null;
     if (stuck === lifted) return;
-    if (lifted) {
-      const bubble = lifted.querySelector('.bubble.open');
-      if (bubble) openQuestion(bubble, false);
-      lifted.classList.remove('stuck');
-      lifted.style.removeProperty('height');
-    }
+    if (lifted) unlift(lifted);
     if (stuck) {
+      const back = stuck.classList.contains('unpinned');
+      stuck.classList.remove('unpinned');
       // The row keeps its height while its bubble shrinks or opens: changing it would move the exchange under the
       // reader, so the opened bubble lies over it instead.
       stuck.style.height = `${stuck.offsetHeight}px`;
       stuck.classList.add('stuck');
+      if (back) stuck.animate(pinSlide(), { duration: PIN_SLIDE_MS, easing: GLIDE_EASING });
     }
     lifted = stuck;
+  }
+
+  function nextQuestion(section) {
+    for (let next = section.nextElementSibling; next; next = next.nextElementSibling) {
+      if (next.matches('.turn')) return next.querySelector(':scope > .row.heading');
+    }
+    return null;
+  }
+
+  const pinSlide = () => reducedMotion.matches
+    ? { opacity: [0, 1] }
+    : { opacity: [0, 1], transform: ['translateY(-100%)', 'none'] };
+
+  function slideOff(row) {
+    if (unpinning) return;
+    unpinning = row.animate(pinSlide(), { duration: PIN_SLIDE_MS, easing: GLIDE_EASING, direction: 'reverse', fill: 'forwards' });
+    const animation = unpinning;
+    animation.finished.then(() => {
+      animation.cancel();
+      unpinning = null;
+      row.classList.add('unpinned');
+      unlift(row);
+      if (lifted === row) lifted = null;
+    }, () => {});
+  }
+
+  function unlift(row) {
+    const bubble = row.querySelector('.bubble.open');
+    if (bubble) openQuestion(bubble, false);
+    row.classList.remove('stuck');
+    row.style.removeProperty('height');
   }
 
   function copyCode(button) {
