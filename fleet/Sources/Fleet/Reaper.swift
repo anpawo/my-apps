@@ -316,9 +316,6 @@ final class Reaper: ObservableObject {
     /// When the expensive half of a tick last ran.
     private var lastScan = Date.distantPast
 
-    /// Called with a one-line summary after something was actually killed.
-    var onReaped: ((String) -> Void)?
-
     /// Per-candidate CPU history, which is how "nothing is using this" is measured: a daemon
     /// doing work burns CPU, an abandoned one does not. Keyed by pid and pruned as pids go.
     private var lastCPU: [pid_t: (nanos: UInt64, at: Date)] = [:]
@@ -509,21 +506,12 @@ final class Reaper: ObservableObject {
 
     private func finishReap(_ cleared: [Reapable]) {
         reaping = false
-        guard !cleared.isEmpty else { return }
-
-        var killed: [String] = []
-        var freed: UInt64 = 0
         for candidate in cleared {
             guard candidate.terminate() else { continue }
             recentlyKilled[candidate.pid] = Date()
             idleSince[candidate.pid] = nil
-            killed.append("\(candidate.name) (\(byteLabel(candidate.rss)))")
-            freed += candidate.rss
             NSLog("Fleet: reaped \(candidate.name) pid \(candidate.pid) — \(candidate.reason)")
         }
-        guard !killed.isEmpty else { return }
-
-        onReaped?("Freed \(byteLabel(freed)): " + killed.joined(separator: ", "))
     }
 
     // MARK: - Candidates

@@ -212,12 +212,6 @@ final class AppController: ObservableObject {
         // State left behind by sessions that ended without saying so — a killed terminal, a
         // crash. Once at launch is enough; nothing else creates them.
         Hooks.prune()
-        // A kill is silent by nature — you would otherwise find out that Docker had quit by
-        // discovering it was not there. One banner per reap, saying what went and how much
-        // that gave back.
-        reaper.onReaped = { [weak self] summary in
-            self?.notifier.announce(title: "Fleet freed some memory", body: summary, silent: true)
-        }
         fixer.report = { [weak self] title, verdict in
             self?.notifier.announce(title: title, body: verdict, opening: Fixer.log)
         }
