@@ -1044,6 +1044,8 @@ fn sends_an_edited_block_once_with_the_next_prompt_in_swift_words(page: &Page) -
     page.show_answer()?;
     page.edit(LETTER)?;
     page.keys(" hi")?;
+    // WebKit hands keys to the page one at a time and a click can overtake them: the click away waits for the last one.
+    page.wait("the edit typed in the block", |page| page.eval(&format!("document.querySelector({LETTER:?}).querySelector('.edit-area')?.value")).ok() == Some(json!("Dear Bas, hi")))?;
 
     page.click("#input")?;
     page.wait("the editor to close on a click away", |page| page.eval("document.querySelector('.edit-area') === null").ok() == Some(json!(true)))?;
