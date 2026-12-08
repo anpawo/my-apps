@@ -56,6 +56,14 @@ case_is "un jeton mort parle même si tout est tombé avec lui" \
 case_is "un run sain ne dit rien" \
   "$NOW" true '{"at":"'"$NOW"'","scan":0,"edsquare":0,"outlook":0,"discord":null,"calendar":0}' \
   "none"
+DAYS_AGO=$(date -u -v-6d +%Y-%m-%dT%H:%M:%SZ)
+case_is "a weekly scan six days old is not stale" \
+  "$DAYS_AGO" true '{"at":"'"$DAYS_AGO"'","scan":0,"edsquare":0,"outlook":0,"discord":null,"calendar":0}' \
+  "none"
+WEEKS_AGO=$(date -u -v-9d +%Y-%m-%dT%H:%M:%SZ)
+case_is "a scan that missed its weekly run says how old it is" \
+  "$WEEKS_AGO" true '{"at":"'"$WEEKS_AGO"'","scan":0,"edsquare":0,"outlook":0,"discord":null,"calendar":0}' \
+  "scan 9d old"
 
 # Le grand livre des crédits : un module signé sur l'intra passe dans « done » et sort de
 # « to do » même s'il y est inscrit ; les extras du plan comptent comme atteignables ; une année

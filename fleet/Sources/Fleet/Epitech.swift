@@ -4,7 +4,7 @@ import Foundation
 /// The Epitech side of the day, read off `~/self/epitech/scanner/state.json`.
 ///
 /// That file is the epitech-scan agent's own snapshot — my.epitech, the intra, edsquare and the
-/// @epitech.eu mailbox, reconciled three times a day by launchd and left on this disk. Fleet
+/// @epitech.eu mailbox, reconciled once a week by launchd and left on this disk. Fleet
 /// reads it and nothing else: the logins it would otherwise need are a Microsoft session, a
 /// cookie jar and an MFA prompt, and every answer they would give is already in the file.
 enum Epitech {
@@ -334,11 +334,13 @@ enum Epitech {
                         readAt: readAt)
     }
 
+    private static let scanStaleAfter: TimeInterval = 8 * 86_400
+
     /// Why what is on screen may not be true any more, in the fewest words that say it.
     ///
     /// A scan whose Microsoft session has died exits before it writes anything, so the loudest
-    /// signal is the file's own age: today's modules and last Tuesday's look identical. Six
-    /// hours is two missed runs — the scan goes three times a day.
+    /// signal is the file's own age: today's modules and last Tuesday's look identical. The
+    /// scan goes once a week, so `scanStaleAfter` is one missed run.
     ///
     /// The verdicts are only worth reading while they are about the state on screen: `run.sh`
     /// writes them once, after its readers, and a rescan that repairs the run writes a newer
@@ -358,9 +360,9 @@ enum Epitech {
         if let intra = state.intra, !intra.ok { return "intra cookie" }
         if state.edsquare?.ok == false { return "edsquare" }
         if let errors = state.errors, !errors.isEmpty { return errors[0] }
-        // Fourteen hours, not six: the scan goes out at eight, two and eight, so the longest
-        // honest silence is the twelve hours of a night. Six would have cried every morning.
-        if Date().timeIntervalSince(readAt) > 14 * 3600 {
+        // The scan goes out once a week (Monday 15h, his call of 08/12), so the longest honest
+        // silence is seven days; the eighth covers a Mac asleep at 15h or a deferred network.
+        if Date().timeIntervalSince(readAt) > scanStaleAfter {
             return "scan \(shortAge(since: readAt)) old"
         }
         return nil
