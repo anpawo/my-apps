@@ -39,19 +39,15 @@
   // Swift `sessionPanel`: what the session loaded, in this order, and what each card is called.
   const CAPABILITIES = [['Hooks', 'HOOKS', 'link'], ['Skills', 'SKILLS', 'sparkles'], ['Commands', 'COMMANDS', 'command'], ['MCP', 'MCP', 'server'],
     ['Instructions', 'MD Files', 'file'], ['RAG', 'RAG', 'brain']];
-  // These lists show names only; the full text shows beside the row under the pointer.
-  const DETAIL_BESIDE = ['RAG', 'Skills'];
-  // A short dwell, so a pointer crossing the panel opens nothing; a grace, so it can cross from a card to its list.
-  const HOVER_OPEN_MS = 60;
-  const HOVER_CLOSE_MS = 100;
-  const CAPABILITY_GAP_PX = 8;
-  // Swift `CapabilityPopup` comes and goes on the web "Dropdown on hover" curve, shifted this far left.
-  const CAPABILITY_SHIFT_PX = 6;
-  const CAPABILITY_MS = 200;
-  const CAPABILITY_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
+  // A short dwell on the Settings box, so a pointer crossing the panel opens nothing; a grace, so the pointer can step
+  // off the sheet it opened for a moment.
+  const SETTINGS_HOVER_MS = 150;
+  const SETTINGS_LEAVE_MS = 300;
+  // The box grows into the sheet (WT-007 "Card grows into a popup"), then the sheet's content fades in.
+  const GROW_MS = 300;
+  const GROW_EASING = 'cubic-bezier(.2, .8, .2, 1)';
+  const CONTENT_MS = 150;
   const REDUCED_MOTION_MS = 100;
-  // The full line beside a card sits this far above the pointer that reached it.
-  const BESIDE_LIFT_PX = 20;
   const ICONS = {
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
     copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
@@ -75,9 +71,12 @@
   // An ERRORS line starts with its date, then a colon or a dash (Swift `capabilityItems`).
   const RULE_DATE = /^[0-9/, -]+?(: | \u2014 )/;
   // The Settings sheet's panels, under the side bar's group titles.
-  const SETTINGS_GROUPS = [['This window', ['Session']], ['Agents', ['Accounts', 'Fallback']], ['VCX', ['Background', 'Keys']]];
+  const CAPABILITY_TITLES = CAPABILITIES.map(([title]) => title);
+  const SETTINGS_GROUPS = [['This window', ['Session']], ['Loaded', CAPABILITY_TITLES], ['Agents', ['Accounts', 'Fallback']], ['VCX', ['Background', 'Keys']]];
   const SETTINGS_TABS = SETTINGS_GROUPS.flatMap(([, names]) => names);
-  const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Fallback: 'order', Background: 'activity', Keys: 'keyboard' };
+  const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Fallback: 'order', Background: 'activity', Keys: 'keyboard',
+    ...Object.fromEntries(CAPABILITIES.map(([title, , glyph]) => [title, glyph])) };
+  const SETTINGS_LABELS = { Instructions: 'MD Files' };
   // What a settings click changed is read back once the worker has written it.
   const READ_BACK_MS = 400;
   const QWEN_HOSTS = { pc: 'Windows PC' };
@@ -103,7 +102,8 @@
   const $ = id => document.getElementById(id);
   const post = message => window.ipc.postMessage(JSON.stringify(message));
   const state = { meta: {}, rows: new Map(), order: [], notes: { link: '', problem: '' }, progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
-  const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null, adding: false, editing: null, ask: null };
+  const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null, adding: false, editing: null, ask: null,
+    hovered: false, dwell: 0, leaving: 0, motions: null };
   // The shortcut picked in the Keys panel, which of its two halves is being changed ('keys' or 'name'), and why the
   // keys just pressed were refused.
   const keysPanel = { picked: null, editing: null, said: '' };
@@ -112,8 +112,6 @@
   let popover = null;
   // The provider whose models the model picker lists; the session switches only once one of them is picked.
   let previewed = null;
-  const capability = { open: null, hovered: null, opening: 0, inPanel: false, signature: '', closing: null };
-  const folded = { inside: false };
   let busySince = null;
   let ticking = null;
   let answering = null;
@@ -406,86 +404,35 @@
     ask.id = 'settings-ask';
     ask.role = 'alertdialog';
     ask.hidden = true;
-    document.body.append(sessionPanel(tasks), layer, capabilityPanel(), veil, settingsSheet(), ask, words);
+    document.body.append(sessionPanel(tasks), layer, veil, settingsSheet(), ask, words);
   }
 
   function icon(name, className = 'go') {
     return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
   }
 
-  // The left side: Settings as the box that widens on hover (WT-031), dropping a row for each thing the session
-  // loaded, each opening its list beside it, then one per settings tab; above it every window's task, and beside it the session's ID to copy.
+  // The left side: every window's task, then Settings as the composer's box, which grows into the Settings sheet once
+  // the pointer rests on it or it is clicked.
   function sessionPanel(tasks) {
     const panel = make('aside');
     panel.id = 'session';
-    const fold = make('div', 'fold');
-    fold.id = 'fold';
-    const settings = make('div', 'fold-head');
-    settings.innerHTML = `${icon('settings')}<b>SETTINGS</b>`;
-    const body = make('div', 'fold-body');
-    const rows = make('div');
-    rows.append(...CAPABILITIES.map(([title, label, glyph]) => {
-      const row = button('fold-row', '', () => openCapability(title));
-      row.dataset.card = title;
-      row.dataset.count = '0';
-      row.ariaExpanded = 'false';
-      const num = make('span', 'num');
-      num.append(make('span', '', '0'));
-      row.innerHTML = icon(glyph, 'glyph');
-      row.append(make('span', 'name', label), num);
-      row.addEventListener('pointerenter', () => hoverCapability(title));
-      row.addEventListener('pointerleave', () => leaveCapability(title));
-      return row;
-    }));
-    rows.append(make('hr'), ...SETTINGS_TABS.map(name => {
-      const row = button('fold-row', '', () => openSettings(name));
-      row.dataset.tab = name;
-      row.innerHTML = icon(SETTINGS_GLYPHS[name], 'glyph');
-      row.append(make('span', 'name', name.toUpperCase()));
-      return row;
-    }));
-    body.append(rows);
-    fold.append(settings, body);
-    fold.addEventListener('pointerenter', () => {
-      folded.inside = true;
-      fold.classList.add('open');
+    const box = button('b b-outline wide', '', () => openSettings());
+    box.id = 'settings-box';
+    box.innerHTML = `${icon('settings')}<b>SETTINGS</b>`;
+    // Only a pointer moving over it: the box showing again under a pointer that rests there, as the sheet shrinks back
+    // into it, is no hover.
+    box.addEventListener('pointermove', event => {
+      if (sheet.open || sheet.dwell || !(event.movementX || event.movementY)) return;
+      sheet.dwell = setTimeout(() => {
+        sheet.dwell = 0;
+        if (!sheet.open) openSettings(SETTINGS_TABS[0], { hovered: true });
+      }, SETTINGS_HOVER_MS);
     });
-    fold.addEventListener('pointerleave', () => {
-      folded.inside = false;
-      foldLater();
+    box.addEventListener('pointerleave', () => {
+      clearTimeout(sheet.dwell);
+      sheet.dwell = 0;
     });
-    const slot = make('div', 'fold-slot');
-    slot.append(fold);
-    const copy = make('button', 'b b-outline wide');
-    copy.type = 'button';
-    copy.id = 'session-id';
-    copy.innerHTML = `<span><b>SESSION ID</b><b hidden>COPIED</b></span>${icon('copy')}${icon('check').replace('<svg', '<svg hidden')}`;
-    copyCheck(copy, () => state.meta.threadID || '');
-    const foot = make('div', 'panel-foot');
-    foot.append(slot, copy);
-    panel.append(tasks, foot);
-    return panel;
-  }
-
-  // The box folds back once the pointer has left it and the list beside it.
-  function foldLater() {
-    setTimeout(() => {
-      if (folded.inside || capability.inPanel) return;
-      closeCapability();
-      $('fold').classList.remove('open');
-    }, HOVER_CLOSE_MS);
-  }
-
-  function capabilityPanel() {
-    const panel = make('section');
-    panel.id = 'capability';
-    panel.hidden = true;
-    panel.addEventListener('pointerenter', () => { capability.inPanel = true; });
-    panel.addEventListener('pointerleave', () => {
-      capability.inPanel = false;
-      closeCapabilityLater();
-      foldLater();
-    });
+    panel.append(tasks, box);
     return panel;
   }
 
@@ -1112,7 +1059,7 @@
   }
 
   function drawSession() {
-    for (const card of $('fold').querySelectorAll('.fold-row[data-card]')) {
+    for (const card of $('settings').querySelectorAll('.card[data-count]')) {
       const count = String(capabilityCount(card.dataset.card));
       card.dataset.count = count;
       const digits = card.querySelector('.num > span');
@@ -1121,58 +1068,6 @@
     const id = state.meta.threadID;
     const copy = $('session-id');
     copy.disabled = !id;
-    if (capability.open) drawCapability();
-  }
-
-  function hoverCapability(title) {
-    capability.hovered = title;
-    // Once a list is open, moving to another card switches at once.
-    if (capability.open) return openCapability(title);
-    clearTimeout(capability.opening);
-    capability.opening = setTimeout(() => capability.hovered === title && openCapability(title), HOVER_OPEN_MS);
-  }
-
-  function leaveCapability(title) {
-    if (capability.hovered === title) capability.hovered = null;
-    closeCapabilityLater();
-  }
-
-  function closeCapabilityLater() {
-    setTimeout(() => !capability.hovered && !capability.inPanel && closeCapability(), HOVER_CLOSE_MS);
-  }
-
-  function openCapability(title) {
-    if (capability.open === title) return;
-    capability.open = title;
-    const row = $('fold').querySelector(`.fold-row[data-card="${title}"]`);
-    for (const other of $('fold').querySelectorAll('.fold-row[data-card]')) other.ariaExpanded = String(other === row);
-    drawCapability(true);
-    placeCapability();
-  }
-
-  // Swift `CapabilityPopup`: at the window's top, beside the side panel or the box widened over it, whichever reaches further.
-  function placeCapability() {
-    const fold = $('fold');
-    const wide = Math.max(parseFloat(getComputedStyle(fold).getPropertyValue('--wide')), fold.parentElement.offsetWidth);
-    const right = Math.max(fold.getBoundingClientRect().left + wide, $('session').getBoundingClientRect().right);
-    $('capability').style.left = `${right + CAPABILITY_GAP_PX}px`;
-  }
-
-  function closeCapability() {
-    if (!capability.open) return;
-    capability.open = null;
-    // A list closed under a card the pointer just reached stays closed until the pointer comes back.
-    clearTimeout(capability.opening);
-    for (const row of $('fold').querySelectorAll('.fold-row[data-card]')) row.ariaExpanded = 'false';
-    const panel = $('capability'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const away = still ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: `${-CAPABILITY_SHIFT_PX}px 0` }];
-    capability.closing = panel.animate(away, { duration: still ? REDUCED_MOTION_MS : CAPABILITY_MS, easing: CAPABILITY_EASING, fill: 'forwards' });
-    capability.closing.onfinish = () => {
-      capability.closing.cancel();
-      capability.closing = null;
-      panel.hidden = true;
-      panel.replaceChildren();
-    };
   }
 
   function itemRow(title, item) {
@@ -1185,22 +1080,9 @@
         if (detail.split(' · ').includes('disabled')) line.append(make('span', 'off', 'disabled'));
         row.append(line);
       }
-    } else if (!DETAIL_BESIDE.includes(title) && item.detail) row.append(make('p', 'detail', item.detail));
-    if (DETAIL_BESIDE.includes(title)) {
-      row.addEventListener('pointerenter', event => showBeside(title === 'RAG' ? item.rule : item.detail, event));
-      row.addEventListener('pointerleave', () => showBeside(null));
-    }
+    } else if (item.detail) row.append(make('p', 'detail', item.detail));
     if (title === 'Instructions') row.addEventListener('click', () => post({ type: 'open', href: item.detail }));
     return row;
-  }
-
-  // Swift: level with the pointer where it entered the card; it fades out with the last text it showed.
-  function showBeside(text, event) {
-    const panel = $('capability'), beside = panel.querySelector('.beside');
-    beside.classList.toggle('on', text !== null);
-    if (text === null) return;
-    beside.textContent = text;
-    beside.style.top = `${Math.max(0, event.clientY - panel.getBoundingClientRect().top - BESIDE_LIFT_PX)}px`;
   }
 
   // Swift `RoundButton`: 34 pt round, raised, its cross 17.5 pt.
@@ -1211,31 +1093,21 @@
     return node;
   }
 
-  // Swift `CapabilityPopup`: the list with its search, which keeps what was typed while the session changes under it.
-  function drawCapability(fresh = false) {
-    const title = capability.open, panel = $('capability');
-    const listed = capabilityItems(title).sort(byName);
-    const signature = JSON.stringify([title, listed]);
-    if (!fresh && signature === capability.signature) return;
-    capability.signature = signature;
-    const typed = fresh ? '' : panel.querySelector('input')?.value || '';
-    const focused = !fresh && document.activeElement === panel.querySelector('input');
-    const head = make('header');
-    head.append(make('h2', '', title), roundButton(`Close ${title.toLowerCase()}`, closeCapability));
+  // Swift `CapabilityPopup`, as a panel of the sheet: the list with its search, which keeps what was typed while the
+  // session changes under it; a long text shows whole under the pointer.
+  function capabilityList(title) {
+    const typed = $('settings').querySelector(`.panel[data-tab="${title}"] .find input`)?.value || '';
     const find = make('label', 'find');
     find.innerHTML = '<input type="search">';
     const input = find.querySelector('input');
-    input.placeholder = `Search ${title.toLowerCase()}`;
+    input.placeholder = `Search ${(SETTINGS_LABELS[title] || title).toLowerCase()}`;
     input.value = typed;
-    const items = listed.map(item => ({ ...item, el: itemRow(title, item) }));
+    const items = capabilityItems(title).sort(byName).map(item => ({ ...item, el: itemRow(title, item) }));
     const list = make('div', 'items');
     list.append(...items.map(item => item.el));
     const none = make('p', 'none');
-    const beside = make('p', 'beside');
-    capability.closing?.cancel();
-    capability.closing = null;
-    panel.replaceChildren(head, find, list, none, beside);
-    panel.hidden = false;
+    const block = make('div', 'cap');
+    block.append(find, list, none);
     tableFilter({ find, at: null, rows: items, text: item => `${item.name} ${item.detail}`, show: (item, on) => { item.el.hidden = !on; } });
     const tell = () => {
       const empty = !items.some(item => !item.el.hidden);
@@ -1243,8 +1115,9 @@
       none.textContent = input.value ? 'No matches' : title === 'RAG' ? 'No ERRORS line sent yet' : 'None reported';
     };
     input.addEventListener('input', tell);
+    if (typed) input.dispatchEvent(new Event('input'));
     tell();
-    if (fresh || focused) input.focus();
+    return [block];
   }
 
   // ---- Effect: priority list reordered by drag (WT-040) ----
@@ -1312,7 +1185,18 @@
     const bar = make('header', 'bar');
     const title = make('div');
     title.append(make('p', '', 'Settings'));
-    bar.append(title, roundButton('Close settings', closeSettings));
+    const copy = make('button', 'b b-outline');
+    copy.type = 'button';
+    copy.id = 'session-id';
+    copy.innerHTML = `<span><b>SESSION ID</b><b hidden>COPIED</b></span>${icon('copy')}${icon('check').replace('<svg', '<svg hidden')}`;
+    copyCheck(copy, () => state.meta.threadID || '');
+    bar.append(title, copy, roundButton('Close settings', closeSettings));
+    // Opened by the pointer resting on the box, it closes once the pointer has left it, until he acts in it.
+    node.addEventListener('pointerenter', () => clearTimeout(sheet.leaving));
+    node.addEventListener('pointerleave', () => {
+      if (sheet.hovered) sheet.leaving = setTimeout(closeSettings, SETTINGS_LEAVE_MS);
+    });
+    for (const kind of ['pointerdown', 'keydown']) node.addEventListener(kind, () => { sheet.hovered = false; });
     const nav = make('nav', 'side');
     nav.ariaLabel = 'Settings section';
     for (const [group, names] of SETTINGS_GROUPS) {
@@ -1322,8 +1206,9 @@
         const card = make('button', 'card');
         card.type = 'button';
         card.dataset.card = name;
+        if (CAPABILITY_TITLES.includes(name)) card.dataset.count = '0';
         card.innerHTML = `<span class="card-glass" aria-hidden="true"></span>${icon(SETTINGS_GLYPHS[name], 'glyph')}`;
-        card.append(make('span', 'name', name));
+        card.append(make('span', 'name', SETTINGS_LABELS[name] || name));
         section.append(card);
       }
       nav.append(section);
@@ -1348,8 +1233,12 @@
     for (const panel of $('settings').querySelectorAll('.panel')) panel.classList.toggle('on', panel.dataset.tab === name);
   }
 
-  function openSettings(tab = SETTINGS_TABS[0]) {
-    closeCapability();
+  function openSettings(tab = SETTINGS_TABS[0], { hovered = false } = {}) {
+    clearTimeout(sheet.dwell);
+    sheet.dwell = 0;
+    clearTimeout(sheet.leaving);
+    sheet.hovered = hovered;
+    const opening = !sheet.open;
     popover = null;
     drawPopover();
     sheet.open = true;
@@ -1364,14 +1253,53 @@
     sheet.choose($('settings').querySelector(`.card[data-card="${tab}"]`));
     showPanel(tab);
     $('settings').focus();
+    if (opening) growSheet(true);
   }
 
   function closeSettings() {
     pickShortcut(null);
+    clearTimeout(sheet.leaving);
+    if (!sheet.open) return;
     sheet.open = false;
-    $('settings').hidden = true;
-    $('settings-veil').hidden = true;
+    growSheet(false);
   }
+
+  // ---- Effect: card grows into a dialog (WT-007) ----
+  // The Settings box grows from its spot into the sheet while the veil fades in, an empty box of the box's fill first,
+  // the sheet's content fading in after it; closing plays it backwards into the box, which shows again once it is
+  // there. Every step is set off at once, each with its delay, so a check that finishes the page's animations sees the
+  // end state. Scaled rather than resized, so the sheet's panels are not laid out again on each frame.
+  function growSheet(opening) {
+    const node = $('settings'), veil = $('settings-veil'), box = $('settings-box'), parts = [...node.children];
+    sheet.motions?.forEach(motion => motion.cancel());
+    node.hidden = veil.hidden = false;
+    box.style.visibility = 'hidden';
+    node.style.pointerEvents = veil.style.pointerEvents = opening ? '' : 'none';
+    const from = box.getBoundingClientRect(), to = node.getBoundingClientRect(), look = getComputedStyle(box), sheetLook = getComputedStyle(node);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches || !from.width;
+    const at = (delay, duration, easing = 'ease-out') => ({ delay, duration, easing, fill: 'both' });
+    const seen = { opacity: opening ? [0, 1] : [1, 0] };
+    let motions;
+    if (still) motions = [node, veil].map(el => el.animate(seen, at(0, REDUCED_MOTION_MS)));
+    else {
+      const sx = from.width / to.width, sy = from.height / to.height, radius = parseFloat(look.borderTopLeftRadius);
+      const small = { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${sx}, ${sy})`,
+        borderRadius: `${radius / sx}px / ${radius / sy}px`, backgroundColor: look.backgroundColor };
+      const full = { transform: 'none', borderRadius: sheetLook.borderRadius, backgroundColor: sheetLook.backgroundColor };
+      const [grow, content] = opening ? [0, GROW_MS] : [CONTENT_MS, 0];
+      motions = [node.animate(opening ? [small, full] : [full, small], at(grow, GROW_MS, GROW_EASING)), veil.animate(seen, at(grow, GROW_MS)),
+        ...parts.map(part => part.animate(seen, at(content, CONTENT_MS)))];
+    }
+    sheet.motions = motions;
+    Promise.all(motions.map(motion => motion.finished)).then(() => {
+      motions.forEach(motion => motion.cancel());
+      sheet.motions = null;
+      if (opening) return;
+      node.hidden = veil.hidden = true;
+      box.style.visibility = '';
+    }, () => {});
+  }
+  // ---- End of effect ----
 
   // Swift `showCommands`: the command goes into the composer, which opens its palette on it.
   function showCommands(text, keepEmpty = false) {
@@ -1839,11 +1767,12 @@
     if (!sheet.open) return;
     node.hidden = false;
     // A list being dragged is not redrawn under the pointer; its drop draws it. Nor is a field he is typing in.
-    if (node.querySelector('.rank .held, .entry input:focus, .shortcut input:focus')) return;
+    if (node.querySelector('.rank .held, .entry input:focus, .shortcut input:focus, .cap input:focus')) return;
     const signature = JSON.stringify([state.meta, state.settings, state.rows.size, state.login, state.quota]);
     if (signature === sheet.signature) return;
     sheet.signature = signature;
-    const content = { Session: sessionSettings, Accounts: accountSettings, Fallback: fallbackSettings, Background: backgroundJobs, Keys: shortcutRows };
+    const content = { Session: sessionSettings, Accounts: accountSettings, Fallback: fallbackSettings, Background: backgroundJobs, Keys: shortcutRows,
+      ...Object.fromEntries(CAPABILITY_TITLES.map(title => [title, () => capabilityList(title)])) };
     // The keyboard keeps its place: the redraw replaces the row that had the focus.
     const reachable = () => [...node.querySelectorAll('.panel.on :is(button, input, [tabindex])')], held = reachable().indexOf(document.activeElement);
     for (const panel of node.querySelectorAll('.panel')) panel.replaceChildren(...content[panel.dataset.tab]());
@@ -1970,12 +1899,12 @@
       permission: card.hidden ? null : { request: card.dataset.request, text: card.innerText, disabled: [...card.querySelectorAll('button')].filter(node => node.disabled).map(node => node.dataset.decision) },
       tasks: cards.map(node => ({ text: node.textContent, state: node.dataset.state, current: node.hasAttribute('aria-current') })),
       groups: [...$('tasks').querySelectorAll('.bar-head:not([data-ghost])')].map(node => node.textContent),
-      capabilities: [...$('fold').querySelectorAll('.fold-row[data-card]')].map(node => ({ title: node.dataset.card, count: Number(node.dataset.count), open: node.ariaExpanded === 'true' })),
-      capability: capability.open && {
-        title: capability.open,
-        rows: [...$('capability').querySelectorAll('.item:not([hidden])')].map(node => node.innerText.trim().split('\n').filter(Boolean)),
-        none: $('capability').querySelector('.none').hidden ? null : $('capability').querySelector('.none').textContent,
-      },
+      capabilities: [...$('settings').querySelectorAll('.card[data-count]')].map(node => ({ title: node.dataset.card, count: Number(node.dataset.count), open: sheet.open && sheet.tab === node.dataset.card })),
+      capability: sheet.open && CAPABILITY_TITLES.includes(sheet.tab) ? (panel => ({
+        title: sheet.tab,
+        rows: [...panel.querySelectorAll('.item:not([hidden])')].map(node => node.innerText.trim().split('\n').filter(Boolean)),
+        none: panel.querySelector('.none').hidden ? null : panel.querySelector('.none').textContent,
+      }))($('settings').querySelector('.panel.on')) : null,
       settings: sheet.open ? {
         tab: sheet.tab,
         parts: [...$('settings').querySelectorAll('.panel.on .band')].map(node => node.innerText.trim().split('\n').filter(Boolean)),
@@ -1989,7 +1918,6 @@
   }
 
   function close(event) {
-    if (capability.open && !event.target.closest('#capability, #fold')) closeCapability();
     if (!popover || event.target.closest('#popover')) return;
     popover = null;
     drawPopover();
@@ -2032,15 +1960,15 @@
       event.preventDefault();
       return sheet.open ? closeSettings() : openSettings();
     }
-    if (!window.vcxKeys.is(event, 'close') || !(popover || capability.open || sheet.open)) return;
+    if (!window.vcxKeys.is(event, 'close') || !(popover || sheet.open)) return;
     if (sheet.ask) return sheet.ask();
     event.preventDefault();
     event.stopPropagation();
     if (sheet.open) closeSettings();
-    else if (popover) {
+    else {
       popover = null;
       drawPopover();
-    } else closeCapability();
+    }
   }, true);
   window.vcxChrome = { dump, setClock: next => { clock = next; drawStatus(); } };
   draw();

@@ -77,8 +77,7 @@
       position = node.nextElementSibling;
     }
     empty.hidden = steps.size > 0;
-    count.hidden = !empty.hidden;
-    const total = `To do ${pending.size} · Done ${steps.size - pending.size}`;
+    const total = pending.size ? String(pending.size) : '';
     if (count.textContent !== total) count.textContent = total;
     list.hidden = !empty.hidden;
     return changed;

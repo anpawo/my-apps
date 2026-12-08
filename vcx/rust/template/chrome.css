@@ -186,7 +186,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 /* The task bar: the card bar in the side panel, under Settings; the page scrolls it under the wheel when the windows
    outgrow it (`chrome.js`). */
 #tasks { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; margin: 0 -10px; padding: 6px 10px; overflow-y: hidden; }
-#tasks header { display: flex; align-items: center; gap: 8px; padding: 0 6px; color: rgb(0 0 0 / .75); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+#tasks header { display: flex; align-items: center; gap: 8px; padding: 0 6px; color: rgb(0 0 0 / .75); font: 700 11px/16px var(--text-font); letter-spacing: .08em; }
 #tasks header .count { margin-left: auto; color: rgb(0 0 0 / .45); letter-spacing: 0; }
 
 /* ---- Effect: side bar of count cards. Copy from here ---- */
@@ -206,8 +206,8 @@ body #find { right: calc(var(--side-width) + 24px); }
 #tasks .card[data-state=detached] { opacity: .55; }
 :is(#tasks, #session) .name { flex: 1; white-space: nowrap; }
 /* its number is as wide as its digits from the start; on the first draw it rises out of its box as it counts */
-:is(#tasks, #session) .num { overflow: hidden; text-align: center; line-height: 1; font-variant-numeric: tabular-nums; }
-:is(#tasks, #session) .num > span { display: block; transform-origin: bottom; }
+:is(#tasks, #session, #settings .side) .num { overflow: hidden; text-align: center; line-height: 1; font-variant-numeric: tabular-nums; }
+:is(#tasks, #session, #settings .side) .num > span { display: block; transform-origin: bottom; }
 @media (prefers-reduced-motion: reduce) { :is(#tasks, #session) .card { transition: none; } :is(#tasks, #session) .card:enabled:active { transform: none; } }
 /* ---- End of effect ---- */
 /* On the window's white: the cards at the bar's size. */
@@ -230,15 +230,16 @@ body #find { right: calc(var(--side-width) + 24px); }
 
 
 /* The session panel down the window's left side (Swift `sessionPanel`). */
-/* Not clipped: the Settings box widens over the transcript. A panel floating over the window, as one-text's side bar:
+/* A panel floating over the window, as one-text's side bar:
    inset from its edges, rounded, the transcript running full bleed beside it. */
 :is(#session, #session-steps) { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 10px; min-height: 0;
   padding: 10px; border: 1px solid rgb(0 0 0 / .1); border-radius: 12px; background: rgb(0 0 0 / .025);
   box-shadow: 0 4px 16px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .06); font: 13px/1.5 Inter, -apple-system, system-ui, sans-serif; }
 #session { position: relative; z-index: 40; grid-column: 1; min-width: 168px; margin: 7px 0 7px 7px; }
 #session-steps { grid-column: 3; min-width: 0; margin: 7px 7px 7px 0; overflow: hidden; }
-#session-steps h2 { margin: 0; padding: 8px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
-#session-steps-count { margin: 0 0 7px; padding: 0 8px; color: var(--muted); font-size: 11px; }
+#session-steps h2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; text-transform: uppercase; }
+/* Only what is left to do, right-aligned as the sessions' count. */
+#session-steps-count { margin-left: auto; color: rgb(0 0 0 / .45); letter-spacing: 0; }
 #session-steps-empty { margin: 0; padding: 0 8px; color: var(--muted); }
 #session-steps-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0; padding: 0 2px 2px 0; list-style: none; }
 /* A task drawn as a session card: its state's colour (the session bar's waiting blue, its ready green once done) on the
@@ -259,7 +260,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 @media (prefers-reduced-motion: reduce) { #session-steps-list :is(li, button) { transition: none; } }
 /* ---- Effect: button in the dashboard's variants. Copy from here ---- */
 /* Nested under the panel, so the composer's own .b buttons keep their look. */
-:is(#session, #capability, #settings) {
+:is(#session, #settings) {
   /* The recon dashboard's button (ui/button.tsx) on its dark theme: 32 px tall, radius 10, 14 px medium, an icon 16 px.
      Under the pointer its fill steps up; pressed, it sinks 1 px; with the keyboard, a blue ring. Greyed out at half. */
   .b { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 10px;
@@ -290,108 +291,63 @@ body #find { right: calc(var(--side-width) + 24px); }
 }
 /* ---- End of effect ---- */
 /* On the window's white: the outline in light greys, the bar's own small size. */
-#session .b, #capability .b, #settings .b { color: #1c2127; }
-#session .b-outline { border-color: var(--box-edge); border-radius: 12px; background-color: var(--box-fill); box-shadow: var(--lift); }
-#session .b-outline:hover { background-color: color-mix(in srgb, var(--box-fill), black 4%); }
+#session .b, #settings .b { color: #1c2127; }
+:is(#session, #settings) .b-outline { border-color: var(--box-edge); border-radius: 12px; background-color: var(--box-fill); box-shadow: var(--lift); }
+:is(#session, #settings) .b-outline:hover { background-color: color-mix(in srgb, var(--box-fill), black 4%); }
 #session .b.wide { width: 100%; justify-content: flex-start; height: 38px; padding: 0 12px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; }
 #session .b.wide svg { width: 13px; height: 13px; }
-#capability .b-ghost:hover, #settings .b-ghost:hover { background-color: rgb(0 0 0 / .06); }
+#settings .b-ghost:hover { background-color: rgb(0 0 0 / .06); }
 
-/* ---- Effect: settings box that widens on hover. Copy from here ---- */
-/* WT-031 (the recon dashboard's Settings): the box shows its gear and its name alone; under the pointer it widens over
-   the page and drops its parts, with a shadow that sets it over the page; a part under the pointer opens its list
-   beside it (#capability, placed by the script). Light glass here, where the template is dark; opened from the keyboard
-   only (:focus-visible), so a clicked row does not hold it open after the pointer leaves. */
-/* Above the task bar it widens over. */
-.fold-slot { position: relative; z-index: 2; flex: none; height: 38px; }
-#fold { --wide: 236px; position: absolute; top: 0; left: 0; display: flex; flex-direction: column; width: 100%; overflow: hidden;
-  border: 1px solid #c5cbd3; border-radius: 12px; background: #fff; color: rgb(28 33 39 / .7);
-  transition: width var(--open, 300ms) ease-out, box-shadow var(--open, 300ms) ease-out; }
-#fold .fold-head { display: flex; align-items: center; gap: 8px; width: max(var(--wide), 100%); height: 36px; padding: 0 12px; border: 0; background: none;
-  color: #1c2127; font: 700 11px/16px Inter, -apple-system, system-ui, sans-serif; letter-spacing: .1em; text-align: left; white-space: nowrap; cursor: default; outline: none; }
-#fold hr { margin: 4px 6px; border: 0; border-top: 1px solid #e5e8eb; }
-#fold svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#fold .fold-body { display: grid; grid-template-rows: minmax(0, 0fr); opacity: 0;
-  transition: grid-template-rows var(--open, 300ms) ease-out, opacity var(--open, 300ms) ease-out; }
-#fold .fold-body > div { display: flex; flex-direction: column; gap: 2px; width: calc(max(var(--wide), 100%) - 2px); min-height: 0; overflow: hidden; padding: 0 6px 6px; }
-/* never narrower than the panel it starts from */
-#fold.open, #fold:has(:focus-visible) { width: max(var(--wide), 100%); box-shadow: 0 12px 32px -4px rgb(0 0 0 / .18), 0 4px 10px rgb(0 0 0 / .08); }
-#fold.open .fold-body, #fold:has(:focus-visible) .fold-body { grid-template-rows: minmax(0, 1fr); opacity: 1; }
-#fold .fold-row { display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 6px; border: 0; border-radius: 6px; background: none; color: inherit;
-  font: 700 11px/16px Inter, -apple-system, system-ui, sans-serif; letter-spacing: .1em; text-align: left; cursor: pointer; outline: none;
-  transition: background-color 150ms, color 150ms; }
-#fold .fold-row:hover { background: rgb(0 0 0 / .05); }
-#fold .fold-row[aria-expanded=true] { background: rgb(0 0 0 / .08); color: #1c2127; }
-#fold .fold-row:focus-visible { box-shadow: 0 0 0 2px #4c90f0; }
-#fold .fold-row .name { flex: 1; }
-#fold .fold-row .num { font: 600 11px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; font-variant-numeric: tabular-nums; }
-#fold .fold-row .glyph { width: 12px; height: 12px; stroke-width: 2.4; }
-@media (prefers-reduced-motion: reduce) { #fold, #fold .fold-body, #fold .fold-row { transition: none; } }
-/* ---- End of effect ---- */
-/* Settings sits beside Session ID at the panel's foot, as the composer's box, so it widens upward: its rows above its head. */
-.panel-foot { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-#session .panel-foot > :is(.fold-slot, .b.wide) { width: auto; min-width: 0; }
-/* Half the panel each: the labels' tracking and side padding tighten so SETTINGS fits beside SESSION ID. */
-#session .panel-foot #session-id, #fold .fold-head { padding: 0 10px; letter-spacing: .06em; }
-#fold { top: auto; bottom: 0; flex-direction: column-reverse; border-color: var(--box-edge); background: var(--box-fill); box-shadow: var(--lift); }
-#fold .fold-body > div { padding: 6px 6px 0; }
-#fold :is(.fold-head, .fold-row) { font-family: var(--text-font); }
-#fold hr { border-top-color: rgb(168 152 118 / .3); }
+/* Settings at the panel's foot, as the composer's box; it grows into the sheet (`growSheet`). */
+/* It hides and shows again at once, as the sheet leaves and reaches it: the button's `transition: all` would fade it. */
+#session #settings-box { flex: none; cursor: pointer; transition-property: background-color, border-color, box-shadow, translate; }
+#settings-box svg { order: -1; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Session ID in the sheet's title bar, beside its round close, as the same box. */
+#settings .bar #session-id { height: 34px; padding: 0 12px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; }
+#settings .bar #session-id svg { width: 13px; height: 13px; }
 /* ---- Effect: copy to checkmark. Copy from here ---- */
 #session-id [hidden] { display: none; }
 /* ---- End of effect ---- */
 #session-id span { display: inline-grid; }
 #session-id svg { order: -1; }
 
-/* A capability's list beside the session panel (Swift `CapabilityPopup`): the bar dialog's glass, the search field. */
-/* Swift `CapabilityPopup`: opaque, 380 by 440, 10 pt from the window's top, raised; the list under the pointer swaps in place. */
-#capability { position: fixed; z-index: 45; top: calc(var(--titlebar, 0px) + 10px); left: 254px; display: flex; flex-direction: column; width: 380px; height: min(440px, calc(100vh - var(--titlebar, 0px) - 20px));
-  border-radius: 12px; box-shadow: 0 2px 6px rgb(0 0 0 / .22); background: rgb(250 250 250); color: rgb(0 0 0 / .92);
-  font: 13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; animation: capability-in 200ms cubic-bezier(.32, .72, 0, 1); }
-#capability[hidden] { display: none; }
-@keyframes capability-in { from { opacity: 0; translate: -6px 0; } }
-@keyframes capability-fade { from { opacity: 0; } }
-#capability header { display: flex; align-items: center; justify-content: space-between; padding: 14px; }
-#capability h2 { margin: 0; font-size: 14px; font-weight: 600; }
+/* A capability's list as a panel of the sheet (Swift `CapabilityPopup`): the search field over its items. */
+#settings .cap { display: flex; flex-direction: column; gap: 12px; min-height: 0; font: 13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
 /* ---- Effect: search field and filter button with value lists. Copy from here ---- */
-#capability .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#capability .find { display: flex; align-items: center; width: var(--w, 320px); height: 32px; padding-left: 8px; border-radius: 10px; border: 1px solid #404854;
+#settings .cap .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#settings .cap .find { display: flex; align-items: center; width: var(--w, 320px); height: 32px; padding-left: 8px; border-radius: 10px; border: 1px solid #404854;
   background: rgb(64 72 84 / .3); cursor: text;
   transition: border-color var(--ring-dur, 150ms) cubic-bezier(.4, 0, .2, 1), box-shadow var(--ring-dur, 150ms) cubic-bezier(.4, 0, .2, 1); }
-#capability .find:has(input:focus-visible) { border-color: var(--ring, #4c90f0); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring, #4c90f0) 50%, transparent); }
-#capability .find .ico { color: #abb3bf; }
-#capability .find input { flex: 1; min-width: 0; height: 100%; padding: 4px 10px 4px 6px; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: 14px; }
-#capability .find input::placeholder { color: #abb3bf; }
-#capability .find input::-webkit-search-cancel-button { display: none; }
-@media (prefers-reduced-motion: reduce) { #capability .find { transition-duration: 1ms; } }
+#settings .cap .find:has(input:focus-visible) { border-color: var(--ring, #4c90f0); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring, #4c90f0) 50%, transparent); }
+#settings .cap .find .ico { color: #abb3bf; }
+#settings .cap .find input { flex: 1; min-width: 0; height: 100%; padding: 4px 10px 4px 6px; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: 14px; }
+#settings .cap .find input::placeholder { color: #abb3bf; }
+#settings .cap .find input::-webkit-search-cancel-button { display: none; }
+@media (prefers-reduced-motion: reduce) { #settings .cap .find { transition-duration: 1ms; } }
 /* ---- End of effect ---- */
 /* Swift's plain field: black 6 %, no border, no icon. */
-#capability .find { --w: auto; height: auto; margin: 0 14px 12px; padding: 0; border: 0; border-radius: 8px; background: rgb(0 0 0 / .06); }
-#capability .find input { padding: 10px; font-size: 13px; }
-#capability .find input::placeholder { color: rgb(0 0 0 / .35); }
-#capability .items { flex: 1; display: flex; flex-direction: column; gap: 4px; min-height: 0; padding: 16px; overflow-y: auto; border-top: 1px solid rgb(0 0 0 / .1); }
-#capability .item { display: grid; gap: 4px; padding: 12px; border: 1px solid rgb(0 0 0 / .12); border-radius: 10px; background: #fff; user-select: text; }
-#capability .item[hidden] { display: none; }
-#capability .item .name { font-size: 12px; font-weight: 500; }
-#capability .item .detail { margin: 0; color: rgb(0 0 0 / .6); font-size: 11px; }
-#capability .item .line { display: flex; justify-content: space-between; gap: 8px; color: rgb(0 0 0 / .6); font-size: 11px; }
-#capability .none { margin: 0 16px 16px; color: rgb(0 0 0 / .5); font-size: 12px; }
-#capability .none[hidden] { display: none; }
-/* The whole line of a RAG or Skills card, level with the pointer that reached it, fading in and out. */
-#capability .beside { position: absolute; left: 388px; width: 300px; margin: 0; padding: 12px; border-radius: 10px; background: #fff;
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .22); font-size: 11px; white-space: pre-wrap; pointer-events: none;
-  opacity: 0; transition: opacity 200ms ease-out; }
-#capability .beside.on { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { #capability { animation: capability-fade 100ms cubic-bezier(.32, .72, 0, 1); } #capability .beside { transition-duration: 100ms; } }
+#settings .cap .find { --w: auto; height: auto; margin: 0; padding: 0; border: 0; border-radius: 8px; background: rgb(0 0 0 / .06); }
+#settings .cap .find input { padding: 10px; font-size: 13px; }
+#settings .cap .find input::placeholder { color: rgb(0 0 0 / .35); }
+#settings .cap .items { display: flex; flex-direction: column; gap: 4px; }
+#settings .cap .item { display: grid; gap: 4px; padding: 12px; border: 1px solid rgb(0 0 0 / .12); border-radius: 10px; background: #fff; user-select: text; }
+#settings .cap .item[hidden] { display: none; }
+#settings .cap .item .name { font-size: 12px; font-weight: 500; }
+#settings .cap .item .detail { margin: 0; color: rgb(0 0 0 / .6); font-size: 11px; }
+#settings .cap .item .line { display: flex; justify-content: space-between; gap: 8px; color: rgb(0 0 0 / .6); font-size: 11px; }
+#settings .cap .none { margin: 0; color: rgb(0 0 0 / .5); font-size: 12px; }
+#settings .cap .none[hidden] { display: none; }
+/* A long text in two lines, whole under the pointer. */
+#settings .cap .item .detail { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; }
+#settings .cap .item:hover .detail { -webkit-line-clamp: unset; }
 
 /* The Settings sheet (Swift `SettingsPopup`): opaque over a veil, its title and round close, then the side bar of
    panels beside the panel it picked. */
-#settings-veil { position: fixed; inset: 0; z-index: 59; background: rgb(0 0 0 / .25); animation: veil-in 200ms ease-out; }
+#settings-veil { position: fixed; inset: 0; z-index: 59; background: rgb(0 0 0 / .25); }
 #settings-veil[hidden] { display: none; }
-@keyframes veil-in { from { opacity: 0; } }
 #settings { --width: 680px; z-index: 60; height: min(675px, calc(100dvh - 2rem)); gap: 0; padding: 0; overflow: hidden; background: rgb(248 248 249); color: rgb(0 0 0 / .88);
   box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 18px 40px rgb(0 0 0 / .18); font: 13px/1.45 Inter, -apple-system, system-ui, sans-serif; }
-#settings .bar { flex: none; grid-template-columns: 1fr auto; align-items: center; min-height: 0; margin: 0; padding: 12px 14px 12px 20px;
+#settings .bar { flex: none; grid-template-columns: 1fr auto auto; column-gap: 8px; align-items: center; min-height: 0; margin: 0; padding: 12px 14px 12px 20px;
   border-bottom: 1px solid rgb(0 0 0 / .08); border-radius: 14px 14px 0 0; background: none; }
 #settings .bar > div { justify-self: start; max-width: none; padding: 0; border: 0; background: none; }
 #settings .bar p { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; letter-spacing: -.01em; }
@@ -416,6 +372,8 @@ body #find { right: calc(var(--side-width) + 24px); }
 #settings .card:active { transform: scale(.97); }
 #settings .card .glyph { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #settings .card .name { flex: 1; white-space: nowrap; }
+/* What the session loaded: its count right-aligned, as the sessions' count. */
+#settings .card .num { order: 1; color: rgb(0 0 0 / .45); font: 600 11px ui-monospace, "SF Mono", Menlo, monospace; }
 #settings .card-glass { --tint: #fff; position: absolute; z-index: -2; top: -3px; bottom: -3px; left: calc(-1 * var(--reach)); right: calc(-1px - var(--reach));
   pointer-events: none; visibility: hidden;
   background: linear-gradient(var(--edge) 0 0) top left / calc(100% - 13px) 1px no-repeat,

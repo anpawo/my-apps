@@ -894,11 +894,10 @@ fn names(rows: &Value) -> Value {
     json!(rows.as_array().into_iter().flatten().map(|row| row[0].clone()).collect::<Vec<_>>())
 }
 
-/// Widens the Settings box at once, clicks one of its rows for real and waits for its list: the page may take the
-/// click after the next read.
+/// Opens the Settings sheet from its box, clicks one of its side bar's cards for real and waits for its list: the page
+/// may take the click after the next read.
 fn open_list(page: &Page, card: &str) -> Result<(), String> {
-    page.eval("(() => { const fold = document.getElementById('fold'); fold.style.setProperty('--open', '0ms'); fold.classList.add('open'); return true; })()")?;
-    page.click(&format!("#fold .fold-row[data-card={card}]"))?;
+    settings_row(page, card)?;
     page.until("window.vcxChrome.dump().capability?.title ?? null", json!(card))
 }
 
@@ -918,9 +917,9 @@ fn opens_a_capability_list_and_narrows_it_to_what_is_typed(page: &Page) -> Resul
     open_list(page, "Hooks")?;
     let opened = page.dump()?;
 
-    page.type_into("#capability input", "memory")?;
+    page.type_into("#settings .panel.on .cap input", "memory")?;
     let narrowed = page.dump()?["capability"].clone();
-    page.type_into("#capability input", "nothing like it")?;
+    page.type_into("#settings .panel.on .cap input", "nothing like it")?;
     let none = page.dump()?["capability"]["none"].clone();
     page.eval("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")?;
 
@@ -932,20 +931,29 @@ fn opens_a_capability_list_and_narrows_it_to_what_is_typed(page: &Page) -> Resul
     same(&page.dump()?["capability"], Value::Null, "the list after Escape")
 }
 
-fn keeps_a_list_closed_under_the_card_the_pointer_just_reached(page: &Page) -> Result<(), String> {
+fn opens_the_settings_once_the_pointer_rests_on_its_box_and_closes_them_once_it_leaves(page: &Page) -> Result<(), String> {
     loaded(page)?;
-    // In one script, so that all of it happens before the hover delay ends.
-    let reached_clicked_closed = "(() => { const card = document.querySelector('#fold .fold-row[data-card=Hooks]'); card.dispatchEvent(new PointerEvent('pointerenter')); card.click(); \
-        const opened = window.vcxChrome.dump().capability?.title ?? null; document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return opened; })()";
+    let rest = "document.getElementById('settings-box').dispatchEvent(new PointerEvent('pointermove', {movementX: 1}))";
+    let tab = "window.vcxChrome.dump().settings?.tab ?? null";
 
-    let opened = page.eval(reached_clicked_closed)?;
+    page.eval(rest)?;
+    page.until(tab, json!("Session"))?;
+    page.eval("(sheet => { sheet.dispatchEvent(new PointerEvent('pointerenter')); sheet.dispatchEvent(new PointerEvent('pointerleave')); })(document.getElementById('settings'))")?;
+    page.until(tab, Value::Null)?;
+    page.settle()?;
+    page.eval(rest)?;
+    page.until(tab, json!("Session"))?;
+    page.eval("(sheet => { sheet.dispatchEvent(new PointerEvent('pointerdown')); sheet.dispatchEvent(new PointerEvent('pointerleave')); })(document.getElementById('settings'))")?;
     let hover_passed = Instant::now() + HOVER_PASSED;
     while Instant::now() < hover_passed {
         spin();
     }
 
-    same(&opened, json!("Hooks"), "the list the click opened")?;
-    same(&page.dump()?["capability"], Value::Null, "the list once the hover delay passed")
+    let kept = page.eval(tab)?;
+    escape(page)?;
+    page.settle()?;
+
+    same(&kept, json!("Session"), "the sheet once he acted in it and the pointer left")
 }
 
 fn leaves_the_providers_skills_out_of_the_commands(page: &Page) -> Result<(), String> {
@@ -962,7 +970,7 @@ fn opens_an_md_file_from_its_list(page: &Page) -> Result<(), String> {
     loaded(page)?;
     open_list(page, "Instructions")?;
 
-    page.click("#capability .item")?;
+    page.click("#settings .panel.on .item")?;
 
     same(&page.wait_post("open")?, json!({"type": "open", "href": "~/.claude/CLAUDE.md"}), "the file opened")
 }
@@ -974,12 +982,13 @@ fn names_a_recalled_line_after_its_errors_section(page: &Page) -> Result<(), Str
 
     open_list(page, "RAG")?;
 
-    same(&page.dump()?["capability"]["rows"], json!([["Before I say it"], ["ERRORS line"]]), "each line named after its section")
+    same(&names(&page.dump()?["capability"]["rows"]), json!(["Before I say it", "ERRORS line"]), "each line named after its section")
 }
 
 fn copies_the_session_id_through_the_core(page: &Page) -> Result<(), String> {
     loaded(page)?;
 
+    settings_row(page, "Session")?;
     page.click("#session-id")?;
 
     same(&page.wait_post("copy")?, json!({"type": "copy", "text": THREAD}), "the copy")?;
@@ -1003,9 +1012,12 @@ fn settings() -> Value {
         "qwen": {"host": "pc", "url": "http://pc.local:11434/api/chat", "proxy": "", "model": "qwen3.5-9b-abl", "wake": false}})
 }
 
+/// Clicks the Settings box, unless the sheet is open already, then the card of `name` in its side bar.
 fn settings_row(page: &Page, name: &str) -> Result<(), String> {
-    page.eval("(() => { const fold = document.getElementById('fold'); fold.style.setProperty('--open', '0ms'); fold.classList.add('open'); return true; })()")?;
-    page.click(&format!("#fold .fold-row[data-tab={name}]"))
+    if page.dump()?["settings"].is_null() {
+        page.click("#settings-box")?;
+    }
+    page.click(&format!("#settings .card[data-card={name}]"))
 }
 
 fn tab(page: &Page, name: &str) -> Result<Value, String> {
@@ -1316,16 +1328,24 @@ fn runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone(page: &
     same(&composer_value(page)?, json!(DRAFT), "the composer's draft")
 }
 
-fn opens_the_settings_on_the_tab_whose_row_is_clicked_and_leaves_the_head_inert(page: &Page) -> Result<(), String> {
+fn grows_the_settings_box_into_the_sheet_with_the_session_id_and_what_the_session_loaded(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
 
-    page.click("#fold .fold-head")?;
-    let after_head = page.dump()?["settings"].clone();
+    page.click("#settings-box")?;
+    let opened = page.dump()?["settings"].clone();
+    page.settle()?;
+    let box_hidden = page.eval("getComputedStyle(document.getElementById('settings-box')).visibility")?;
+    let id_in_bar = page.eval("!!document.querySelector('#settings .bar #session-id')")?;
     settings_row(page, "Keys")?;
 
-    same(&after_head, Value::Null, "the sheet after a click on the head")?;
-    same(&page.dump()?["settings"]["tab"], json!("Keys"), "the tab the Keys row opens")?;
-    same(&json!(page.dump()?["capabilities"].as_array().map(Vec::len)), json!(6), "the capability rows beside the settings rows")
+    same(&opened["tab"], json!("Session"), "the tab the box opens")?;
+    same(&box_hidden, json!("hidden"), "the box while it is the sheet")?;
+    same(&id_in_bar, json!(true), "Session ID in the sheet's title bar")?;
+    same(&page.dump()?["settings"]["tab"], json!("Keys"), "the tab the Keys card opens")?;
+    same(&json!(page.dump()?["capabilities"].as_array().map(Vec::len)), json!(6), "the capability cards in the side bar")?;
+    escape(page)?;
+    page.settle()?;
+    same(&page.eval("getComputedStyle(document.getElementById('settings-box')).visibility")?, json!("visible"), "the box once the sheet shrank back into it")
 }
 
 fn keeps_the_side_bar_in_place_whatever_the_panel_holds(page: &Page) -> Result<(), String> {
@@ -1513,7 +1533,7 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
 
     same(&page.eval(done)?, json!([]), "the completion line while a task is open")?;
     same(&page.eval(next)?, json!(["+ Next: Finish the check"]), "the next line names the open task")?;
-    same(&page.eval(count)?, json!("To do 1 · Done 1"), "both task counts while a task is open")?;
+    same(&page.eval(count)?, json!("1"), "only the open task is counted")?;
     same(&page.eval(tasks)?, json!(["todo", "done"]), "open tasks appear first")?;
     same(&page.eval("getComputedStyle(document.getElementById('session-steps-list')).scrollbarWidth")?, json!("none"), "the tasks scrollbar is hidden")?;
     same(&page.eval("getComputedStyle(document.querySelector('#session-steps-list li span:last-of-type')).whiteSpace")?, json!("nowrap"), "each task title stays on one line")?;
@@ -1523,7 +1543,7 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
         "rowUpdates": [{"id": "complete", "kind": "assistant", "itemIDs": ["finished"]}], "rowOrder": ["earlier", "progress", "premature", "complete"]}))?;
 
     same(&page.eval(done)?, json!(["✓ Done: The check is finished."]), "only the valid completion line")?;
-    same(&page.eval(count)?, json!("To do 0 · Done 2"), "both task counts after completion")?;
+    same(&page.eval(count)?, json!(""), "no count once every task is done")?;
     same(&page.eval(tasks)?, json!(["done", "done"]), "both tasks are complete")
 }
 
@@ -1625,13 +1645,13 @@ const TESTS: [(&str, Test); 82] = [
     ("tells the link and the last problem apart", tells_the_link_and_the_last_problem_apart),
     ("counts what the session loaded on its cards", counts_what_the_session_loaded_on_its_cards),
     ("opens a capability list and narrows it to what is typed", opens_a_capability_list_and_narrows_it_to_what_is_typed),
-    ("keeps a list closed under the card the pointer just reached", keeps_a_list_closed_under_the_card_the_pointer_just_reached),
+    ("opens the settings once the pointer rests on its box and closes them once it leaves", opens_the_settings_once_the_pointer_rests_on_its_box_and_closes_them_once_it_leaves),
     ("leaves the provider's skills out of the commands", leaves_the_providers_skills_out_of_the_commands),
     ("opens an MD file from its list", opens_an_md_file_from_its_list),
     ("names a recalled line after its ERRORS section", names_a_recalled_line_after_its_errors_section),
     ("copies the session ID through the core", copies_the_session_id_through_the_core),
     ("opens the settings on the session tab and asks the core for the rest", opens_the_settings_on_the_session_tab_and_asks_the_core_for_the_rest),
-    ("opens the settings on the tab whose row is clicked and leaves the head inert", opens_the_settings_on_the_tab_whose_row_is_clicked_and_leaves_the_head_inert),
+    ("grows the settings box into the sheet with the session ID and what the session loaded", grows_the_settings_box_into_the_sheet_with_the_session_id_and_what_the_session_loaded),
     ("keeps the side bar in place whatever the panel holds", keeps_the_side_bar_in_place_whatever_the_panel_holds),
     ("reorders the fallback accounts by drag and saves the order", reorders_the_fallback_accounts_by_drag_and_saves_the_order),
     ("shows each fallback account the usage it rests on", shows_each_fallback_account_the_usage_it_rests_on),
