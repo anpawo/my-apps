@@ -928,7 +928,7 @@
       return `/model ${listed} ${id}${efforts.length ? ` ${kept}` : ''}`;
     };
     const efforts = listed === current ? (meta.modelEfforts || {})[meta.model] || (inUse ? effortsOf(inUse) : []) : [];
-    return { models: inUse && !latest.includes(inUse) ? [...latest, inUse] : latest, inUse, resolved, pick, efforts, aliases };
+    return { models: inUse && !latest.includes(inUse) ? [...latest, inUse] : latest, inUse, resolved, pick, efforts, own: catalog.defaultModel || '' };
   }
 
   // Every provider, model and effort as a click away, so no command is typed: a provider lists its models (the last ones
@@ -1509,8 +1509,8 @@
     const signIn = SIGN_IN_PROVIDERS.includes(account.provider);
     return { ...account, provider: capitalized(account.provider), side: weekUsage(account.id), used: account.id === known.accountId, told: [
       signIn && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
-      signIn && account.model && fact('Default model', modelName(account.model)),
-    ].filter(Boolean), settings: signIn ? [defaultModel(account)] : [] };
+      account.model && fact('Default model', modelName(account.model)),
+    ].filter(Boolean), settings: [defaultModel(account)] };
   }
 
   // The model the login's windows open on, picked among its provider's models as the model picker lists them.
@@ -1518,10 +1518,9 @@
     const offer = modelOffer(account.provider), set = account.model || '';
     const models = set && !offer.models.includes(set) ? [...offer.models, set] : offer.models;
     if (!models.length) return entry('Default model', { value: set, placeholder: 'Provider default' }, typed => typed !== set && `/account model ${account.id} ${typed || 'default'}`);
-    // The provider's own default as its catalog resolves it now, else what this window runs when it is on that provider.
-    const aliases = offer.aliases || {}, running = provider(state.meta) === account.provider ? state.meta.model : '';
-    const own = aliases.default || running;
-    return options('Default model', [[own ? `Default: ${modelName(own)}` : 'Default', !set, `/account model ${account.id} default`],
+    // The provider's own default as its catalog names it now (Claude's `default` alias, Codex's `isDefault`, Antigravity's first model).
+    const own = offer.own && modelName(offer.resolved(offer.own) || offer.own);
+    return options('Default model', [[own ? `Default: ${own}` : 'Default', !set, `/account model ${account.id} default`],
       ...models.map(id => [modelName(offer.resolved(id) || id), id === set, `/account model ${account.id} ${id}`])]);
   }
 
@@ -1529,7 +1528,8 @@
   function antigravity(known) {
     const own = kept(known, 'agy');
     if (own.removed) return [];
-    return [{ id: 'agy', name: own.name || BUILT_IN.agy, provider: BUILT_IN.agy, enabled: own.enabled !== false, side: weekUsage('agy'), told: [fact('Account', (known.agy || {}).signedIn || 'Not signed in')] }];
+    const model = { id: 'agy', provider: 'agy', model: own.model };
+    return [{ id: 'agy', name: own.name || BUILT_IN.agy, provider: BUILT_IN.agy, enabled: own.enabled !== false, side: weekUsage('agy'), told: [fact('Account', (known.agy || {}).signedIn || 'Not signed in'), own.model && fact('Default model', modelName(own.model))].filter(Boolean), settings: [defaultModel(model)] }];
   }
 
   function accountSettings() {
