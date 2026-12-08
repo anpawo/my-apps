@@ -872,13 +872,12 @@ impl SessionBackend {
             let settings = self.settings();
             let Some(account) = settings.available(Some(provider), fallback::now()).into_iter().find(|account| account.provider == provider) else { continue };
             let Ok((agent, _incoming, _)) = self.start_agent(&account, &settings).await else { continue };
-            let opened = agent.request("thread/start", json!({"cwd": cwd, "approvalPolicy": "never", "sandbox": "dangerFullAccess"}), REQUEST_TIMEOUT).await;
-            if opened.is_ok() {
-                if let Ok(catalog) = agent.request("model/list", json!({"limit": CATALOG_LIMIT}), REQUEST_TIMEOUT).await {
-                    let mut scratch = crate::session::Session::new(&cwd, &state);
-                    scratch.provider = provider;
-                    scratch.apply_catalog(&object(catalog));
-                }
+            // Antigravity lists its models in the answer to a new conversation; Codex lists them without one.
+            let _ = agent.request("thread/start", json!({"cwd": cwd, "approvalPolicy": "never", "sandbox": "dangerFullAccess"}), REQUEST_TIMEOUT).await;
+            if let Ok(catalog) = agent.request("model/list", json!({"limit": CATALOG_LIMIT}), REQUEST_TIMEOUT).await {
+                let mut scratch = crate::session::Session::new(&cwd, &state);
+                scratch.provider = provider;
+                scratch.apply_catalog(&object(catalog));
             }
             agent.close();
         }
