@@ -377,7 +377,7 @@ fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_ba
     let calling = page.eval(bands)?;
 
     let clear = "rgba(0, 0, 0, 0)";
-    let (green, orange, blue) = ("rgb(214, 245, 214)", "rgb(255, 225, 195)", "rgb(214, 230, 255)");
+    let (green, orange, blue) = ("color(srgb 0.239216 0.819608 0.34902 / 0.12)", "color(srgb 1 0.619608 0.14902 / 0.12)", "color(srgb 0.270588 0.619608 1 / 0.12)");
     let answer = json!([{"id": "R3", "label": "block", "bands": [green, clear, orange, blue]}]);
     check(working == answer, format!("only the answer being written is in the chat, naming its provider: {working}"))?;
     check(done == answer, format!("only the finished answer is in the chat: {done}"))?;

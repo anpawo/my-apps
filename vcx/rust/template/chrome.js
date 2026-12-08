@@ -387,7 +387,13 @@
     header.append(make('span', 'name', 'SESSIONS'), make('span', 'count'));
     const bar = make('div', 'bar');
     tasks.append(header, bar);
-    cardBar(bar, { onChoose: card => post({ type: 'focus', id: card.dataset.id, scroll: tasks.scrollTop }) });
+    // The card stays marked as this window's own: the window the click brings up marks its card, and a mark moved
+    // here would still be on the other card once he comes back, so his next click on this one changed nothing.
+    cardBar(bar, { onChoose: card => {
+      post({ type: 'focus', id: card.dataset.id, scroll: tasks.scrollTop });
+      shown.tasks = '';
+      drawTasks();
+    } });
     // The page scrolls the bar itself: scrolled by WebKit's compositor, it was seen drawn a row away from where its
     // cards answered the pointer.
     tasks.addEventListener('wheel', event => { tasks.scrollTop += event.deltaY; }, { passive: true });
