@@ -414,7 +414,7 @@
   }
 
   // The left side: Settings as the box that widens on hover (WT-031), dropping a row for each thing the session
-  // loaded, each opening its list beside it, then one per settings tab; under it every window's task, then the session's ID to copy.
+  // loaded, each opening its list beside it, then one per settings tab; above it every window's task, and beside it the session's ID to copy.
   function sessionPanel(tasks) {
     const panel = make('aside');
     panel.id = 'session';
@@ -461,7 +461,9 @@
     copy.id = 'session-id';
     copy.innerHTML = `<span><b>SESSION ID</b><b hidden>COPIED</b></span>${icon('copy')}${icon('check').replace('<svg', '<svg hidden')}`;
     copyCheck(copy, () => state.meta.threadID || '');
-    panel.append(slot, tasks, copy);
+    const foot = make('div', 'panel-foot');
+    foot.append(slot, copy);
+    panel.append(tasks, foot);
     return panel;
   }
 
