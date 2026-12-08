@@ -312,10 +312,11 @@
   function drawMarks() {
     const text = input.value;
     const words = text.includes('/') ? commandWords() : null;
-    // An image's token stays plain text; its unseen span here is what the hover preview (app.js) hit-tests.
-    const spans = placed(text).filter(({ chip }) => chip.kind === 'image' && chip.preview).map(({ at, token, chip }) => {
-      const node = make('span', 'image-token', token);
-      node.dataset.src = chip.preview;
+    // An image's or a paste's token stays plain text, underlined here; an image's span is also what the hover preview
+    // (app.js) hit-tests.
+    const spans = placed(text).filter(({ chip }) => chip.kind === 'image' || chip.kind === 'paste').map(({ at, token, chip }) => {
+      const node = make('span', `${chip.kind}-token`, token);
+      if (chip.preview) node.dataset.src = chip.preview;
       return { at, end: at + token.length, node };
     });
     for (const match of words ? text.matchAll(COMMAND_WORD) : []) {

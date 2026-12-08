@@ -23,6 +23,9 @@
   --accent-wash: rgb(110 59 191 / 0.08);
   --accent-wash-strong: rgb(110 59 191 / 0.1);
   --accent-hover: rgb(110 59 191 / 0.16);
+  /* The underline of a picture's and of a paste's token, in the composer and in sent messages. */
+  --image-line: rgb(110 59 191 / 0.55);
+  --paste-line: rgb(35 108 189 / 0.55);
   /* The task cards' ready, failed and waiting colours (chrome.js TASK_COLORS). */
   --short-band: rgb(61 209 89);
   --done-band: rgb(255 158 38);
@@ -108,13 +111,13 @@ body { display: flex; flex-direction: column; }
 .attachment-pill, .message .attachment-pill { border-radius: 5px; }
 .attachment-pill { background: rgb(110 59 191 / .13); color: #512e91; }
 .attachment-pill.paste-pill { background: rgb(35 108 189 / .13); color: #235788; }
-.message .attachment-pill { display: inline-flex; align-items: center; gap: 5px; margin-inline: 1px; padding: 1px 8px; border: 0;
-  white-space: nowrap; font: inherit; line-height: 1.4; cursor: pointer; transition: background-color 200ms ease-out; }
-.message .image-pill { vertical-align: -.2em; background: rgb(110 59 191 / .13); }
-.message .attachment-pill:hover { background: rgb(110 59 191 / .23); }
-.message .paste-pill:hover { background: rgb(35 108 189 / .23); }
-.message .attachment-pill img, .message .attachment-pill .missing { width: 14px; height: 14px; border-radius: 3px; }
-.message .attachment-pill .missing svg { width: 11px; height: 11px; }
+/* In a sent message, a paste or a picture reads as its text, underlined in its colour, as in the composer. */
+.message .attachment-pill { --token-line: var(--image-line); display: inline; margin: 0; padding: 0; border: 0; border-radius: 0; background: none;
+  color: inherit; white-space: nowrap; font: inherit; line-height: inherit; cursor: pointer;
+  text-decoration: underline 1.5px var(--token-line); text-underline-offset: 3px; transition: text-decoration-color 200ms ease-out; }
+.message .paste-pill { --token-line: var(--paste-line); }
+.message .attachment-pill:hover { text-decoration-color: rgb(from var(--token-line) r g b); }
+.message .attachment-pill img, .message .attachment-pill .missing { display: none; }
 .message .paste-attachment { display: inline; }
 .message .paste-attachment:not([open]) { display: inline-block; }
 .message .paste-attachment > summary::-webkit-details-marker { display: none; }
