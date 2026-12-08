@@ -63,6 +63,7 @@ const STATE: &str = r#"(() => {
       selected: [...panel.querySelectorAll('.palette-option')].findIndex(option => option.classList.contains('selected')),
     } : null,
     stop: !document.getElementById('stop').hidden,
+    send: !document.getElementById('send').hidden,
   };
 })()"#;
 
@@ -454,16 +455,19 @@ fn shift_return_on_an_empty_composer_sends_the_waiting_prompt_now(page: &Page) -
     page.value("").map(drop)
 }
 
-fn shows_the_stop_button_while_a_turn_runs(page: &Page) -> Result<(), String> {
-    page.state("no stop button before a turn", |state| state["stop"] == false)?;
+fn shows_the_stop_button_in_place_of_send_while_a_turn_runs(page: &Page) -> Result<(), String> {
+    page.state("send and no stop before a turn", |state| state["stop"] == false && state["send"] == true)?;
     page.deliver(json!({"type": "patch", "meta": {"busy": true}}))?;
-    page.state("the stop button", |state| state["stop"] == true)?;
+    page.state("stop in place of send", |state| state["stop"] == true && state["send"] == false)?;
+    page.keys("next one")?;
+    page.press(Key::Return, NONE)?;
+    page.next("send")?;
 
     page.click("#stop")?;
 
     page.next("stop")?;
     page.deliver(json!({"type": "patch", "meta": {"busy": false}}))?;
-    page.state("the stop button gone once the turn ended", |state| state["stop"] == false).map(drop)
+    page.state("send back once the turn ended", |state| state["stop"] == false && state["send"] == true).map(drop)
 }
 
 fn escape_with_nothing_open_stops_the_running_turn(page: &Page) -> Result<(), String> {
@@ -1167,7 +1171,7 @@ const TESTS: [(&str, Test); 56] = [
     ("sends a command with a click while the session is not ready", sends_a_command_with_a_click_while_the_session_is_not_ready),
     ("sends nothing for an empty composer", sends_nothing_for_an_empty_composer),
     ("Shift-Return on an empty composer sends the waiting prompt now", shift_return_on_an_empty_composer_sends_the_waiting_prompt_now),
-    ("shows the stop button while a turn runs", shows_the_stop_button_while_a_turn_runs),
+    ("shows the stop button in place of send while a turn runs", shows_the_stop_button_in_place_of_send_while_a_turn_runs),
     ("Escape with nothing open stops the running turn", escape_with_nothing_open_stops_the_running_turn),
     ("Space, a paste and Option typing in the transcript reach the composer", space_paste_and_option_typing_in_the_transcript_reach_the_composer),
     ("offers no inline predictions in the composer", offers_no_inline_predictions_in_the_composer),

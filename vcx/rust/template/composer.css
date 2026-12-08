@@ -26,7 +26,7 @@ footer { position: relative; border-top: 1px solid rgb(0 0 0 / .1); }
 
 /* Send and stop: 34 px circles lifted by a white base's shadow; hover tints black 5 % in 0.12 s, a press 10 % and
    pulls the edges in 6 px (scale .94 at most) in 0.08 s (Swift `Reactive`). */
-#composer > .b { --tint: 0; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0;
+#composer > .b { --tint: 0; --button-blue: rgb(45 114 210); display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0;
   border-radius: 50%; cursor: pointer; outline: none; user-select: none;
   box-shadow: inset 0 0 0 17px rgb(0 0 0 / var(--tint)), 0 2px 6px rgb(0 0 0 / .22);
   transition: box-shadow 120ms ease-out, scale 80ms ease-out, opacity 120ms ease-out; }
@@ -35,12 +35,13 @@ footer { position: relative; border-top: 1px solid rgb(0 0 0 / .1); }
 #composer > .b:active { --tint: .1; scale: .94; }
 #composer > .b:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #composer > .b svg { flex: none; pointer-events: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
-#send { background: linear-gradient(to bottom right, rgb(237 59 130), rgb(140 77 255)); color: #fff; }
+#send, #stop { background: var(--button-blue); color: #fff; animation: button-in 200ms ease-out; }
 #send svg { width: 20px; height: 20px; stroke-width: 2.2; }
 #send.dim { opacity: .5; }
-#stop { background: linear-gradient(rgb(0 0 0 / .07), rgb(0 0 0 / .07)), #fff; color: #000; }
-#stop svg { width: 14px; height: 14px; fill: currentColor; stroke: none; }
-@media (prefers-reduced-motion: reduce) { #composer > .b:active { scale: none; } }
+#stop svg { width: 14px; height: 14px; stroke-width: 2.2; }
+/* Stop and send swap places as a turn starts and ends: the one shown grows in. */
+@keyframes button-in { from { opacity: 0; scale: .8; } }
+@media (prefers-reduced-motion: reduce) { #composer > .b:active { scale: none; } @keyframes button-in { from { opacity: 0; } } }
 
 /* The draft's pictures above the box, as Swift's `PictureView` row (the `.picture` look is the transcript's). */
 #draft-pictures { display: flex; gap: 8px; margin-bottom: 12px; overflow: auto hidden; scrollbar-width: none; }
