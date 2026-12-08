@@ -33,6 +33,9 @@
   /* Its light calacatta marble under a cream veil, and the soft lift of its boxes. */
   --veil: rgb(248 244 236 / .32);
   --lift: 0 1px 2px rgb(0 0 0 / .06), 0 4px 14px rgb(0 0 0 / .08);
+  /* Its composer box (as measured on his light theme): an ivory fill inside a 1 px antique-gold edge, radius 12. */
+  --box-fill: rgb(250 248 241);
+  --box-edge: rgb(168 152 118);
   font: 14px/22px var(--text-font);
   color: var(--ink);
   background: linear-gradient(var(--veil), var(--veil)), url("marble.jpg") center / cover, var(--page);
@@ -70,7 +73,7 @@ body { display: flex; flex-direction: column; }
 .turn > .row.final.settled:not(.lead) { margin-top: 12px; }
 
 .question { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; margin-left: auto; max-width: 85%; }
-.bubble { position: relative; padding: 16px; border-radius: 17px; background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--page); white-space: pre-wrap; overflow-wrap: anywhere;
+.bubble { position: relative; padding: 16px; border: 1px solid var(--box-edge); border-radius: 12px; background: var(--box-fill); box-shadow: var(--lift); white-space: pre-wrap; overflow-wrap: anywhere;
   transition: box-shadow 200ms ease-out; }
 .bubble.from-agent { --tint: rgb(235 56 143); background: linear-gradient(rgb(235 56 143 / 0.2), rgb(235 56 143 / 0.2)), var(--page); }
 .bubble.queued { opacity: 0.5; }

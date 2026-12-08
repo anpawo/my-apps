@@ -291,9 +291,9 @@ body #find { right: calc(var(--side-width) + 24px); }
 /* ---- End of effect ---- */
 /* On the window's white: the outline in light greys, the bar's own small size. */
 #session .b, #capability .b, #settings .b { color: #1c2127; }
-#session .b-outline { border-color: #c5cbd3; background-color: #fff; }
-#session .b-outline:hover { background-color: #f5f5f5; }
-#session .b.wide { width: 100%; justify-content: flex-start; height: 38px; padding: 0 12px; font-size: 11px; font-weight: 700; letter-spacing: .1em; }
+#session .b-outline { border-color: var(--box-edge); border-radius: 12px; background-color: var(--box-fill); box-shadow: var(--lift); }
+#session .b-outline:hover { background-color: color-mix(in srgb, var(--box-fill), black 4%); }
+#session .b.wide { width: 100%; justify-content: flex-start; height: 38px; padding: 0 12px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; }
 #session .b.wide svg { width: 13px; height: 13px; }
 #capability .b-ghost:hover, #settings .b-ghost:hover { background-color: rgb(0 0 0 / .06); }
 
@@ -328,6 +328,15 @@ body #find { right: calc(var(--side-width) + 24px); }
 #fold .fold-row .glyph { width: 12px; height: 12px; stroke-width: 2.4; }
 @media (prefers-reduced-motion: reduce) { #fold, #fold .fold-body, #fold .fold-row { transition: none; } }
 /* ---- End of effect ---- */
+/* Settings sits beside Session ID at the panel's foot, as the composer's box, so it widens upward: its rows above its head. */
+.panel-foot { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#session .panel-foot > :is(.fold-slot, .b.wide) { width: auto; min-width: 0; }
+/* Half the panel each: the labels' tracking and side padding tighten so SETTINGS fits beside SESSION ID. */
+#session .panel-foot #session-id, #fold .fold-head { padding: 0 10px; letter-spacing: .06em; }
+#fold { top: auto; bottom: 0; flex-direction: column-reverse; border-color: var(--box-edge); background: var(--box-fill); box-shadow: var(--lift); }
+#fold .fold-body > div { padding: 6px 6px 0; }
+#fold :is(.fold-head, .fold-row) { font-family: var(--text-font); }
+#fold hr { border-top-color: rgb(168 152 118 / .3); }
 /* ---- Effect: copy to checkmark. Copy from here ---- */
 #session-id [hidden] { display: none; }
 /* ---- End of effect ---- */

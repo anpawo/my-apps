@@ -4,10 +4,9 @@
 /* A hairline across the chat column parts the chat from the composer, as in Jarvis Terminal. */
 footer { position: relative; border-top: 1px solid rgb(0 0 0 / .1); }
 
-/* The box: Jarvis Terminal's (as measured on his light theme): an ivory fill, a 1 px antique-gold edge, radius 12, with
-   its soft lift; padding 11 by 14, no focus ring. */
+/* The box: Jarvis Terminal's, with its soft lift; padding 11 by 14, no focus ring. */
 #composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 11px 14px;
-  border: 1px solid rgb(168 152 118); border-radius: 12px; background: rgb(250 248 241); box-shadow: var(--lift); }
+  border: 1px solid var(--box-edge); border-radius: 12px; background: var(--box-fill); box-shadow: var(--lift); }
 /* The text and the marks under it share one cell: the marks layer draws a command's tint and chip behind the letters. */
 #composer > .field { position: relative; display: flex; flex: 1; align-self: flex-end; min-width: 0; }
 #input, #composer .marks { box-sizing: border-box; margin: 0; padding: 4px 5px; border: 0; font: 14px/20px var(--text-font); letter-spacing: 0;
