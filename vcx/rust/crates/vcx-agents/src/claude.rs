@@ -347,9 +347,12 @@ impl ClaudeConnection {
         let models: Vec<Value> = result.get("models").and_then(Value::as_array).cloned().unwrap_or_default();
         let configured = configured_model(&[self.options.settings.clone().unwrap_or_default(), self.options.paths.config.join("settings.json")]);
         let resolved = start_model(&models, configured.as_deref());
-        if let Some(resolved) = resolved.filter(|_| self.stream.borrow().model == "Claude") {
+        if let Some(resolved) = resolved.clone().filter(|_| self.stream.borrow().model == "Claude") {
             self.stream.borrow_mut().model = resolved.clone();
             self.emit("vcx/model", json!({"model": resolved}));
+        }
+        if let Some(resolved) = &resolved {
+            result.insert("defaultModel".into(), json!(resolved));
         }
         // "default" duplicates the alias it resolves to; the menu highlights that alias instead.
         result.insert("models".into(), models.into_iter().filter(|model| model["value"] != "default").collect());
