@@ -39,10 +39,14 @@
   // Swift `sessionPanel`: what the session loaded, in this order, and what each card is called.
   const CAPABILITIES = [['Hooks', 'HOOKS', 'link'], ['Skills', 'SKILLS', 'sparkles'], ['Commands', 'COMMANDS', 'command'], ['MCP', 'MCP', 'server'],
     ['Instructions', 'MD Files', 'file'], ['RAG', 'RAG', 'brain']];
-  // The box grows into the sheet (WT-007 "Card grows into a popup"), then the sheet's content fades in.
-  const GROW_MS = 300;
-  const GROW_EASING = 'cubic-bezier(.2, .8, .2, 1)';
-  const CONTENT_MS = 150;
+  // The sheet zooms in from 108 % and unblurs (template 22, "Zooms in from 108% and unblurs"), on a slow-start curve
+  // so its fade shows from the start; it goes faster, speeding up.
+  const ZOOM_IN_MS = 400;
+  const ZOOM_OUT_MS = 250;
+  const ZOOM_FROM = 1.08;
+  const ZOOM_BLUR_PX = 8;
+  const ZOOM_IN_EASING = 'cubic-bezier(.4, 0, .2, 1)';
+  const ZOOM_OUT_EASING = 'cubic-bezier(.4, 0, 1, 1)';
   const REDUCED_MOTION_MS = 100;
   const ICONS = {
     // The recon dashboard's gear (lucide `Settings`).
@@ -407,7 +411,7 @@
     return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
   }
 
-  // The left side: every window's task, then Settings as the composer's box, which a click grows into the Settings sheet.
+  // The left side: every window's task, then Settings as the composer's box, which opens the Settings sheet.
   function sessionPanel(tasks) {
     const panel = make('aside');
     panel.id = 'session';
@@ -1225,49 +1229,40 @@
     sheet.choose($('settings').querySelector(`.card[data-card="${tab}"]`));
     showPanel(tab);
     $('settings').focus();
-    if (opening) growSheet(true);
+    if (opening) zoomSheet(true);
   }
 
   function closeSettings() {
     pickShortcut(null);
     if (!sheet.open) return;
     sheet.open = false;
-    growSheet(false);
+    zoomSheet(false);
   }
 
-  // ---- Effect: card grows into a dialog (WT-007) ----
-  // The Settings box grows from its spot into the sheet while the veil fades in, an empty box of the box's fill first,
-  // the sheet's content fading in after it; closing plays it backwards into the box, which shows again once it is
-  // there. Every step is set off at once, each with its delay, so a check that finishes the page's animations sees the
-  // end state. Scaled rather than resized, so the sheet's panels are not laid out again on each frame.
-  function growSheet(opening) {
-    const node = $('settings'), veil = $('settings-veil'), box = $('settings-box'), parts = [...node.children];
+  // ---- Effect: zoom and blur popup (template 22) ----
+  // Opens or closes the sheet and its veil on one clock and one curve. Opening, the sheet settles from ZOOM_FROM of its
+  // size to its own, unblurring and fading in from 0; held for its first paint, else that paint eats the start of the
+  // zoom. Closing, it grows back, blurs and fades out.
+  function zoomSheet(open) {
+    const node = $('settings'), veil = $('settings-veil');
     sheet.motions?.forEach(motion => motion.cancel());
     node.hidden = veil.hidden = false;
-    box.style.visibility = 'hidden';
-    node.style.pointerEvents = veil.style.pointerEvents = opening ? '' : 'none';
-    const from = box.getBoundingClientRect(), to = node.getBoundingClientRect(), look = getComputedStyle(box), sheetLook = getComputedStyle(node);
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches || !from.width;
-    const at = (delay, duration, easing = 'ease-out') => ({ delay, duration, easing, fill: 'both' });
-    const seen = { opacity: opening ? [0, 1] : [1, 0] };
-    let motions;
-    if (still) motions = [node, veil].map(el => el.animate(seen, at(0, REDUCED_MOTION_MS)));
-    else {
-      const sx = from.width / to.width, sy = from.height / to.height, radius = parseFloat(look.borderTopLeftRadius);
-      const small = { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${sx}, ${sy})`,
-        borderRadius: `${radius / sx}px / ${radius / sy}px`, backgroundColor: look.backgroundColor };
-      const full = { transform: 'none', borderRadius: sheetLook.borderRadius, backgroundColor: sheetLook.backgroundColor };
-      const [grow, content] = opening ? [0, GROW_MS] : [CONTENT_MS, 0];
-      motions = [node.animate(opening ? [small, full] : [full, small], at(grow, GROW_MS, GROW_EASING)), veil.animate(seen, at(grow, GROW_MS)),
-        ...parts.map(part => part.animate(seen, at(content, CONTENT_MS)))];
-    }
+    node.style.pointerEvents = veil.style.pointerEvents = open ? '' : 'none';
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const shut = still ? { opacity: 0 } : { opacity: 0, scale: ZOOM_FROM, filter: `blur(${ZOOM_BLUR_PX}px)` };
+    const shown = still ? { opacity: 1 } : { opacity: 1, scale: 1, filter: 'blur(0)' };
+    const way = { duration: still ? REDUCED_MOTION_MS : open ? ZOOM_IN_MS : ZOOM_OUT_MS, easing: open ? ZOOM_IN_EASING : ZOOM_OUT_EASING, fill: 'both' };
+    const motions = [veil.animate({ opacity: open ? [0, 1] : [1, 0] }, way), node.animate(open ? [shut, shown] : [shown, shut], way)];
     sheet.motions = motions;
+    if (open) {
+      motions.forEach(motion => motion.pause());
+      // A check that finished them meanwhile must not see them start again.
+      requestAnimationFrame(() => requestAnimationFrame(() => motions.forEach(motion => motion.playState === 'paused' && motion.play())));
+    }
     Promise.all(motions.map(motion => motion.finished)).then(() => {
       motions.forEach(motion => motion.cancel());
       sheet.motions = null;
-      if (opening) return;
-      node.hidden = veil.hidden = true;
-      box.style.visibility = '';
+      if (!open) node.hidden = veil.hidden = true;
     }, () => {});
   }
   // ---- End of effect ----

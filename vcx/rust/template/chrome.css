@@ -298,9 +298,8 @@ body #find { right: calc(var(--side-width) + 24px); }
 #session .b.wide svg { width: 13px; height: 13px; }
 #settings .b-ghost:hover { background-color: rgb(0 0 0 / .06); }
 
-/* Settings at the panel's foot, as the composer's box; it grows into the sheet (`growSheet`). */
-/* It hides and shows again at once, as the sheet leaves and reaches it: the button's `transition: all` would fade it. */
-#session #settings-box { flex: none; cursor: pointer; transition-property: background-color, border-color, box-shadow, translate; }
+/* Settings at the panel's foot, as the composer's box. */
+#settings-box { flex: none; cursor: pointer; }
 #settings-box svg { order: -1; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* Session ID in the sheet's title bar, beside its round close, as the same box. */
 #settings .bar #session-id { height: 34px; padding: 0 12px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; }
