@@ -189,7 +189,10 @@ impl AgyConnection {
             "thread/start" | "thread/resume" => self.open(&params).await,
             "thread/turns/list" | "thread/list" => Ok(json!({"data": []})),
             "account/rateLimits/read" | "config/read" => Ok(json!({})),
-            "model/list" => Ok(json!({"data": self.stream.borrow().models.iter().map(|id| json!({"id": id, "model": id})).collect::<Vec<_>>()})),
+            "model/list" => {
+                let stream = self.stream.borrow();
+                Ok(json!({"data": stream.models.iter().map(|id| json!({"id": id, "model": id, "isDefault": *id == stream.default_model})).collect::<Vec<_>>()}))
+            }
             "vcx/mode" => {
                 self.stream.borrow_mut().bypass = text(&params, "mode") == Some("bypass");
                 self.apply_mode().await?;

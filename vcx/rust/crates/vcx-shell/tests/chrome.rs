@@ -1147,8 +1147,8 @@ fn opens_antigravity_like_an_account_to_rename_disable_or_delete_it(page: &Page)
     same(&json!([renamed["text"], enabled["text"], page.wait_post("command")?["text"]]), json!(["/account rename agy Work Gemini", "/account enable agy", "/account remove agy"]), "each change sent to the core as an account's")?;
     same(&json!([&shown["parts"][2], &shown["parts"][3]]), json!([["PC Qwen", "In use"], ["Antigravity", "Disabled"]]), "Qwen under the name he gave it, Antigravity as he disabled it")?;
     same(&json!(shown["rows"].as_array().map(|rows| rows[8..10].to_vec())), json!([["Provider", "Antigravity"], ["Account", "agy@example.com"]]), "Antigravity told as a subscription: its provider and who it is signed in as")?;
-    same(&json!(opened["rows"].as_array().map(|rows| rows[8..11].to_vec())), json!([["Name", "Rename"], ["State", "Enabled", "Disabled"], ["Delete", "Antigravity"]]), "the rows of any account")?;
-    same(&json!([&opened["fields"], &opened["pressed"]]), json!([["Antigravity"], ["Disabled"]]), "its name to type over and its state")
+    same(&json!(opened["rows"].as_array().map(|rows| rows[8..12].to_vec())), json!([["Name", "Rename"], ["Default model", "Set"], ["State", "Enabled", "Disabled"], ["Delete", "Antigravity"]]), "the rows of any account")?;
+    same(&json!([&opened["fields"], &opened["pressed"]]), json!([["Antigravity", "Provider default"], ["Disabled"]]), "its name to type over and its state")
 }
 
 fn offers_qwen_and_antigravity_again_once_he_deleted_them(page: &Page) -> Result<(), String> {
@@ -1217,6 +1217,8 @@ const IN_USE: &str = "[...document.querySelectorAll('#settings .panel.on .part.i
 fn sets_the_model_a_login_opens_on_from_its_block(page: &Page) -> Result<(), String> {
     let mut snapshot = demo()?;
     snapshot["models"] = json!(["claude-fable-5-2", "claude-opus-5-5"]);
+    snapshot["provider"] = json!("claude");
+    snapshot["defaultModel"] = json!("claude-fable-5-2");
     page.show(&snapshot)?;
     settings_row(page, "Session")?;
     let mut sent = settings();

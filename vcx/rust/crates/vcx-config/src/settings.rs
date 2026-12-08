@@ -305,10 +305,14 @@ impl Settings {
 
     /// `model`, or none for the provider's own default, is what a window moved onto the login opens on.
     pub fn set_account_model(&mut self, id: &str, model: Option<&str>) -> bool {
-        self.change_account(id, ACCOUNT_MODEL, Json::from(model.unwrap_or_default()))
+        let value = Json::from(model.unwrap_or_default());
+        self.change_connection(id, ACCOUNT_MODEL, value.clone()) || self.change_account(id, ACCOUNT_MODEL, value)
     }
 
     pub fn account_model(&self, id: &str) -> Option<String> {
+        if self.connects(id) {
+            return self.kept(id, ACCOUNT_MODEL)?.as_str().filter(|model| !model.is_empty()).map(str::to_owned);
+        }
         let accounts = self.get("accounts")?.as_array()?;
         let account = accounts.iter().find(|item| item.get("id").and_then(Json::as_str) == Some(id))?;
         account.get(ACCOUNT_MODEL)?.as_str().filter(|model| !model.is_empty()).map(str::to_owned)

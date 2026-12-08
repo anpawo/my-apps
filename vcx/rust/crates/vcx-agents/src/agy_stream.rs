@@ -13,6 +13,8 @@ pub struct AgyStream {
     pub bypass: bool,
     pub models: Vec<String>,
     pub model: String,
+    /// The model a new conversation opened on, before any switch.
+    pub default_model: String,
     pub cwd: String,
     pub turn: Option<String>,
     message: Option<(String, String)>,
@@ -30,6 +32,7 @@ impl AgyStream {
             bypass: true,
             models: Vec::new(),
             model: String::new(),
+            default_model: String::new(),
             cwd: cwd.into(),
             turn: None,
             message: None,
@@ -75,6 +78,9 @@ impl AgyStream {
             .filter_map(|model| model.get("modelId").and_then(Value::as_str).map(str::to_owned)).collect();
         if let Some(current) = text(&list, "currentModelId") {
             self.model = current.to_owned();
+            if wanted.is_none() {
+                self.default_model = current.to_owned();
+            }
         }
         Ok(())
     }

@@ -154,6 +154,8 @@ pub struct Session {
     pub model_efforts: Object,
     pub model_default_efforts: Object,
     pub model_aliases: Object,
+    /// The model the provider opens a new conversation on, as its own catalog names it; none until one is read.
+    pub default_model: Option<String>,
     pub record_id: String,
     /// Where the agent writes its Fleet label; its progress and task files sit beside it.
     pub fleet_context_file: String,
@@ -330,7 +332,7 @@ impl Session {
             "repositoryStatus": self.repository_status, "repositoryChanges": self.repository_changes, "pullRequest": self.pull_request, "pullRequestURL": self.pull_request_url, "hooks": self.capabilities.hooks,
             "skills": self.capabilities.skills, "builtinCommands": self.capabilities.builtin_commands, "mcp": self.capabilities.mcp,
             "instructions": self.capabilities.instructions, "activeMode": self.active_mode, "providerLabel": self.provider_label, "models": self.models, "modelServers": self.model_servers, "modelServices": self.model_services,
-            "modelEfforts": self.model_efforts, "modelDefaultEfforts": self.model_default_efforts, "modelAliases": self.model_aliases,
+            "modelEfforts": self.model_efforts, "modelDefaultEfforts": self.model_default_efforts, "modelAliases": self.model_aliases, "defaultModel": self.default_model,
             "latestModels": crate::backend::commands::latest_models(&self.models, &self.model_aliases), "providerModels": self.provider_models(), "planning": self.planning,
             "skillPaths": self.capabilities.skill_paths, "legacyCommandPaths": self.capabilities.legacy_command_paths, "recordID": self.record_id, "fleetContext": fleet::context(&self.fleet_context_file),
             "progressFile": fleet::progress_path(&self.fleet_context_file), "taskFile": fleet::task_path(&self.fleet_context_file), "recalledRules": self.recalled_rules, "recalledRuleSections": self.recalled_sections, "recent": self.recent, "permissions": permissions,
@@ -563,7 +565,7 @@ impl Session {
         }
         let entry = json!({
             "models": self.models, "modelServers": self.model_servers, "modelServices": self.model_services, "latestModels": crate::backend::commands::latest_models(&self.models, &self.model_aliases),
-            "modelAliases": self.model_aliases, "modelEfforts": self.model_efforts, "modelDefaultEfforts": self.model_default_efforts,
+            "modelAliases": self.model_aliases, "modelEfforts": self.model_efforts, "modelDefaultEfforts": self.model_default_efforts, "defaultModel": self.default_model,
         });
         let mut all = self.provider_models();
         if all.get(self.provider.name()) == Some(&entry) {
@@ -612,6 +614,7 @@ impl Session {
             let efforts = if entry.get("supportsEffort") == Some(&Value::Bool(false)) { None } else { entry.get("supportedEffortLevels").filter(|levels| levels.is_array()) };
             self.model_efforts.entry(id).or_insert_with(|| efforts.cloned().unwrap_or_else(|| json!([])));
         }
+        self.default_model = self.model_aliases.get("default").and_then(Value::as_str).map(str::to_owned);
         self.remember_models();
     }
 
@@ -1289,6 +1292,7 @@ impl Session {
             })
             .collect();
         self.model_default_efforts = entries.iter().filter_map(|entry| Some((text(entry, "id")?.to_owned(), entry.get("defaultReasoningEffort")?.clone()))).collect();
+        self.default_model = entries.iter().find(|entry| entry.get("isDefault") == Some(&Value::Bool(true))).and_then(|entry| text(entry, "id")).map(str::to_owned);
         if self.default_effort.is_none() {
             self.default_effort = self.model_default_efforts.get(&self.model).and_then(Value::as_str).map(str::to_owned);
         }
