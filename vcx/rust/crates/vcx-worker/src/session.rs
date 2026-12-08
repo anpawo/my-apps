@@ -554,7 +554,7 @@ impl Session {
         }
     }
 
-    fn provider_models(&self) -> Object {
+    pub(crate) fn provider_models(&self) -> Object {
         let file = Path::new(&self.state_directory).join(PROVIDER_MODELS_FILE);
         std::fs::read(file).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
     }

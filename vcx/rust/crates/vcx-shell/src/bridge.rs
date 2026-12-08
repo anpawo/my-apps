@@ -28,7 +28,7 @@ pub(crate) const IMAGE_ORIGIN: &str = "vcx://image/";
 const RUNNABLE_EXTENSIONS: [&str; 16] = ["app", "command", "tool", "sh", "bash", "zsh", "py", "rb", "pl", "pkg", "mpkg", "scpt", "applescript", "workflow", "terminal", "jar"];
 const EXECUTABLE_BITS: u32 = 0o111;
 /// What the page may ask the worker to read again, and the worker action that does it.
-const REFRESHES: [(&str, &str); 4] = [("usage", "refreshUsage"), ("repository", "refreshRepository"), ("capabilities", "refreshCapabilities"), ("catalog", "refreshCatalog")];
+const REFRESHES: [(&str, &str); 5] = [("usage", "refreshUsage"), ("repository", "refreshRepository"), ("capabilities", "refreshCapabilities"), ("catalog", "refreshCatalog"), ("providers", "refreshProviders")];
 /// A session a chart may reopen: a window id, a Claude session id or `native:<record>`, never a path or an option.
 const MAX_SESSION_CHARS: usize = 120;
 /// How Claude Code names a process started in a terminal, not by an SDK client such as VCX's worker.
