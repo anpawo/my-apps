@@ -533,6 +533,8 @@ fn folds_a_long_paste_into_a_chip_and_sends_its_text(page: &Page) -> Result<(), 
     let state = page.value("see [Paste #1] ")?;
     check(state["chips"] == json!(["Paste #1 · 3 lines"]), format!("chips {}", state["chips"]))?;
     check(page.eval(PLAIN_TOKENS)? == true, "the paste shows as a pill, not as its plain token")?;
+    let underline = page.eval("(() => { const token = document.querySelector('#composer .marks .paste-token'); return token ? [token.textContent, getComputedStyle(token).textDecorationLine] : null; })()")?;
+    check(underline == json!(["[Paste\u{a0}#1]", "underline"]), format!("the paste token's mark is {underline}"))?;
     page.press(Key::Return, NONE)?;
     let sent = page.next("send")?;
     check(sent["text"] == format!("see {LONG_PASTE}"), format!("sent {}", sent["text"]))?;

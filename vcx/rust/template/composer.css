@@ -20,6 +20,9 @@ footer { position: relative; border-top: 1px solid rgb(0 0 0 / .1); }
 /* A "/word" naming a command, while typed; once a space follows it, it is locked into a chip (Swift `CommandChip`). */
 #composer .marks .command { background: rgb(110 59 191 / .16); }
 #composer .marks .locked { background: rgb(0 0 0 / .09); }
+/* A picture's or a paste's token is plain text the caret steps over whole, underlined in its colour. */
+#composer .marks .image-token, #composer .marks .paste-token { text-decoration: underline 1.5px var(--image-line); text-underline-offset: 3px; }
+#composer .marks .paste-token { text-decoration-color: var(--paste-line); }
 @media (prefers-reduced-motion: reduce) { #input { transition-duration: 1ms; } }
 /* Half a 28 px line's gap to the 34 px buttons above and below: one line or many sit as far from the top as the bottom. */
 #composer > .field { margin-block: 3px; }
