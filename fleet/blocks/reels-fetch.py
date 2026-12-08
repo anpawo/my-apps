@@ -29,6 +29,12 @@ CACHE = Path.home() / "Library/Caches/analyse"
 GRAPH = Path.home() / "self/reels/graph.jsonl"
 # whisper large-v3 runs at ~3.5x real time here: past this much audio it outlasts a 10-min tool call.
 LONG = 20 * 60
+LARGE_MODEL = "ggml-large-v3-q5_0.bin"
+SMALLER_MODEL = "ggml-medium-q5_0.bin"
+LARGE_FOOTPRINT_MB = 2048
+# mac-guard (~/.local/bin/mac-guard.sh, HEADROOM) stops a 2 GB process once free memory is at or under 20%:
+# large-v3 was stopped there on 08/12/2026, so it runs only when its load leaves more than that free.
+GUARD_FREE_PERCENT = 20
 THUMB = 64 * 36
 # Mean grey-level gap (0-255) between two 64x36 thumbnails under which they are one picture.
 # Measured 17/10/2026: distinct shots of a 22-min video came out 3.7 to 145 apart.
@@ -96,6 +102,15 @@ def media(dir):
     return sorted(p for p in dir.iterdir() if p.name.startswith("media-") and p.suffix not in (".part", ".jpg"))
 
 
+def whisper_model():
+    pressure = subprocess.run(["/usr/bin/memory_pressure", "-Q"], capture_output=True, text=True).stdout
+    found = re.search(r"free percentage: (\d+)%", pressure)
+    total_mb = int(subprocess.run(["/usr/sbin/sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout) // 2**20
+    free_mb = total_mb * int(found.group(1)) // 100 if found else 0
+    left = (free_mb - LARGE_FOOTPRINT_MB) * 100 // total_mb
+    return LARGE_MODEL if left > GUARD_FREE_PERCENT else SMALLER_MODEL
+
+
 def whisper(info, url, signed, dir, threads):
     youtube = info.get("extractor_key") == "Youtube"
     # A carousel mixes videos and photos. A photo's thumbnail is the photo, and yt-dlp exits 1 on
@@ -116,7 +131,9 @@ def whisper(info, url, signed, dir, threads):
         if run([FFMPEG, "-loglevel", "error", "-y", "-i", video, "-vn", "-ac", "1", "-ar", "16000",
                 "-c:a", "pcm_s16le", "audio.wav"], dir, "ffmpeg"):
             continue  # no audio track: nothing is said
-        run([WHISPER, "-m", MODELS / "ggml-large-v3-q5_0.bin", "-f", "audio.wav", "-l", lang,
+        model = whisper_model()
+        print(f"whisper model: {model}", flush=True)
+        run([WHISPER, "-m", MODELS / model, "-f", "audio.wav", "-l", lang,
              "--vad", "-vm", MODELS / "ggml-silero-v5.1.2.bin", "-t", threads, "-np",
              "--prompt", info.get("title") or "", "-ovtt", "-of", f"whisper-{n}"], dir, "whisper")
         vtt = dir / f"whisper-{n}.vtt"
