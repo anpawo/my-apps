@@ -680,7 +680,7 @@
       node.classList.toggle('loading', !!spec.loading);
       if (spec.title) node.title = spec.title;
       else node.removeAttribute('title');
-      if (known && known.text !== spec.text && spec.kind !== 'tokens') setPill(node, spec.text, wash(spec.color));
+      if (known && known.text !== spec.text && spec.kind !== 'tokens') setPill(node, spec.text, wash(spec.color)).then(packBar);
       else {
         node.querySelector('span').textContent = spec.text;
         node.style.setProperty('--fill', wash(spec.color));
@@ -697,6 +697,49 @@
       shown.separators.set(kind, node);
     }
     return shown.separators.get(kind);
+  }
+
+  let barObserver = null, barWidth = 0;
+
+  // A chip's width once its word swap ends: `setPill` animates the width from the old word's.
+  function finalWidth(node) {
+    const grow = node.getAnimations().map(animation => animation.effect.getKeyframes().at(-1)?.width).find(Boolean);
+    return grow ? parseFloat(grow) : node.getBoundingClientRect().width;
+  }
+
+  // Each chip goes on the first row it still fits in, so a short chip after a wrapped long one moves up, and a "|"
+  // shows only between two chips of the same row. The bar's flex order places them; the last chip of a row takes the
+  // rest of the row as its margin, so the browser breaks the row where this did.
+  function packBar() {
+    const bar = $('chips'), style = getComputedStyle(bar);
+    const room = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const gap = parseFloat(style.columnGap) || 0;
+    const live = [...bar.children].filter(node => !node.dataset.ghost);
+    const chips = live.filter(node => node.dataset.chip), seps = live.filter(node => node.classList.contains('sep'));
+    for (const node of live) Object.assign(node.style, { order: '', marginRight: '' });
+    for (const sep of seps) sep.hidden = false;
+    const sepWidth = seps.length ? seps[0].getBoundingClientRect().width : 0;
+    const rows = [];
+    for (const chip of chips) {
+      const width = finalWidth(chip), step = gap + sepWidth + gap + width;
+      const row = rows.find(row => row.used + step <= room);
+      if (row) row.used += step, row.chips.push(chip);
+      else rows.push({ used: width, chips: [chip] });
+    }
+    const shownSeps = new Set();
+    let order = 0;
+    for (const row of rows) {
+      row.chips.forEach((chip, index) => {
+        const before = row.chips[index - 1];
+        const sep = before && shown.separators.get(CHIP_SIDES[before.dataset.chip] < 0 ? before.dataset.chip : chip.dataset.chip);
+        if (sep) sep.style.order = order++, shownSeps.add(sep);
+        chip.style.order = order++;
+      });
+      if (row !== rows.at(-1)) row.chips.at(-1).style.marginRight = `${Math.max(0, Math.floor(room - row.used) - 1)}px`;
+    }
+    for (const sep of seps) sep.hidden = !shownSeps.has(sep);
+    barWidth = bar.clientWidth;
+    if (!barObserver) (barObserver = new ResizeObserver(() => bar.clientWidth !== barWidth && packBar())).observe(bar);
   }
 
   // Swift `statusBar`: a "|" between chips, after the update and progress chips, before the others.
@@ -739,6 +782,7 @@
     const wanted = [...nodes, ...[...bar.children].filter(node => node.dataset.ghost)];
     // app.js still draws its own chips into the bar on each state; they are replaced until it stops.
     if (wanted.length !== bar.children.length || wanted.some((node, index) => bar.children[index] !== node)) bar.replaceChildren(...wanted);
+    packBar();
     for (const [node, side] of leaving) slide(node, side, false).finished.then(() => node.remove(), () => {});
     const moved = before && (leaving.length > 0 || list.some(spec => CHIP_SIDES[spec.kind] && !before.has(spec.kind)));
     shown.kinds = kinds;
