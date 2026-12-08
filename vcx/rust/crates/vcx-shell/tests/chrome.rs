@@ -39,8 +39,6 @@ const LONG_THOUGHT_REPEATS: usize = 40;
 const TURN_START_MS: u64 = 1_800_000_000_000;
 const SEVENTY_FIVE_SECONDS_MS: u64 = 75_000;
 const APPROVAL: &str = "item/commandExecution/requestApproval";
-/// Longer than the page waits before a card under the pointer opens its list.
-const HOVER_PASSED: Duration = Duration::from_millis(250);
 
 struct Page {
     webview: WebView,
@@ -931,31 +929,6 @@ fn opens_a_capability_list_and_narrows_it_to_what_is_typed(page: &Page) -> Resul
     same(&page.dump()?["capability"], Value::Null, "the list after Escape")
 }
 
-fn opens_the_settings_once_the_pointer_rests_on_its_box_and_closes_them_once_it_leaves(page: &Page) -> Result<(), String> {
-    loaded(page)?;
-    let rest = "document.getElementById('settings-box').dispatchEvent(new PointerEvent('pointermove', {movementX: 1}))";
-    let tab = "window.vcxChrome.dump().settings?.tab ?? null";
-
-    page.eval(rest)?;
-    page.until(tab, json!("Session"))?;
-    page.eval("(sheet => { sheet.dispatchEvent(new PointerEvent('pointerenter')); sheet.dispatchEvent(new PointerEvent('pointerleave')); })(document.getElementById('settings'))")?;
-    page.until(tab, Value::Null)?;
-    page.settle()?;
-    page.eval(rest)?;
-    page.until(tab, json!("Session"))?;
-    page.eval("(sheet => { sheet.dispatchEvent(new PointerEvent('pointerdown')); sheet.dispatchEvent(new PointerEvent('pointerleave')); })(document.getElementById('settings'))")?;
-    let hover_passed = Instant::now() + HOVER_PASSED;
-    while Instant::now() < hover_passed {
-        spin();
-    }
-
-    let kept = page.eval(tab)?;
-    escape(page)?;
-    page.settle()?;
-
-    same(&kept, json!("Session"), "the sheet once he acted in it and the pointer left")
-}
-
 fn leaves_the_providers_skills_out_of_the_commands(page: &Page) -> Result<(), String> {
     loaded(page)?;
 
@@ -1588,7 +1561,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 82] = [
+const TESTS: [(&str, Test); 81] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1645,7 +1618,6 @@ const TESTS: [(&str, Test); 82] = [
     ("tells the link and the last problem apart", tells_the_link_and_the_last_problem_apart),
     ("counts what the session loaded on its cards", counts_what_the_session_loaded_on_its_cards),
     ("opens a capability list and narrows it to what is typed", opens_a_capability_list_and_narrows_it_to_what_is_typed),
-    ("opens the settings once the pointer rests on its box and closes them once it leaves", opens_the_settings_once_the_pointer_rests_on_its_box_and_closes_them_once_it_leaves),
     ("leaves the provider's skills out of the commands", leaves_the_providers_skills_out_of_the_commands),
     ("opens an MD file from its list", opens_an_md_file_from_its_list),
     ("names a recalled line after its ERRORS section", names_a_recalled_line_after_its_errors_section),

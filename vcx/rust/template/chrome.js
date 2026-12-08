@@ -39,17 +39,14 @@
   // Swift `sessionPanel`: what the session loaded, in this order, and what each card is called.
   const CAPABILITIES = [['Hooks', 'HOOKS', 'link'], ['Skills', 'SKILLS', 'sparkles'], ['Commands', 'COMMANDS', 'command'], ['MCP', 'MCP', 'server'],
     ['Instructions', 'MD Files', 'file'], ['RAG', 'RAG', 'brain']];
-  // A short dwell on the Settings box, so a pointer crossing the panel opens nothing; a grace, so the pointer can step
-  // off the sheet it opened for a moment.
-  const SETTINGS_HOVER_MS = 150;
-  const SETTINGS_LEAVE_MS = 300;
   // The box grows into the sheet (WT-007 "Card grows into a popup"), then the sheet's content fades in.
   const GROW_MS = 300;
   const GROW_EASING = 'cubic-bezier(.2, .8, .2, 1)';
   const CONTENT_MS = 150;
   const REDUCED_MOTION_MS = 100;
   const ICONS = {
-    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+    // The recon dashboard's gear (lucide `Settings`).
+    settings: '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
     copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
@@ -102,8 +99,7 @@
   const $ = id => document.getElementById(id);
   const post = message => window.ipc.postMessage(JSON.stringify(message));
   const state = { meta: {}, rows: new Map(), order: [], notes: { link: '', problem: '' }, progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
-  const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null, adding: false, editing: null, ask: null,
-    hovered: false, dwell: 0, leaving: 0, motions: null };
+  const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null, adding: false, editing: null, ask: null, motions: null };
   // The shortcut picked in the Keys panel, which of its two halves is being changed ('keys' or 'name'), and why the
   // keys just pressed were refused.
   const keysPanel = { picked: null, editing: null, said: '' };
@@ -411,27 +407,13 @@
     return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
   }
 
-  // The left side: every window's task, then Settings as the composer's box, which grows into the Settings sheet once
-  // the pointer rests on it or it is clicked.
+  // The left side: every window's task, then Settings as the composer's box, which a click grows into the Settings sheet.
   function sessionPanel(tasks) {
     const panel = make('aside');
     panel.id = 'session';
     const box = button('b b-outline wide', '', () => openSettings());
     box.id = 'settings-box';
     box.innerHTML = `${icon('settings')}<b>SETTINGS</b>`;
-    // Only a pointer moving over it: the box showing again under a pointer that rests there, as the sheet shrinks back
-    // into it, is no hover.
-    box.addEventListener('pointermove', event => {
-      if (sheet.open || sheet.dwell || !(event.movementX || event.movementY)) return;
-      sheet.dwell = setTimeout(() => {
-        sheet.dwell = 0;
-        if (!sheet.open) openSettings(SETTINGS_TABS[0], { hovered: true });
-      }, SETTINGS_HOVER_MS);
-    });
-    box.addEventListener('pointerleave', () => {
-      clearTimeout(sheet.dwell);
-      sheet.dwell = 0;
-    });
     panel.append(tasks, box);
     return panel;
   }
@@ -1191,12 +1173,6 @@
     copy.innerHTML = `<span><b>SESSION ID</b><b hidden>COPIED</b></span>${icon('copy')}${icon('check').replace('<svg', '<svg hidden')}`;
     copyCheck(copy, () => state.meta.threadID || '');
     bar.append(title, copy, roundButton('Close settings', closeSettings));
-    // Opened by the pointer resting on the box, it closes once the pointer has left it, until he acts in it.
-    node.addEventListener('pointerenter', () => clearTimeout(sheet.leaving));
-    node.addEventListener('pointerleave', () => {
-      if (sheet.hovered) sheet.leaving = setTimeout(closeSettings, SETTINGS_LEAVE_MS);
-    });
-    for (const kind of ['pointerdown', 'keydown']) node.addEventListener(kind, () => { sheet.hovered = false; });
     const nav = make('nav', 'side');
     nav.ariaLabel = 'Settings section';
     for (const [group, names] of SETTINGS_GROUPS) {
@@ -1233,11 +1209,7 @@
     for (const panel of $('settings').querySelectorAll('.panel')) panel.classList.toggle('on', panel.dataset.tab === name);
   }
 
-  function openSettings(tab = SETTINGS_TABS[0], { hovered = false } = {}) {
-    clearTimeout(sheet.dwell);
-    sheet.dwell = 0;
-    clearTimeout(sheet.leaving);
-    sheet.hovered = hovered;
+  function openSettings(tab = SETTINGS_TABS[0]) {
     const opening = !sheet.open;
     popover = null;
     drawPopover();
@@ -1258,7 +1230,6 @@
 
   function closeSettings() {
     pickShortcut(null);
-    clearTimeout(sheet.leaving);
     if (!sheet.open) return;
     sheet.open = false;
     growSheet(false);

@@ -189,6 +189,9 @@ body { display: flex; flex-direction: column; }
 .prose p.answer.short { background: var(--short-band); }
 .prose p.answer.done { background: var(--done-band); }
 .prose p.answer.next { background: var(--next-band); }
+/* The green and blue ones as the composer's box: an edge of their own fill, darker, radius 12, its soft lift. */
+.prose p.answer:is(.short, .next) { --band: var(--short-band); border: 1px solid oklch(from var(--band) calc(l - .3) calc(c * 2) h); border-radius: 12px; background: var(--band); box-shadow: var(--lift); }
+.prose p.answer.next { --band: var(--next-band); }
 
 /* Swift's CodeBlock: a faint card with a hairline, its header band the copy button, the code wrapped. */
 figure.code { border: 1px solid rgb(0 0 0 / 0.06); border-radius: 12px; background: rgb(0 0 0 / 0.045); overflow: hidden; }
