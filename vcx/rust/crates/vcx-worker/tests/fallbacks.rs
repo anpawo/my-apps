@@ -213,3 +213,17 @@ fn uses_the_account_named_by_account_and_reconnects_on_request() {
     assert!(notices(state).contains(&"Connected to Codex: account changed.".to_owned()), "{:?}", notices(state));
     assert_eq!(meta(state, "account")["id"], "codex-b");
 }
+
+#[test]
+fn opens_a_window_moved_to_a_login_on_the_model_set_for_that_login() {
+    let accounts = json!({"accounts": [{"id": "codex-a", "name": "A", "provider": "codex"}, {"id": "codex-b", "name": "B", "provider": "codex", "model": "other-model"}]});
+    let worker = codex("account-model", accounts);
+    let mut held = held(&worker);
+
+    held.lease.perform(&held.peer.client, "command", json!({"text": "/account B"})).expect("the worker uses account B");
+    held.follow(noticed("B stays on its current model; its default other-model did not open"));
+    held.lease.perform(&held.peer.client, "command", json!({"text": "/account model codex-a fixture-model"})).expect("the worker sets A's model");
+
+    let settings: Value = serde_json::from_str(&std::fs::read_to_string(worker.directory.join("config/settings.json")).unwrap()).unwrap();
+    assert_eq!(settings["accounts"][0]["model"], "fixture-model", "{settings}");
+}

@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_PROVIDER: &str = "auto";
 pub const DEFAULT_MODE: &str = "bypass";
 const TOKEN_ENDING: &str = "tokenEnding";
+/// The model a login's windows open on; none (or empty) is the provider's own default.
+const ACCOUNT_MODEL: &str = "model";
 /// What he changed on a connection that is no login, by id (`qwen`, `agy`, or the URL of a Qwen server he added):
 /// `{"name": "Work Gemini", "enabled": false, "removed": true}`, each key only once he set it. `accounts` holds his
 /// logins alone.
@@ -301,6 +303,17 @@ impl Settings {
         account.get(TOKEN_ENDING)?.as_str().map(str::to_owned)
     }
 
+    /// `model`, or none for the provider's own default, is what a window moved onto the login opens on.
+    pub fn set_account_model(&mut self, id: &str, model: Option<&str>) -> bool {
+        self.change_account(id, ACCOUNT_MODEL, Json::from(model.unwrap_or_default()))
+    }
+
+    pub fn account_model(&self, id: &str) -> Option<String> {
+        let accounts = self.get("accounts")?.as_array()?;
+        let account = accounts.iter().find(|item| item.get("id").and_then(Json::as_str) == Some(id))?;
+        account.get(ACCOUNT_MODEL)?.as_str().filter(|model| !model.is_empty()).map(str::to_owned)
+    }
+
     /// Each account's limit: the time, in seconds since 1970, before which it is not tried.
     pub fn limits(&self) -> Vec<(String, f64)> {
         let Some(limits) = self.get("limits") else { return Vec::new() };
@@ -451,7 +464,7 @@ impl Settings {
     pub fn page(&self, now: f64) -> serde_json::Value {
         let accounts: Vec<serde_json::Value> = self.accounts().into_iter().map(|account| {
             let after = self.limit(&account.id).filter(|reset| *reset > now);
-            serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider.name(), "enabled": account.enabled, "home": account.home, "availableAfter": after, "tokenEnding": self.account_token_ending(&account.id)})
+            serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider.name(), "enabled": account.enabled, "home": account.home, "availableAfter": after, "tokenEnding": self.account_token_ending(&account.id), "model": self.account_model(&account.id)})
         }).collect();
         let order: Vec<serde_json::Value> = self.ordered().into_iter().map(|account| {
             let after = self.limit(&account.id).filter(|reset| *reset > now);
@@ -605,6 +618,19 @@ mod tests {
         assert_eq!((set, missing), (true, false));
         assert_eq!((settings.account_token_ending("T1").as_deref(), settings.account_token_ending("claude-default")), (Some("-123"), None));
         assert_eq!((&page["accounts"][2]["tokenEnding"], &page["accounts"][0]["tokenEnding"]), (&serde_json::json!("-123"), &serde_json::Value::Null));
+    }
+
+    #[test]
+    fn keeps_a_default_model_per_login_until_it_is_set_back_to_the_provider_default() {
+        let mut settings = Settings::parse(b"").unwrap();
+
+        let set = settings.set_account_model("claude-default", Some("claude-fable-5-2"));
+        let page = settings.page(0.0);
+        settings.set_account_model("claude-default", None);
+
+        assert!(set);
+        assert_eq!((&page["accounts"][0]["model"], &page["accounts"][1]["model"]), (&serde_json::json!("claude-fable-5-2"), &serde_json::Value::Null));
+        assert_eq!(settings.account_model("claude-default"), None);
     }
 
     #[test]

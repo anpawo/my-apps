@@ -415,6 +415,9 @@ body #find { right: calc(var(--side-width) + 24px); }
 #settings .part.opens .fact { cursor: pointer; }
 #settings .opens:focus-visible { box-shadow: inset 0 0 0 2px #4c90f0; }
 #settings .part.editing { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+/* The account this window runs on: its border in blue shades, a lighter ring and a soft glow around it. */
+#settings .part.in-use, #settings .part.in-use.opens:hover { border-color: rgb(59 130 246);
+  box-shadow: 0 0 0 3px rgb(147 197 253 / .45), 0 0 16px rgb(37 99 235 / .28); }
 #settings .fact.danger .key { color: oklch(.577 .245 27.325); }
 #settings .part-body { display: flex; flex-direction: column; padding: 0 12px; }
 /* ---- End of effect ---- */

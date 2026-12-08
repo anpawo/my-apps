@@ -54,6 +54,14 @@ pub fn message(lines: &[Line]) -> Value {
     json!({"type": "quota", "lines": lines})
 }
 
+/// The quota `message` as one window gets it: with the id of the account it runs on (`account`, the worker's
+/// `meta.account`), the only one its popover lists.
+pub fn for_window(message: &Value, account: Option<&Value>) -> Value {
+    let mut message = message.clone();
+    message["accountId"] = account.and_then(|account| account.get("id")).cloned().unwrap_or(Value::Null);
+    message
+}
+
 /// Reads every line; it blocks for as long as the slowest source, up to Antigravity's timeout. `state` is the worker's
 /// folder, where each account's newest read is shared with the sessions and the last Antigravity read is kept.
 pub fn read(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Line> {
