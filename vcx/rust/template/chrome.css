@@ -234,7 +234,7 @@ body #find { right: calc(var(--side-width) + 24px); }
    inset from its edges, rounded, the transcript running full bleed beside it. */
 :is(#session, #session-steps) { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 10px; min-height: 0;
   padding: 10px; border: 1px solid rgb(0 0 0 / .1); border-radius: 12px; background: rgb(0 0 0 / .025);
-  box-shadow: 0 4px 16px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .06); font: 13px/1.5 Inter, -apple-system, system-ui, sans-serif; }
+  box-shadow: 0 4px 16px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .06); font: 13px/1.5 var(--text-font); }
 #session { position: relative; z-index: 40; grid-column: 1; min-width: 168px; margin: 7px 0 7px 7px; }
 #session-steps { grid-column: 3; min-width: 0; margin: 7px 7px 7px 0; overflow: hidden; }
 #session-steps h2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; text-transform: uppercase; }
@@ -264,7 +264,7 @@ body #find { right: calc(var(--side-width) + 24px); }
   /* The recon dashboard's button (ui/button.tsx) on its dark theme: 32 px tall, radius 10, 14 px medium, an icon 16 px.
      Under the pointer its fill steps up; pressed, it sinks 1 px; with the keyboard, a blue ring. Greyed out at half. */
   .b { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 10px;
-    border: 1px solid transparent; border-radius: 10px; background-clip: padding-box; font: 500 14px/20px Inter, -apple-system, system-ui, sans-serif;
+    border: 1px solid transparent; border-radius: 10px; background-clip: padding-box; font: 500 14px/20px var(--text-font);
     white-space: nowrap; color: #f6f7f9; cursor: pointer; outline: none; user-select: none;
     transition: all var(--dur, 150ms) cubic-bezier(.4, 0, .2, 1); }
   .b svg { width: 16px; height: 16px; flex: none; pointer-events: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -346,7 +346,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 #settings-veil { position: fixed; inset: 0; z-index: 59; background: rgb(0 0 0 / .25); }
 #settings-veil[hidden] { display: none; }
 #settings { --width: 680px; z-index: 60; height: min(675px, calc(100dvh - 2rem)); gap: 0; padding: 0; overflow: hidden; background: rgb(248 248 249); color: rgb(0 0 0 / .88);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 18px 40px rgb(0 0 0 / .18); font: 13px/1.45 Inter, -apple-system, system-ui, sans-serif; }
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 18px 40px rgb(0 0 0 / .18); font: 13px/1.45 var(--text-font); }
 #settings .bar { flex: none; grid-template-columns: 1fr auto auto; column-gap: 8px; align-items: center; min-height: 0; margin: 0; padding: 12px 14px 12px 20px;
   border-bottom: 1px solid rgb(0 0 0 / .08); border-radius: 14px 14px 0 0; background: none; }
 #settings .bar > div { justify-self: start; max-width: none; padding: 0; border: 0; background: none; }
@@ -364,7 +364,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 #settings .bar-group { display: flex; flex-direction: column; gap: 2px; }
 #settings .bar-head { margin: 0; padding: 4px 10px; font-size: 10.5px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgb(0 0 0 / .42); }
 #settings .card { position: relative; isolation: isolate; display: flex; align-items: center; gap: 9px; padding: 7px 10px; border: 0; border-radius: 8px;
-  background: transparent; color: rgb(0 0 0 / .62); font: 500 13px/18px Inter, -apple-system, system-ui, sans-serif; text-align: left; cursor: pointer; outline: none;
+  background: transparent; color: rgb(0 0 0 / .62); font: 500 13px/18px var(--text-font); text-align: left; cursor: pointer; outline: none;
   transition: background-color 100ms ease-out, color 100ms ease-out, transform 150ms cubic-bezier(.16, 1, .3, 1); }
 #settings .card:not([aria-current]):hover { background: rgb(0 0 0 / .045); color: rgb(0 0 0 / .85); }
 #settings .card[aria-current] { color: #1c2127; }
@@ -465,7 +465,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 #settings .rank.fixed .item { cursor: default; }
 /* ---- Effect: pill asks before it is removed. Copy from here ---- */
 #settings-ask { position: fixed; z-index: 61; display: flex; flex-direction: column; gap: 10px; max-width: min(28rem, 92vw); padding: 10px; border-radius: 10px;
-  background: #fff; color: #1c2127; font: 13px/1.45 Inter, -apple-system, system-ui, sans-serif; transform-origin: top left;
+  background: #fff; color: #1c2127; font: 13px/1.45 var(--text-font); transform-origin: top left;
   box-shadow: 0 0 0 1px rgb(28 33 39 / .1), 0 4px 6px -1px rgb(0 0 0 / .1), 0 2px 4px -2px rgb(0 0 0 / .1); }
 #settings-ask[hidden] { display: none; }
 #settings-ask p { margin: 0; overflow-wrap: anywhere; }
