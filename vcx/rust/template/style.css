@@ -70,6 +70,8 @@ body { display: flex; flex-direction: column; }
 .turn { display: flex; flex-direction: column; gap: 12px; }
 /* A sticky box stops at the scroller's padding: the question pins to the top edge, as the Swift header does. */
 .turn > .row.heading { position: sticky; top: calc(-1 * var(--transcript-top)); z-index: 2; }
+/* Another of his questions is in view: this one stays where it was written. */
+.turn > .row.heading.unpinned { position: relative; }
 .turn.unanswered { margin-bottom: -16px; }
 /* Once the turn is done, the answer stands 12 px further from the notes above it, easing in as Swift's does. */
 .turn > .row.final:not(.lead) { margin-top: 0; transition: margin-top 350ms ease-out; }

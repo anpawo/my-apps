@@ -778,6 +778,33 @@ fn keeps_the_question_on_top_of_its_exchange_and_offers_the_way_back(page: &Page
     check(back.as_f64().is_some_and(|gap| gap < 2.0), "Back to latest goes to the end")
 }
 
+fn unpins_the_question_while_the_next_question_is_in_view(page: &Page) -> Result<(), String> {
+    let long = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("Paragraph {line} of a long answer.")).collect::<Vec<_>>().join("\n\n");
+    page.show(json!({"rows": [user("R1", "first"), assistant("R2", &long, true), user("R3", "second"), assistant("R4", &long, true)]}))?;
+    page.eval(FINISH_MOTION)?;
+    page.eval("(() => { const t = document.getElementById('transcript'); t.dispatchEvent(new WheelEvent('wheel', {deltaY: -1})); t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); return 0; })()")?;
+    page.until("the first section drawn", "Boolean(document.querySelector('[data-row=R1]'))", |drawn| *drawn == true)?;
+    page.eval(FINISH_MOTION)?;
+    // Scrolls so the first section's end, where the next question starts, sits this far above the transcript's bottom (negative: below it).
+    page.eval("(window.__showNext = above => { const t = document.getElementById('transcript'), view = t.getBoundingClientRect(); const next = document.querySelector('[data-row=R1]').closest('.turn').getBoundingClientRect().bottom - view.top + t.scrollTop; t.scrollTop = next - t.clientHeight + above; t.dispatchEvent(new WheelEvent('wheel', {deltaY: -1})); t.dispatchEvent(new Event('scroll')); return 0; }, 0)")?;
+    let first = "(() => { const row = document.querySelector('[data-row=R1]'), view = document.getElementById('transcript').getBoundingClientRect(); return {stuck: row.classList.contains('stuck'), unpinned: row.classList.contains('unpinned'), top: Math.round(row.getBoundingClientRect().top - view.top)}; })()";
+
+    page.eval("window.__showNext(-200)")?;
+    let pinned = page.until("the first question pinned", first, |state| state["stuck"] == true)?;
+    page.eval("window.__showNext(100)")?;
+    let midway = page.eval("(() => { const row = document.querySelector('[data-row=R1]'), slide = row.getAnimations()[0]; if (!slide) return null; slide.currentTime = slide.effect.getTiming().duration / 2; return Number(getComputedStyle(row).opacity); })()")?;
+    page.eval(FINISH_MOTION)?;
+    let crowded = page.until("the first question left in its place", first, |state| state["unpinned"] == true)?;
+    page.eval("window.__showNext(-200)")?;
+    page.eval(FINISH_MOTION)?;
+    let back = page.until("the first question pinned again", first, |state| state["stuck"] == true)?;
+
+    check(pinned["top"].as_i64().is_some_and(|top| top.abs() <= 1), format!("alone in view, the first question is {pinned}"))?;
+    check(midway.as_f64().is_some_and(|opacity| opacity > 0.0 && opacity < 1.0), format!("halfway off, the first question's opacity is {midway}"))?;
+    check(crowded["stuck"] == false && crowded["top"].as_i64().is_some_and(|top| top < 0), format!("with the next question in view, the first question is {crowded}"))?;
+    check(back["unpinned"] == false && back["top"].as_i64().is_some_and(|top| top.abs() <= 1), format!("once the next question left the view, the first question is {back}"))
+}
+
 fn shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks(page: &Page) -> Result<(), String> {
     let long = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("Paragraph {line} of a long answer.")).collect::<Vec<_>>().join("\n\n");
     let second = (0..PINNED_QUESTION_LINES).map(|line| format!("second, line {line}")).collect::<Vec<_>>().join("\n");
@@ -975,7 +1002,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 37] = [
+const TESTS: [(&str, Test); 38] = [
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
@@ -1007,6 +1034,7 @@ const TESTS: [(&str, Test); 37] = [
     ("scrolls_a_wide_table_sideways_keeping_its_short_columns_whole", scrolls_a_wide_table_sideways_keeping_its_short_columns_whole),
     ("keeps_a_chart_frame_in_place_while_its_answer_streams", keeps_a_chart_frame_in_place_while_its_answer_streams),
     ("keeps_the_question_on_top_of_its_exchange_and_offers_the_way_back", keeps_the_question_on_top_of_its_exchange_and_offers_the_way_back),
+    ("unpins_the_question_while_the_next_question_is_in_view", unpins_the_question_while_the_next_question_is_in_view),
     ("shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks", shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks),
     ("keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer", keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer),
     ("follows_new_rows_after_the_transcript_grew_in_a_window_drawing_no_frames", follows_new_rows_after_the_transcript_grew_in_a_window_drawing_no_frames),
