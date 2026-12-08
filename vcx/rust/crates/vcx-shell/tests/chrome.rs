@@ -1301,24 +1301,24 @@ fn runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone(page: &
     same(&composer_value(page)?, json!(DRAFT), "the composer's draft")
 }
 
-fn grows_the_settings_box_into_the_sheet_with_the_session_id_and_what_the_session_loaded(page: &Page) -> Result<(), String> {
+fn opens_the_sheet_from_the_settings_box_with_the_session_id_and_what_the_session_loaded(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
 
     page.click("#settings-box")?;
     let opened = page.dump()?["settings"].clone();
     page.settle()?;
-    let box_hidden = page.eval("getComputedStyle(document.getElementById('settings-box')).visibility")?;
+    let box_shown = page.eval("getComputedStyle(document.getElementById('settings-box')).visibility")?;
     let id_in_bar = page.eval("!!document.querySelector('#settings .bar #session-id')")?;
     settings_row(page, "Keys")?;
 
     same(&opened["tab"], json!("Session"), "the tab the box opens")?;
-    same(&box_hidden, json!("hidden"), "the box while it is the sheet")?;
+    same(&box_shown, json!("visible"), "the box while the sheet is open")?;
     same(&id_in_bar, json!(true), "Session ID in the sheet's title bar")?;
     same(&page.dump()?["settings"]["tab"], json!("Keys"), "the tab the Keys card opens")?;
     same(&json!(page.dump()?["capabilities"].as_array().map(Vec::len)), json!(6), "the capability cards in the side bar")?;
     escape(page)?;
     page.settle()?;
-    same(&page.eval("getComputedStyle(document.getElementById('settings-box')).visibility")?, json!("visible"), "the box once the sheet shrank back into it")
+    same(&page.eval("document.getElementById('settings').hidden")?, json!(true), "the sheet hidden once it closed")
 }
 
 fn keeps_the_side_bar_in_place_whatever_the_panel_holds(page: &Page) -> Result<(), String> {
@@ -1623,7 +1623,7 @@ const TESTS: [(&str, Test); 81] = [
     ("names a recalled line after its ERRORS section", names_a_recalled_line_after_its_errors_section),
     ("copies the session ID through the core", copies_the_session_id_through_the_core),
     ("opens the settings on the session tab and asks the core for the rest", opens_the_settings_on_the_session_tab_and_asks_the_core_for_the_rest),
-    ("grows the settings box into the sheet with the session ID and what the session loaded", grows_the_settings_box_into_the_sheet_with_the_session_id_and_what_the_session_loaded),
+    ("opens the sheet from the settings box with the session ID and what the session loaded", opens_the_sheet_from_the_settings_box_with_the_session_id_and_what_the_session_loaded),
     ("keeps the side bar in place whatever the panel holds", keeps_the_side_bar_in_place_whatever_the_panel_holds),
     ("reorders the fallback accounts by drag and saves the order", reorders_the_fallback_accounts_by_drag_and_saves_the_order),
     ("shows each fallback account the usage it rests on", shows_each_fallback_account_the_usage_it_rests_on),
