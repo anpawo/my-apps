@@ -928,7 +928,7 @@
       return `/model ${listed} ${id}${efforts.length ? ` ${kept}` : ''}`;
     };
     const efforts = listed === current ? (meta.modelEfforts || {})[meta.model] || (inUse ? effortsOf(inUse) : []) : [];
-    return { models: inUse && !latest.includes(inUse) ? [...latest, inUse] : latest, inUse, resolved, pick, efforts };
+    return { models: inUse && !latest.includes(inUse) ? [...latest, inUse] : latest, inUse, resolved, pick, efforts, aliases };
   }
 
   // Every provider, model and effort as a click away, so no command is typed: a provider lists its models (the last ones
@@ -1518,7 +1518,10 @@
     const offer = modelOffer(account.provider), set = account.model || '';
     const models = set && !offer.models.includes(set) ? [...offer.models, set] : offer.models;
     if (!models.length) return entry('Default model', { value: set, placeholder: 'Provider default' }, typed => typed !== set && `/account model ${account.id} ${typed || 'default'}`);
-    return options('Default model', [['Provider default', !set, `/account model ${account.id} default`],
+    // The provider's own default as its catalog resolves it now, else what this window runs when it is on that provider.
+    const aliases = offer.aliases || {}, running = provider(state.meta) === account.provider ? state.meta.model : '';
+    const own = aliases.default || running;
+    return options('Default model', [[own ? `Default: ${modelName(own)}` : 'Default', !set, `/account model ${account.id} default`],
       ...models.map(id => [modelName(offer.resolved(id) || id), id === set, `/account model ${account.id} ${id}`])]);
   }
 

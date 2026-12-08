@@ -1230,7 +1230,7 @@ fn sets_the_model_a_login_opens_on_from_its_block(page: &Page) -> Result<(), Str
     page.eval("[...document.querySelectorAll('#settings .panel.on [aria-label=\"Default model\"] button')].find(node => node.textContent === 'Opus 5.5').click()")?;
 
     same(&closed[2], json!(["Default model", "Fable 5.2"]), "the model it opens on, while closed")?;
-    same(&chips, json!([["Provider default", "false"], ["Fable 5.2", "true"], ["Opus 5.5", "false"]]), "its provider's models, the one set pressed")?;
+    same(&chips, json!([["Default: Fable 5.2", "false"], ["Fable 5.2", "true"], ["Opus 5.5", "false"]]), "its provider's models, the one set pressed")?;
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/account model claude-work claude-opus-5-5"}), "the pick sent to the core")
 }
 
