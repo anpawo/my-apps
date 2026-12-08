@@ -117,7 +117,7 @@ body { display: flex; flex-direction: column; }
 .message .paste-attachment:not([open]) { display: inline-block; }
 .message .paste-attachment > summary::-webkit-details-marker { display: none; }
 .message .paste-attachment[open] > summary { display: none; }
-.message .paste-text { display: block; margin-block: 4px; }
+.message .paste-text { display: inline; }
 @media (prefers-reduced-motion: reduce) { .message .attachment-pill { transition: none; } }
 
 .picture { display: flex; align-items: center; gap: 12px; padding: 8px; border: 0; border-radius: 11px; background: rgb(0 0 0 / 0.1); color: inherit; font: inherit; text-align: left; cursor: zoom-in; }
