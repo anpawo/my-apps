@@ -63,6 +63,8 @@ pub struct ClaudeConnection {
     events: mpsc::UnboundedSender<Incoming>,
     closed: Cell<bool>,
     resumed: Cell<bool>,
+    /// Each relaunch (idle sleep, reconnect) retries Remote Control, but its failure is told once per session.
+    remote_control_warned: Cell<bool>,
     developer_instructions: RefCell<String>,
     pub history: RefCell<String>,
     first_event: Cell<u64>,
@@ -100,6 +102,7 @@ impl ClaudeConnection {
             events,
             closed: Cell::new(false),
             resumed: Cell::new(false),
+            remote_control_warned: Cell::new(false),
             developer_instructions: RefCell::default(),
             history: RefCell::default(),
             first_event: Cell::new(0),
@@ -126,7 +129,7 @@ impl ClaudeConnection {
         let options = &self.options;
         let path = |path: &Option<PathBuf>| path.as_ref().map(|path| path.to_string_lossy().into_owned());
         Some(json!({
-            "agent": agent,"stream": self.stream.borrow().frozen(), "resumed": self.resumed.get(),
+            "agent": agent,"stream": self.stream.borrow().frozen(), "resumed": self.resumed.get(), "remoteControlWarned": self.remote_control_warned.get(),
             "developerInstructions": *self.developer_instructions.borrow(), "history": *self.history.borrow(),
             "command": options.command, "cwd": options.cwd, "mode": options.mode, "log": path(&options.log), "settings": path(&options.settings), "profile": path(&options.profile),
         }))
@@ -152,6 +155,7 @@ impl ClaudeConnection {
         let options = ClaudeOptions { command, cwd, mode, environment, log: path("log"), settings: path("settings"), paths: stream.paths.clone(), profile: path("profile") };
         let (connection, incoming) = Self::new(options, stream);
         connection.resumed.set(state["resumed"] == true);
+        connection.remote_control_warned.set(state["remoteControlWarned"] == true);
         *connection.developer_instructions.borrow_mut() = text("developerInstructions").unwrap_or_default();
         *connection.history.borrow_mut() = text("history").unwrap_or_default();
         if let Some((process, lines)) = process {
@@ -303,6 +307,9 @@ impl ClaudeConnection {
             match self.control_result(json!({"subtype": "remote_control", "enabled": true}), REMOTE_CONTROL_TIMEOUT).await {
                 Ok(_) => return,
                 Err(error) if wait == REMOTE_CONTROL_WAITS[REMOTE_CONTROL_WAITS.len() - 1] => {
+                    if self.remote_control_warned.replace(true) {
+                        return;
+                    }
                     self.emit("warning", json!({"message": format!("Remote Control did not start: {error}")}));
                 }
                 Err(_) => {}
