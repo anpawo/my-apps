@@ -1531,7 +1531,7 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
         "rowUpdates": [{"id": "complete", "kind": "assistant", "itemIDs": ["finished"]}], "rowOrder": ["earlier", "progress", "premature", "complete"]}))?;
 
     same(&page.eval(done)?, json!(["✓ Done: The check is finished."]), "only the valid completion line")?;
-    same(&page.eval(count)?, json!(""), "no count once every task is done")?;
+    same(&page.eval(count)?, json!("0"), "0 once every task is done")?;
     same(&page.eval(tasks)?, json!(["done", "done"]), "both tasks are complete")
 }
 

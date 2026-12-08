@@ -77,7 +77,7 @@
       position = node.nextElementSibling;
     }
     empty.hidden = steps.size > 0;
-    const total = pending.size ? String(pending.size) : '';
+    const total = steps.size ? String(pending.size) : '';
     if (count.textContent !== total) count.textContent = total;
     list.hidden = !empty.hidden;
     return changed;
