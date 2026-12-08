@@ -186,9 +186,9 @@
   // Swift's `commandWordPattern`: a "/" word not inside a path or a URL.
   const COMMAND_WORD = /(?<![\w/:.\-])\/([\w\-]+(?::[\w\-]+)*)(?![\w/\-]|[.:]\w)/g;
   const imageToken = number => `[Image #${number}]`;
-  // The text area and its marks must wrap each pill as a unit.
-  const imageChipToken = number => imageToken(number).replace(' ', '\u00a0');
-  const pasteToken = number => `[Paste\u00a0#${number}]`;
+  // Shown without brackets, the underline marks them; a no-break space keeps each one on a line and apart from typed text.
+  const imageChipToken = number => `Image\u00a0#${number}`;
+  const pasteToken = number => `Paste\u00a0#${number}`;
   const mentionToken = (path, folder) => {
     const shown = folder && !path.endsWith('/') ? `${path}/` : path;
     return /\s/.test(shown) ? `@"${shown}"` : `@${shown}`;
@@ -808,12 +808,24 @@
     if (from !== start || to !== end) input.setSelectionRange(from, to, direction);
   }
 
-  function deleteAttachmentBefore() {
+  // A word deletion takes the blanks between the caret and the token with it, as it does around a word.
+  function deleteAttachmentBefore(word) {
     const caret = input.selectionStart;
     if (caret !== input.selectionEnd) return false;
-    const place = placed().find(place => isAttachment(place) && place.at + place.token.length === caret);
+    const end = word ? input.value.slice(0, caret).trimEnd().length : caret;
+    const place = placed().find(place => isAttachment(place) && place.at + place.token.length === end);
     if (!place) return false;
     replace(place.at, caret, '');
+    return true;
+  }
+
+  function deleteAttachmentAfter() {
+    const caret = input.selectionStart;
+    if (caret !== input.selectionEnd) return false;
+    const start = input.value.length - input.value.slice(caret).trimStart().length;
+    const place = placed().find(place => isAttachment(place) && place.at === start);
+    if (!place) return false;
+    replace(caret, place.at + place.token.length, '');
     return true;
   }
 
@@ -842,7 +854,8 @@
       if (is('recallNext')) return recall(1);
       // A Return no shortcut names does nothing, where the text area would break the line.
       if (event.key === 'Enter') return true;
-      return event.key === 'Backspace' && !commanded && deleteAttachmentBefore();
+      if (event.key === 'Delete' && event.altKey && !commanded) return deleteAttachmentAfter();
+      return event.key === 'Backspace' && !commanded && deleteAttachmentBefore(event.altKey);
     })();
     if (handled) event.preventDefault();
   }

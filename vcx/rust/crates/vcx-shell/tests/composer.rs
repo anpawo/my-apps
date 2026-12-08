@@ -52,7 +52,7 @@ const STATE: &str = r#"(() => {
   const panel = document.getElementById('palette');
   const strip = document.getElementById('attachments');
   return {
-    value: input.value.replace(/\[(Image|Paste)\u00a0#/g, '[$1 #'),
+    value: input.value.replace(/(Image|Paste)\u00a0#/g, '$1 #'),
     focused: document.activeElement === input,
     selection: [input.selectionStart, input.selectionEnd],
     chips: strip.hidden ? [] : [...strip.querySelectorAll('.attachment-label')].map(chip => chip.textContent),
@@ -530,11 +530,11 @@ fn folds_a_long_paste_into_a_chip_and_sends_its_text(page: &Page) -> Result<(), 
     let folded = page.paste(LONG_PASTE, false)?;
 
     check(folded, "the long paste was left to WebKit")?;
-    let state = page.value("see [Paste #1] ")?;
+    let state = page.value("see Paste #1 ")?;
     check(state["chips"] == json!(["Paste #1 · 3 lines"]), format!("chips {}", state["chips"]))?;
     check(page.eval(PLAIN_TOKENS)? == true, "the paste shows as a pill, not as its plain token")?;
     let underline = page.eval("(() => { const token = document.querySelector('#composer .marks .paste-token'); return token ? [token.textContent, getComputedStyle(token).textDecorationLine] : null; })()")?;
-    check(underline == json!(["[Paste\u{a0}#1]", "underline"]), format!("the paste token's mark is {underline}"))?;
+    check(underline == json!(["Paste\u{a0}#1", "underline"]), format!("the paste token's mark is {underline}"))?;
     page.press(Key::Return, NONE)?;
     let sent = page.next("send")?;
     check(sent["text"] == format!("see {LONG_PASTE}"), format!("sent {}", sent["text"]))?;
@@ -550,7 +550,7 @@ fn leaves_a_short_paste_to_webkit(page: &Page) -> Result<(), String> {
 
 fn tab_right_after_a_folded_paste_puts_its_text_back(page: &Page) -> Result<(), String> {
     page.paste(LONG_PASTE, false)?;
-    page.value("[Paste #1] ")?;
+    page.value("Paste #1 ")?;
 
     page.press(Key::Tab, NONE)?;
 
@@ -558,9 +558,32 @@ fn tab_right_after_a_folded_paste_puts_its_text_back(page: &Page) -> Result<(), 
     check(state["chips"] == json!([]), "the unfolded paste kept its chip")
 }
 
+fn option_delete_takes_a_paste_token_and_its_blank_in_one_go(page: &Page) -> Result<(), String> {
+    page.keys("see ")?;
+    page.value("see ")?;
+    page.paste(LONG_PASTE, false)?;
+    page.value("see Paste #1 ")?;
+
+    page.press(Key::Delete, OPTION)?;
+
+    let state = page.value("see ")?;
+    check(state["chips"] == json!([]), format!("the deleted paste kept its chip: {state}"))
+}
+
+fn option_forward_delete_takes_an_image_token_and_the_blank_before_it(page: &Page) -> Result<(), String> {
+    page.deliver(json!({"type": "attach", "items": [{"kind": "image", "path": "/tmp/c.png"}]}))?;
+    page.value("Image #1 ")?;
+    page.eval("(input => { input.value = 'see ' + input.value; input.dispatchEvent(new Event('input')); input.setSelectionRange(3, 3); return 0; })(document.getElementById('input'))")?;
+
+    page.press(Key::ForwardDelete, OPTION)?;
+
+    let state = page.value("see ")?;
+    check(state["chips"] == json!([]), format!("the deleted image kept its chip: {state}"))
+}
+
 fn tab_after_a_paste_that_ends_on_a_line_break_adds_no_new_line(page: &Page) -> Result<(), String> {
     page.paste(&format!("{LONG_PASTE}\n"), false)?;
-    page.value("[Paste #1] ")?;
+    page.value("Paste #1 ")?;
 
     page.press(Key::Tab, NONE)?;
 
@@ -571,12 +594,12 @@ fn undoes_and_redoes_typing_and_a_folded_paste_with_the_edit_menu(page: &Page) -
     page.keys("abc ")?;
     page.value("abc ")?;
     page.paste(LONG_PASTE, false)?;
-    page.value("abc [Paste #1] ")?;
+    page.value("abc Paste #1 ")?;
 
     page.press(Key::Char('z'), COMMAND)?;
     let undone = page.value("abc ")?;
     page.press(Key::Char('z'), COMMAND.union(SHIFT))?;
-    let redone = page.value("abc [Paste #1] ")?;
+    let redone = page.value("abc Paste #1 ")?;
 
     check(undone["chips"] == json!([]), "the undone paste kept its chip")?;
     check(redone["chips"] == json!(["Paste #1 · 3 lines"]), format!("the redone paste has chips {}", redone["chips"]))?;
@@ -715,11 +738,11 @@ fn brings_back_sent_prompts_with_the_up_arrow(page: &Page) -> Result<(), String>
     page.deliver(full(json!({"ready": true}), rows))?;
 
     page.press(Key::Up, NONE)?;
-    let newest = page.value("look [Image #1]")?;
+    let newest = page.value("look Image #1")?;
     page.press(Key::Up, NONE)?;
     page.value("first prompt")?;
     page.press(Key::Down, NONE)?;
-    page.value("look [Image #1]")?;
+    page.value("look Image #1")?;
     page.press(Key::Down, NONE)?;
     page.value("")?;
 
@@ -733,13 +756,13 @@ fn brings_back_sent_prompts_with_the_up_arrow(page: &Page) -> Result<(), String>
 fn keeps_the_draft_of_the_session_and_takes_only_newer_ones(page: &Page) -> Result<(), String> {
     let draft = json!([{"type": "text", "text": "kept "}, {"type": "paste", "text": LONG_PASTE, "number": 2}, {"type": "localImage", "path": "/tmp/b.png"}]);
     page.deliver(json!({"type": "full", "meta": {"ready": true}, "rows": [], "draft": draft, "draftGeneration": 3}))?;
-    let restored = page.value("kept [Paste #2][Image #1]")?;
+    let restored = page.value("kept Paste #2Image #1")?;
     check(restored["chips"] == json!(["Paste #2 · 3 lines", "Image #1 · b.png"]), format!("chips {}", restored["chips"]))?;
 
     page.press(Key::Char('!'), SHIFT)?;
     let saved = page.next("draft")?;
     page.deliver(json!({"type": "patch", "draft": [{"type": "text", "text": "older"}], "draftGeneration": 2}))?;
-    let kept = page.value("kept [Paste #2][Image #1]!")?;
+    let kept = page.value("kept Paste #2Image #1!")?;
     page.deliver(json!({"type": "patch", "draft": [{"type": "text", "text": "from another window"}], "draftGeneration": 9}))?;
 
     check(saved["generation"].as_u64().is_some_and(|generation| generation > 3), format!("saved {saved}"))?;
@@ -754,11 +777,11 @@ fn attaches_dropped_files_folders_and_images_as_chips(page: &Page) -> Result<(),
 
     page.deliver(json!({"type": "attach", "items": items}))?;
 
-    let state = page.value("[Image #1] @notes.md @\"my docs/\" ")?;
+    let state = page.value("Image #1 @notes.md @\"my docs/\" ")?;
     check(state["chips"] == json!(["Image #1 · c.png", "notes.md", "my docs/"]), format!("chips {}", state["chips"]))?;
     // As in the Swift composer, a chip goes with its token: no pill with a remove button shows above the text.
     page.eval("(() => { const input = document.getElementById('input'), at = input.value.indexOf('@notes.md '); input.setSelectionRange(at, at + '@notes.md '.length); document.execCommand('delete'); })()")?;
-    let removed = page.value("[Image #1] @\"my docs/\" ")?;
+    let removed = page.value("Image #1 @\"my docs/\" ")?;
     check(removed["chips"].as_array().is_some_and(|chips| chips.len() == 2) && removed["focused"] == true, format!("{removed}"))?;
     page.press(Key::Return, NONE)?;
     let sent = page.next("send")?;
@@ -772,15 +795,15 @@ fn pastes_an_image_through_the_core_and_shows_it_in_its_chip(page: &Page) -> Res
     check(folded && image["data"] == PNG && image["name"] == "shot.png", format!("posted {image}"))?;
     page.deliver(json!({"type": "attach", "items": [{"kind": "image", "id": image["id"], "path": "/attachments/shot.png"}]}))?;
 
-    let state = page.value("[Image #1] ")?;
+    let state = page.value("Image #1 ")?;
     check(page.eval(PLAIN_TOKENS)? == true, "the image shows as a pill, not as its plain token")?;
     check(state["chips"] == json!(["Image #1 · shot.png"]) && state["previews"] == 1, format!("{state}"))
 }
 
 fn steps_the_caret_over_an_image_token_and_never_into_it(page: &Page) -> Result<(), String> {
     page.deliver(json!({"type": "attach", "items": [{"kind": "image", "path": "/tmp/c.png"}]}))?;
-    page.value("[Image #1] ")?;
-    let end = "[Image #1]".len();
+    page.value("Image #1 ")?;
+    let end = "Image #1".len();
 
     page.press(Key::Left, NONE)?;
     page.press(Key::Left, NONE)?;
@@ -794,8 +817,8 @@ fn steps_the_caret_over_an_image_token_and_never_into_it(page: &Page) -> Result<
 
 fn steps_the_caret_over_a_paste_token_and_never_into_it(page: &Page) -> Result<(), String> {
     page.paste(LONG_PASTE, false)?;
-    page.value("[Paste #1] ")?;
-    let end = "[Paste #1]".len();
+    page.value("Paste #1 ")?;
+    let end = "Paste #1".len();
 
     page.press(Key::Left, NONE)?;
     page.press(Key::Left, NONE)?;
@@ -807,9 +830,9 @@ fn steps_the_caret_over_a_paste_token_and_never_into_it(page: &Page) -> Result<(
 
 fn backspace_right_after_an_image_token_deletes_the_whole_image(page: &Page) -> Result<(), String> {
     page.deliver(json!({"type": "attach", "items": [{"kind": "image", "path": "/tmp/c.png"}]}))?;
-    page.value("[Image #1] ")?;
+    page.value("Image #1 ")?;
     page.press(Key::Left, NONE)?;
-    page.state("the caret right after the token", |state| state["selection"] == json!([10, 10]))?;
+    page.state("the caret right after the token", |state| state["selection"] == json!([8, 8]))?;
 
     page.press(Key::Delete, NONE)?;
 
@@ -827,7 +850,7 @@ fn makes_a_chip_of_image_data_dropped_with_no_file(page: &Page) -> Result<(), St
     let image = page.next("image")?;
     check(taken == json!(true) && image["data"] == PNG && image["name"] == "dragged.png", format!("taken {taken}, posted {image}"))?;
     page.deliver(json!({"type": "attach", "items": [{"kind": "image", "id": image["id"], "path": "/attachments/dragged.png"}]}))?;
-    let state = page.value("[Image #1] ")?;
+    let state = page.value("Image #1 ")?;
     check(state["chips"] == json!(["Image #1 · dragged.png"]), format!("{state}"))
 }
 
@@ -863,7 +886,7 @@ fn keeps_marked_text_paste_undo_and_focus_together(page: &Page) -> Result<(), St
     page.value("q仮名")?;
 
     page.paste(LONG_PASTE, false)?;
-    page.value("q仮名[Paste #1] ")?;
+    page.value("q仮名Paste #1 ")?;
     page.press(Key::Char('z'), COMMAND)?;
     page.value("q仮名")?;
     page.eval("document.getElementById('input').blur()")?;
@@ -885,7 +908,7 @@ fn attach_asks_the_core_for_the_picture_instead_of_sending_the_command(page: &Pa
     page.value("")?;
     check(page.posted("send").is_empty(), "the command went out as a message")?;
     page.deliver(json!({"type": "attach", "items": [{"kind": "image", "path": "/work/shots/a.png"}]}))?;
-    let state = page.value("[Image #1] ")?;
+    let state = page.value("Image #1 ")?;
     check(state["chips"] == json!(["Image #1 · a.png"]), format!("{state}"))
 }
 
@@ -1100,7 +1123,7 @@ fn shows_the_draft_pictures_above_the_composer_with_their_numbers(page: &Page) -
     let items = json!([{"kind": "image", "path": "/tmp/a.png"}, {"kind": "image", "path": "/tmp/b.png"}]);
 
     page.deliver(json!({"type": "attach", "items": items}))?;
-    page.value("[Image #1] [Image #2] ")?;
+    page.value("Image #1 Image #2 ")?;
 
     let names = page.eval("(() => { const row = document.getElementById('draft-pictures'); return row.hidden ? null : [...row.querySelectorAll('.picture .name')].map(name => name.textContent); })()")?;
     check(names == json!(["Image #1", "Image #2"]), format!("pictures {names}"))
@@ -1110,7 +1133,7 @@ fn previews_a_draft_picture_on_a_click(page: &Page) -> Result<(), String> {
     page.paste("", true)?;
     let image = page.next("image")?;
     page.deliver(json!({"type": "attach", "items": [{"kind": "image", "id": image["id"], "path": "/attachments/shot.png"}]}))?;
-    page.value("[Image #1] ")?;
+    page.value("Image #1 ")?;
     let card = page.eval("document.querySelector('#draft-pictures .picture')?.dataset.src ?? null")?;
 
     page.click("#draft-pictures .picture")?;
@@ -1159,7 +1182,7 @@ fn names_what_a_model_alias_runs_in_the_model_palette(page: &Page) -> Result<(),
     check(models["palette"]["selected"] == 0 && detail == "claude-opus-5-5", format!("{models}, detail {detail}"))
 }
 
-const TESTS: [(&str, Test); 56] = [
+const TESTS: [(&str, Test); 58] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1181,6 +1204,8 @@ const TESTS: [(&str, Test); 56] = [
     ("folds a long paste into a chip and sends its text", folds_a_long_paste_into_a_chip_and_sends_its_text),
     ("leaves a short paste to WebKit", leaves_a_short_paste_to_webkit),
     ("Tab right after a folded paste puts its text back", tab_right_after_a_folded_paste_puts_its_text_back),
+    ("Option-Delete takes a paste token and its blank in one go", option_delete_takes_a_paste_token_and_its_blank_in_one_go),
+    ("Option-Forward-Delete takes an image token and the blank before it", option_forward_delete_takes_an_image_token_and_the_blank_before_it),
     ("Tab after a paste that ends on a line break adds no new line", tab_after_a_paste_that_ends_on_a_line_break_adds_no_new_line),
     ("undoes and redoes typing and a folded paste with the Edit menu", undoes_and_redoes_typing_and_a_folded_paste_with_the_edit_menu),
     ("Edit shortcuts reach the web view through the menu", edit_shortcuts_reach_the_web_view_through_the_menu),
