@@ -102,7 +102,7 @@
     return svg;
   }
 
-  // Swift's round buttons: send an arrow on the pink-to-violet gradient, stop a black square on white.
+  // Round buttons, both white lines on blue: send an arrow, stop a square.
   $('send').className = 'b';
   $('send').append(icon('M12 19V5', 'm5 12 7-7 7 7'));
   $('stop').className = 'b';
@@ -919,7 +919,9 @@
 
   function describe(next) {
     meta = next || {};
+    // Stop takes the send button's place during a turn; Return still queues the next prompt.
     $('stop').hidden = !meta.busy;
+    $('send').hidden = Boolean(meta.busy);
     dimSend();
     if (palette.kind === 'command') updatePalette();
   }
