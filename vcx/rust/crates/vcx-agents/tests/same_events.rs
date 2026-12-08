@@ -215,3 +215,14 @@ fn keeps_claude_awake_while_a_background_task_runs() {
     assert!(!with_task);
     assert!(stream.may_sleep(now));
 }
+
+#[test]
+fn keeps_a_user_only_skill_that_reload_skills_leaves_out() {
+    let launched = [json!({"name": "sm", "description": "Shorten (user)"}), json!({"name": "ck", "description": "Old (user)"}), json!({"name": "help", "description": "Help"})];
+    let fresh = [json!({"name": "ck", "description": "Commit (user)"}), json!({"name": "new", "description": "New (user)"})];
+
+    let commands = vcx_agents::claude_stream::reloaded_commands(&launched, &fresh);
+
+    let listed: Vec<(&str, &str)> = commands.iter().map(|c| (c["name"].as_str().unwrap(), c["description"].as_str().unwrap())).collect();
+    assert_eq!(listed, [("sm", "Shorten (user)"), ("help", "Help"), ("ck", "Commit (user)"), ("new", "New (user)")]);
+}

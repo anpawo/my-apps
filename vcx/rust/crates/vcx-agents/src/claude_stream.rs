@@ -641,9 +641,12 @@ impl ClaudeStream {
 }
 
 /// A user or project skill is tagged so at the end of its description; only those come from `reload_skills`.
+/// `reload_skills` leaves out the ones settings make user-invocable-only (`/sm`), so the launch list keeps those.
 pub fn reloaded_commands(commands: &[Value], fresh: &[Value]) -> Vec<Value> {
     let local = |command: &Value| command.get("description").and_then(Value::as_str).is_some_and(|d| d.ends_with("(user)") || d.ends_with("(project)"));
-    let kept: Vec<Value> = commands.iter().filter(|c| !local(c)).cloned().collect();
+    let name = |command: &Value| command.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let reread: Vec<String> = fresh.iter().filter(|c| local(c)).map(name).collect();
+    let kept: Vec<Value> = commands.iter().filter(|c| !local(c) || !reread.contains(&name(c))).cloned().collect();
     let names: Vec<&str> = kept.iter().filter_map(|c| c.get("name").and_then(Value::as_str)).collect();
     let added: Vec<Value> = fresh.iter().filter(|c| local(c) && !names.contains(&c.get("name").and_then(Value::as_str).unwrap_or_default())).cloned().collect();
     kept.into_iter().chain(added).collect()
