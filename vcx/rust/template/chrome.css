@@ -52,6 +52,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 #chips { position: relative; align-items: center; gap: 6px 12px; overflow: clip; padding: 8px; margin: 0 -8px -8px; }
 #chips > * { flex: none; }
 /* Swift `statusBar.separator`. */
+#chips .sep[hidden] { display: none; }
 #chips .sep { color: rgb(0 0 0 / .25); font: 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; }
 #chips .pill { position: relative; padding: 5px 6px; border: 0; border-radius: 5px; box-shadow: 0 2px 6px rgb(0 0 0 / .22);
   font: 500 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; max-width: 100%; white-space: nowrap; }

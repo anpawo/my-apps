@@ -248,6 +248,43 @@ fn wraps_the_status_bar_when_the_window_is_narrow(page: &Page) -> Result<(), Str
     same(&wide?, json!({"rows": 1, "fits": true}), "the wide status bar")
 }
 
+fn moves_a_chip_up_to_the_first_row_it_fits_and_separates_only_chips_of_a_row(page: &Page) -> Result<(), String> {
+    const LONG_BRANCH: &str = "feat/a-branch-name-long-enough-to-wrap-on-its-own-row-of-the-status-bar";
+    // The bar holds every chip but the branch, so the pull request after it fits beside the others.
+    const NARROW: &str = "(() => {
+        const bar = document.getElementById('chips'), style = getComputedStyle(bar);
+        const live = [...bar.children].filter(node => !node.dataset.ghost);
+        const others = live.filter(node => node.dataset.chip && node.dataset.chip !== 'repo');
+        const sep = live.find(node => node.classList.contains('sep')).getBoundingClientRect().width;
+        const width = others.reduce((sum, node) => sum + node.getBoundingClientRect().width + sep, -sep)
+            + (others.length - 1) * 2 * parseFloat(style.columnGap);
+        bar.style.width = `${Math.ceil(width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight))}px`;
+    })()";
+    const LAYOUT: &str = "(() => {
+        const bar = document.getElementById('chips'), live = [...bar.children].filter(node => !node.dataset.ghost);
+        const row = node => node.offsetTop + node.offsetHeight / 2;
+        const chips = live.filter(node => node.dataset.chip);
+        const sameRow = (a, b) => Math.abs(row(a) - row(b)) < 4;
+        const between = live.filter(node => node.classList.contains('sep') && !node.hidden).every(sep =>
+            chips.some(chip => sameRow(chip, sep) && chip.offsetLeft < sep.offsetLeft) && chips.some(chip => sameRow(chip, sep) && chip.offsetLeft > sep.offsetLeft));
+        const firstRow = chips.filter(chip => sameRow(chip, chips[0])).sort((a, b) => a.offsetLeft - b.offsetLeft).map(chip => chip.dataset.chip);
+        const result = { firstRow, between, fits: bar.scrollWidth <= bar.clientWidth };
+        bar.style.width = '';
+        return result;
+    })()";
+    let mut snapshot = demo()?;
+    snapshot["branch"] = json!(LONG_BRANCH);
+    snapshot["pullRequest"] = json!("PRs: 2 to review");
+    let mut state = page.show(&snapshot)?;
+    page.settle()?;
+    page.eval(NARROW)?;
+    page.patch(&mut state, json!({"meta": {"contextUsed": 9}}))?;
+
+    let layout = page.eval(LAYOUT)?;
+
+    same(&layout, json!({"firstRow": ["directory", "model", "mode", "tokens", "pullRequest"], "between": true, "fits": true}), "the packed status bar")
+}
+
 fn hides_the_mode_in_bypass_and_the_branch_outside_a_repository(page: &Page) -> Result<(), String> {
     let mut state = page.show(&demo()?)?;
 
@@ -265,6 +302,7 @@ fn updating_tokens_keeps_the_status_bar_height(page: &Page) -> Result<(), String
     page.eval("(() => {
         const bar = document.getElementById('chips');
         const style = getComputedStyle(bar);
+        for (const sep of bar.querySelectorAll('.sep')) sep.hidden = false;
         const children = [...bar.children];
         const width = children.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0);
         bar.style.width = `${Math.ceil(width + (children.length - 1) * parseFloat(style.columnGap) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight))}px`;
@@ -1576,7 +1614,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 82] = [
+const TESTS: [(&str, Test); 83] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1589,6 +1627,7 @@ const TESTS: [(&str, Test); 82] = [
     ("shows the whole update while the pointer is on its chip", shows_the_whole_update_while_the_pointer_is_on_its_chip),
     ("shows ready and the status bar of a connected session", shows_ready_and_the_status_bar_of_a_connected_session),
     ("wraps the status bar when the window is narrow", wraps_the_status_bar_when_the_window_is_narrow),
+    ("moves a chip up to the first row it fits and separates only chips of a row", moves_a_chip_up_to_the_first_row_it_fits_and_separates_only_chips_of_a_row),
     ("hides the mode in bypass and the branch outside a repository", hides_the_mode_in_bypass_and_the_branch_outside_a_repository),
     ("updating tokens keeps the status bar height", updating_tokens_keeps_the_status_bar_height),
     ("keeps pills the same height with long labels and progress", keeps_pills_the_same_height_with_long_labels_and_progress),
