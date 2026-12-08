@@ -750,7 +750,7 @@ impl App {
             AppEvent::Quota(message) => {
                 for key in self.quota_waiting.take().unwrap_or_default() {
                     if let Some(win) = self.windows.get(&key) {
-                        win.pane.to_page(&message);
+                        win.pane.to_page(&quota::for_window(&message, win.summary.as_ref().and_then(|summary| summary.account.as_ref())));
                     }
                 }
                 self.quota = Some((Instant::now(), message));
@@ -840,11 +840,12 @@ impl App {
             // A check reads none of his accounts: the popover stays empty.
             Note::Quota if self.windowless => win.pane.to_page(&quota::message(&[])),
             Note::Quota => {
+                let account = win.summary.as_ref().and_then(|summary| summary.account.as_ref());
                 // A stale read shows until the new one arrives, as the Swift popover shows its cache; with none yet, what
                 // reads at once (the sessions' shared reads, the last Antigravity read) does.
                 match &self.quota {
                     Some((at, message)) => {
-                        win.pane.to_page(message);
+                        win.pane.to_page(&quota::for_window(message, account));
                         if at.elapsed() < quota::CACHE_LIFE {
                             return;
                         }
@@ -853,7 +854,7 @@ impl App {
                         let (settings, state) = (self.homes.shared_settings().load().unwrap_or_default(), self.homes.worker_state());
                         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()));
                         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
-                        win.pane.to_page(&quota::message(&quota::quick(&settings, &home, &state, now)));
+                        win.pane.to_page(&quota::for_window(&quota::message(&quota::quick(&settings, &home, &state, now)), account));
                     }
                 }
                 if let Some(waiting) = &mut self.quota_waiting {

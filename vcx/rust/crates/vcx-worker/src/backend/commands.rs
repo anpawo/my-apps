@@ -296,7 +296,7 @@ impl SessionBackend {
         Ok(None)
     }
 
-    fn efforts(&self, model: &str) -> Vec<String> {
+    pub(super) fn efforts(&self, model: &str) -> Vec<String> {
         let session = self.session.borrow();
         session.model_efforts.get(model).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
     }

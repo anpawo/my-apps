@@ -53,6 +53,8 @@ const CLAUDE_CATALOG_TIMEOUT: Duration = Duration::from_secs(25);
 const CRASH_WINDOW: f64 = 300.0;
 const IDLE_ONLY: &str = "Stop the current response before changing session settings.";
 const MODEL_UNAVAILABLE: &str = "Codex session is busy or the model is unavailable.";
+/// What `/account model <id>` takes to set a login back to its provider's own default model.
+const ACCOUNT_DEFAULT_MODEL: &str = "default";
 
 /// How sessions start their agent.
 pub struct Config {
@@ -377,6 +379,9 @@ impl SessionBackend {
             return Err("A connection change is already in progress.".into());
         }
         self.before_activation(account, resume.as_deref())?;
+        // A restored conversation keeps the model it ran on; a new one, or one moved to another login, takes the login's.
+        let previous = self.session.borrow().account["id"].clone();
+        let moved = previous != json!(account.id) && (resume.is_none() || !previous.is_null());
         self.session.borrow_mut().changing = true;
         self.schedule();
         let result = async {
@@ -390,11 +395,31 @@ impl SessionBackend {
                 *self.pending_activation.borrow_mut() = None;
                 self.activated();
                 self.session.borrow_mut().lost_connection = false;
+                if moved {
+                    self.apply_account_model(account).await;
+                }
             }
             Err(error) => self.activation_failed(account, resume, error),
         }
         self.schedule();
         result
+    }
+
+    /// The model he set for `account` (`/account model`), taken by a window that moved onto it: an agent starts on its
+    /// provider's default, so a fallback away and back would otherwise lose the model he runs that login on.
+    async fn apply_account_model(self: &Rc<Self>, account: &Account) {
+        let Some(model) = self.settings().account_model(&account.id) else { return };
+        let running = |session: &crate::session::Session| session.model == model || session.model_aliases.get(&model).and_then(Value::as_str) == Some(session.model.as_str());
+        if running(&self.session.borrow()) {
+            return;
+        }
+        if !self.session.borrow().models.contains(&model) {
+            self.refresh_catalog().await;
+        }
+        let effort = self.session.borrow().effort.clone().filter(|effort| self.efforts(&model).contains(effort));
+        if let Err(error) = self.change_model(&model, effort).await {
+            self.session.borrow_mut().notice(&format!("{} stays on its current model; its default {model} did not open: {error}", account.name));
+        }
     }
 
     /// The Swift `activate`'s failure, when the session has no working agent left: the target is kept for
@@ -700,11 +725,11 @@ impl SessionBackend {
         self.stop("the network coming back").await;
     }
 
-    /// `/account <id or name>` uses it; `/account enable|disable|remove <id>` and `/account rename <id> <name>` change his
-    /// settings, and `/account add <id>` brings back a built-in one he removed.
+    /// `/account <id or name>` uses it; `/account enable|disable|remove <id>`, `/account rename <id> <name>` and
+    /// `/account model <id> <model|default>` change his settings, and `/account add <id>` brings back a built-in one he removed.
     async fn change_account(self: &Rc<Self>, argument: &str) -> Result<(), String> {
         let args: Vec<&str> = argument.splitn(3, ' ').collect();
-        let operation = if ["enable", "disable", "rename", "remove", "add"].contains(&args[0]) { args[0] } else { "use" };
+        let operation = if ["enable", "disable", "rename", "remove", "add", "model"].contains(&args[0]) { args[0] } else { "use" };
         let id = if operation == "use" { argument } else { args.get(1).copied().unwrap_or_default() };
         if operation == "add" {
             let mut restored = false;
@@ -733,6 +758,18 @@ impl SessionBackend {
                 let mut session = self.session.borrow_mut();
                 if session.account["id"] == json!(account.id) {
                     session.account["name"] = json!(name);
+                }
+                return Ok(());
+            }
+            "model" => {
+                let model = args.get(2).map(|model| model.trim()).filter(|model| !model.is_empty()).ok_or("Use /account model <id> <model|default>.")?;
+                let model = (model != ACCOUNT_DEFAULT_MODEL).then_some(model);
+                SettingsFile::new(&self.config.settings).update(|settings| {
+                    settings.set_account_model(&account.id, model);
+                })?;
+                // The window on that login takes it now; the others take it when they next move onto it.
+                if self.session.borrow().account["id"] == json!(account.id) {
+                    self.apply_account_model(&account).await;
                 }
                 return Ok(());
             }

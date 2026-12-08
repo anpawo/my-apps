@@ -1185,8 +1185,8 @@ fn opens_an_account_on_a_click_to_rename_disable_or_delete_it(page: &Page) -> Re
     page.settle()?;
 
     same(&json!([&opened["parts"][0], &opened["parts"][1]]), json!([["Work Claude", "Done"], ["Default Codex", "Disabled"]]), "the block clicked, open, the others as they were")?;
-    same(&json!(opened["rows"].as_array().map(|rows| rows[..3].to_vec())), json!([["Name", "Rename"], ["State", "Enabled", "Disabled"], ["Delete", "Work Claude"]]), "what he can change of it")?;
-    same(&json!([&opened["fields"], &opened["pressed"]]), json!([["Work Claude"], ["Enabled"]]), "its name to type over and its state")?;
+    same(&json!(opened["rows"].as_array().map(|rows| rows[..4].to_vec())), json!([["Name", "Rename"], ["Default model", "Set"], ["State", "Enabled", "Disabled"], ["Delete", "Work Claude"]]), "what he can change of it")?;
+    same(&json!([&opened["fields"], &opened["pressed"]]), json!([["Work Claude", "Provider default"], ["Enabled"]]), "its name and default model to type over, and its state")?;
     same(&question, json!(["Delete Work Claude from VCX?", "Keep", "Delete"]), "the question before it is deleted")?;
     same(&command, json!({"type": "command", "text": "/account remove claude-work"}), "the removal sent to the core")?;
     same(&page.dump()?["settings"]["parts"][0], json!(["Work Claude"]), "the block once its band is clicked")
@@ -1212,6 +1212,40 @@ fn shows_each_account_its_week_in_place_of_its_state(page: &Page) -> Result<(), 
     same(&names(&shown["rows"]), json!(["Provider", "Account", "Provider", "Account", "Provider", "Account", "Provider", "Endpoint", "Proxy", "Model", "Provider", "Account", "Add model or connection"]), "no line for when a resting account comes back, no button to move the window")
 }
 
+const IN_USE: &str = "[...document.querySelectorAll('#settings .panel.on .part.in-use')].map(part => part.dataset.block)";
+
+fn sets_the_model_a_login_opens_on_from_its_block(page: &Page) -> Result<(), String> {
+    let mut snapshot = demo()?;
+    snapshot["models"] = json!(["claude-fable-5-2", "claude-opus-5-5"]);
+    page.show(&snapshot)?;
+    settings_row(page, "Session")?;
+    let mut sent = settings();
+    sent["accounts"][0]["model"] = json!("claude-fable-5-2");
+    page.deliver(sent)?;
+    let closed = tab(page, "Accounts")?["rows"].clone();
+
+    page.eval("document.querySelector('#settings .panel.on .part[data-block=claude-work]').click()")?;
+    page.settle()?;
+    let chips = page.eval("[...document.querySelectorAll('#settings .panel.on [aria-label=\"Default model\"] button')].map(node => [node.textContent, node.getAttribute('aria-pressed')])")?;
+    page.eval("[...document.querySelectorAll('#settings .panel.on [aria-label=\"Default model\"] button')].find(node => node.textContent === 'Opus 5.5').click()")?;
+
+    same(&closed[2], json!(["Default model", "Fable 5.2"]), "the model it opens on, while closed")?;
+    same(&chips, json!([["Provider default", "false"], ["Fable 5.2", "true"], ["Opus 5.5", "false"]]), "its provider's models, the one set pressed")?;
+    same(&page.wait_post("command")?, json!({"type": "command", "text": "/account model claude-work claude-opus-5-5"}), "the pick sent to the core")
+}
+
+fn shows_only_the_quota_of_the_account_this_window_runs_on(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    page.open_popover("tokens", "quota")?;
+
+    page.deliver(json!({"type": "quota", "accountId": "claude-work", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40%", "account": "claude-work"},
+        {"agent": "Claude · Home Claude", "fiveHour": "3%", "week": "9%", "account": "claude-home"}, {"agent": "Codex · Codex", "fiveHour": "–", "week": "100%", "account": "codex-default"},
+        {"agent": "Grok web", "fiveHour": "–", "week": "7/25 today - reset 00h00", "account": ""}]}))?;
+
+    let agents = page.eval("[...document.querySelectorAll('#popover .vcx-table tbody td:first-child')].map(node => node.textContent)")?;
+    same(&agents, json!(["Claude · Work Claude", "Grok web"]), "the window's account, then the web prompts")
+}
+
 const OPEN_ADD: &str = "[...document.querySelectorAll('#settings .fact')].find(node => node.innerText.includes('Add model or connection')).click()";
 
 fn adds_a_claude_account_from_a_pasted_token_behind_the_sheet(page: &Page) -> Result<(), String> {
@@ -1222,6 +1256,7 @@ fn adds_a_claude_account_from_a_pasted_token_behind_the_sheet(page: &Page) -> Re
     sent["accounts"].as_array_mut().unwrap().push(json!({"id": "claude-token", "name": "Claude account 2", "provider": "claude", "enabled": true, "home": null, "signedIn": null, "tokenEnding": "-123", "availableAfter": null}));
     page.deliver(sent)?;
     let rows = tab(page, "Accounts")?["rows"].clone();
+    let used = page.eval(IN_USE)?;
     page.eval(OPEN_ADD)?;
     page.settle()?;
 
@@ -1230,11 +1265,11 @@ fn adds_a_claude_account_from_a_pasted_token_behind_the_sheet(page: &Page) -> Re
     page.deliver(json!({"type": "login", "text": "Account added. Enable the accounts to use for fallback.", "signingIn": false}))?;
 
     let shown = tab(page, "Accounts")?;
-    same(&json!([&rows[2], &rows[6]]), json!([["This window", "In use"], ["Account", "Token …-123"]]), "the window's account, and the one on a token")?;
+    same(&json!([used, &rows[5]]), json!([["claude-work"], ["Account", "Token …-123"]]), "the window's account in a blue border, and the one on a token")?;
     same(&command, json!({"type": "command", "text": "/login claude sk-ant-oat01-abc"}), "the token sent to the core")?;
     same(&left, json!(""), "the field once the token left")?;
     same(&shown["parts"][5], json!(["Account status"]), "what the core answered, in the sheet")?;
-    same(&shown["rows"][13], json!(["Account added. Enable the accounts to use for fallback."]), "its words")?;
+    same(&shown["rows"][12], json!(["Account added. Enable the accounts to use for fallback."]), "its words")?;
     same(&composer_value(page)?, json!(""), "the composer")
 }
 
@@ -1614,7 +1649,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 83] = [
+const TESTS: [(&str, Test); 85] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1693,6 +1728,8 @@ const TESTS: [(&str, Test); 83] = [
     ("shows a shortcut another window changed", shows_a_shortcut_another_window_changed),
     ("runs a settings choice behind the sheet and leaves the composer alone", runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone),
     ("adds a Claude account from a pasted token behind the sheet", adds_a_claude_account_from_a_pasted_token_behind_the_sheet),
+    ("sets the model a login opens on from its block", sets_the_model_a_login_opens_on_from_its_block),
+    ("shows only the quota of the account this window runs on", shows_only_the_quota_of_the_account_this_window_runs_on),
     ("opens the settings with command comma and closes them on Escape", opens_the_settings_with_command_comma_and_closes_them_on_escape),
     ("keeps the sheet 680 by 675 and each value inside its block", keeps_the_sheet_680_by_675_and_each_value_inside_its_block),
     ("opens the settings when the core asks", opens_the_settings_when_the_core_asks),

@@ -893,9 +893,10 @@
     })];
   }
 
-  // Swift `QuotaOverview`: the 5-hour and weekly quota of every agent on this Mac, read by the core.
+  // Swift `QuotaOverview`: the quota of the account this window runs on, then the deep skill's web prompts (no account).
   function quotaPanel() {
-    const lines = state.quota || [];
+    const own = state.quotaAccount;
+    const lines = (state.quota || []).filter(line => !own || !line.account || line.account === own);
     const panel = [make('p', 'vcx-title', 'Quota on this Mac')];
     if (!lines.length) panel.push(make('p', 'loading', 'Loading…'));
     else {
@@ -1493,20 +1494,32 @@
   // One block of the Accounts tab, whatever it connects to (a Claude or Codex login, a token, a local model,
   // Antigravity): its provider and `told` while closed; open, its name, the `settings` that are its own, its state and
   // its deletion, each changed through the same `/account` command.
-  function connection({ id, name, provider, enabled, side, told, settings = [] }) {
-    return block(id, name, enabled ? side : 'Disabled', [fact('Provider', provider), ...told], [
+  function connection({ id, name, provider, enabled, side, told, settings = [], used = false }) {
+    const node = block(id, name, enabled ? side : 'Disabled', [fact('Provider', provider), ...told], [
       entry('Name', { value: name, verb: 'Rename' }, typed => typed && typed !== name && `/account rename ${id} ${typed}`),
       ...settings,
       options('State', [['Enabled', enabled, `/account enable ${id}`], ['Disabled', !enabled, `/account disable ${id}`]]),
       removal(name, `/account remove ${id}`),
     ]);
+    node.classList.toggle('in-use', used);
+    return node;
   }
 
   function login(account, known) {
-    return { ...account, provider: capitalized(account.provider), side: weekUsage(account.id), told: [
-      SIGN_IN_PROVIDERS.includes(account.provider) && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
-      account.id === known.accountId && fact('This window', 'In use'),
-    ].filter(Boolean) };
+    const signIn = SIGN_IN_PROVIDERS.includes(account.provider);
+    return { ...account, provider: capitalized(account.provider), side: weekUsage(account.id), used: account.id === known.accountId, told: [
+      signIn && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
+      signIn && account.model && fact('Default model', modelName(account.model)),
+    ].filter(Boolean), settings: signIn ? [defaultModel(account)] : [] };
+  }
+
+  // The model the login's windows open on, picked among its provider's models as the model picker lists them.
+  function defaultModel(account) {
+    const offer = modelOffer(account.provider), set = account.model || '';
+    const models = set && !offer.models.includes(set) ? [...offer.models, set] : offer.models;
+    if (!models.length) return entry('Default model', { value: set, placeholder: 'Provider default' }, typed => typed !== set && `/account model ${account.id} ${typed || 'default'}`);
+    return options('Default model', [['Provider default', !set, `/account model ${account.id} default`],
+      ...models.map(id => [modelName(offer.resolved(id) || id), id === set, `/account model ${account.id} ${id}`])]);
   }
 
   // A subscription like Claude's or Codex's, on the login agy itself keeps; none once he deleted it.
@@ -1870,7 +1883,10 @@
     else if (message.type === 'agentCounts') state.agentCounts = message.counts;
     else if (message.type === 'tasksScroll') $('tasks').scrollTop = message.top;
     else if (message.type === 'windowKey') keyAt = performance.now();
-    else if (message.type === 'quota') state.quota = message.lines || [];
+    else if (message.type === 'quota') {
+      state.quota = message.lines || [];
+      state.quotaAccount = message.accountId || null;
+    }
     else if (message.type === 'settings') state.settings = ordered(message);
     else if (message.type === 'shortcuts') window.vcxKeys.take(message.shortcuts);
     // A typed /settings: the core asks the page to open the sheet (Swift `showingSettings`).
