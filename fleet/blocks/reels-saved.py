@@ -45,9 +45,11 @@ PAGE = r"""async page => {
     try { walk(JSON.parse(await response.text())) } catch {}
   })
   await page.goto('https://www.instagram.com/accounts/edit/', { waitUntil: 'domcontentloaded' })
-  const me = await page.evaluate(async () => {
-    const answer = await fetch('/api/v1/accounts/edit/web_form_data/', { headers: { 'X-IG-App-ID': '936619743392459', 'X-Requested-With': 'XMLHttpRequest' } })
-    return answer.ok ? (await answer.json()).form_data?.username : null
+  // Since 2026-12 web_form_data answers the home page's HTML: the edit page itself names the account.
+  const me = await page.evaluate(() => {
+    const html = document.documentElement.innerHTML
+    if (!/"actorID":"[1-9]/.test(html)) return null
+    return html.match(/"username":"([^"]+)"/)?.[1] ?? null
   })
   if (!me) return { error: 'the Firefox session is not logged in to Instagram' }
   found.clear()
