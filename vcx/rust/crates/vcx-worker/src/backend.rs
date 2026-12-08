@@ -857,6 +857,34 @@ impl SessionBackend {
         self.thread_opened(resume)
     }
 
+    /// The model lists of the providers this window does not run, read once for the Settings sheet's default models: an
+    /// entry that already names its provider's default is left alone, so each provider starts one throwaway agent a time.
+    async fn refresh_provider_catalogs(self: &Rc<Self>) {
+        let (current, cwd, state) = {
+            let session = self.session.borrow();
+            (session.provider, session.cwd.clone(), session.state_directory.clone())
+        };
+        let known = self.session.borrow().provider_models();
+        for provider in [Provider::Codex, Provider::Agy] {
+            if provider == current || known.get(provider.name()).is_some_and(|entry| entry.get("defaultModel").is_some_and(|model| !model.is_null())) {
+                continue;
+            }
+            let settings = self.settings();
+            let Some(account) = settings.available(Some(provider), fallback::now()).into_iter().find(|account| account.provider == provider) else { continue };
+            let Ok((agent, _incoming, _)) = self.start_agent(&account, &settings).await else { continue };
+            let opened = agent.request("thread/start", json!({"cwd": cwd, "approvalPolicy": "never", "sandbox": "dangerFullAccess"}), REQUEST_TIMEOUT).await;
+            if opened.is_ok() {
+                if let Ok(catalog) = agent.request("model/list", json!({"limit": CATALOG_LIMIT}), REQUEST_TIMEOUT).await {
+                    let mut scratch = crate::session::Session::new(&cwd, &state);
+                    scratch.provider = provider;
+                    scratch.apply_catalog(&object(catalog));
+                }
+            }
+            agent.close();
+        }
+        self.schedule();
+    }
+
     async fn refresh_catalog(self: &Rc<Self>) {
         let Ok(catalog) = self.request("model/list", json!({"limit": CATALOG_LIMIT}), REQUEST_TIMEOUT).await else { return };
         self.session.borrow_mut().apply_catalog(&object(catalog));
@@ -1265,6 +1293,10 @@ impl SessionBackend {
                     let moved = self.session.borrow_mut().move_directory(&path);
                     self.run_effects(vec![moved]);
                 }
+                Object::new()
+            }
+            "refreshProviders" => {
+                Rc::clone(&self).refresh_provider_catalogs().await;
                 Object::new()
             }
             "refreshCatalog" => {

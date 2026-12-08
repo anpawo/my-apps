@@ -73,7 +73,7 @@
   const RULE_DATE = /^[0-9/, -]+?(: | \u2014 )/;
   // The Settings sheet's panels, under the side bar's group titles.
   const CAPABILITY_TITLES = CAPABILITIES.map(([title]) => title);
-  const SETTINGS_GROUPS = [['This window', ['Session']], ['Loaded', CAPABILITY_TITLES], ['Agents', ['Accounts', 'Fallback']], ['VCX', ['Background', 'Keys']]];
+  const SETTINGS_GROUPS = [['This window', ['Session']], ['Agents', ['Accounts', 'Fallback']], ['VCX', ['Background', 'Keys']], ['Loaded', CAPABILITY_TITLES]];
   const SETTINGS_TABS = SETTINGS_GROUPS.flatMap(([, names]) => names);
   const SETTINGS_GLYPHS = { Session: 'terminal', Accounts: 'user', Fallback: 'order', Background: 'activity', Keys: 'keyboard',
     ...Object.fromEntries(CAPABILITIES.map(([title, , glyph]) => [title, glyph])) };
@@ -1276,6 +1276,8 @@
     post({ type: 'settings' });
     // Each account's week, for its block.
     post({ type: 'quota' });
+    // The other providers' model lists, for each login's default model.
+    post({ type: 'refresh', what: 'providers' });
     drawSettings();
     sheet.choose($('settings').querySelector(`.card[data-card="${tab}"]`));
     showPanel(tab);
