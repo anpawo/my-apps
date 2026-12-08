@@ -155,6 +155,12 @@ pub fn write_places(file: &Path, places: &[Place]) -> Result<(), String> {
     vcx_config::write_private(file, (serde_json::to_string_pretty(&places).expect("JSON values") + "\n").as_bytes())
 }
 
+/// Whether a card goes in the bar of a window on desktops `desk` (macOS Spaces): its window shares one, or either side's
+/// desktop is unknown (a minimized window, a windowless app), so it is listed everywhere.
+pub fn same_desk(card: &[u64], desk: &[u64]) -> bool {
+    card.is_empty() || desk.is_empty() || card.iter().any(|space| desk.contains(space))
+}
+
 /// The message one page gets: every entry, its own window's marked current.
 pub fn message(entries: &[Entry], current: &str) -> Value {
     let entries: Vec<Value> = entries.iter().map(|entry| json!({"id": entry.id, "group": entry.group, "sub": entry.sub, "task": entry.task, "state": entry.state, "current": entry.id == current})).collect();
@@ -284,6 +290,16 @@ mod tests {
 
         fs::remove_dir_all(file.parent().unwrap()).unwrap();
         assert_eq!(read, places);
+    }
+
+    #[test]
+    fn lists_only_the_cards_on_the_windows_desktop_and_those_with_none() {
+        let desk = [2];
+
+        let listed = [&[2][..], &[1, 2], &[1], &[]].map(|card| same_desk(card, &desk));
+
+        assert_eq!(listed, [true, true, false, true]);
+        assert!(same_desk(&[1], &[]));
     }
 
     #[test]

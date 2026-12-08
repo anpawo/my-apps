@@ -209,15 +209,16 @@ impl App {
         self.successor.as_ref().map(|successor| successor.child.id()).or_else(|| self.predecessor.and_then(|pid| u32::try_from(pid).ok()))
     }
 
-    /// The other app's task cards, read from its Fleet record.
-    pub(super) fn peer_tasks(&self) -> Vec<tasks::Entry> {
+    /// The other app's task cards, read from its Fleet record, each with its window's number.
+    pub(super) fn peer_tasks(&self) -> Vec<(tasks::Entry, Option<isize>)> {
         let Some(pid) = self.peer() else { return Vec::new() };
         let Ok(text) = std::fs::read_to_string(self.homes.fleet().join(format!("{pid}.json"))) else { return Vec::new() };
         let Ok(record) = serde_json::from_str::<Value>(&text) else { return Vec::new() };
         record["sessions"].as_array().into_iter().flatten().filter(|session| !self.windows.values().any(|win| session["sessionId"] == win.session_id.as_str())).filter_map(|session| {
             let state = STATES.into_iter().find(|state| session["state"] == *state)?;
             let (group, sub) = tasks::placement(session["cwd"].as_str()?);
-            Some(tasks::Entry { id: session["sessionId"].as_str()?.to_owned(), group, sub, task: session["name"].as_str().unwrap_or_default().to_owned(), state })
+            let window = session["windowId"].as_i64().and_then(|number| isize::try_from(number).ok());
+            Some((tasks::Entry { id: session["sessionId"].as_str()?.to_owned(), group, sub, task: session["name"].as_str().unwrap_or_default().to_owned(), state }, window))
         }).collect()
     }
 

@@ -1134,18 +1134,38 @@ impl App {
             let (group, sub) = tasks::placement(&entry.cwd);
             tasks::Entry { id: entry.session_id.clone(), group, sub, task: entry.detached.clone().unwrap_or_default(), state: tasks::DETACHED }
         })).collect();
+        let peers = self.peer_tasks();
+        let desks = self.desks(&peers);
         let held = self.task_places.clone();
-        let entries = tasks::arrange(tasks::merge(own, self.peer_tasks(), self.successor.is_none() && self.predecessor.is_some()), &mut self.task_places);
+        let entries = tasks::arrange(tasks::merge(own, peers.into_iter().map(|(entry, _)| entry).collect(), self.successor.is_none() && self.predecessor.is_some()), &mut self.task_places);
         if self.task_places != held && let Err(problem) = tasks::write_places(&self.homes.task_places(), &self.task_places) {
             eprintln!("vcx-rust: {problem}");
         }
+        let desk_of = |id: &str| desks.get(id).map_or(&[][..], Vec::as_slice);
         for win in self.windows.values_mut() {
-            let message = tasks::message(&entries, &win.session_id);
+            let desk = desk_of(&win.session_id);
+            let shown: Vec<tasks::Entry> = entries.iter().filter(|entry| tasks::same_desk(desk_of(&entry.id), desk)).cloned().collect();
+            let message = tasks::message(&shown, &win.session_id);
             if message != win.tasks_shown {
                 win.pane.to_page(&message);
                 win.tasks_shown = message;
             }
         }
+    }
+
+    /// Each card's desktops (macOS Spaces): its window's, the one a detached session was closed on, the other app's
+    /// window's. A card left out is listed on every desktop.
+    fn desks(&self, peers: &[(tasks::Entry, Option<isize>)]) -> HashMap<String, Vec<u64>> {
+        use desktops::Spaces;
+        if self.windowless {
+            return HashMap::new();
+        }
+        let system = desktops::System;
+        let all = if self.detached.is_empty() { Vec::new() } else { system.desktops() };
+        let own = self.windows.values().map(|win| (win.session_id.clone(), system.of(desktops::window_number(&win.window))));
+        let detached = self.detached.iter().filter_map(|entry| Some((entry.session_id.clone(), vec![*all.get(entry.desktop?)?])));
+        let peers = peers.iter().filter_map(|(entry, window)| Some((entry.id.clone(), system.of((*window)?))));
+        own.chain(detached).chain(peers).collect()
     }
 
     /// Brings up the window of `session_id`, as a click on its task card asks; a windowless app only marks it focused.
