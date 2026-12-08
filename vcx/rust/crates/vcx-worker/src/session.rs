@@ -614,7 +614,7 @@ impl Session {
             let efforts = if entry.get("supportsEffort") == Some(&Value::Bool(false)) { None } else { entry.get("supportedEffortLevels").filter(|levels| levels.is_array()) };
             self.model_efforts.entry(id).or_insert_with(|| efforts.cloned().unwrap_or_else(|| json!([])));
         }
-        self.default_model = self.model_aliases.get("default").and_then(Value::as_str).map(str::to_owned);
+        self.default_model = text(catalog, "defaultModel").map(str::to_owned);
         self.remember_models();
     }
 
