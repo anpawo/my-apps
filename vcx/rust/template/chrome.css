@@ -185,8 +185,8 @@ body #find { right: calc(var(--side-width) + 24px); }
 
 /* The task bar: the card bar in the side panel, under Settings; the page scrolls it under the wheel when the windows
    outgrow it (`chrome.js`). */
-#tasks { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; margin: 0 -10px; padding: 6px 10px; overflow-y: hidden; }
-#tasks header { display: flex; align-items: center; gap: 8px; margin: 0 -10px; padding: 0 16px 8px; color: rgb(0 0 0 / .75); font: 700 11px/16px var(--text-font); letter-spacing: .08em; }
+#tasks { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; margin: 0 -10px; padding: 0 10px 6px; overflow-y: hidden; }
+#tasks header { display: flex; align-items: center; gap: 8px; margin: 0 -10px; padding: 12px 16px; color: rgb(0 0 0 / .75); font: 700 11px/16px var(--text-font); letter-spacing: .08em; }
 #tasks header .count { margin-left: auto; color: rgb(0 0 0 / .45); letter-spacing: 0; }
 
 /* ---- Effect: side bar of count cards. Copy from here ---- */
@@ -235,18 +235,20 @@ body #find { right: calc(var(--side-width) + 24px); }
 :is(#session, #session-steps) { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 10px; min-height: 0;
   padding: 10px; border: 1px solid var(--box-edge); border-radius: 12px; background: rgb(0 0 0 / .025);
   box-shadow: 0 4px 16px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .06); font: 13px/1.5 var(--text-font); }
-#session { position: relative; z-index: 40; grid-column: 1; min-width: 168px; margin: 7px 0 7px 7px; }
-#session-steps { grid-column: 3; min-width: 0; margin: 7px 7px 7px 0; overflow: hidden; }
-#session-steps h2 { display: flex; align-items: center; gap: 8px; margin: 0 -10px; padding: 6px 16px 8px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; text-transform: uppercase; }
+/* No top padding: each title centres itself in the block over its line. */
+#session { position: relative; z-index: 40; grid-column: 1; min-width: 168px; margin: 7px 0 7px 7px; padding-top: 0; }
+#session-steps { grid-column: 3; min-width: 0; margin: 7px 7px 7px 0; padding-top: 0; overflow: hidden; }
+/* The list starts right under the line (no panel gap), so its scrolled tasks pass under it, not under a strip above it. */
+#session-steps h2 { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -10px -10px; padding: 12px 16px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; text-transform: uppercase; }
 /* Each panel's title over a line of the composer's edge, from side to side, with a soft shadow under it. */
 :is(#tasks header, #session-steps h2) { border-bottom: 1px solid var(--box-edge); box-shadow: 0 6px 8px -6px rgb(0 0 0 / .2); }
 /* Only what is left to do, right-aligned as the sessions' count. */
 #session-steps-count { margin-left: auto; color: rgb(0 0 0 / .45); letter-spacing: 0; }
-#session-steps-empty { margin: 0; padding: 0 8px; color: var(--muted); }
+#session-steps-empty { margin: 0; padding: 10px 8px 0; color: var(--muted); }
 #session-steps-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0; padding: 0 2px 2px 0; list-style: none; }
 /* A task drawn as a session card: its state's colour (the session bar's waiting blue, its ready green once done) on the
    border over a faint wash of it, a soft lift under it; the list keeps room for that shadow on its sides. */
-#session-steps-list { margin-inline: -8px; padding: 2px 8px 16px; }
+#session-steps-list { margin-inline: -8px; padding: 12px 8px 16px; }
 #session-steps-list li { --full: rgb(69 158 255); display: flex; align-items: center; gap: 8px;
   padding: 8px 4px 8px 12px; border: 1px solid var(--full); border-radius: var(--card-radius); color: #1f2328;
   background: color-mix(in srgb, var(--full) 12%, transparent); box-shadow: var(--lift);
