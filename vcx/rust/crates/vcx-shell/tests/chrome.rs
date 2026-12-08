@@ -1474,7 +1474,7 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
     ]});
 
     let mut state = page.show(&snapshot)?;
-    same(&page.eval("document.querySelector('#session-steps-heading').textContent")?, json!("Session tasks"), "the sidebar heading")?;
+    same(&page.eval("document.querySelector('#session-steps-heading').textContent")?, json!("Tasks"), "the sidebar heading")?;
     same(&page.eval("document.querySelector('#session-steps-empty').textContent")?, json!("No tasks yet"), "the empty sidebar message")?;
     same(&page.eval("document.querySelector('#session-steps-list').hidden")?, json!(true), "the user's prompt leaves the list empty")?;
     page.patch(&mut state, json!({"items": [{"id": "answer", "type": "agentMessage", "text": format!("The staging certificate expired.\n\n{}", task.strip_suffix("```").unwrap())}]}))?;
