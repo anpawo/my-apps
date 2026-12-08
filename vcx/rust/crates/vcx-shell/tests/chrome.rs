@@ -763,6 +763,21 @@ fn lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only(page
     same(&page.wait_post("answer")?["result"], json!({"decision": "accept"}), "the next click on that button")
 }
 
+// A click brings the other window up, which marks its own card: this one keeps its own, else the mark it left on the
+// other card made his next click here, once back, change nothing.
+fn keeps_its_own_card_marked_when_a_click_brings_another_window_up(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "tasks", "entries": [
+        {"id": "W1", "group": "/Users/demo/self/my-apps", "task": "Here", "state": "ready", "current": true},
+        {"id": "W2", "group": "/Users/demo/self/my-apps", "task": "Behind", "state": "ready", "current": false}
+    ]}))?;
+
+    page.click("#tasks .card[data-id=W2]")?;
+
+    same(&page.wait_post("focus")?["id"], json!("W2"), "the window the click brings up")?;
+    same(&page.eval("[...document.querySelectorAll('#tasks .card[aria-current]')].map(card => card.dataset.id)")?, json!(["W1"]), "the marked card")
+}
+
 // Fleet's sub-cards: a project's own windows first, then each sub-project's under its name, all inside the project.
 fn names_each_sub_project_between_the_cards_of_its_project(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
@@ -1561,7 +1576,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 81] = [
+const TESTS: [(&str, Test); 82] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
@@ -1609,6 +1624,7 @@ const TESTS: [(&str, Test); 81] = [
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("lets the click that brings the window forward act on the side panel only", lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only),
+    ("keeps its own card marked when a click brings another window up", keeps_its_own_card_marked_when_a_click_brings_another_window_up),
     ("names each sub-project between the cards of its project", names_each_sub_project_between_the_cards_of_its_project),
     ("never says there is no session", never_says_there_is_no_session),
     ("scrolls the task bar under the wheel from the page", scrolls_the_task_bar_under_the_wheel_from_the_page),

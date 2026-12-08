@@ -221,9 +221,9 @@ body #find { right: calc(var(--side-width) + 24px); }
 :is(#tasks, #session) .name { overflow: hidden; text-overflow: ellipsis; }
 /* A session card as Jarvis Terminal's: its state colour on the border over a faint wash of it, the open session's wash
    stronger so its text still stands off the border; a soft lift under each. */
-#tasks .card { --wash: 12%; border-color: var(--full); box-shadow: var(--lift); font-family: var(--text-font); font-size: 13.5px; }
+#tasks .card { --wash: 12%; border-color: var(--full); border-radius: var(--card-radius); box-shadow: var(--lift); font-family: var(--text-font); font-size: 13.5px; }
 #tasks .card::before { content: none; }
-#tasks .card::after, #tasks .card:not([aria-current]):not(:enabled:hover)::after { border-radius: 9px; background-color: color-mix(in srgb, var(--full) var(--wash), transparent); }
+#tasks .card::after, #tasks .card:not([aria-current]):not(:enabled:hover)::after { border-radius: calc(var(--card-radius) - 1px); background-color: color-mix(in srgb, var(--full) var(--wash), transparent); }
 #tasks .card:enabled:not([aria-current]):hover { --wash: 20%; }
 #tasks .card[aria-current] { --wash: 50%; font-weight: 700; }
 #tasks .card:focus-visible { box-shadow: 0 0 0 2px #4c90f0, var(--lift); }
@@ -246,7 +246,7 @@ body #find { right: calc(var(--side-width) + 24px); }
    border over a faint wash of it, a soft lift under it; the list keeps room for that shadow on its sides. */
 #session-steps-list { margin-inline: -8px; padding: 2px 8px 16px; }
 #session-steps-list li { --full: rgb(69 158 255); display: flex; align-items: center; gap: 8px;
-  padding: 8px 4px 8px 12px; border: 1px solid var(--full); border-radius: 10px; color: #1f2328;
+  padding: 8px 4px 8px 12px; border: 1px solid var(--full); border-radius: var(--card-radius); color: #1f2328;
   background: color-mix(in srgb, var(--full) 12%, transparent); box-shadow: var(--lift);
   font: 600 13.5px/1.5 var(--text-font); transition: background-color 200ms ease-out, border-color 200ms ease-out; }
 #session-steps-list button { flex: none; width: 20px; padding: 2px 0; border: 0; border-radius: 4px; background: none;
