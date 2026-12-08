@@ -248,10 +248,10 @@ impl Drop for Page {
 
 fn shows_a_pasted_picture_served_by_the_core_and_previews_it(page: &Page) -> Result<(), String> {
     let picture = page.picture();
-    let text = "look [Image #1] then pasted\nlines";
+    let text = "look [Image #1] then pasted\nlines\n after";
     let item = json!({"id": "u1", "type": "userMessage", "content": [
         {"type": "text", "text": text}, {"type": "localImage", "path": picture}, {"type": "localImage", "path": "/no/such.png"}
-    ], "pasteRanges": [[text.find("pasted").unwrap(), text.len(), 1]]});
+    ], "pasteRanges": [[text.find("pasted").unwrap(), text.find(" after").unwrap(), 1]]});
     page.show(json!({"rows": [{"id": "R1", "kind": "user", "items": [item]}]}))?;
 
     let drawn = page.until("the picture pills to load", "[...document.querySelectorAll('.picture.image-pill')].map(p => ({text: p.innerText.trim(), loaded: p.querySelector('img') ? p.querySelector('img').naturalWidth : -1}))", |pictures| pictures[0]["loaded"] == 1 && pictures[1]["loaded"] == -1)?;
@@ -272,7 +272,7 @@ fn shows_a_pasted_picture_served_by_the_core_and_previews_it(page: &Page) -> Res
     let none = page.eval("vcx.previewLast()")?;
 
     check(drawn[0]["text"] == "Image #1" && drawn[1]["text"] == "Image #2", format!("the pictures read {drawn}"))?;
-    check(collapsed.as_str().is_some_and(|text| text.starts_with("look Image #1 then ") && text.contains("Paste #1") && !text.contains("pasted")) && expanded.as_str().is_some_and(|text| text.contains("pasted\nlines") && !text.contains("Paste #1")), format!("collapsed: {collapsed}, expanded: {expanded}"))?;
+    check(collapsed.as_str().is_some_and(|text| text.starts_with("look Image #1 then ") && text.contains("Paste #1") && !text.contains("pasted")) && expanded.as_str().is_some_and(|text| text.contains("then pasted\nlines after") && !text.contains("Paste #1")), format!("collapsed: {collapsed}, expanded: {expanded}"))?;
     check(drawn[1]["loaded"] == -1, "a picture with no file shows its placeholder")?;
     check(opened["shown"] == true && opened["glass"] == true && opened["src"].as_str().is_some_and(|src| src.starts_with("vcx://image/")), format!("the preview is {opened}"))?;
     check(over_sidebar == true, "the preview covers the session sidebar")?;
