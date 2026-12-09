@@ -48,10 +48,15 @@ async fn ollama(mut answers: Vec<Vec<String>>, cut: bool) -> Ollama {
     answers.reverse();
     tokio::task::spawn_local(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
+            socks(&mut stream).await;
+            // The context-size probe (`GET /v1/models`) learns nothing here, as from Ollama, and takes no answer.
+            let Some(body) = request(&mut stream).await else {
+                stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+                continue;
+            };
             let Some(answer) = answers.pop() else { return };
             let last = answers.is_empty();
-            socks(&mut stream).await;
-            seen.borrow_mut().push(request(&mut stream).await);
+            seen.borrow_mut().push(body);
             stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\n\r\n").await.unwrap();
             let shown = if cut && last { &answer[..answer.len() - 1] } else { &answer[..] };
             for line in shown {
@@ -78,7 +83,7 @@ async fn socks(stream: &mut TcpStream) {
     stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
 }
 
-async fn request(stream: &mut TcpStream) -> Value {
+async fn request(stream: &mut TcpStream) -> Option<Value> {
     let mut data = Vec::new();
     let mut byte = [0u8; 1];
     while !data.ends_with(b"\r\n\r\n") {
@@ -86,10 +91,13 @@ async fn request(stream: &mut TcpStream) -> Value {
         data.push(byte[0]);
     }
     let head = String::from_utf8(data).unwrap();
+    if head.starts_with("GET ") {
+        return None;
+    }
     let length: usize = head.lines().find_map(|line| line.strip_prefix("Content-Length: ")).unwrap().trim().parse().unwrap();
     let mut body = vec![0u8; length];
     stream.read_exact(&mut body).await.unwrap();
-    serde_json::from_slice(&body).unwrap()
+    Some(serde_json::from_slice(&body).unwrap())
 }
 
 /// A login zsh with a home of its own, so his shell profile prints nothing into the command's output.
