@@ -344,7 +344,7 @@
     const next = window.vcxSessionSteps?.next(item.id);
     if (!next) return item.html;
     const html = item.html.replace(/<p class="answer done">[\s\S]*?<\/p>\n?/g, '');
-    if (!item.endedTurn || html.includes('<p class="answer next">')) return html;
+    if (!item.endedTurn || /<p class="answer (next|waiting)">/.test(html)) return html;
     return html + make('p', 'answer next', next).outerHTML;
   }
 
