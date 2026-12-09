@@ -16,6 +16,8 @@
   const WORK_GLIDE_MS = 280;
   const ACTION_GLIDE_MS = 250;
   const REVEAL_MS = 300;
+  // A work block the reader opens keeps its place and grows down: the end is not followed until its glide is over.
+  const GROW_DOWN_MS = WORK_GLIDE_MS + 100;
   const GLIDE_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)';
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -44,13 +46,13 @@
   // Whether the transcript follows its end: true until the reader scrolls away from it, whatever the page measures in
   // a window that is hidden or covered and draws no frames, where nothing re-pins between two patches.
   let atEnd = true;
-  let readerAt = -Infinity, held = false;
+  let readerAt = -Infinity, held = false, unpinnedUntil = 0;
   const reader = () => held || performance.now() - readerAt < READER_SCROLL_MS;
   // A transcript that shrank under the reader (a fold closed, a thread redrawn shorter) clamps its scroll without
   // always firing `scroll`: the end is checked again there too, or Back to latest stays up with nothing below.
   const reachedEnd = () => {
     const near = endTop() - transcript.scrollTop < PINNED_DISTANCE_PX;
-    if (near) atEnd = true;
+    if (near && performance.now() >= unpinnedUntil) atEnd = true;
     return near;
   };
   const DETAILED = /^(work|action)\b/;
@@ -96,7 +98,9 @@
     event.preventDefault();
     // Opened by the hover, a click keeps the work block open instead of shutting it.
     if (details.dataset.hovered === 'true') return void delete details.dataset.hovered;
-    glide(details, !details.classList.contains('opened'));
+    const opening = !details.classList.contains('opened');
+    if (opening) growDown();
+    glide(details, opening);
   }
 
   function bindFold(details, key, className) {
@@ -114,6 +118,12 @@
     summary.append(...title);
     details.append(summary);
     return bindFold(details, key, className);
+  }
+
+  // Followed at its end, the transcript would keep the end in place and push an opening fold's first steps up out of view.
+  function growDown() {
+    atEnd = false;
+    unpinnedUntil = performance.now() + GROW_DOWN_MS;
   }
 
   // Opens or shuts a fold smoothly, its height and its content's opacity on one clock, as Swift's `.smooth`.
@@ -714,19 +724,35 @@
     return count ? `${count} ${count === 1 ? one : many}` : '';
   }
 
+  function spokenSeconds(seconds) {
+    const whole = Math.round(seconds);
+    if (whole < SECONDS_PER_MINUTE) return `${whole}s`;
+    return `${Math.floor(whole / SECONDS_PER_MINUTE)}m ${String(whole % SECONDS_PER_MINUTE).padStart(2, '0')}s`;
+  }
+
+  // How long the section's prompt took to answer, stamped by the worker on the answer that ended the turn.
+  function turnSeconds(sectionRows) {
+    let found;
+    for (const row of sectionRows) for (const item of row.items) if (typeof item.turnSeconds === 'number') found = item.turnSeconds;
+    return found;
+  }
+
   // One fold for a section's actions or sent messages.
-  function workBlock(key, blockRows, className) {
+  function workBlock(key, blockRows, className, seconds) {
     const actions = blockRows.filter(row => row.kind !== 'peer').reduce((sum, row) => sum + row.items.length, 0);
     const sent = blockRows.filter(row => row.kind === 'peer').length;
     let block = sectionNodes.get(key);
     if (!block) {
       block = fold(key, `work ${className}`, make('span', 'chevron'), make('span', 'count'));
       block.dataset.work = key;
+      block.addEventListener('pointerenter', () => { pointedWork = block; });
+      block.addEventListener('pointerleave', () => { if (pointedWork === block) pointedWork = null; });
       hoverOpens(block);
       sectionNodes.set(key, block);
     }
     const count = block.querySelector('.count');
-    const words = [counted(actions, 'action', 'actions'), counted(sent, 'message sent', 'messages sent')].filter(Boolean).join(' · ');
+    const took = seconds === undefined || !actions ? '' : ` in ${spokenSeconds(seconds)}`;
+    const words = [counted(actions, 'action', 'actions') + took, counted(sent, 'message sent', 'messages sent')].filter(Boolean).join(' · ');
     // Rewriting an unchanged count would lay out every section again on each streamed patch.
     if (count.textContent !== words) count.textContent = words;
     workRows.set(block, blockRows);
@@ -744,9 +770,12 @@
   const resting = event => pointer !== null && pointer[0] === event.clientX && pointer[1] === event.clientY;
 
   let hoveredWork = null;
+  // The work block under the pointer, which Escape shuts.
+  let pointedWork = null;
   function previewWork(block) {
     if (block.classList.contains('opened')) return;
     block.dataset.hovered = 'true';
+    growDown();
     glide(block, true);
   }
 
@@ -850,7 +879,7 @@
     }
     if (part.trail.length) {
       kept.add(`work:${section.id}`);
-      children.push(workBlock(`work:${section.id}`, part.trail, 'trail'));
+      children.push(workBlock(`work:${section.id}`, part.trail, 'trail', turnSeconds(section.rows)));
     }
     children.push(...part.debates.map(nodeOf));
     const spoken = spokenRows(part, working);
@@ -1438,9 +1467,16 @@
     }
   });
   document.addEventListener('keydown', event => {
-    if (window.vcxKeys.is(event, 'close') && !$('preview').hidden) {
+    if (!window.vcxKeys.is(event, 'close')) return;
+    const hovered = pointedWork?.isConnected && pointedWork.classList.contains('opened') ? pointedWork : null;
+    if (!$('preview').hidden) {
       event.preventDefault();
       closePreview();
+    } else if (hovered) {
+      // Its own Escape: the turn goes on.
+      event.preventDefault();
+      delete hovered.dataset.hovered;
+      glide(hovered, false);
     }
   }, true);
   // Back to latest shows once the reader has scrolled away from the end.

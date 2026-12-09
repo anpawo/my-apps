@@ -147,6 +147,9 @@ fn item_view(row_kind: &str, data: &Object) -> Value {
             }
             view.insert("provider".into(), text(data, "provider").map_or(Value::Null, Value::from));
             view.insert("endedTurn".into(), Value::Bool(data.get("endedTurn") == Some(&Value::Bool(true))));
+            if let Some(seconds) = data.get("turnSeconds").filter(|seconds| seconds.is_number()) {
+                view.insert("turnSeconds".into(), seconds.clone());
+            }
             if data.get("thought") == Some(&Value::Bool(true)) {
                 view.insert("thought".into(), Value::Bool(true));
             }

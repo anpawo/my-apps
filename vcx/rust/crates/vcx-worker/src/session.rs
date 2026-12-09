@@ -710,7 +710,7 @@ impl Session {
         }
         let (Some(id), Some(kind)) = (text(&data, "id").map(str::to_owned), text(&data, "type").map(str::to_owned)) else { return };
         if let Some(existing) = self.items.get(&id) {
-            for key in ["sentAt", "endedTurn", "recalled"] {
+            for key in ["sentAt", "endedTurn", "turnSeconds", "recalled"] {
                 if let Some(value) = existing.get(key).filter(|_| !source.contains_key(key)) {
                     data.insert(key.into(), value.clone());
                 }
@@ -962,6 +962,12 @@ impl Session {
         effects
     }
 
+    /// When the question this turn answers left the composer; a prompt from before a resume has no time.
+    fn prompt_sent_at(&self) -> Option<f64> {
+        let asked = self.rows.iter().rev().find(|row| row.kind == "user")?;
+        asked.items.iter().find_map(|id| self.items.get(id)?.get("sentAt")?.as_f64())
+    }
+
     /// `restarting`: the step was stopped to restart on a live network, which needs no notice. Gives the prompt
     /// Shift+Return stopped the turn for.
     fn turn_completed(&mut self, status: &TurnStatus, error: Option<&str>, restarting: bool) -> Option<Effect> {
@@ -981,8 +987,12 @@ impl Session {
         if *status == TurnStatus::Completed {
             let last = self.rows.iter().rev().find(|row| row.kind == "assistant" || row.kind == "user");
             if let Some(item) = last.filter(|row| row.kind == "assistant").and_then(|row| row.items.last()).cloned() {
+                let seconds = self.prompt_sent_at().map(|sent| (crate::fallback::now() - sent).max(0.0).round());
                 if let Some(data) = self.items.get_mut(&item) {
                     data.insert("endedTurn".into(), json!(true));
+                    if let Some(seconds) = seconds {
+                        data.insert("turnSeconds".into(), json!(seconds));
+                    }
                     self.dirty_items.insert(item);
                 }
             }
@@ -1563,6 +1573,25 @@ mod tests {
 
     fn kinds(session: &Session) -> Vec<&str> {
         session.rows().iter().map(|row| row.kind.as_str()).collect()
+    }
+
+    #[test]
+    fn stamps_the_answer_that_ends_a_turn_with_the_seconds_since_its_prompt_was_sent() {
+        let mut session = opened();
+        session.begin_send("hi", &[], None, None, false).unwrap();
+        let prompt = session.rows()[0].items[0].clone();
+        let sent_at = crate::fallback::now() - 42.0;
+        session.items.get_mut(&prompt).unwrap().insert("sentAt".into(), json!(sent_at));
+
+        for value in [
+            json!({"method": "turn/started", "params": {"threadId": "T", "turn": {"id": "U"}}}),
+            json!({"method": "item/agentMessage/delta", "params": {"threadId": "T", "itemId": "a", "delta": "Done"}}),
+            json!({"method": "turn/completed", "params": {"threadId": "T", "turn": {"id": "U", "status": "completed"}}}),
+        ] {
+            session.event(&event(value));
+        }
+
+        assert_eq!(session.item("a").unwrap()["turnSeconds"], 42.0);
     }
 
     #[test]
