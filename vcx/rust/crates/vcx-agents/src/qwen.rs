@@ -26,8 +26,8 @@ const IMAGE_LIMIT: usize = 20 * 1024 * 1024;
 /// The reader keeps this much of a command's output at each end and counts what it drops between.
 const CAPTURE_END: usize = 16384;
 const COMMAND_LIMIT: usize = 65536;
-const SYSTEM: &str = "You are Qwen in Vibe Code X, a coding assistant. Use run_command to inspect or change files when the user asks. Check the project instructions before changing code. Never claim to have performed an action unless its tool result confirms it. Stop when the task is complete.";
-const TOOL_DESCRIPTION: &str = "Run a shell command in the project folder using the configured permission mode. Use for inspecting or changing code. A command runs until it exits and gets no input: never start one that waits for input or runs forever (servers, watchers). Long outputs are cut to their head and tail.";
+const SYSTEM: &str = "You are Qwen in Vibe Code X, a coding assistant. Use run_command to inspect or change files when the user asks. Its shell reaches the internet: for live facts (weather, news, prices, docs) fetch them with curl instead of saying you cannot. Check the project instructions before changing code. Never claim to have performed an action unless its tool result confirms it. Stop when the task is complete.";
+const TOOL_DESCRIPTION: &str = "Run a shell command in the project folder using the configured permission mode. Use for inspecting or changing code, and for fetching live information from the internet with curl (e.g. curl -s 'https://wttr.in/Paris?format=3'). A command runs until it exits and gets no input: never start one that waits for input or runs forever (servers, watchers). Long outputs are cut to their head and tail.";
 const SUMMARY_PROMPT: &str = "Your context is nearly full and older messages will be removed. Write a summary you will continue the task from: the task, the findings so far (facts, paths, names, values), the files touched and how, what was tried and failed, and the next step. Keep every detail needed to continue. Plain text, at most 600 words.";
 const BUSY: &str = "Stop Qwen before sending another message. Your draft has been kept.";
 const UNAVAILABLE: &str = "Qwen is unavailable. Check the remote machine and the Windows wake setting.";
@@ -405,6 +405,14 @@ impl QwenConnection {
         self.window.borrow().as_ref().filter(|(known, served, _)| *known == url && *served == model).map_or(WINDOW, |(_, _, size)| *size)
     }
 
+    /// The composer's token chip reads `vcx/context`, the /tokens command `vcx/tokens`.
+    fn report_usage(&self, input: u64, output: u64) {
+        self.state.borrow_mut().context_tokens = (input + output) as usize;
+        self.emit("vcx/tokens", json!({"input": input, "output": output}));
+        let model = self.state.borrow().model.clone();
+        self.emit("vcx/context", json!({"used": input + output, "model": model}));
+    }
+
     /// Shown while it runs with a live counter, then with its duration; past the step limit the turn asks instead.
     async fn step<T>(&self, title: &str, body: impl std::future::Future<Output = T>) -> Result<T, Stop> {
         let (start, id) = (now(), new_id());
@@ -523,16 +531,14 @@ impl QwenConnection {
             if event.get("done") == Some(&Value::Bool(true)) {
                 finished = true;
                 let (input, output) = (event["prompt_eval_count"].as_u64().unwrap_or(0), event["eval_count"].as_u64().unwrap_or(0));
-                self.state.borrow_mut().context_tokens = (input + output) as usize;
-                self.emit("vcx/tokens", json!({"input": input, "output": output}));
+                self.report_usage(input, output);
             }
             self.emit("item/agentMessage/delta", json!({"itemId": id, "delta": delta}));
         }
         if let Some(stream) = openai {
             (calls, finished) = (stream.calls(), stream.finished);
             if let Some((input, output)) = stream.usage {
-                self.state.borrow_mut().context_tokens = (input + output) as usize;
-                self.emit("vcx/tokens", json!({"input": input, "output": output}));
+                self.report_usage(input, output);
             }
         }
         if !answer.is_empty() {
