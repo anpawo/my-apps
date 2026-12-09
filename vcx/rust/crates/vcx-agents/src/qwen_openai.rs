@@ -114,6 +114,10 @@ impl Stream {
             self.usage = Some((usage["prompt_tokens"].as_u64().unwrap_or(0), usage["completion_tokens"].as_u64().unwrap_or(0)));
         }
         let Some(choice) = event.pointer("/choices/0") else { return Ok(None) };
+        // extensa ends with "error" a reply it cut (one turned to noise, 09/12): its text is no answer.
+        if choice["finish_reason"] == "error" {
+            return Err("Qwen's server stopped this answer on an error. Send your message again.".into());
+        }
         if choice["finish_reason"].is_string() {
             self.finished = true;
         }
@@ -211,6 +215,16 @@ mod tests {
         let outcome = stream.feed(r#"data: {"error":{"code":500,"message":"context full"}}"#);
 
         assert_eq!(outcome, Err("context full".into()));
+        assert!(!stream.finished);
+    }
+
+    #[test]
+    fn fails_an_answer_the_server_ends_with_an_error_finish() {
+        let mut stream = Stream::default();
+
+        let outcome = stream.feed(r#"data: {"choices":[{"index":0,"finish_reason":"error","delta":{}}]}"#);
+
+        assert!(outcome.is_err());
         assert!(!stream.finished);
     }
 }
