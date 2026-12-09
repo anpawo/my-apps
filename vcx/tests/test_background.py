@@ -330,8 +330,8 @@ class BackgroundTests(unittest.TestCase):
 
         self.assertEqual(result['result'], 'Qwen request failed (22): Jinja Exception: Unexpected item type in content.')
 
-    def pc_answer(self, benches=0, qwen=('', ''), gemma=('', ''), heretic=('', ''), ollama='{"models":[]}'):
-        lines = [str(benches), *qwen, *gemma, *heretic, ollama, '']
+    def pc_answer(self, benches=0, qwen=('', ''), gemma=('', ''), heretic=('', ''), ollama='{"models":[]}', extensa=('', '')):
+        lines = [str(benches), *qwen, *gemma, *heretic, ollama, *extensa, '']
         return lambda args, **kwargs: (0, '\n'.join(lines).encode(), b'')
 
     def test_pc_is_free_when_its_other_models_sleep_or_are_off(self):
@@ -354,6 +354,14 @@ class BackgroundTests(unittest.TestCase):
 
         self.assertEqual(reasons, ['a benchmark runs on the PC', 'Gemma (the evolve loop) holds the GPU', 'Qwen3.6 heretic holds the GPU',
                                    'Qwen3.6 is answering another request', 'ollama holds a model on the GPU', 'VCX could not check that the PC is free'])
+
+    def test_qwen4_is_busy_while_extensa_answers_health_but_not_metrics(self):
+        prefs = dict(qwenURL='http://100.100.151.8:8087/v1/chat/completions')
+        health = '{"status":"ok","sleeping":false}'
+
+        reasons = [bg.pc_busy(prefs, run=self.pc_answer(extensa=extensa)) for extensa in ((health, ''), (health, '{"status":"awake"}'), ('', ''))]
+
+        self.assertEqual(reasons, ['Qwen4 is answering another request', None, None])
 
     def test_the_9b_on_ollama_needs_every_llama_server_asleep(self):
         prefs = dict(qwenURL='http://100.100.151.8:11434/api/chat')
