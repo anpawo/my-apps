@@ -530,33 +530,35 @@
     return block ? block.textContent.trim().split('\n')[0].trim() : '';
   }
 
-  // What runs now: the first line of this turn's newest thought (a message more work followed, kept out of the chat),
-  // else the newest step the agent has not finished.
-  function doing() {
-    let after = false, running = '';
+  // This turn's rows, newest first: back to the answer that ended the one before. A message he sends mid-turn does not
+  // start a turn, so the thought and the count stay through it (09/12).
+  function turnRows() {
+    const found = [];
     for (const id of [...state.order].reverse()) {
       const row = state.rows.get(id);
-      if (!row || row.kind === 'user') break;
+      if (!row || row.items.some(item => item.endedTurn)) break;
+      found.push(row);
+    }
+    return found;
+  }
+
+  // The first line of this turn's newest thought (a message more work followed, kept out of the chat), shown until a
+  // newer one or the answer replaces it; never a step's title (09/12: "display the thought, not the actions ran").
+  function doing() {
+    let after = false;
+    for (const row of turnRows()) {
       if (row.kind === 'assistant' && (after || row.items.some(item => item.thought))) {
         const line = firstLine(row.items.map(item => item.html || '').join(''));
         if (line) return line;
       }
-      const step = [...row.items].reverse().find(item => item.status === 'inProgress' && item.title);
-      running = running || (step ? step.title : '');
       after = true;
     }
-    return running;
+    return '';
   }
 
   // The actions this turn has run so far, as its work block counts them.
   function actionCount() {
-    let count = 0;
-    for (const id of [...state.order].reverse()) {
-      const row = state.rows.get(id);
-      if (!row || row.kind === 'user') break;
-      if (row.kind === 'activity') count += row.items.length;
-    }
-    return count;
+    return turnRows().filter(row => row.kind === 'activity').reduce((sum, row) => sum + row.items.length, 0);
   }
 
   function elapsed() {
