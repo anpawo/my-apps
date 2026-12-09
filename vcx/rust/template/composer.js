@@ -98,7 +98,7 @@
     return svg;
   }
 
-  // Round buttons, both white lines on blue: send an arrow, stop a square.
+  // Round buttons, white on blue: send an arrow, stop a filled square.
   $('send').className = 'b';
   $('send').append(icon('M12 19V5', 'm5 12 7-7 7 7'));
   $('stop').className = 'b';

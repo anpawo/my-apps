@@ -41,7 +41,7 @@ footer { position: relative; border-top: 1px solid rgb(0 0 0 / .1); }
 #send, #stop { background: var(--button-blue); color: #fff; animation: button-in 200ms ease-out; }
 #send svg { width: 20px; height: 20px; stroke-width: 2.2; }
 #send.dim { opacity: .5; }
-#stop svg { width: 14px; height: 14px; stroke-width: 2.2; }
+#composer > #stop svg { width: 14px; height: 14px; stroke-width: 2.2; fill: currentColor; }
 /* Stop and send swap places as a turn starts and ends: the one shown grows in. */
 @keyframes button-in { from { opacity: 0; scale: .8; } }
 @media (prefers-reduced-motion: reduce) { #composer > .b:active { scale: none; } @keyframes button-in { from { opacity: 0; } } }
