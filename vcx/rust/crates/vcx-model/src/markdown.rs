@@ -28,8 +28,11 @@ fn task_update(value: Value) -> Option<Value> {
     let id = value.get("id")?.as_str()?.trim();
     let title = value.get("title")?.as_str()?.trim();
     let status = value.get("status")?.as_str()?;
-    (!id.is_empty() && !title.is_empty() && matches!(status, "todo" | "done"))
-        .then(|| json!({"id": id, "title": title, "status": status}))
+    let next = value.get("next").and_then(Value::as_str).map(str::trim).filter(|next| !next.is_empty());
+    (!id.is_empty() && !title.is_empty() && matches!(status, "todo" | "done")).then(|| match next {
+        Some(next) => json!({"id": id, "title": title, "status": status, "next": next}),
+        None => json!({"id": id, "title": title, "status": status}),
+    })
 }
 
 /// Agent Markdown as HTML the page can insert as is: raw HTML in the source comes out as text.

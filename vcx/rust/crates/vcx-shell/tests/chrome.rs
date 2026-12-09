@@ -1655,7 +1655,26 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-const TESTS: [(&str, Test); 85] = [
+fn the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band(page: &Page) -> Result<(), String> {
+    let task = "```session-tasks\n[{\"id\":\"file\",\"title\":\"File the Reel\",\"status\":\"todo\",\"next\":\"I file the Reel and its analysis in reels/ai.md so it shows up in the next search?\"}]\n```";
+    let snapshot = json!({"rows": [
+        {"id": "waiting", "kind": "assistant", "items": [{"id": "wait", "type": "agentMessage", "endedTurn": true,
+            "text": format!("The job runs.\n\n{task}\n\n⟶ Waiting: the job's token counts.")}]},
+        {"id": "again", "kind": "user", "items": [{"id": "user", "type": "userMessage", "content": [{"type": "text", "text": "and now?"}]}]},
+        {"id": "premature", "kind": "assistant", "items": [{"id": "answer", "type": "agentMessage", "endedTurn": true, "text": "The job finished.\n\n✓ Done: Everything is finished."}]}
+    ]});
+    page.show(&snapshot)?;
+    let bands = "[...document.querySelectorAll('#rows .row')].map(row => [...row.querySelectorAll('p.answer.next, p.answer.waiting')].map(node => node.className + ': ' + node.textContent))";
+
+    same(&page.eval(bands)?, json!([
+        ["answer waiting: the job's token counts."],
+        [],
+        ["answer next: I file the Reel and its analysis in reels/ai.md so it shows up in the next search?"]
+    ]), "the waiting answer keeps its ending alone and the withheld Done gives way to the task's developed Next")
+}
+
+const TESTS: [(&str, Test); 86] = [
+    ("the next band of an open task develops it and never follows a waiting band", the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),

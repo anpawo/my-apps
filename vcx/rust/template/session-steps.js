@@ -48,7 +48,8 @@
           else pending.add(step.id);
         }
         if (item.type !== 'agentMessage') continue;
-        const title = steps.get(pending.values().next().value)?.title;
+        const open = steps.get(pending.values().next().value);
+        const title = open && (open.next || open.title);
         if (title) next.set(item.id, title);
         if (title !== nextByAnswer.get(item.id)) changed.add(id);
       }
