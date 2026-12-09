@@ -162,6 +162,26 @@ fn models(shape: Shape, body: &[u8]) -> Vec<String> {
     ids.unwrap_or_default().into_iter().map(|id| id.strip_suffix(":latest").unwrap_or(id).to_owned()).collect()
 }
 
+/// The context `model` is served with, from the OpenAI model list of the service at `chat_url`; `None` when the
+/// service does not say (Ollama and llama-server list no `max_model_len`) or does not answer in time.
+pub async fn context_window(chat_url: &str, model: &str, via: Option<&(String, u16)>) -> Option<usize> {
+    let [(_, _, list), _] = shapes(chat_url);
+    let endpoint = http::endpoint(&list).ok()?;
+    let report = async {
+        let mut response = http::get(&endpoint, via).await.ok()?;
+        let body = response.all().await.ok()?;
+        (response.status == 200).then_some(body)
+    };
+    context_of(&tokio::time::timeout(PROBE_LIMIT, report).await.ok().flatten()?, model)
+}
+
+/// `max_model_len` of `model` in a `/v1/models` answer, as extensa and vLLM report it.
+fn context_of(body: &[u8], model: &str) -> Option<usize> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let served = value["data"].as_array()?.iter().find(|served| served["id"] == model)?;
+    usize::try_from(served["max_model_len"].as_u64()?).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +190,15 @@ mod tests {
     fn reads_openai_and_ollama_model_lists() {
         assert_eq!(models(Shape::OpenAi, br#"{"object":"list","data":[{"id":"qwen4-35b-a3b"},{"id":"gemma-4-26b-a4b"}]}"#), ["qwen4-35b-a3b", "gemma-4-26b-a4b"]);
         assert_eq!(models(Shape::Ollama, br#"{"models":[{"name":"qwen3.5-9b-abl:latest"},{"name":"qwen3.5-9b-abl-q3:latest"}]}"#), ["qwen3.5-9b-abl", "qwen3.5-9b-abl-q3"]);
+    }
+
+    #[test]
+    fn reads_the_context_a_model_is_served_with() {
+        let body = br#"{"object":"list","data":[{"id":"gemma-4-26b-a4b"},{"id":"qwen4-35b-a3b","max_model_len":131072}]}"#;
+
+        let (served, unsaid, absent) = (context_of(body, "qwen4-35b-a3b"), context_of(body, "gemma-4-26b-a4b"), context_of(body, "other"));
+
+        assert_eq!((served, unsaid, absent), (Some(131072), None, None));
     }
 
     #[test]

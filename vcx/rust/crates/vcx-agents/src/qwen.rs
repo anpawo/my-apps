@@ -72,6 +72,8 @@ pub struct QwenConnection {
     url: RefCell<String>,
     /// What the PC's services last reported they serve; empty until the model menu asks them.
     models: RefCell<Vec<PcModel>>,
+    /// The context the server reported for a chat URL and model; without one Qwen keeps `WINDOW`.
+    window: RefCell<Option<(String, String, usize)>>,
     events: mpsc::UnboundedSender<Incoming>,
     permissions: RefCell<HashMap<String, oneshot::Sender<bool>>>,
     task: RefCell<Option<JoinHandle<()>>>,
@@ -141,7 +143,7 @@ impl QwenConnection {
     fn new(options: QwenOptions, state: State, url: String, models: Vec<PcModel>) -> (Rc<Self>, mpsc::UnboundedReceiver<Incoming>) {
         let (events, incoming) = mpsc::unbounded_channel();
         let connection = Rc::new(Self {
-            state: RefCell::new(state), options, url: RefCell::new(url), models: RefCell::new(models), events, permissions: RefCell::default(), task: RefCell::new(None), command: Cell::new(None), closed: Cell::new(false),
+            state: RefCell::new(state), options, url: RefCell::new(url), models: RefCell::new(models), window: RefCell::new(None), events, permissions: RefCell::default(), task: RefCell::new(None), command: Cell::new(None), closed: Cell::new(false),
         });
         (connection, incoming)
     }
@@ -334,6 +336,7 @@ impl QwenConnection {
 
     async fn steps(self: &Rc<Self>, current: &str, endpoint: &Endpoint, proxy: Option<&(String, u16)>, last: &mut String) -> Result<(), Stop> {
         let item = new_id();
+        self.refresh_window(proxy).await;
         let (mut commands, mut number) = (Vec::new(), 0);
         loop {
             let (tokens, bytes) = {
@@ -341,7 +344,7 @@ impl QwenConnection {
                 let light: Vec<Object> = state.messages.iter().map(|message| message.iter().filter(|(key, _)| *key != "images").map(|(k, v)| (k.clone(), v.clone())).collect()).collect();
                 (state.context_tokens, serde_json::to_vec(&light).map_or(0, |bytes| bytes.len()))
             };
-            if qwen_text::needs_compaction(tokens, bytes, WINDOW) {
+            if qwen_text::needs_compaction(tokens, bytes, self.window()) {
                 self.step("Compacting context", self.compact(endpoint, proxy)).await?;
             }
             number += 1;
@@ -383,6 +386,23 @@ impl QwenConnection {
                 return Ok(());
             }
         }
+    }
+
+    /// Asks the server once per chat URL and model: extensa serves 131072 tokens, and compacting at 75 % of `WINDOW`
+    /// threw away three quarters of it (09/12). A server that does not answer is asked again next turn.
+    async fn refresh_window(&self, proxy: Option<&(String, u16)>) {
+        let (url, model) = (self.url(), self.state.borrow().model.clone());
+        if self.window.borrow().as_ref().is_some_and(|(known, served, _)| *known == url && *served == model) {
+            return;
+        }
+        if let Some(size) = qwen_pc::context_window(&url, &model, proxy).await {
+            *self.window.borrow_mut() = Some((url, model, size));
+        }
+    }
+
+    fn window(&self) -> usize {
+        let (url, model) = (self.url(), self.state.borrow().model.clone());
+        self.window.borrow().as_ref().filter(|(known, served, _)| *known == url && *served == model).map_or(WINDOW, |(_, _, size)| *size)
     }
 
     /// Shown while it runs with a live counter, then with its duration; past the step limit the turn asks instead.
@@ -434,7 +454,7 @@ impl QwenConnection {
 
     fn chat_body(&self, mut body: Object, messages: Option<Vec<Object>>) -> Vec<u8> {
         let state = self.state.borrow();
-        let mut outgoing = qwen_text::history(messages.as_deref().unwrap_or(&state.messages), WINDOW * 5 / 2);
+        let mut outgoing = qwen_text::history(messages.as_deref().unwrap_or(&state.messages), self.window() * 5 / 2);
         let system = format!("{}\n{}", text(&state.messages[0], "content").unwrap_or_default(), state.developer_instructions);
         outgoing[0].insert("content".into(), system.into());
         if self.openai() {
