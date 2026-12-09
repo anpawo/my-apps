@@ -237,6 +237,26 @@ fn runs_a_qwen_turn_against_an_openai_compatible_server() {
 }
 
 #[test]
+fn reports_the_context_a_step_used_for_the_token_chip() {
+    run(async {
+        let server = ollama(openai_answers(), false).await;
+        let mut options = options(&server, "bypass");
+        (options.url, options.model) = ("http://pc.fixture:8080/v1/chat/completions".into(), "qwen3.6-35b-a3b".into());
+        let (qwen, mut incoming) = QwenConnection::start(options).await.unwrap();
+        let connection = Connection::Qwen(qwen);
+
+        connection.request("turn/start", input(), TIMEOUT).await.unwrap();
+        let (seen, _) = until_turn_ends(&connection, &mut incoming, true).await;
+
+        let used: Vec<Value> = seen.iter().filter_map(|message| match message {
+            Inbound::Event(event) if event.method() == "vcx/context" => Some(event.raw["params"]["used"].clone()),
+            _ => None,
+        }).collect();
+        assert_eq!(used, [json!(312), json!(312)]);
+    });
+}
+
+#[test]
 fn fails_an_openai_turn_whose_stream_closes_before_its_finish_reason() {
     run(async {
         let mut answers = openai_answers()[1..].to_vec();
