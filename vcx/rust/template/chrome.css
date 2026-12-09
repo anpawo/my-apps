@@ -37,8 +37,9 @@ body #find { right: calc(var(--side-width) + 24px); }
 @keyframes dot-drift { from { translate: -3px 0; } to { translate: 3px 0; } }
 @media (prefers-reduced-motion: reduce) { #status #dot:is(.busy, .pending) { animation: none; } }
 #status-pill { padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 18px; -webkit-user-select: none; user-select: none; }
-#status-doing, #status-elapsed { color: var(--muted); white-space: nowrap; }
-#status-pill, #status-elapsed { flex: none; }
+#status-doing, #status-elapsed, #status-actions { color: var(--muted); white-space: nowrap; }
+#status-doing { color: var(--ink); }
+#status-pill, #status-elapsed, #status-actions { flex: none; }
 #status-doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #status-elapsed { font-variant-numeric: tabular-nums; }
 #status-note { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
