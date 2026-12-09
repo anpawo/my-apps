@@ -41,6 +41,11 @@ pub fn exhausted_reset(rate: &Object, now: f64) -> Option<f64> {
     full.into_iter().map(|window| fallback::limit_reset(window, now)).reduce(f64::max)
 }
 
+/// When a used-up window that has not reset yet ends, the latest of them: an account read as spent before its reset.
+pub fn spent_until(rate: &Object, now: f64) -> Option<f64> {
+    WINDOWS.iter().filter_map(|key| rate.get(*key).and_then(Value::as_object)).filter(|window| used(window).unwrap_or_default() >= USED_UP).filter_map(|window| window.get("resetsAt").and_then(Value::as_f64)).filter(|reset| *reset > now).reduce(f64::max)
+}
+
 fn label(minutes: i64) -> String {
     match minutes {
         WEEK_MINUTES => "wk".into(),
@@ -122,6 +127,14 @@ mod tests {
         let texts = [NOW + 7_200.0, NOW + 900.0, NOW + 30.0, NOW].map(|reset| line(&window(reset), NOW));
 
         assert_eq!(texts, ["5% usage - reset 2h", "5% usage - reset 15m", "5% usage - reset 0m", "5% usage - reset now"]);
+    }
+
+    #[test]
+    fn a_used_up_window_is_spent_only_until_its_reset() {
+        let spent = rate(json!({"primary": {"usedPercent": 40.0, "resetsAt": NOW + 60.0}, "secondary": {"usedPercent": 100.0, "resetsAt": NOW + 3_600.0}}));
+        let reset = rate(json!({"secondary": {"usedPercent": 100.0, "resetsAt": NOW - 60.0}}));
+
+        assert_eq!((spent_until(&spent, NOW), spent_until(&reset, NOW)), (Some(NOW + 3_600.0), None));
     }
 
     #[test]
