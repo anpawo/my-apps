@@ -827,7 +827,7 @@ fn unpins_the_question_while_the_next_question_is_in_view(page: &Page) -> Result
     page.eval(FINISH_MOTION)?;
     // Scrolls so the first section's end, where the next question starts, sits this far above the transcript's bottom (negative: below it).
     page.eval("(window.__showNext = above => { const t = document.getElementById('transcript'), view = t.getBoundingClientRect(); const next = document.querySelector('[data-row=R1]').closest('.turn').getBoundingClientRect().bottom - view.top + t.scrollTop; t.scrollTop = next - t.clientHeight + above; t.dispatchEvent(new WheelEvent('wheel', {deltaY: -1})); t.dispatchEvent(new Event('scroll')); return 0; }, 0)")?;
-    let first = "(() => { const row = document.querySelector('[data-row=R1]'), view = document.getElementById('transcript').getBoundingClientRect(); return {stuck: row.classList.contains('stuck'), unpinned: row.classList.contains('unpinned'), top: Math.round(row.getBoundingClientRect().top - view.top)}; })()";
+    let first = "(() => { const row = document.querySelector('[data-row=R1]'), view = document.getElementById('transcript').getBoundingClientRect(); return {stuck: row.classList.contains('stuck'), unpinned: row.classList.contains('unpinned'), top: Math.round(row.getBoundingClientRect().top - view.top), placed: Math.round(row.getBoundingClientRect().top - row.closest('.turn').getBoundingClientRect().top)}; })()";
 
     page.eval("window.__showNext(-200)")?;
     let pinned = page.until("the first question pinned", first, |state| state["stuck"] == true)?;
@@ -841,7 +841,7 @@ fn unpins_the_question_while_the_next_question_is_in_view(page: &Page) -> Result
 
     check(pinned["top"].as_i64().is_some_and(|top| top.abs() <= 1), format!("alone in view, the first question is {pinned}"))?;
     check(midway.as_f64().is_some_and(|opacity| opacity > 0.0 && opacity < 1.0), format!("halfway off, the first question's opacity is {midway}"))?;
-    check(crowded["stuck"] == false && crowded["top"].as_i64().is_some_and(|top| top < 0), format!("with the next question in view, the first question is {crowded}"))?;
+    check(crowded["stuck"] == false && crowded["top"].as_i64().is_some_and(|top| top < 0) && crowded["placed"] == 0, format!("with the next question in view, the first question is {crowded}"))?;
     check(back["unpinned"] == false && back["top"].as_i64().is_some_and(|top| top.abs() <= 1), format!("once the next question left the view, the first question is {back}"))
 }
 
