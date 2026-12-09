@@ -278,9 +278,15 @@ PC_CHECK_SECONDS = 15
 PC_UNREADABLE = 'VCX could not check that the PC is free'
 # --ensure-qwen's exit status when the PC is busy, which VCX's worker hands to the next provider.
 ENSURE_BUSY = 3
+PC_EXTENSA_PORT = 8087
+# extensa serves /health on its accept thread but /metrics on the thread that generates, so while it answers a request
+# /health comes back at once and /metrics not within this many seconds (idle, it answers in milliseconds; 09/12).
+PC_EXTENSA_METRICS_SECONDS = 2
 PC_CHECK = ("ps -eo args | grep -E '[/]srv/bench/|[b]ench[.]sh' | grep -v 'extensa serve' | wc -l; for p in " + ' '.join(map(str, PC_LLAMA_PORTS)) +
             "; do curl -s -m 2 http://127.0.0.1:$p/props | tr -d '\\n'; echo; curl -s -m 2 http://127.0.0.1:$p/slots | tr -d '\\n'; echo; done;"
-            " curl -s -m 2 http://127.0.0.1:11434/api/ps | tr -d '\\n'; echo")
+            " curl -s -m 2 http://127.0.0.1:11434/api/ps | tr -d '\\n'; echo;"
+            f" curl -s -m 2 http://127.0.0.1:{PC_EXTENSA_PORT}/health | tr -d '\\n'; echo;"
+            f" curl -s -m {PC_EXTENSA_METRICS_SECONDS} http://127.0.0.1:{PC_EXTENSA_PORT}/metrics | tr -d '\\n'; echo")
 
 
 def llama_state(props, slots):
@@ -309,7 +315,7 @@ def pc_busy(prefs, run=command):
         return None
     code, out, _ = run(['/usr/bin/ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', PC_SSH, PC_CHECK], timeout=PC_CHECK_SECONDS)
     lines = out.decode(errors='replace').split('\n')
-    if code or len(lines) < 2 + 2 * len(PC_LLAMA_PORTS) or not lines[0].strip().isdigit():
+    if code or len(lines) < 4 + 2 * len(PC_LLAMA_PORTS) or not lines[0].strip().isdigit():
         return PC_UNREADABLE
     if int(lines[0]):
         return 'a benchmark runs on the PC'
@@ -323,6 +329,9 @@ def pc_busy(prefs, run=command):
     loaded = lines[1 + 2 * len(PC_LLAMA_PORTS)]
     if target and '"name"' in loaded:
         return 'ollama holds a model on the GPU'
+    health, metrics = lines[2 + 2 * len(PC_LLAMA_PORTS)], lines[3 + 2 * len(PC_LLAMA_PORTS)]
+    if target == PC_EXTENSA_PORT and health.strip() and not metrics.strip():
+        return 'Qwen4 is answering another request'
     return None
 
 
