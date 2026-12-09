@@ -84,7 +84,7 @@ impl Agent {
         let (program, arguments) = command.split_first().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "The agent command is empty."))?;
         let mut child = Command::new(program)
             .args(arguments)
-            .current_dir(cwd)
+            .current_dir(crate::process::standing(cwd))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(log)

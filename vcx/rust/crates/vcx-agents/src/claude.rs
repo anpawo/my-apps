@@ -253,7 +253,8 @@ impl ClaudeConnection {
 
     fn launch(self: &Rc<Self>, resume: bool) -> Result<(), AgentError> {
         let arguments = self.arguments(resume);
-        let cwd = self.stream.borrow().initial_directory.clone();
+        let (cwd, id) = { let stream = self.stream.borrow(); (stream.initial_directory.clone(), stream.session_id().to_owned()) };
+        carry(&self.options.paths.config, &cwd, crate::process::standing(Path::new(&cwd)), &id);
         let launch = Launch { command: &arguments, cwd: Path::new(&cwd), environment: self.options.environment.as_deref(), log: self.options.log.as_deref() };
         let (process, lines) = Lines::spawn(launch).map_err(|error| failure(format!("Cannot start Claude: {error}")))?;
         self.emit("vcx/launch", json!({"arguments": arguments, "pid": process.pid}));
@@ -721,9 +722,36 @@ pub fn transcript(config: &Path, cwd: &str, id: &str) -> PathBuf {
     config.join("projects").join(folder).join(format!("{id}.jsonl"))
 }
 
+/// Claude resumes only the sessions kept under the folder it starts in, so a session whose folder is gone has its
+/// transcript copied under the folder it starts in instead; a copy already there is the newer one and stays.
+fn carry(config: &Path, cwd: &str, folder: &Path, id: &str) {
+    let (from, to) = (transcript(config, cwd, id), transcript(config, &folder.to_string_lossy(), id));
+    if from != to && from.exists() && !to.exists() {
+        let _ = to.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::copy(from, to);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_whose_folder_is_gone_resumes_from_the_closest_folder_still_there() {
+        let root = std::env::temp_dir().join(format!("vcx-carry-{}", std::process::id()));
+        let (config, gone) = (root.join("config"), root.join("work/deleted/app"));
+        std::fs::create_dir_all(root.join("work")).unwrap();
+        let saved = transcript(&config, &gone.to_string_lossy(), "s1");
+        std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+        std::fs::write(&saved, "conversation").unwrap();
+
+        let folder = crate::process::standing(&gone);
+        carry(&config, &gone.to_string_lossy(), folder, "s1");
+
+        assert_eq!(folder, root.join("work"));
+        assert_eq!(std::fs::read_to_string(transcript(&config, &folder.to_string_lossy(), "s1")).unwrap(), "conversation");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn a_transcript_goes_into_the_project_folder_claude_reads_for_the_working_directory() {
