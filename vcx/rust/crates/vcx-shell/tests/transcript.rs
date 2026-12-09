@@ -407,8 +407,8 @@ fn shows_only_the_newest_of_the_answers_he_did_not_reply_to(page: &Page) -> Resu
     page.show(replied)?;
     let apart = shown(page)?;
 
-    check(drawn == json!(["All three run again.", "+ Next: dig further?"]), format!("a thread drawn anew shows only the newest answer to a question: {drawn}"))?;
-    check(replaced == json!(["All three run again.", "+ Next: dig further?"]), format!("a newer answer takes the place of the one on the page: {replaced}"))?;
+    check(drawn == json!(["All three run again.", "dig further?"]), format!("a thread drawn anew shows only the newest answer to a question: {drawn}"))?;
+    check(replaced == json!(["All three run again.", "dig further?"]), format!("a newer answer takes the place of the one on the page: {replaced}"))?;
     check(apart == json!(["Started.", "All three run again."]), format!("answers to two questions both stay: {apart}"))
 }
 
@@ -473,6 +473,20 @@ fn times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_esc
     let moved = (before.as_f64().unwrap_or(0.0) - after.as_f64().unwrap_or(0.0)).abs();
     check(moved < 1.0, format!("the opened block kept its place, from {before} to {after}"))?;
     check(escaped == false, "Escape over the open block shuts it")
+}
+
+fn holds_the_actions_block_back_until_the_turn_ends(page: &Page) -> Result<(), String> {
+    let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
+    let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", !busy)]});
+    let order = "[...document.querySelector('.turn').children].map(node => node.dataset.kind || node.className.split(' ')[0])";
+
+    page.show(rows(true))?;
+    let running = page.eval(order)?;
+    page.show(rows(false))?;
+    let ended = page.eval(order)?;
+
+    check(running == json!(["user", "assistant"]), format!("while the turn runs the section reads {running}"))?;
+    check(ended == json!(["user", "work", "assistant"]), format!("once it ends the section reads {ended}"))
 }
 
 fn previews_actions_only_over_the_chevron_with_command(page: &Page) -> Result<(), String> {
@@ -1028,7 +1042,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 39] = [
+const TESTS: [(&str, Test); 40] = [
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
@@ -1046,6 +1060,7 @@ const TESTS: [(&str, Test); 39] = [
     ("draws_a_debate_round_with_each_model_in_its_colour", draws_a_debate_round_with_each_model_in_its_colour),
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
     ("times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape", times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape),
+    ("holds_the_actions_block_back_until_the_turn_ends", holds_the_actions_block_back_until_the_turn_ends),
     ("previews_actions_only_over_the_chevron_with_command", previews_actions_only_over_the_chevron_with_command),
     ("draws_a_notice_with_its_log_and_messages_between_sessions", draws_a_notice_with_its_log_and_messages_between_sessions),
     ("asks_for_the_window_of_the_session_a_message_came_from", asks_for_the_window_of_the_session_a_message_came_from),

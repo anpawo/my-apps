@@ -877,7 +877,8 @@
       question.classList.toggle('heading', true);
       children.push(question);
     }
-    if (part.trail.length) {
+    // While the turn runs, the status line holds its thought and count; the block comes above the answer once it ends.
+    if (part.trail.length && !working) {
       kept.add(`work:${section.id}`);
       children.push(workBlock(`work:${section.id}`, part.trail, 'trail', turnSeconds(section.rows)));
     }
