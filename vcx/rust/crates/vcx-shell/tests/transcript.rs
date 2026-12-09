@@ -451,6 +451,30 @@ fn folds_a_sections_actions_into_one_block_with_each_actions_detail(page: &Page)
     check(order == json!(["user", "work", "assistant"]), format!("the section reads {order}, its note out of the chat"))
 }
 
+fn times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape(page: &Page) -> Result<(), String> {
+    let items: Vec<Value> = (1..=40).map(|n| json!({"id": format!("t{n}"), "type": "commandExecution", "command": format!("echo {n}"), "exitCode": 0, "status": "completed"})).collect();
+    let mut answer = assistant("R3", "Found it.", true);
+    answer["items"][0]["turnSeconds"] = json!(83);
+    page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, answer.clone()]}))?;
+    let top = "document.querySelector('.work').getBoundingClientRect().top";
+
+    let title = page.eval("document.querySelector('.work > summary').innerText.trim()")?;
+    let before = page.eval(top)?;
+    page.click(".work > summary")?;
+    page.eval(FINISH_MOTION)?;
+    // A hidden window runs no resize observer: the next patch is what would pull a followed end back into view.
+    let patch = json!({"type": "patch", "serial": 2, "rows": [full(json!({"rows": [answer]}))["rows"][0].clone()]});
+    page.webview.evaluate_script(&bridge::deliver(&patch)).map_err(|error| error.to_string())?;
+    page.until("the patch", "document.querySelector('[data-row=R3]') !== null", |drawn| drawn == &json!(true))?;
+    let after = page.eval(top)?;
+    let escaped = page.eval(&format!("(document.querySelector('.work').dispatchEvent(new PointerEvent('pointerenter')), document.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', bubbles: true, cancelable: true}})), {FINISH_MOTION}, document.querySelector('.work').classList.contains('opened'))"))?;
+
+    check(title == "40 actions in 1m 23s", format!("the work block reads {title}"))?;
+    let moved = (before.as_f64().unwrap_or(0.0) - after.as_f64().unwrap_or(0.0)).abs();
+    check(moved < 1.0, format!("the opened block kept its place, from {before} to {after}"))?;
+    check(escaped == false, "Escape over the open block shuts it")
+}
+
 fn previews_actions_only_over_the_chevron_with_command(page: &Page) -> Result<(), String> {
     let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
     page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", true)]}))?;
@@ -1004,7 +1028,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 38] = [
+const TESTS: [(&str, Test); 39] = [
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
@@ -1021,6 +1045,7 @@ const TESTS: [(&str, Test); 38] = [
     ("shows_only_the_newest_of_the_answers_he_did_not_reply_to", shows_only_the_newest_of_the_answers_he_did_not_reply_to),
     ("draws_a_debate_round_with_each_model_in_its_colour", draws_a_debate_round_with_each_model_in_its_colour),
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
+    ("times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape", times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape),
     ("previews_actions_only_over_the_chevron_with_command", previews_actions_only_over_the_chevron_with_command),
     ("draws_a_notice_with_its_log_and_messages_between_sessions", draws_a_notice_with_its_log_and_messages_between_sessions),
     ("asks_for_the_window_of_the_session_a_message_came_from", asks_for_the_window_of_the_session_a_message_came_from),
