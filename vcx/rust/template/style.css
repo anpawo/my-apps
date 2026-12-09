@@ -30,6 +30,7 @@
   --short-band: rgb(61 209 89);
   --done-band: rgb(255 158 38);
   --next-band: rgb(69 158 255);
+  --waiting-band: rgb(150 120 235);
   /* The corner of a session card, a session task and an answer band. */
   --card-radius: 7px;
   --enter: 240ms;
@@ -191,14 +192,15 @@ body { display: flex; flex-direction: column; }
 .prose :is(th, td).number { color: rgb(0 0 0 / 0.4); text-align: right; }
 .prose table.measuring { width: max-content; }
 
-/* The answer lines, each in its own band: the short answer green, Done orange, Next blue. */
+/* The answer lines, each in its own band: the short answer green, Done orange, Next blue, Waiting violet. */
 /* Swift's band: 12 px of colour above and beside the text, 14 below, where descenders read short. */
 .prose p.answer { padding: 12px 12px 14px; border-radius: 10px; font-weight: 500; }
 .prose p.answer.short { --band: var(--short-band); }
 .prose p.answer.done { --band: var(--done-band); }
 .prose p.answer.next { --band: var(--next-band); }
+.prose p.answer.waiting { --band: var(--waiting-band); }
 /* Each as a session card: a light, see-through wash of its colour inside an edge of that colour, its soft lift. */
-.prose p.answer:is(.short, .done, .next) { border: 1px solid var(--band); border-radius: var(--card-radius); background: color-mix(in srgb, var(--band) 12%, transparent); box-shadow: var(--lift); }
+.prose p.answer:is(.short, .done, .next, .waiting) { border: 1px solid var(--band); border-radius: var(--card-radius); background: color-mix(in srgb, var(--band) 12%, transparent); box-shadow: var(--lift); }
 
 /* Swift's CodeBlock: a faint card with a hairline, its header band the copy button, the code wrapped. */
 figure.code { border: 1px solid rgb(0 0 0 / 0.06); border-radius: 12px; background: rgb(0 0 0 / 0.045); overflow: hidden; }
