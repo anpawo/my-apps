@@ -383,12 +383,11 @@ fn names_the_window_after_its_folder_and_tells_the_core(page: &Page) -> Result<(
     same(&json!(titles), json!(["Vibe Code X", "vcx · Vibe Code X", "fleet · Vibe Code X"]), "the titles posted")
 }
 
-fn shows_thinking_what_runs_and_the_elapsed_time_during_a_turn(page: &Page) -> Result<(), String> {
+fn shows_thinking_the_actions_and_the_elapsed_time_but_no_step_title(page: &Page) -> Result<(), String> {
     page.eval(&format!("window.vcxChrome.setClock(() => {TURN_START_MS})"))?;
     let step = json!({"id": "t9", "type": "commandExecution", "command": "cargo build -p vcx-shell", "status": "inProgress"});
     let snapshot = json!({"model": "claude-fable-5-2", "providerLabel": "Claude", "ready": true, "busy": true, "status": "Working",
         "rows": [{"id": "R1", "kind": "activity", "items": [step]}]});
-    let title = vcx_model::item::title(step.as_object().unwrap());
 
     let mut state = page.show(&snapshot)?;
     page.eval(&format!("window.vcxChrome.setClock(() => {})", TURN_START_MS + SEVENTY_FIVE_SECONDS_MS))?;
@@ -396,12 +395,27 @@ fn shows_thinking_what_runs_and_the_elapsed_time_during_a_turn(page: &Page) -> R
     let dump = page.dump()?;
     same(&dump["status"], json!("Thinking"), "the status")?;
     same(&dump["tone"], json!("busy"), "the dot")?;
-    same(&dump["doing"], json!(format!("· {title}")), "what runs")?;
+    same(&json!([&dump["doing"], &dump["actions"]]), json!(["", "· 1 action"]), "the count, never the step's title")?;
     same(&dump["elapsed"], json!("· 1:15"), "the elapsed time")?;
     page.patch(&mut state, json!({"meta": {"busy": false, "status": "Ready"}}))?;
     page.until("window.vcxChrome.dump().status", json!("Ready"))?;
     let dump = page.dump()?;
     same(&json!([&dump["status"], &dump["doing"], &dump["elapsed"]]), json!(["Ready", "", ""]), "the status once the turn ended")
+}
+
+fn keeps_the_thought_through_a_message_sent_mid_turn_until_the_answer(page: &Page) -> Result<(), String> {
+    let user = |id: &str| json!({"id": id, "kind": "user", "items": [{"id": format!("{id}u"), "type": "userMessage", "content": [{"type": "text", "text": "and also"}]}]});
+    let thought = json!({"id": "R2", "kind": "assistant", "items": [{"id": "R2a", "type": "agentMessage", "text": "Checking the logins.", "thought": true}]});
+    let step = |id: &str| json!({"id": id, "kind": "activity", "items": [{"id": format!("{id}t"), "type": "commandExecution", "command": "ls", "status": "inProgress"}]});
+    let mut state = page.show(&json!({"ready": true, "busy": true, "status": "Working", "rows": [user("R1"), thought, step("R3"), user("R4"), step("R5")]}))?;
+    let steered = page.dump()?;
+
+    page.patch(&mut state, json!({"items": [{"id": "R6a", "type": "agentMessage", "text": "All done.", "endedTurn": true}],
+        "rowUpdates": [{"id": "R6", "kind": "assistant", "itemIDs": ["R6a"]}], "rowOrder": ["R1", "R2", "R3", "R4", "R5", "R6"]}))?;
+    let answered = page.dump()?;
+
+    same(&json!([&steered["doing"], &steered["actions"]]), json!(["· Checking the logins.", "· 2 actions"]), "the thought and count after his mid-turn message")?;
+    same(&answered["doing"], json!(""), "no thought once the answer is there")
 }
 
 fn shows_the_first_line_of_the_newest_thought_beside_thinking(page: &Page) -> Result<(), String> {
@@ -1673,7 +1687,7 @@ fn the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band(pa
     ]), "the waiting answer keeps its ending alone and the withheld Done gives way to the task's developed Next")
 }
 
-const TESTS: [(&str, Test); 86] = [
+const TESTS: [(&str, Test); 87] = [
     ("the next band of an open task develops it and never follows a waiting band", the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
@@ -1695,7 +1709,8 @@ const TESTS: [(&str, Test); 86] = [
     ("moves the weekly reset to the usage tooltip", moves_the_weekly_reset_to_the_usage_tooltip),
     ("shows weekly usage without a loading pill", shows_weekly_usage_without_a_loading_pill),
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
-    ("shows thinking, what runs and the elapsed time during a turn", shows_thinking_what_runs_and_the_elapsed_time_during_a_turn),
+    ("shows thinking, the actions and the elapsed time but no step title", shows_thinking_the_actions_and_the_elapsed_time_but_no_step_title),
+    ("keeps the thought through a message sent mid-turn until the answer", keeps_the_thought_through_a_message_sent_mid_turn_until_the_answer),
     ("shows the first line of the newest thought beside thinking", shows_the_first_line_of_the_newest_thought_beside_thinking),
     ("keeps thinking and the elapsed time whole before a long thought", keeps_thinking_and_the_elapsed_time_whole_before_a_long_thought),
     ("says not connected and why", says_not_connected_and_why),
