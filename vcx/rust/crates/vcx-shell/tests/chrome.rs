@@ -1595,7 +1595,7 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
     let tasks = "[...document.querySelectorAll('#session-steps-list li')].map(node => node.dataset.status)";
 
     same(&page.eval(done)?, json!([]), "the completion line while a task is open")?;
-    same(&page.eval(next)?, json!(["+ Next: Finish the check"]), "the next line names the open task")?;
+    same(&page.eval(next)?, json!(["Finish the check"]), "the next line names the open task")?;
     same(&page.eval(count)?, json!("1"), "only the open task is counted")?;
     same(&page.eval(tasks)?, json!(["todo", "done"]), "open tasks appear first")?;
     same(&page.eval("getComputedStyle(document.getElementById('session-steps-list')).scrollbarWidth")?, json!("none"), "the tasks scrollbar is hidden")?;
@@ -1605,7 +1605,7 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
     page.patch(&mut state, json!({"items": [{"id": "finished", "type": "agentMessage", "text": format!("{}\n\n✓ Done: The check is finished.", task("done")), "endedTurn": true}],
         "rowUpdates": [{"id": "complete", "kind": "assistant", "itemIDs": ["finished"]}], "rowOrder": ["earlier", "progress", "premature", "complete"]}))?;
 
-    same(&page.eval(done)?, json!(["✓ Done: The check is finished."]), "only the valid completion line")?;
+    same(&page.eval(done)?, json!(["The check is finished."]), "only the valid completion line")?;
     same(&page.eval(count)?, json!("0"), "0 once every task is done")?;
     same(&page.eval(tasks)?, json!(["done", "done"]), "both tasks are complete")
 }
@@ -1624,7 +1624,7 @@ fn only_the_task_cross_deletes_it_across_reloads_in_that_conversation(page: &Pag
     page.eval("document.querySelector('#session-steps-list button').click()")?;
     same(&page.eval(empty)?, json!(true), "the deleted task leaves the sidebar")?;
     same(&page.eval("document.querySelector('#rows p.answer.done')?.textContent")?,
-        json!("✓ Done: The check is finished."), "the answer remains visible")?;
+        json!("The check is finished."), "the answer remains visible")?;
     page.reload()?;
     page.show(&snapshot)?;
     same(&page.eval(empty)?, json!(true), "the deleted task stays gone after reload")?;
