@@ -370,7 +370,9 @@
     doing.id = 'status-doing';
     const elapsedNode = make('span');
     elapsedNode.id = 'status-elapsed';
-    status.append(elapsedNode, doing);
+    const actions = make('span');
+    actions.id = 'status-actions';
+    status.append(elapsedNode, actions, doing);
     const note = make('p');
     note.id = 'status-note';
     note.hidden = true;
@@ -546,6 +548,17 @@
     return running;
   }
 
+  // The actions this turn has run so far, as its work block counts them.
+  function actionCount() {
+    let count = 0;
+    for (const id of [...state.order].reverse()) {
+      const row = state.rows.get(id);
+      if (!row || row.kind === 'user') break;
+      if (row.kind === 'activity') count += row.items.length;
+    }
+    return count;
+  }
+
   function elapsed() {
     if (busySince === null) return '';
     const seconds = Math.max(0, Math.floor((clock() - busySince) / THOUSAND));
@@ -570,6 +583,8 @@
     const running = meta.busy ? doing() : '';
     $('status-doing').textContent = running ? `· ${running}` : '';
     $('status-elapsed').textContent = meta.busy ? `· ${elapsed()}` : '';
+    const actions = meta.busy ? actionCount() : 0;
+    $('status-actions').textContent = actions ? `· ${actions} ${actions === 1 ? 'action' : 'actions'}` : '';
     const requests = meta.requests || [];
     const asking = requests.length > 0 && requests[0].kind !== 'question';
     const note = asking ? 'Your answer is needed' : !meta.ready && meta.status ? meta.status : '';
@@ -1931,7 +1946,7 @@
     const card = $('permission');
     const cards = [...$('tasks').querySelectorAll('.card:not([data-ghost])')];
     return {
-      status: text('status-text'), tone: $('status').dataset.tone, doing: text('status-doing'), elapsed: text('status-elapsed'), note: text('status-note'),
+      status: text('status-text'), tone: $('status').dataset.tone, doing: text('status-doing'), actions: text('status-actions'), elapsed: text('status-elapsed'), note: text('status-note'),
       chips: bar, title: document.title, notice: text('notice'), popover: popover && { kind: popover, text: $('popover').innerText },
       permission: card.hidden ? null : { request: card.dataset.request, text: card.innerText, disabled: [...card.querySelectorAll('button')].filter(node => node.disabled).map(node => node.dataset.decision) },
       tasks: cards.map(node => ({ text: node.textContent, state: node.dataset.state, current: node.hasAttribute('aria-current') })),

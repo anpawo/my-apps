@@ -413,10 +413,14 @@ fn shows_the_first_line_of_the_newest_thought_beside_thinking(page: &Page) -> Re
 
     page.show(&snapshot)?;
     let followed = page.dump()?["doing"].clone();
+    let counted = page.dump()?["actions"].clone();
+    let colours = page.eval("[getComputedStyle(document.getElementById('status-doing')).color, getComputedStyle(document.getElementById('status-elapsed')).color]")?;
     let thought = json!({"id": "R2a", "type": "agentMessage", "text": "Now the amend.", "endedTurn": false, "thought": true});
     page.show(&json!({"ready": true, "busy": true, "status": "Working", "rows": [{"id": "R2", "kind": "assistant", "items": [thought]}]}))?;
 
     same(&followed, json!("· Checking the logins."), "what the agent says it does")?;
+    same(&counted, json!("· 1 action"), "the actions this turn ran, beside the thought")?;
+    same(&colours, json!(["rgb(29, 29, 31)", "rgb(138, 138, 142)"]), "the thought in ink, the time muted")?;
     same(&page.dump()?["doing"], json!("· Now the amend."), "a thought whose tool call is still being written")
 }
 
@@ -432,7 +436,7 @@ fn keeps_thinking_and_the_elapsed_time_whole_before_a_long_thought(page: &Page) 
     let layout = page.eval("(() => { const box = id => document.getElementById(id).getBoundingClientRect(), whole = id => { const n = document.getElementById(id); return n.scrollWidth <= n.clientWidth; }; \
         return { order: [...document.getElementById('status').children].map(n => n.id).filter(Boolean), \
         whole: whole('status-pill') && whole('status-elapsed'), inside: box('status-doing').right <= box('status').right + 0.5 }; })()")?;
-    same(&layout["order"], json!(["dot", "status-pill", "status-elapsed", "status-doing"]), "the order of the status line")?;
+    same(&layout["order"], json!(["dot", "status-pill", "status-elapsed", "status-actions", "status-doing"]), "the order of the status line")?;
     same(&json!([&layout["whole"], &layout["inside"]]), json!([true, true]), "thinking and the time whole, the thought inside the line")
 }
 
