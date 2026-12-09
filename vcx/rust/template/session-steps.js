@@ -70,8 +70,6 @@
       const [title, button] = node.children;
       const done = step.status === 'done';
       if (node.dataset.status !== step.status) node.dataset.status = step.status;
-      const owner = step.owner || '';
-      if ((node.dataset.owner || '') !== owner) owner ? node.dataset.owner = owner : delete node.dataset.owner;
       if (title.textContent !== step.title) title.textContent = step.title;
       const label = `Delete task: ${step.title} (${done ? 'done' : 'to do'})`;
       if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);

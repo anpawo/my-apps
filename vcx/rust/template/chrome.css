@@ -262,7 +262,6 @@ body #find { right: calc(var(--side-width) + 24px); }
 #session-steps-list li + li { margin-top: 10px; }
 #session-steps-list li[data-status="done"] { --full: rgb(61 209 89); }
 /* A task waiting on the user's own hands: amber, no word for it. */
-#session-steps-list li[data-owner="user"]:not([data-status="done"]) { --full: rgb(245 158 11); }
 #session-steps-list li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { #session-steps-list :is(li, button) { transition: none; } }
 /* ---- Effect: button in the dashboard's variants. Copy from here ---- */
