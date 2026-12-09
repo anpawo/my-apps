@@ -24,16 +24,12 @@ const TRAILING_PUNCTUATION: [char; 10] = ['.', ',', ':', ';', '!', '?', '\'', '"
 /// Brackets cut off an address's end only when it does not open them itself, as `(see https://a.b/c_(d))`.
 const CLOSING_BRACKETS: [(char, char); 2] = [('(', ')'), ('[', ']')];
 
-/// A task's `owner` when it waits on the user's own hands: its card is drawn in another colour, the word never shown.
-const OWNER_USER: &str = "user";
-
 fn task_update(value: Value) -> Option<Value> {
     let id = value.get("id")?.as_str()?.trim();
     let title = value.get("title")?.as_str()?.trim();
     let status = value.get("status")?.as_str()?;
-    let waits_on_him = value.get("owner").and_then(Value::as_str) == Some(OWNER_USER);
     (!id.is_empty() && !title.is_empty() && matches!(status, "todo" | "done"))
-        .then(|| json!({"id": id, "title": title, "status": status, "owner": waits_on_him.then_some(OWNER_USER)}))
+        .then(|| json!({"id": id, "title": title, "status": status}))
 }
 
 /// Agent Markdown as HTML the page can insert as is: raw HTML in the source comes out as text.
