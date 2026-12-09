@@ -128,6 +128,11 @@ struct Inner {
     log: Option<(PathBuf, u64)>,
 }
 
+/// The folder an agent starts in: its session's own, or the closest one above it once that was moved or deleted.
+pub fn standing(cwd: &Path) -> &Path {
+    cwd.ancestors().find(|folder| folder.is_dir()).unwrap_or(cwd)
+}
+
 #[derive(Clone)]
 pub struct Lines {
     inner: Rc<Inner>,
@@ -138,7 +143,7 @@ impl Lines {
     pub fn spawn(launch: Launch) -> io::Result<(Self, mpsc::UnboundedReceiver<Line>)> {
         let (program, arguments) = launch.command.split_first().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "The agent command is empty."))?;
         let mut command = Command::new(program);
-        command.args(arguments).current_dir(launch.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).process_group(0).kill_on_drop(true);
+        command.args(arguments).current_dir(standing(launch.cwd)).stdin(Stdio::piped()).stdout(Stdio::piped()).process_group(0).kill_on_drop(true);
         if let Some(environment) = launch.environment {
             command.env_clear().envs(environment.iter().map(|(key, value)| (key, value)));
         }
