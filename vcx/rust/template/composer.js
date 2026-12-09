@@ -12,10 +12,6 @@
   const FLIGHT_EASE_POWER = 4;
   const FLIGHT_WAIT_MS = 5000;
   const FLIGHT_FRAME_GRACE_MS = 100;
-  // The flying box's frame stands 16 pt around the text it carries.
-  const FLIGHT_INSET_PX = 16;
-  const COMPOSER_RADIUS_PX = 18;
-  const BUBBLE_RADIUS_PX = 17;
   // The palette's list: at most 250 pt, and 90 pt short of the transcript's height (Swift `maxListHeight`).
   const PALETTE_LIST_MAX_PX = 250;
   const PALETTE_LIST_MIN_PX = 40;
@@ -974,9 +970,7 @@
   function prepareFlight(text, images) {
     endFlight();
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const box = field.getBoundingClientRect();
-    const origin = { left: box.left - FLIGHT_INSET_PX, top: box.top - FLIGHT_INSET_PX, width: box.width + 2 * FLIGHT_INSET_PX, height: box.height + 2 * FLIGHT_INSET_PX };
-    flight = { text, images, previous: new Set(prompts.keys()), origin, sent: performance.now(), timer: setTimeout(endFlight, FLIGHT_WAIT_MS) };
+    flight = { text, images, previous: new Set(prompts.keys()), field: field.getBoundingClientRect(), sent: performance.now(), timer: setTimeout(endFlight, FLIGHT_WAIT_MS) };
     form.classList.add('flying');
   }
 
@@ -997,11 +991,13 @@
     const id = [...prompts.keys()].find(key => !flight.previous.has(key) && same(prompts.get(key)));
     const bubble = id && document.querySelector(`[data-row="${CSS.escape(id)}"] .bubble`);
     if (!bubble) return;
-    const { origin } = flight;
+    const inset = bubbleInset(bubble);
+    const box = flight.field;
+    const origin = { left: box.left - inset.x, top: box.top - inset.y, width: box.width + 2 * inset.x, height: box.height + 2 * inset.y };
     endFlight();
     const first = landing(bubble);
     if (first.width === 0 || first.height === 0) return;
-    const ghost = flyingBox(bubble, first, id);
+    const ghost = flyingBox(bubble, first, id, inset);
     const shade = ghost.querySelector('.flight-shade');
     // The row can be drawn again mid-flight (the provider's echo): its bubble is looked up on every frame.
     const selector = `[data-row="${CSS.escape(id)}"] .bubble`;
@@ -1030,7 +1026,7 @@
       }
       const to = target.isConnected ? landing(target) : first;
       Object.assign(ghost.style, { left: `${mix(origin.left, to.left)}px`, top: `${mix(origin.top, to.top)}px`, width: `${mix(origin.width, to.width)}px`,
-        height: `${mix(origin.height, to.height)}px`, borderRadius: `${mix(COMPOSER_RADIUS_PX, BUBBLE_RADIUS_PX)}px` });
+        height: `${mix(origin.height, to.height)}px` });
       shade.style.opacity = String(1 - eased);
       if (progress < 1) return void requestAnimationFrame(step);
       finish();
@@ -1038,14 +1034,21 @@
     step(started);
   }
 
-  // A copy of the bubble's content at its own width, so it never rewraps, over the composer's grey.
-  function flyingBox(bubble, first, id) {
+  // The flying box stands as far around the text as the bubble's padding, read from the page so the two never part.
+  function bubbleInset(bubble) {
+    const style = getComputedStyle(bubble);
+    return { x: parseFloat(style.paddingLeft), y: parseFloat(style.paddingTop), text: bubble.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
+  }
+
+  // A copy of the bubble's content at its own width, so it never rewraps, over the composer's grey; it keeps the
+  // bubble's corner, which is the composer's too.
+  function flyingBox(bubble, first, id, inset) {
     const ghost = make('div', `${bubble.className} flight-box`);
     ghost.dataset.flight = id;
     ghost.setAttribute('aria-hidden', 'true');
     Object.assign(ghost.style, { position: 'fixed', margin: '0', padding: '0', boxSizing: 'border-box', overflow: 'hidden', zIndex: '40', pointerEvents: 'none', transform: 'none' });
     const content = make('div');
-    Object.assign(content.style, { position: 'absolute', left: `${FLIGHT_INSET_PX}px`, width: `${first.width - 2 * FLIGHT_INSET_PX}px`, [first.tall ? 'bottom' : 'top']: `${FLIGHT_INSET_PX}px` });
+    Object.assign(content.style, { position: 'absolute', left: `${inset.x}px`, width: `${inset.text}px`, [first.tall ? 'bottom' : 'top']: `${inset.y}px` });
     for (const child of bubble.children) if (!child.matches('button')) content.append(child.cloneNode(true));
     const shade = make('div', 'flight-shade');
     Object.assign(shade.style, { position: 'absolute', inset: '0', background: 'linear-gradient(rgb(0 0 0 / .065), rgb(0 0 0 / .065)), var(--page, #fff)' });

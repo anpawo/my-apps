@@ -82,7 +82,8 @@ body { display: flex; flex-direction: column; }
 .turn > .row.final.settled:not(.lead) { margin-top: 12px; }
 
 .question { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; margin-left: auto; max-width: 85%; }
-.bubble { position: relative; padding: 16px; border: 1px solid var(--box-edge); border-radius: 12px; background: var(--box-fill); box-shadow: var(--lift); white-space: pre-wrap; overflow-wrap: anywhere;
+/* 10 by 14 around the text: a one-line question stands 44 px tall, the composer's 14 px sides. */
+.bubble { --pad-y: 10px; --pad-x: 14px; position: relative; padding: var(--pad-y) var(--pad-x); border: 1px solid var(--box-edge); border-radius: 12px; background: var(--box-fill); box-shadow: var(--lift); white-space: pre-wrap; overflow-wrap: anywhere;
   transition: box-shadow 200ms ease-out; }
 .bubble.from-agent { --tint: rgb(235 56 143); background: linear-gradient(rgb(235 56 143 / 0.2), rgb(235 56 143 / 0.2)), var(--page); }
 .bubble.queued { opacity: 0.5; }
@@ -95,13 +96,13 @@ body { display: flex; flex-direction: column; }
 .row.heading.stuck .bubble:not(.open) .message { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
 .row.heading.stuck .bubble.open .message { overflow-y: auto; }
 .row.heading.stuck .bubble .unfold { display: none; }
-.row.heading.stuck .bubble.long:not(.open) { padding-bottom: 16px; }
+.row.heading.stuck .bubble.long:not(.open) { padding-bottom: var(--pad-y); }
 /* A long question shows its first line until its arrow is hovered; open and taller than most of the transcript, it scrolls. */
 .bubble.long:not(.open) .message { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
 .bubble.long.open .message { overflow-y: auto; }
 .bubble .message { overflow: hidden; }
-.bubble.long:not(.open) { padding-bottom: 37px; }
-.bubble .unfold { position: absolute; left: 16px; bottom: 16px; display: none; width: 28px; height: 15px; padding: 0; border: 0; background: none; color: var(--tint, var(--accent)); cursor: pointer; }
+.bubble.long:not(.open) { padding-bottom: calc(var(--pad-y) + 21px); }
+.bubble .unfold { position: absolute; left: var(--pad-x); bottom: var(--pad-y); display: none; width: 28px; height: 15px; padding: 0; border: 0; background: none; color: var(--tint, var(--accent)); cursor: pointer; }
 .bubble.long:not(.open) .unfold { display: flex; align-items: center; }
 .bubble .unfold svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .from { display: block; width: fit-content; margin-bottom: 10px; padding: 4px 8px; border-radius: 7px; background: rgb(235 56 143 / 0.14); color: rgb(235 56 143); font-size: 11px; font-weight: 600; line-height: 14px; }
