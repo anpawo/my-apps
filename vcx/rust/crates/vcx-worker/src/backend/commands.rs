@@ -366,7 +366,10 @@ impl SessionBackend {
         let provider = Provider::named(choice);
         let candidates = if choice == "auto" { self.available(&settings) } else { settings.candidates(provider).into_iter().filter(|account| Some(account.provider) == provider).collect() };
         let chosen = self.account_choice.borrow().clone();
-        let next = candidates.iter().find(|account| choice != "auto" && Some(&account.id) == chosen.as_ref()).or(candidates.first()).cloned();
+        let running = self.session.borrow().account["id"].as_str().map(str::to_owned);
+        // A model change keeps the login the session already runs on, resting or not: it is not a move to another one.
+        let kept = candidates.iter().find(|account| choice != "auto" && Some(&account.id) == running.as_ref() && Some(account.provider) == provider);
+        let next = kept.or_else(|| candidates.iter().find(|account| choice != "auto" && Some(&account.id) == chosen.as_ref())).or(candidates.first()).cloned();
         let Some(next) = next else {
             *self.provider_choice.borrow_mut() = previous;
             return Err(format!("No enabled account is available for {choice}. Enable one with /account or add one with /login."));

@@ -269,7 +269,14 @@ impl SessionBackend {
         }
         let settings = self.settings();
         let saved = self.recovery.borrow().as_ref().and_then(|state| text(state, "accountID")).map(str::to_owned);
-        let account = provider::choose(&settings, self.config.provider, saved.as_deref(), fallback::now());
+        let now = fallback::now();
+        let mut account = provider::choose(&settings, self.config.provider, saved.as_deref(), now);
+        let preferred = settings.candidates(Provider::named(&settings.default_provider())).into_iter().next().map(|first| first.id);
+        if saved.is_none() && self.config.provider.is_none() && self.spent(&account.id, now) {
+            let working = settings.available(Provider::named(&settings.default_provider()), now).into_iter().find(|next| !self.spent(&next.id, now));
+            account = working.unwrap_or(account);
+        }
+        let fell_over = saved.is_none() && self.config.provider.is_none() && preferred.is_some_and(|first| first != account.id);
         *self.provider_choice.borrow_mut() = Some(self.config.provider.map_or_else(|| settings.default_provider(), |provider| provider.name().to_owned()));
         self.session.borrow_mut().status = format!("Connecting to {}…", account.provider.label());
         let resume = self.resume_target(params);
@@ -281,8 +288,16 @@ impl SessionBackend {
         let result = opened.await;
         if let Err(error) = &result {
             self.activation_failed(&account, resume, error);
+        } else if fell_over && resume.is_none() {
+            self.apply_account_model(&account).await;
         }
         result
+    }
+
+    /// Whether the usage last read for `id` shows a window used up whose reset has not come.
+    fn spent(&self, id: &str, now: f64) -> bool {
+        let state = self.session.borrow().state_directory.clone();
+        vcx_config::usage::read(Path::new(&state), id).is_some_and(|(rate, _)| rate.as_object().is_some_and(|rate| crate::usage::spent_until(rate, now).is_some()))
     }
 
     /// Starts `account`'s agent, greeted when it is Codex, with its provider's version; the running one is left alone
