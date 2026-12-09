@@ -15,7 +15,8 @@ const MARKDOWN_LANGUAGES: [&str; 2] = ["md", "markdown"];
 const COPY_ICONS: &str = r#"<svg class="ready" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="done" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>"#;
 
 /// The answer lines Marius's replies open and close with, each drawn as its own coloured band.
-const ANSWER_LINES: [(&str, &str, &str); 3] = [("⟶ Next:", "next", "+ Next:"), ("⟶ ", "short", ""), ("✓ Done:", "done", "✓ Done:")];
+/// The band's colour tells which it is, so its label is left out of the text.
+const ANSWER_LINES: [(&str, &str); 4] = [("⟶ Next:", "next"), ("⟶ Waiting:", "waiting"), ("⟶ ", "short"), ("✓ Done:", "done")];
 /// Addresses written bare in the text, linked as GitHub does; CommonMark links only `<https://…>`.
 const BARE_SCHEMES: [&str; 2] = ["https://", "http://"];
 /// Punctuation that ends the sentence rather than the address it follows.
@@ -92,8 +93,8 @@ fn mark_answer_lines(events: &mut [Event<'_>]) {
             continue;
         }
         let Event::Text(text) = &events[index] else { continue };
-        let Some((prefix, class, shown)) = ANSWER_LINES.iter().find(|(prefix, ..)| text.starts_with(prefix)) else { continue };
-        let rest = format!("{shown}{}", &text[prefix.len()..]);
+        let Some((prefix, class)) = ANSWER_LINES.iter().find(|(prefix, _)| text.starts_with(prefix)) else { continue };
+        let rest = text[prefix.len()..].trim_start().to_string();
         events[index] = Event::Text(rest.into());
         events[index - 1] = Event::Html(format!("<p class=\"answer {class}\">").into());
     }
@@ -418,11 +419,12 @@ mod tests {
 
     #[test]
     fn marks_the_answer_lines_with_their_band() {
-        let html = to_html("⟶ It works.\n\nDetails.\n\n✓ Done: shipped.\n\n⟶ Next: ship it?");
+        let html = to_html("⟶ It works.\n\nDetails.\n\n✓ Done: shipped.\n\n⟶ Next: ship it?\n\n⟶ Waiting: the agent's report.");
 
         assert!(html.contains("<p class=\"answer short\">It works.</p>"), "{html}");
-        assert!(html.contains("<p class=\"answer done\">✓ Done: shipped.</p>"), "{html}");
-        assert!(html.contains("<p class=\"answer next\">+ Next: ship it?</p>"), "{html}");
+        assert!(html.contains("<p class=\"answer done\">shipped.</p>"), "{html}");
+        assert!(html.contains("<p class=\"answer next\">ship it?</p>"), "{html}");
+        assert!(html.contains("<p class=\"answer waiting\">the agent's report.</p>"), "{html}");
         assert!(html.contains("<p>Details.</p>"), "{html}");
     }
 
@@ -432,11 +434,11 @@ mod tests {
 
         let html = to_html(markdown);
 
-        assert!(html.contains("<p class=\"answer next\">+ Next: can you open <a href=\"https://login.tailscale.com/a/gb2e\">https://login.tailscale.com/a/gb2e</a> (on your phone)"), "{html}");
+        assert!(html.contains("<p class=\"answer next\">can you open <a href=\"https://login.tailscale.com/a/gb2e\">https://login.tailscale.com/a/gb2e</a> (on your phone)"), "{html}");
         assert!(html.contains("see (<a href=\"https://a.b/c_(d)\">https://a.b/c_(d)</a>), then <a href=\"http://x.y/z\">http://x.y/z</a>.</li>"), "{html}");
         assert!(html.contains("<code>https://code.only</code>"), "{html}");
         assert!(html.contains("<a href=\"https://named.link\">named</a>") && html.contains("<a href=\"https://angle.link\">https://angle.link</a>"), "{html}");
         assert!(html.contains("xhttps://glued.no") && !html.contains("href=\"https://glued.no"), "{html}");
-        assert!(html.contains("<p class=\"answer done\">✓ Done: <a href=\"https://done.link/a?b=1&amp;c=2\">https://done.link/a?b=1&amp;c=2</a></p>"), "{html}");
+        assert!(html.contains("<p class=\"answer done\"><a href=\"https://done.link/a?b=1&amp;c=2\">https://done.link/a?b=1&amp;c=2</a></p>"), "{html}");
     }
 }

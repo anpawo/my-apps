@@ -27,6 +27,7 @@ const PRIVATE_FILE: u32 = 0o600;
 
 const ANSWER: &str = "⟶ ";
 const NEXT: &str = "⟶ Next:";
+const WAITING: &str = "⟶ Waiting:";
 
 /// Swift's `UUID(uuidString:)`: the hyphenated form only.
 pub fn is_uuid(text: &str) -> bool {
@@ -209,8 +210,8 @@ pub fn last_answer(rows: &[Value]) -> Option<String> {
     for row in rows.iter().rev().filter(|row| row["kind"] == "assistant") {
         for item in row["items"].as_array().into_iter().flatten().rev() {
             let text = item["text"].as_str().unwrap_or_default();
-            let Some(line) = text.split('\n').filter(|line| line.starts_with(ANSWER) && !line.starts_with(NEXT)).last() else { continue };
-            let line = line.replace(NEXT, "+ Next:").replace(ANSWER, "");
+            let Some(line) = text.split('\n').filter(|line| line.starts_with(ANSWER) && !line.starts_with(NEXT) && !line.starts_with(WAITING)).last() else { continue };
+            let line = line.replace(ANSWER, "");
             return Some(unlinked(line.trim()).replace("**", "").replace('`', ""));
         }
     }
