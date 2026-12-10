@@ -323,6 +323,22 @@ fn a_real_claude_lists_a_user_only_skill_among_its_commands() {
     }
 }
 
+/// His `s14` skill's `argument-hint` reads `[pr|msg|mail|todo]`; `/clear`'s `[name]` is free text.
+#[test]
+#[ignore = "real agent: VCX_REAL_AGENTS=1, spends his quota"]
+fn a_real_claude_offers_the_preset_options_of_a_skill() {
+    if enabled() {
+        let worker = RealWorker::start("claude-options", &this_build(), "claude", "bypass");
+        let mut held = open(&worker);
+
+        follow(&mut held, TURN_WAIT, "the reloaded catalog", |state| meta(state, "mcp").as_array().is_some_and(|servers| !servers.is_empty()));
+
+        let commands = meta(held.replica.state().unwrap(), "providerCommands").as_array().cloned().unwrap_or_default();
+        let options = |name: &str| commands.iter().find(|command| command["name"] == name).map(|command| command["options"].clone());
+        assert_eq!((options("/s14"), options("/clear")), (Some(json!(["pr", "msg", "mail", "todo"])), Some(Value::Null)), "{commands:?}");
+    }
+}
+
 #[test]
 #[ignore = "real agent: VCX_REAL_AGENTS=1, spends his quota"]
 fn a_real_codex_turn_answers_through_the_worker() {
