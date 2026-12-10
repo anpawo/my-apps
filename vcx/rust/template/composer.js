@@ -970,25 +970,27 @@
   }
 
   // The sent message leaves the composer as its bubble (One Text's `fly`, Swift's `FlyingMessage`): at Return a copy
-  // takes the text's place, its lines exactly where they were typed, so the composer never shows empty while the
-  // worker answers. Once the row is drawn the copy goes from there to the bubble's place, which it tracks every frame
-  // while the transcript scrolls and the composer shrinks; the composer's grey blends into the bubble's tint and its
-  // lines into the bubble's on the way. The bubble stays hidden until the copy lands on it. A message taller than the
-  // transcript lands on its last lines. One already shown before the send never flies.
+  // takes the composer's place, its frame exactly the composer's and its lines exactly where they were typed, so the
+  // composer never shows empty while the worker answers. Once the row is drawn the copy shrinks from that frame to the
+  // bubble's, which it tracks every frame while the transcript scrolls and the composer shrinks, its text sliding to
+  // the bubble's padding; the composer's grey blends into the bubble's tint and its lines into the bubble's on the way.
+  // The bubble stays hidden until the copy lands on it. A message taller than the transcript lands on its last lines.
+  // One already shown before the send never flies.
   function prepareFlight(text, images) {
     endFlight();
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const box = input.getBoundingClientRect(), style = getComputedStyle(input);
     const [top, right, bottom, left] = ['Top', 'Right', 'Bottom', 'Left'].map(side => parseFloat(style[`padding${side}`]));
     const lines = { left: box.left + left, top: box.top + top, width: input.clientWidth - left - right, height: box.height - top - bottom };
-    flight = { text, images, previous: new Set(prompts.keys()), lines, sent: performance.now(), timer: setTimeout(endFlight, FLIGHT_WAIT_MS) };
-    flight.held = heldCopy(lines, style);
+    const frame = form.getBoundingClientRect();
+    flight = { text, images, previous: new Set(prompts.keys()), frame, lines, scrolled: input.scrollTop, sent: performance.now(), timer: setTimeout(endFlight, FLIGHT_WAIT_MS) };
+    flight.held = heldCopy(frame, lines, style);
     flight.holding = setTimeout(releaseHeld, FLIGHT_HOLD_MS);
     form.classList.add('flying');
   }
 
-  // A row that is slow to come leaves the composer to him: the held copy fades, and the flight starts from the text's
-  // old place once the row is drawn.
+  // A row that is slow to come leaves the composer to him: the held copy fades, and the flight starts from the
+  // composer's old frame once the row is drawn.
   function releaseHeld() {
     const held = flight?.held;
     if (!held) return;
@@ -996,17 +998,16 @@
     held.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FLIGHT_HOLD_FADE_MS, easing: 'ease-out' }).finished.then(() => held.remove(), () => held.remove());
   }
 
-  // The flying box, the bubble's own look around the text: as far around it as the bubble's padding, with its corner,
-  // which is the composer's too, and the composer's grey over its tint. Placed around `lines`, the text's box.
-  function flightBox(className, lines, inset) {
+  // The flying box, the bubble's own look (its corner is the composer's too) with the composer's grey over its tint,
+  // standing on `frame`, the composer's box.
+  function flightBox(className, frame) {
     const ghost = make('div', `${className} flight-box`);
     ghost.setAttribute('aria-hidden', 'true');
     document.body.append(ghost);
     // Read before the box's own padding is zeroed below.
-    ghost.inset = inset || bubbleInset(ghost);
-    const around = outset(lines, ghost.inset);
+    ghost.inset = bubbleInset(ghost);
     Object.assign(ghost.style, { position: 'fixed', margin: '0', padding: '0', boxSizing: 'border-box', overflow: 'hidden', zIndex: '40', pointerEvents: 'none', transform: 'none',
-      left: `${around.left}px`, top: `${around.top}px`, width: `${around.width}px`, height: `${around.height}px` });
+      left: `${frame.left}px`, top: `${frame.top}px`, width: `${frame.width}px`, height: `${frame.height}px` });
     const shade = make('div', 'flight-shade');
     Object.assign(shade.style, { position: 'absolute', inset: '0', background: 'linear-gradient(rgb(0 0 0 / .065), rgb(0 0 0 / .065)), var(--page, #fff)' });
     ghost.append(shade);
@@ -1014,12 +1015,12 @@
   }
 
   // The copy shown at Return: the composer's own lines in its own type, scrolled as the composer was.
-  function heldCopy(lines, style) {
-    const ghost = flightBox('bubble', lines);
-    const pad = ghost.inset;
+  function heldCopy(frame, lines, style) {
+    const ghost = flightBox('bubble', frame);
+    const from = typedAt(frame, lines, ghost.inset);
     const typed = make('div', 'flight-typed');
     typed.textContent = input.value;
-    Object.assign(typed.style, { position: 'absolute', left: `${pad.x}px`, top: `${pad.y - input.scrollTop}px`, width: `${lines.width}px`, margin: '0', padding: '0',
+    Object.assign(typed.style, { position: 'absolute', left: `${from.left}px`, top: `${from.top - input.scrollTop}px`, width: `${lines.width}px`, margin: '0', padding: '0',
       font: style.font, letterSpacing: style.letterSpacing, whiteSpace: style.whiteSpace, overflowWrap: style.overflowWrap, tabSize: style.tabSize, color: style.color });
     ghost.append(typed);
     return ghost;
@@ -1043,14 +1044,15 @@
     const bubble = id && document.querySelector(`[data-row="${CSS.escape(id)}"] .bubble`);
     if (!bubble) return;
     const inset = bubbleInset(bubble);
-    const origin = outset(flight.lines, inset);
-    const lines = flight.lines;
+    const origin = flight.frame;
+    const from = typedAt(origin, flight.lines, inset);
+    const scrolled = flight.scrolled;
     const held = flight.held;
     flight.held = null;
     endFlight();
     const first = landing(bubble);
     if (first.width === 0 || first.height === 0) return void held?.remove();
-    const ghost = held || flightBox(bubble.className, lines, inset);
+    const ghost = held || flightBox(bubble.className, origin);
     ghost.className = `${bubble.className} flight-box`;
     ghost.dataset.flight = id;
     const shade = ghost.querySelector('.flight-shade');
@@ -1087,7 +1089,11 @@
       Object.assign(ghost.style, { left: `${mix(origin.left, to.left)}px`, top: `${mix(origin.top, to.top)}px`, width: `${mix(origin.width, to.width)}px`,
         height: `${mix(origin.height, to.height)}px` });
       shade.style.opacity = String(1 - eased);
+      content.style.left = `${mix(from.left, inset.x)}px`;
+      content.style[first.tall ? 'bottom' : 'top'] = `${mix(first.tall ? from.bottom : from.top, inset.y)}px`;
       if (typed) {
+        typed.style.left = content.style.left;
+        typed.style.top = `${mix(from.top, inset.y) - scrolled}px`;
         const swapped = Math.min(1, (now - started) / FLIGHT_SWAP_MS);
         typed.style.opacity = String(1 - swapped);
         content.style.opacity = String(swapped);
@@ -1106,9 +1112,10 @@
       text: bubble.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
   }
 
-  function outset(lines, inset) {
-    const x = inset.x + inset.edgeX, y = inset.y + inset.edgeY;
-    return { left: lines.left - x, top: lines.top - y, width: lines.width + 2 * x, height: lines.height + 2 * y };
+  // Where the typed lines stand inside the composer's frame, from the box's inner edge as the bubble's padding is.
+  function typedAt(frame, lines, inset) {
+    return { left: lines.left - frame.left - inset.edgeX, top: lines.top - frame.top - inset.edgeY,
+      bottom: frame.top + frame.height - lines.top - lines.height - inset.edgeY };
   }
 
   // A copy of the bubble's content at its own width, so it never rewraps on the way.
