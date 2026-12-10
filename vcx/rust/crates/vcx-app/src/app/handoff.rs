@@ -216,9 +216,9 @@ impl App {
         let Ok(record) = serde_json::from_str::<Value>(&text) else { return Vec::new() };
         record["sessions"].as_array().into_iter().flatten().filter(|session| !self.windows.values().any(|win| session["sessionId"] == win.session_id.as_str())).filter_map(|session| {
             let state = STATES.into_iter().find(|state| session["state"] == *state)?;
-            let (group, sub) = tasks::placement(session["cwd"].as_str()?);
+            let (group, sub, loose) = tasks::placement(session["cwd"].as_str()?);
             let window = session["windowId"].as_i64().and_then(|number| isize::try_from(number).ok());
-            Some((tasks::Entry { id: session["sessionId"].as_str()?.to_owned(), group, sub, task: session["name"].as_str().unwrap_or_default().to_owned(), state }, window))
+            Some((tasks::Entry { id: session["sessionId"].as_str()?.to_owned(), group, sub, task: session["name"].as_str().unwrap_or_default().to_owned(), state, loose }, window))
         }).collect()
     }
 
