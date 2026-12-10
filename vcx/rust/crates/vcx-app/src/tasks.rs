@@ -21,6 +21,8 @@ pub struct Entry {
     pub sub: String,
     pub task: String,
     pub state: &'static str,
+    /// Filed by its folder for want of a better place (a worktree, or the group's own folder): `refile` may move it.
+    pub loose: bool,
 }
 
 /// The first line of the task file, trimmed and cut; `None` while the agent has written none.
@@ -39,11 +41,12 @@ pub fn name(summary: &vcx_shell::summary::Summary) -> String {
 /// His projects' root: a task anywhere inside one of its folders is filed under that top folder.
 const SELF_FOLDER: &str = "self";
 
-pub fn placement(cwd: &str) -> (String, String) {
+/// The group and sub-project of a task in `cwd`, and whether it is loose (see `Entry::loose`).
+pub fn placement(cwd: &str) -> (String, String, bool) {
     placement_under(cwd, &vcx_config::homes::home_directory().join(SELF_FOLDER))
 }
 
-fn placement_under(cwd: &str, root: &Path) -> (String, String) {
+fn placement_under(cwd: &str, root: &Path) -> (String, String, bool) {
     let folder = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.into());
     let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
     let repo = folder.ancestors().take_while(|dir| *dir != root).find(|dir| dir.join(".git").exists())
@@ -51,7 +54,34 @@ fn placement_under(cwd: &str, root: &Path) -> (String, String) {
     let folder = repo.as_deref().unwrap_or(&folder);
     let top = folder.strip_prefix(&root).ok().and_then(|inner| inner.components().next());
     let group = top.map_or_else(|| folder.to_owned(), |top| root.join(top));
-    (group.to_string_lossy().into_owned(), sub_under(folder, &root))
+    let sub = sub_under(folder, &root);
+    let loose = repo.is_some() || sub.is_empty();
+    (group.to_string_lossy().into_owned(), sub, loose)
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|character: char| !character.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_owned).collect()
+}
+
+/// Puts each loose card in the sub-project of its group, among those the bar shows, that its name names most (a
+/// `scientcapital` worktree named "Stele …" under `stele`, "Recon merge" at `s14` under `trade-recon`); a tie or no
+/// match leaves it where its folder put it.
+pub fn refile(mut entries: Vec<Entry>) -> Vec<Entry> {
+    let shown: Vec<(String, String)> = entries.iter().filter(|entry| !entry.sub.is_empty()).map(|entry| (entry.group.clone(), entry.sub.clone())).collect();
+    for entry in entries.iter_mut().filter(|entry| entry.loose) {
+        let named = words(&entry.task);
+        let mut subs: Vec<&str> = shown.iter().filter(|(group, _)| *group == entry.group).map(|(_, sub)| sub.as_str()).collect();
+        subs.sort_unstable();
+        subs.dedup();
+        let mut scored: Vec<(usize, &str)> = subs.into_iter().map(|sub| (words(sub).iter().filter(|word| named.contains(word)).count(), sub)).filter(|(score, _)| *score > 0).collect();
+        scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+        match scored.as_slice() {
+            [(first, _), (second, _), ..] if first == second => {}
+            [(_, sub), ..] => entry.sub = (*sub).to_owned(),
+            [] => {}
+        }
+    }
+    entries
 }
 
 /// The sub-project a task is filed under inside its group, named as Fleet names a card (`Session.project`): the
@@ -210,7 +240,7 @@ mod tests {
         let group = fs::canonicalize(root.join("labs")).unwrap().to_string_lossy().into_owned();
 
         fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(placement, (group, "cer".into()));
+        assert_eq!(placement, (group, "cer".into(), true));
     }
 
     #[test]
@@ -230,8 +260,18 @@ mod tests {
     }
 
     #[test]
+    fn moves_a_loose_card_into_the_shown_sub_project_its_name_names_most() {
+        let loose = |id: &str, sub: &str, task: &str| Entry { task: task.into(), loose: true, ..card(id, "/s14", sub) };
+        let entries = vec![card("a", "/s14", "stele"), card("b", "/s14", "trade-recon"), card("c", "/other", "recon"), loose("w", "trade-recon", "everywhere stele change"), loose("r", "", "Recon merge"), loose("t", "", "stele recon tie"), loose("n", "", "Fix bubble"), Entry { task: "stele".into(), ..card("f", "/s14", "trade-recon") }];
+
+        let subs: Vec<String> = refile(entries).into_iter().map(|entry| entry.sub).collect();
+
+        assert_eq!(subs, ["stele", "trade-recon", "recon", "stele", "trade-recon", "", "", "trade-recon"]);
+    }
+
+    #[test]
     fn lists_the_older_apps_windows_first_in_both_apps() {
-        let entry = |id: &str| Entry { id: id.into(), group: "/p".into(), sub: String::new(), task: id.into(), state: "ready" };
+        let entry = |id: &str| Entry { id: id.into(), group: "/p".into(), sub: String::new(), task: id.into(), state: "ready", loose: false };
 
         let in_old = merge(vec![entry("old")], vec![entry("new")], false);
         let in_new = merge(vec![entry("new")], vec![entry("old")], true);
@@ -241,7 +281,7 @@ mod tests {
     }
 
     fn card(id: &str, group: &str, sub: &str) -> Entry {
-        Entry { id: id.into(), group: group.into(), sub: sub.into(), task: id.into(), state: "ready" }
+        Entry { id: id.into(), group: group.into(), sub: sub.into(), task: id.into(), state: "ready", loose: false }
     }
 
     fn ids(entries: &[Entry]) -> Vec<&str> {
@@ -304,7 +344,7 @@ mod tests {
 
     #[test]
     fn marks_only_the_receiving_window_current() {
-        let entries = [Entry { id: "A".into(), group: "/p".into(), sub: String::new(), task: "one".into(), state: "working" }, Entry { id: "B".into(), group: "/q".into(), sub: "app".into(), task: "two".into(), state: "ready" }];
+        let entries = [Entry { id: "A".into(), group: "/p".into(), sub: String::new(), task: "one".into(), state: "working", loose: false }, Entry { id: "B".into(), group: "/q".into(), sub: "app".into(), task: "two".into(), state: "ready", loose: false }];
 
         let sent = message(&entries, "B");
 
