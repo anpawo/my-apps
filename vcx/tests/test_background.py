@@ -321,6 +321,22 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual(body['messages'][-2]['tool_calls'][0]['function']['arguments'], '{"command": "echo vcx"}')
         self.assertEqual(body['messages'][-1], {'role': 'tool', 'tool_call_id': 'call-1', 'content': 'Exit: 0\nvcx\n'})
 
+    def test_qwen_stops_a_command_repeated_with_the_same_output_and_has_no_step_cap(self):
+        runner = self.runner('--provider', 'qwen', '--tools', 'Bash', '--no-session-persistence')
+        def ask(command):
+            return (0, json.dumps({'message': {'role': 'assistant', 'content': '', 'tool_calls': [
+                {'function': {'name': 'run_command', 'arguments': {'command': command}}}]}}).encode(), b'')
+        varied = [r for i in range(40) for r in (ask(f'echo {i}'), (0, f'{i}\n'.encode(), b''))]
+        looping = [r for _ in range(bg.QWEN_REPEAT_STOP) for r in (ask('make'), (0, b'error\n', b''))]
+        responses = varied + looping
+
+        with patch.object(bg, 'ensure_qwen'), patch.object(bg, 'command', side_effect=responses) as command:
+            result = runner.qwen({'provider': 'qwen'}, [{'type': 'text', 'text': 'Task'}])
+
+        self.assertTrue(result['is_error'])
+        self.assertIn('stopped as a loop', result['result'])
+        self.assertEqual(command.call_count, len(responses))
+
     def test_a_failed_qwen_request_shows_the_servers_error(self):
         runner = self.runner('--tools', '', '--no-session-persistence')
         body = json.dumps({'error': {'code': 500, 'message': 'Jinja Exception:\nUnexpected item type in content.'}}).encode()
