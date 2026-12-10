@@ -1248,6 +1248,7 @@ const DRAFT: &str = r#"(() => [...document.querySelectorAll('#rows figure.draft'
   sendTitle: figure.querySelector('.draft-send').title,
   copy: figure.querySelector('button.copy').textContent,
   ticks: [...figure.querySelectorAll('.draft-tick')].filter(tick => !tick.hidden).map(tick => tick.textContent + (tick.classList.contains('on') ? ' on' : ' off')),
+  shown: getComputedStyle(figure).display !== 'none',
   send: !figure.querySelector('.draft-send').hidden,
   enabled: !figure.querySelector('.draft-send').disabled,
   chip: figure.querySelector('.draft-to').textContent,
@@ -1307,18 +1308,29 @@ fn edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once(page: &Pag
     check(second == "again", format!("the edit went out twice: {second}"))
 }
 
-fn fades_and_locks_an_older_version_of_the_same_draft(page: &Page) -> Result<(), String> {
+fn hides_an_older_version_of_the_same_draft(page: &Page) -> Result<(), String> {
     page.show(DRAFT_REPLY, "figure.draft")?;
     page.show(&DRAFT_REPLY.replace("salut mat", "salut mat, 3 pr"), "figure.draft")?;
 
     page.wait("both versions", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts.as_array().is_some_and(|all| all.len() == 2)))?;
 
     let drafts = page.eval(DRAFT)?;
-    check(drafts[0]["classes"] == json!(["older"]) && drafts[0]["editable"] == false && drafts[0]["mention"] == "Previous version" && drafts[0]["send"] == false, format!("{}", drafts[0]))?;
-    check(drafts[1]["classes"] == json!([]) && drafts[1]["editable"] == true && drafts[1]["send"] == true, format!("{}", drafts[1]))
+    check(drafts[0]["classes"] == json!(["older"]) && drafts[0]["shown"] == false && drafts[0]["editable"] == false, format!("{}", drafts[0]))?;
+    check(drafts[1]["classes"] == json!([]) && drafts[1]["shown"] == true && drafts[1]["editable"] == true && drafts[1]["send"] == true, format!("{}", drafts[1]))
 }
 
-const TESTS: [(&str, Test); 64] = [
+fn keeps_only_copy_on_a_mail_draft_no_channel_sends(page: &Page) -> Result<(), String> {
+    page.show(&DRAFT_REPLY.replace(r#"data-to="Matthieu Therond" data-via="teams""#, r#"data-to="rh@s14.com" data-via="mail""#), "figure.draft")?;
+    let looked = page.next("draftResolve")?;
+
+    page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": false, "sendable": false, "error": "VCX sends nothing through mail: copy it."}))?;
+
+    page.wait("the copy-only sheet", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["send"] == false))?;
+    let shown = &page.eval(DRAFT)?[0];
+    check(shown["ticks"] == json!([]) && shown["copy"] == "Copy" && shown["editable"] == true && shown["mention"] == "", format!("{shown}"))
+}
+
+const TESTS: [(&str, Test); 65] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1381,7 +1393,8 @@ const TESTS: [(&str, Test); 64] = [
     ("names what a model alias runs in the model palette", names_what_a_model_alias_runs_in_the_model_palette),
     ("sends a draft with the ticks last used for that person and closes once sent", sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent),
     ("edits a draft in place and hands the edit to the next message once", edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once),
-    ("fades and locks an older version of the same draft", fades_and_locks_an_older_version_of_the_same_draft),
+    ("hides an older version of the same draft", hides_an_older_version_of_the_same_draft),
+    ("keeps only Copy on a mail draft no channel sends", keeps_only_copy_on_a_mail_draft_no_channel_sends),
     ("keeps Send off while the name fits two people", keeps_send_off_while_the_name_fits_two_people),
 ];
 
