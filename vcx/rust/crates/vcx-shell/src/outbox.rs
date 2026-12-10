@@ -2,9 +2,10 @@
 //! checker watches that chat for the answer. The ticks used for a person are kept, so the next draft to them starts
 //! with the same ones.
 //!
-//! The page posts `draftState {}` and `draftSend {id, key, person, text, title, to, via, chat, watch, close, session,
-//! cwd}`; it hears back `draftState {ticks, sent}` and `draftSent {id, key, ok, error, at, chat, network, watched,
-//! watchError}`.
+//! The page posts `draftState {}`, `draftResolve {id, to, via, chat}` and `draftSend {id, key, person, text, title, to,
+//! via, chat, watch, close, session, cwd}`; it hears back `draftState {ticks, sent}`, `draftResolved {id, ok, error,
+//! chat, title, network, kind, last}` and `draftSent {id, key, ok, error, at, chat, network, watched, watchError}`.
+//! The chat is resolved when the block appears and shown on it; Send then posts to that exact chat id.
 
 use serde_json::{Value, json};
 use std::fs;
@@ -49,11 +50,12 @@ pub type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 
 static STORE: Mutex<()> = Mutex::new(());
 
-/// Serves `draftState` and `draftSend` off the main thread; `state` is the app's state folder.
+/// Serves `draftState`, `draftResolve` and `draftSend` off the main thread; `state` is the app's state folder.
 pub fn handle(message: Value, state: PathBuf, emit: Emit) {
     thread::spawn(move || {
         let reply = match message["type"].as_str() {
             Some("draftState") => Some(read_state(&state)),
+            Some("draftResolve") => Some(resolve(&message)),
             Some("draftSend") => Some(send(&message, &state)),
             _ => None,
         };
@@ -67,6 +69,18 @@ fn read_state(state: &Path) -> Value {
     let _held = STORE.lock();
     let store = load(state);
     json!({"type": "draftState", "ticks": store["ticks"], "sent": store["sent"]})
+}
+
+fn resolve(message: &Value) -> Value {
+    let text = |key: &str| message[key].as_str().unwrap_or_default().trim().to_owned();
+    let id = message["id"].clone();
+    let found = std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| "No home folder.".to_owned())
+        .and_then(|home| Beeper::read(&home)).and_then(|beeper| beeper.chat(&text("chat"), &text("to"), &text("via")));
+    match found {
+        Ok(chat) => json!({"type": "draftResolved", "id": id, "ok": true, "chat": chat["id"], "title": chat["title"], "network": network_of(&chat),
+            "kind": chat["type"], "last": chat["lastActivity"]}),
+        Err(error) => json!({"type": "draftResolved", "id": id, "ok": false, "error": error}),
+    }
 }
 
 fn send(message: &Value, state: &Path) -> Value {
