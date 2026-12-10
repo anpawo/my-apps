@@ -716,6 +716,24 @@ fn lists_provider_skills_beside_the_commands_of_vcx(page: &Page) -> Result<(), S
     check(page.next("send")?["text"] == "/sm", format!("/sm ran: {state}"))
 }
 
+fn offers_the_preset_options_of_a_skill_after_its_name(page: &Page) -> Result<(), String> {
+    let s14 = json!({"name": "/s14", "detail": "S14 round", "source": "Claude", "insert": "/s14 ", "options": ["pr", "msg", "mail", "todo"]});
+    let free = json!({"name": "/explain", "detail": "Explain a file", "source": "Claude", "insert": "/explain "});
+    let skills = json!({"type": "patch", "meta": {"providerLabel": "Claude", "providerCommands": [s14, free]}});
+    page.deliver(skills.clone())?;
+
+    page.keys("/s14 ")?;
+    page.state("the options of /s14", |state| state["palette"]["options"] == json!(["pr", "msg", "mail", "todo"]))?;
+    page.press(Key::Return, NONE)?;
+
+    let chosen = page.value("/s14 pr")?;
+    check(page.quiet("send"), format!("choosing an option sent the command: {chosen}"))?;
+    page.reset()?;
+    page.deliver(skills)?;
+    page.keys("/explain ")?;
+    check(page.quiet("anything") && page.eval(STATE)?["palette"].is_null(), "a skill with no preset options opened a palette after its name")
+}
+
 fn completes_a_file_after_an_at_sign_from_the_list_the_core_gives(page: &Page) -> Result<(), String> {
     page.keys("read @mai")?;
     let asked = page.next_where("files", |post| post["query"] == "mai")?;
@@ -1209,7 +1227,7 @@ fn keeps_the_sent_text_where_it_was_typed_until_its_row_comes(page: &Page) -> Re
     check(waiting == expected, format!("the copy over the composer stood at {waiting}, the typed text at {expected}"))
 }
 
-const TESTS: [(&str, Test); 59] = [
+const TESTS: [(&str, Test); 60] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1244,6 +1262,7 @@ const TESTS: [(&str, Test); 59] = [
     ("keeps the palette within the composer column while its rows are walked", keeps_the_palette_within_the_composer_column_while_its_rows_are_walked),
     ("opens the menu the worker answers to a command run with Return", opens_the_menu_the_worker_answers_to_a_command_run_with_return),
     ("lists provider skills beside the commands of VCX", lists_provider_skills_beside_the_commands_of_vcx),
+    ("offers the preset options of a skill after its name", offers_the_preset_options_of_a_skill_after_its_name),
     ("completes a file after an at sign from the list the core gives", completes_a_file_after_an_at_sign_from_the_list_the_core_gives),
     ("brings back sent prompts with the up arrow", brings_back_sent_prompts_with_the_up_arrow),
     ("keeps the draft of the session and takes only newer ones", keeps_the_draft_of_the_session_and_takes_only_newer_ones),
