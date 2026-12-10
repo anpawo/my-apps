@@ -18,6 +18,8 @@ const QUEUE_LIFE: Duration = Duration::from_secs(3600);
 pub(crate) const ID_PREFIX_CHARS: usize = 4;
 /// The longest stall a windowless check of the freeze watchdog may ask for.
 const STALL_LIMIT: Duration = Duration::from_secs(10);
+/// Read-only, and fixed here: a page he works in runs no script from outside.
+const TASKS_SCRIPT: &str = "window.vcxSessionSteps?.tasks?.() ?? null";
 
 pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, request: Request) -> Option<i32> {
     let body = &request.body;
@@ -62,6 +64,14 @@ pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, re
         start_linked(app, start)
     } else if let Some(list) = body.get("linkedSessions") {
         linked_sessions(app, list)
+    } else if let Some(list) = body.get("tasks") {
+        match addressed(app, &list["to"], list) {
+            Ok(key) => {
+                read_tasks(&app.windows[&key], request.answer);
+                return None;
+            }
+            Err(problem) => Err(problem),
+        }
     } else if let Some(unlink) = body.get("unlinkSession") {
         app.unlink(target, unlink["id"].as_str().unwrap_or_default())
     } else if let Some(place) = body.get("frame") {
@@ -259,6 +269,27 @@ fn linked_sessions(app: &App, request: &Value) -> Result<Value, String> {
             "state": summary.map_or("connecting", |summary| if summary.ended { "ended" } else { summary.state })})
     }).collect();
     Ok(json!({"sessions": sessions}))
+}
+
+/// The window's Tasks panel as its page draws it; a task of the window's own takes the window as its source.
+fn read_tasks(win: &crate::app::Win, answer: std::sync::mpsc::Sender<Value>) {
+    let own = json!({"sessionId": win.session_id, "name": name(win)});
+    win.pane.read(TASKS_SCRIPT, move |result| {
+        let reply = match serde_json::from_str::<Value>(&result) {
+            Ok(Value::Array(mut tasks)) => {
+                for task in &mut tasks {
+                    let linked = !task["source"].is_null();
+                    if !linked {
+                        task["source"] = own.clone();
+                    }
+                    task["source"]["linked"] = json!(linked);
+                }
+                json!({"sessionId": own["sessionId"], "name": own["name"], "tasks": tasks})
+            }
+            _ => json!({"error": "This window's page does not list its tasks: it has not loaded, or runs an older template."}),
+        };
+        let _ = answer.send(reply);
+    });
 }
 
 /// Queues a message in the shape the Swift app gives it, `<provider> from [<window name>]: "<text>"`, so the agent

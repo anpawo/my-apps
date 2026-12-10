@@ -139,8 +139,10 @@ fn item_view(row_kind: &str, data: &Object) -> Value {
             view.insert("html".into(), Value::from(html));
             if let Some(mut tasks) = tasks {
                 if let Some(source) = text(data, "linkedSource") {
+                    let name = text(data, "provider").unwrap_or_default();
                     for task in &mut tasks {
                         task["id"] = json!(format!("{source}:{}", task["id"].as_str().unwrap_or_default()));
+                        task["source"] = json!({"sessionId": source, "name": name});
                     }
                 }
                 view.insert("sessionTasks".into(), json!(tasks));

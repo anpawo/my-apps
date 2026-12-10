@@ -293,6 +293,20 @@ fn moves_a_window_to_another_folder() {
 }
 
 #[test]
+fn prints_the_tasks_panel_of_the_window_named_with_the_caller_threads() {
+    let root = scratch();
+    let context = context(&root);
+    let tasks = json!([{"id": "ship", "title": "Ship it", "status": "todo", "next": "Ship?", "source": {"sessionId": "AAAA", "name": "Me", "linked": false}}]);
+    let asked = fake_app(&context.homes, json!({"sessionId": "AAAA", "name": "Me", "tasks": tasks}));
+
+    let listed = ran(parse(&words(&["--tasks", "self"]), &root).unwrap(), &context, "");
+
+    assert_eq!(asked.recv().unwrap(), json!({"tasks": {"to": "self", "threads": ["claude:caller-thread"]}}));
+    assert_eq!(serde_json::from_str::<Value>(&listed.out).unwrap(), tasks);
+    assert!(parse(&words(&["--tasks"]), &root).is_err());
+}
+
+#[test]
 fn asks_the_app_to_set_a_model_and_to_close_a_window() {
     let root = scratch();
     let context = context(&root);
