@@ -7,10 +7,15 @@ figure.code.draft.older { opacity: .55; }
 figure.code.draft.sent { border-color: rgb(52 199 89 / .45); }
 figure.code.draft > figcaption { justify-content: flex-start; flex-wrap: wrap; row-gap: 6px; }
 figure.code.draft .draft-space { flex: 1; }
-figure.code.draft .language { font-weight: 600; color: var(--ink); }
+/* The title only tells versions apart; the chip says who gets it. */
+figure.code.draft .language { display: none; }
 
 .draft-to { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 3px; border-radius: 999px; background: var(--accent-wash); font-size: 12px; color: var(--ink); }
 .draft-to[hidden] { display: none; }
+.draft-to small { font-size: 11px; color: var(--muted); }
+.draft-to small:empty { display: none; }
+.draft-to small::before { content: '· '; }
+.draft-to.bad { background: color-mix(in srgb, var(--failed) 12%, transparent); color: var(--failed); }
 .draft .logo { width: 16px; height: 16px; border-radius: 4px; flex: none; }
 .draft-mention { font-size: 12px; color: var(--muted); }
 .draft.edited .draft-mention { color: #c77700; }

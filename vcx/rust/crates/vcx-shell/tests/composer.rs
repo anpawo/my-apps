@@ -1248,6 +1248,9 @@ const DRAFT: &str = r#"(() => [...document.querySelectorAll('#rows figure.draft'
   status: figure.querySelector('.draft-status').textContent,
   ticks: [...figure.querySelectorAll('.draft-tick')].filter(tick => !tick.hidden).map(tick => tick.textContent + (tick.classList.contains('on') ? ' on' : ' off')),
   send: !figure.querySelector('.draft-send').hidden,
+  enabled: !figure.querySelector('.draft-send').disabled,
+  chip: figure.querySelector('.draft-to').textContent,
+  title: getComputedStyle(figure.querySelector('.language')).display !== 'none',
   logo: Boolean(figure.querySelector('.draft-send img.logo[src="nets/teams.png"]')),
 })))()"#;
 
@@ -1257,17 +1260,33 @@ fn sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent(p
     page.next("draftState")?;
     page.deliver(json!({"type": "draftState", "ticks": {"teams:matthieu therond": {"watch": false, "close": true}}, "sent": {}}))?;
     page.wait("the remembered ticks", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["ticks"] == json!(["Watch off", "Close on"])))?;
-    check(page.eval(DRAFT)?[0]["logo"] == true, "the Send button lacks the Teams icon")?;
+    let looked = page.next("draftResolve")?;
+    check(page.eval(DRAFT)?[0]["enabled"] == false, "Send was on before the chat was known")?;
+    page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": true, "chat": "!mat:s14", "title": "Matthieu Therond", "network": "teams", "kind": "single"}))?;
+    page.wait("the chat on the chip", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["chip"] == "Matthieu TherondTeams"))?;
+    let shown = &page.eval(DRAFT)?[0];
+    check(shown["logo"] == true && shown["enabled"] == true && shown["title"] == false, format!("{shown}"))?;
 
     page.click("#rows .draft-send")?;
 
     let sent = page.next("draftSend")?;
-    check(sent["text"] == "salut mat" && sent["to"] == "Matthieu Therond" && sent["via"] == "teams" && sent["watch"] == false && sent["close"] == true && sent["session"] == "T1", format!("posted {sent}"))?;
+    check(sent["text"] == "salut mat" && sent["chat"] == "!mat:s14" && sent["to"] == "Matthieu Therond" && sent["via"] == "teams" && sent["watch"] == false && sent["close"] == true && sent["session"] == "T1", format!("posted {sent}"))?;
     page.deliver(json!({"type": "draftSent", "id": sent["id"], "key": sent["key"], "ok": true, "at": 0, "chat": "Matthieu Therond", "network": "teams", "watched": false}))?;
     let closed = page.next("command")?;
     check(closed["text"] == "/quit", format!("posted {closed}"))?;
     let shown = &page.eval(DRAFT)?[0];
     check(shown["classes"] == json!(["sent"]) && shown["mention"].as_str().is_some_and(|line| line.starts_with("Sent ") && line.ends_with(" on Teams")) && shown["send"] == false && shown["editable"] == false, format!("{shown}"))
+}
+
+fn keeps_send_off_while_the_name_fits_two_people(page: &Page) -> Result<(), String> {
+    page.show(&DRAFT_REPLY.replace("Matthieu Therond", "Mat"), "figure.draft")?;
+    let looked = page.next("draftResolve")?;
+
+    page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": false, "error": "Mat on teams fits 2 chats (Mathis Rapaccioli, Matthieu Therond)"}))?;
+
+    page.wait("the refusal", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["status"].as_str().is_some_and(|status| status.contains("fits 2 chats"))))?;
+    let shown = &page.eval(DRAFT)?[0];
+    check(looked["to"] == "Mat" && looked["via"] == "teams" && shown["enabled"] == false, format!("asked {looked}, shown {shown}"))
 }
 
 fn edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once(page: &Page) -> Result<(), String> {
@@ -1297,7 +1316,7 @@ fn fades_and_locks_an_older_version_of_the_same_draft(page: &Page) -> Result<(),
     check(drafts[1]["classes"] == json!([]) && drafts[1]["editable"] == true && drafts[1]["send"] == true, format!("{}", drafts[1]))
 }
 
-const TESTS: [(&str, Test); 63] = [
+const TESTS: [(&str, Test); 64] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1361,6 +1380,7 @@ const TESTS: [(&str, Test); 63] = [
     ("sends a draft with the ticks last used for that person and closes once sent", sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent),
     ("edits a draft in place and hands the edit to the next message once", edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once),
     ("fades and locks an older version of the same draft", fades_and_locks_an_older_version_of_the_same_draft),
+    ("keeps Send off while the name fits two people", keeps_send_off_while_the_name_fits_two_people),
 ];
 
 fn main() -> ExitCode {
