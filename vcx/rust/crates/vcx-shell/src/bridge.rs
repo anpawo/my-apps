@@ -51,6 +51,8 @@ pub enum FromPage {
     CopyImage { path: PathBuf },
     /// The composer's own requests (`draft`, `files`, `image`, `sendNow`), the whole message.
     Composer(Value),
+    /// The todo button's `todos` and `todoAdd` (`todos.rs`), the whole message.
+    Todos(Value),
     /// A slash command from the chrome's popovers, as typed: `/model claude opus high`.
     Command { text: String },
     Title { text: String },
@@ -109,6 +111,7 @@ pub fn parse(body: &str) -> Option<FromPage> {
         "copy" => Some(FromPage::Copy { text: text("text")? }),
         "copyImage" => Some(FromPage::CopyImage { path: vcx_model::assets::image_path(text("src")?.strip_prefix(IMAGE_ORIGIN)?)? }),
         "draft" | "files" | "image" | "sendNow" | "unsend" | "dropped" | "attachPath" | "run" | "runInput" | "runStop" | "draftState" | "draftResolve" | "draftSend" => Some(FromPage::Composer(message)),
+        "todos" | "todoAdd" => Some(FromPage::Todos(message)),
         "command" => Some(FromPage::Command { text: text("text")? }),
         "title" => Some(FromPage::Title { text: text("text")? }),
         "focus" => Some(FromPage::Focus { id: text("id")?, scroll: message.get("scroll").and_then(Value::as_f64).unwrap_or_default() }),
