@@ -3,6 +3,7 @@ import argparse
 import base64
 import fcntl
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -257,6 +258,8 @@ def ollama_answer(response):
 
 # What a failed request shows of the server's own error: enough for llama-server's template or load error.
 SERVER_ERROR_SHOWN = 300
+# A Qwen run has no step cap (the model's context bounds it); the same command giving the same output this often is a loop.
+QWEN_REPEAT_STOP = 3
 
 
 def server_error(body):
@@ -975,7 +978,8 @@ class Runner:
         tool = {'type': 'function', 'function': {'name': 'run_command', 'description': 'Run a shell command in the working folder.',
                 'parameters': {'type': 'object', 'properties': {'command': {'type': 'string'}}, 'required': ['command']}}}
         rows = self.activity
-        for _ in range(args.max_turns or 30):
+        seen = {}
+        for _ in range(args.max_turns) if args.max_turns else itertools.count():
             body = dict(model=self.prefs['qwenModel'], messages=messages, stream=False, think=False, keep_alive='5m')
             if enabled:
                 body['tools'] = [tool]
@@ -1030,6 +1034,9 @@ class Runner:
                 result = 'Exit: ' + str(code) + '\n' + (out + err).decode(errors='replace')[-16384:]
                 messages.append({'role': 'tool', 'tool_name': 'run_command', 'content': result})
                 item.update(aggregatedOutput=result, status='completed' if code == 0 else 'failed')
+                seen[script, result] = seen.get((script, result), 0) + 1
+                if seen[script, result] >= QWEN_REPEAT_STOP:
+                    return {'is_error': True, 'result': f'Qwen ran the same command {QWEN_REPEAT_STOP} times with the same output; stopped as a loop.', '_rows': rows}
         return {'is_error': True, 'result': 'Qwen reached the tool-step limit; the task was not replayed.', '_rows': rows}
 
 
