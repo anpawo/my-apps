@@ -259,7 +259,7 @@ struct OverlayView: View {
                         .onHover { side("todo", $0) }
                     PluginColumns(store: controller.plugins, commandHeld: held,
                                   scrolling: !eagerLayout, limit: free, opened: sideOpen, expanded: expanded,
-                                  first: ["s14.json", "messages.json"], pinned: ["s14.json", "messages.json"],
+                                  first: ["messages.json"], pinned: ["messages.json"],
                                   onHover: side,
                                   onOpen: { launch in
                                       controller.dismiss()
