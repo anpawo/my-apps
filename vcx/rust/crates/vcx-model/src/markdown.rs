@@ -13,7 +13,7 @@ const PLAIN_FENCE: usize = 3;
 const MARKDOWN_LANGUAGES: [&str; 2] = ["md", "markdown"];
 const DRAFT_TAG: &str = "draft";
 /// What a draft's fence may say besides its title: who gets it, on which app, or the Beeper chat itself.
-const DRAFT_FIELDS: [&str; 4] = ["to", "via", "chat", "title"];
+const DRAFT_FIELDS: [&str; 7] = ["to", "via", "chat", "title", "subject", "from", "reply"];
 const DRAFT_DEFAULT_TITLE: &str = "Draft";
 /// The copy icon, and the check it turns into once copied (the dashboard's button, template 26).
 const COPY_ICONS: &str = r#"<svg class="ready" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="done" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>"#;
@@ -380,6 +380,13 @@ mod tests {
         assert!(html.contains("<figure class=\"code draft\" data-title=\"Ping Mat\" data-to=\"Matthieu Therond\" data-via=\"teams\">"), "{html}");
         assert!(html.contains("<span class=\"language\">Ping Mat</span>"), "{html}");
         assert!(html.contains("<pre><code>salut &lt;3</code></pre>"), "{html}");
+    }
+
+    #[test]
+    fn keeps_a_mail_drafts_subject_and_box() {
+        let html = to_html("```draft Mail to HR to=\"rh@s14.com\" via=gmail subject=\"RIB de mars\" from=me@gmail.com\nbonjour\n```\n");
+
+        assert!(html.contains("data-title=\"Mail to HR\" data-to=\"rh@s14.com\" data-via=\"gmail\" data-subject=\"RIB de mars\" data-from=\"me@gmail.com\">"), "{html}");
     }
 
     #[test]

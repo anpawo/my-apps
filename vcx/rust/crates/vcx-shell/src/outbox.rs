@@ -9,15 +9,19 @@
 //! chat is resolved when the block appears; Send then posts to that exact chat id.
 
 mod beeper;
+mod mail;
 
 use serde_json::{Value, json};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+const CURL: &str = "/usr/bin/curl";
+const CURL_TIMEOUT_SECONDS: &str = "20";
 /// Node is not on the app's PATH when it is opened from the Finder.
 const NODE_CANDIDATES: [&str; 3] = ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"];
 /// Under the home folder.
@@ -32,20 +36,45 @@ pub type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 
 static STORE: Mutex<()> = Mutex::new(());
 
-/// One way a draft leaves. A new one (mail, say) is a module filling in all of it, added to `channel`.
+/// One way a draft leaves. A new one is a module filling in all of it, added to `channel`.
 trait Channel {
-    /// The one chat or address `to` (or the exact `chat` id) names, or why none or several fit.
-    fn find(&self, to: &str, chat: &str) -> Result<Found, String>;
-    fn post(&self, found: &Found, text: &str) -> Result<(), String>;
-    /// Has the checker wait for the answer there.
-    fn watch(&self, home: &Path, found: &Found, title: &str, session: &str, cwd: &str) -> Result<(), String>;
+    /// The one chat or mailbox the draft goes to, or why none or several fit.
+    fn find(&self, draft: &Draft) -> Result<Found, String>;
+    /// Sends `text`; gives back where the answer will come (a chat, a mail thread) for `watch`.
+    fn post(&self, draft: &Draft, found: &Found, text: &str) -> Result<String, String>;
+    /// Has the checker wait for the answer at `place`.
+    fn watch(&self, home: &Path, draft: &Draft, found: &Found, place: &str) -> Result<(), String>;
 }
 
 struct Found {
+    /// The chat id, or the mailbox it is sent from.
     id: String,
+    /// Who gets it, as shown on the block.
     title: String,
     /// The `via=` word of the app it is on.
     network: String,
+}
+
+/// A draft's fence fields, and on a send the session that wrote it.
+#[derive(Default)]
+struct Draft {
+    to: String,
+    via: String,
+    chat: String,
+    from: String,
+    subject: String,
+    reply: String,
+    title: String,
+    session: String,
+    cwd: String,
+}
+
+impl Draft {
+    fn of(message: &Value) -> Self {
+        let field = |key: &str| message[key].as_str().unwrap_or_default().trim().to_owned();
+        Self { to: field("to"), via: field("via").to_lowercase(), chat: field("chat"), from: field("from"), subject: field("subject"), reply: field("reply"),
+            title: field("title"), session: field("session"), cwd: field("cwd") }
+    }
 }
 
 /// The channel `via` names; `None` when nothing in VCX sends through it, and the sheet is only copied.
@@ -53,7 +82,7 @@ fn channel(via: &str, home: &Path) -> Result<Option<Box<dyn Channel>>, String> {
     if beeper::serves(via) {
         return beeper::Beeper::read(home, via).map(|beeper| Some(Box::new(beeper) as Box<dyn Channel>));
     }
-    Ok(None)
+    Ok(mail::channel(via, home))
 }
 
 /// Serves `draftState`, `draftResolve` and `draftSend` off the main thread; `state` is the app's state folder.
@@ -77,25 +106,21 @@ fn read_state(state: &Path) -> Value {
     json!({"type": "draftState", "ticks": store["ticks"], "sent": store["sent"]})
 }
 
-fn field(message: &Value, key: &str) -> String {
-    message[key].as_str().unwrap_or_default().trim().to_owned()
-}
-
 fn home() -> Result<PathBuf, String> {
     std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| "No home folder.".to_owned())
 }
 
 fn resolve(message: &Value) -> Value {
     let id = message["id"].clone();
-    let via = field(message, "via");
-    let found = home().and_then(|home| channel(&via, &home));
-    match found {
-        Ok(None) => json!({"type": "draftResolved", "id": id, "ok": false, "sendable": false, "error": format!("VCX sends nothing through {via}: copy it.")}),
-        Ok(Some(channel)) => match channel.find(&field(message, "to"), &field(message, "chat")) {
+    let draft = Draft::of(message);
+    let refused = |error: String, sendable: bool| json!({"type": "draftResolved", "id": id, "ok": false, "sendable": sendable, "error": error});
+    match home().and_then(|home| channel(&draft.via, &home)) {
+        Ok(None) => refused(format!("VCX sends nothing through {}: copy it.", draft.via), false),
+        Ok(Some(channel)) => match channel.find(&draft) {
             Ok(found) => json!({"type": "draftResolved", "id": id, "ok": true, "sendable": true, "chat": found.id, "title": found.title, "network": found.network}),
-            Err(error) => json!({"type": "draftResolved", "id": id, "ok": false, "sendable": true, "error": error}),
+            Err(error) => refused(error, true),
         },
-        Err(error) => json!({"type": "draftResolved", "id": id, "ok": false, "sendable": true, "error": error}),
+        Err(error) => refused(error, true),
     }
 }
 
@@ -106,35 +131,76 @@ fn send(message: &Value, state: &Path) -> Value {
     if body.trim().is_empty() {
         return failed("The draft is empty.".into());
     }
-    let via = field(message, "via");
+    let draft = Draft::of(message);
     let home = match home() {
         Ok(home) => home,
         Err(error) => return failed(error),
     };
-    let channel = match channel(&via, &home) {
+    let channel = match channel(&draft.via, &home) {
         Ok(Some(channel)) => channel,
-        Ok(None) => return failed(format!("VCX sends nothing through {via}.")),
+        Ok(None) => return failed(format!("VCX sends nothing through {}.", draft.via)),
         Err(error) => return failed(error),
     };
-    let found = match channel.find(&field(message, "to"), &field(message, "chat")) {
+    let found = match channel.find(&draft) {
         Ok(found) => found,
         Err(error) => return failed(error),
     };
-    if let Err(error) = channel.post(&found, &body) {
-        return failed(format!("Not sent: {error}"));
-    }
+    let place = match channel.post(&draft, &found, &body) {
+        Ok(place) => place,
+        Err(error) => return failed(format!("Not sent: {error}")),
+    };
     let at = now_ms();
     let watch = message["watch"].as_bool().unwrap_or(false);
-    let watch_error = if watch { channel.watch(&home, &found, &field(message, "title"), &field(message, "session"), &field(message, "cwd")).err() } else { None };
+    let watch_error = if watch { channel.watch(&home, &draft, &found, &place).err() } else { None };
     let watched = watch && watch_error.is_none();
-    remember(state, &field(message, "person"), message, &key, json!({"at": at, "chat": found.title, "network": found.network, "watched": watched}));
+    let person = message["person"].as_str().unwrap_or_default();
+    remember(state, person, message, &key, json!({"at": at, "chat": found.title, "network": found.network, "watched": watched}));
     json!({"type": "draftSent", "id": id, "key": key, "ok": true, "at": at, "chat": found.title, "network": found.network, "watched": watched, "watchError": watch_error})
 }
 
-/// Registers the checker's wait (`place`: its `--chat`, `--mail`… arguments), in the session that wrote the draft,
-/// which it resumes on an answer.
-fn checker_wait(home: &Path, place: &[&str], who: &str, title: &str, session: &str, cwd: &str) -> Result<(), String> {
-    let node = NODE_CANDIDATES.iter().find(|path| Path::new(path).is_file()).ok_or("node is not installed")?;
+/// One HTTP call. The token and body go to curl on its standard input, never on its command line, where `ps` shows
+/// them. `body` is its content type and text.
+fn curl(method: &str, url: &str, headers: &[String], body: Option<(&str, &str)>) -> Result<Value, String> {
+    let mut config = format!("url = \"{}\"\nrequest = \"{method}\"\n", quoted(url));
+    for header in headers {
+        config.push_str(&format!("header = \"{}\"\n", quoted(header)));
+    }
+    if let Some((kind, text)) = body {
+        config.push_str(&format!("header = \"Content-Type: {kind}\"\ndata-binary = \"{}\"\n", quoted(text)));
+    }
+    let mut child = Command::new(CURL).args(["-sS", "--fail-with-body", "--max-time", CURL_TIMEOUT_SECONDS, "-K", "-"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| format!("curl: {error}"))?;
+    child.stdin.take().ok_or("curl took no input")?.write_all(config.as_bytes()).map_err(|error| format!("curl: {error}"))?;
+    let output = child.wait_with_output().map_err(|error| format!("curl: {error}"))?;
+    let out = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if !output.status.success() {
+        return Err(if out.is_empty() { String::from_utf8_lossy(&output.stderr).trim().to_owned() } else { out });
+    }
+    Ok(serde_json::from_str(&out).unwrap_or(Value::Null))
+}
+
+fn node() -> Result<&'static str, String> {
+    NODE_CANDIDATES.iter().copied().find(|path| Path::new(path).is_file()).ok_or_else(|| "node is not installed".to_owned())
+}
+
+/// A URL's path or form value, percent-encoded.
+fn encoded(text: &str) -> String {
+    text.bytes().map(|byte| match byte {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (byte as char).to_string(),
+        other => format!("%{other:02X}"),
+    }).collect()
+}
+
+/// A value inside a curl config's double quotes.
+fn quoted(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
+}
+
+/// Registers the checker's wait (`place`: its `--chat`, `--mail-query`… arguments), in the session that wrote the
+/// draft, which it resumes on an answer.
+fn checker_wait(home: &Path, place: &[&str], who: &str, draft: &Draft) -> Result<(), String> {
+    let (title, session, cwd) = (draft.title.as_str(), draft.session.as_str(), draft.cwd.as_str());
+    let node = node()?;
     let name: String = (if title.is_empty() { who } else { title }).chars().take(CHECK_NAME_CHARS).collect();
     let what = format!("{who}'s answer to the draft \"{title}\" Marius sent from VCX");
     let next = format!("Read {who}'s answer to \"{title}\" and carry on the task the draft was about.");
@@ -195,12 +261,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn leaves_a_mail_draft_to_be_copied_since_no_channel_sends_it() {
-        let message = json!({"id": "mail:rh@s14.com", "to": "rh@s14.com", "via": "mail"});
+    fn leaves_a_draft_to_be_copied_when_no_channel_sends_through_its_app() {
+        let message = json!({"id": "jira:ops", "to": "ops", "via": "jira"});
 
         let answer = resolve(&message);
 
         assert_eq!((answer["ok"].clone(), answer["sendable"].clone()), (json!(false), json!(false)), "{answer}");
+    }
+
+    #[test]
+    fn keeps_quotes_and_line_breaks_inside_a_curl_config_value() {
+        assert_eq!(quoted("a \"b\"\n\\c"), "a \\\"b\\\"\\n\\\\c");
     }
 
     #[test]

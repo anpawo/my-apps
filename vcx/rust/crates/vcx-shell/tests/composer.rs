@@ -1292,6 +1292,21 @@ fn keeps_send_off_while_the_name_fits_two_people(page: &Page) -> Result<(), Stri
     check(looked["to"] == "Mat" && looked["via"] == "teams" && shown["enabled"] == false && shown["mention"] == "", format!("asked {looked}, shown {shown}"))
 }
 
+fn sends_a_mail_draft_with_its_subject_and_box_under_the_gmail_icon(page: &Page) -> Result<(), String> {
+    let mail = r#"<div class="prose"><figure class="code draft" data-title="Mail to HR" data-to="rh@s14.com" data-via="gmail" data-subject="RIB" data-from="me@gmail.com"><figcaption><span class="language">Mail to HR</span><button type="button" class="copy"></button></figcaption><pre><code>bonjour</code></pre></figure></div>"#;
+    page.show(mail, "figure.draft")?;
+    let looked = page.next("draftResolve")?;
+    page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": true, "sendable": true, "chat": "me@gmail.com", "title": "rh@s14.com", "network": "gmail"}))?;
+    page.wait("the Send of the mail", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["enabled"] == true))?;
+
+    page.click("#rows .draft-send")?;
+
+    let sent = page.next("draftSend")?;
+    let icon = page.eval("Boolean(document.querySelector('#rows figure.draft .draft-to svg.logo'))")?;
+    check(looked["subject"] == "RIB" && looked["from"] == "me@gmail.com" && icon == true, format!("asked {looked}, icon {icon}"))?;
+    check(sent["via"] == "gmail" && sent["to"] == "rh@s14.com" && sent["subject"] == "RIB" && sent["from"] == "me@gmail.com" && sent["text"] == "bonjour", format!("posted {sent}"))
+}
+
 fn edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once(page: &Page) -> Result<(), String> {
     page.show(DRAFT_REPLY, "figure.draft")?;
     page.wait("the editable draft", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["editable"] == true))?;
@@ -1319,18 +1334,18 @@ fn hides_an_older_version_of_the_same_draft(page: &Page) -> Result<(), String> {
     check(drafts[1]["classes"] == json!([]) && drafts[1]["shown"] == true && drafts[1]["editable"] == true && drafts[1]["send"] == true, format!("{}", drafts[1]))
 }
 
-fn keeps_only_copy_on_a_mail_draft_no_channel_sends(page: &Page) -> Result<(), String> {
-    page.show(&DRAFT_REPLY.replace(r#"data-to="Matthieu Therond" data-via="teams""#, r#"data-to="rh@s14.com" data-via="mail""#), "figure.draft")?;
+fn keeps_only_copy_on_a_draft_no_channel_sends(page: &Page) -> Result<(), String> {
+    page.show(&DRAFT_REPLY.replace(r#"data-to="Matthieu Therond" data-via="teams""#, r#"data-to="ops" data-via="jira""#), "figure.draft")?;
     let looked = page.next("draftResolve")?;
 
-    page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": false, "sendable": false, "error": "VCX sends nothing through mail: copy it."}))?;
+    page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": false, "sendable": false, "error": "VCX sends nothing through jira: copy it."}))?;
 
     page.wait("the copy-only sheet", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["send"] == false))?;
     let shown = &page.eval(DRAFT)?[0];
     check(shown["ticks"] == json!([]) && shown["copy"] == "Copy" && shown["editable"] == true && shown["mention"] == "", format!("{shown}"))
 }
 
-const TESTS: [(&str, Test); 65] = [
+const TESTS: [(&str, Test); 66] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1394,7 +1409,8 @@ const TESTS: [(&str, Test); 65] = [
     ("sends a draft with the ticks last used for that person and closes once sent", sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent),
     ("edits a draft in place and hands the edit to the next message once", edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once),
     ("hides an older version of the same draft", hides_an_older_version_of_the_same_draft),
-    ("keeps only Copy on a mail draft no channel sends", keeps_only_copy_on_a_mail_draft_no_channel_sends),
+    ("keeps only Copy on a draft no channel sends", keeps_only_copy_on_a_draft_no_channel_sends),
+    ("sends a mail draft with its subject and box under the Gmail icon", sends_a_mail_draft_with_its_subject_and_box_under_the_gmail_icon),
     ("keeps Send off while the name fits two people", keeps_send_off_while_the_name_fits_two_people),
 ];
 

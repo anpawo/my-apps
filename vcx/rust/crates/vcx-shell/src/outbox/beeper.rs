@@ -1,18 +1,14 @@
 //! A draft sent to a chat app (Teams, WhatsApp, Matrix…) through Beeper Server's local API, its answer watched by the
 //! checker on that chat.
 
-use super::{Channel, Found, checker_wait};
+use super::{Channel, Draft, Found, checker_wait, curl, encoded};
 use serde_json::{Value, json};
 use std::fs;
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
 
-const CURL: &str = "/usr/bin/curl";
 /// Under the home folder: where the beeper CLI saved the server's address and token.
 const BEEPER_TARGET: &str = ".beeper/targets/background.json";
 const BEEPER_DEFAULT_BASE: &str = "http://127.0.0.1:23374";
-const CURL_TIMEOUT_SECONDS: &str = "20";
 /// Chats a recipient's name may match before one is picked.
 const SEARCH_LIMIT: usize = 20;
 /// A `via=` word and what Beeper's network or account names hold for it.
@@ -72,39 +68,28 @@ impl Beeper {
         self.call("POST", path, Some(body))
     }
 
-    /// The token and body go to curl on its standard input, never on its command line, where `ps` shows them.
     fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
-        let mut config = format!("url = \"{}{}\"\nrequest = \"{method}\"\nheader = \"Authorization: Bearer {}\"\n", quoted(&self.base), quoted(path), quoted(&self.token));
-        if let Some(body) = body {
-            config.push_str(&format!("header = \"Content-Type: application/json\"\ndata-binary = \"{}\"\n", quoted(&body.to_string())));
-        }
-        let mut child = Command::new(CURL).args(["-sS", "--fail-with-body", "--max-time", CURL_TIMEOUT_SECONDS, "-K", "-"])
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| format!("curl: {error}"))?;
-        child.stdin.take().ok_or("curl took no input")?.write_all(config.as_bytes()).map_err(|error| format!("curl: {error}"))?;
-        let output = child.wait_with_output().map_err(|error| format!("curl: {error}"))?;
-        let out = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if !output.status.success() {
-            let said = if out.is_empty() { String::from_utf8_lossy(&output.stderr).trim().to_owned() } else { out };
-            return Err(format!("Beeper Server: {said}"));
-        }
-        Ok(serde_json::from_str(&out).unwrap_or(Value::Null))
+        let body = body.map(Value::to_string);
+        curl(method, &format!("{}{path}", self.base), &[format!("Authorization: Bearer {}", self.token)], body.as_deref().map(|body| ("application/json", body)))
+            .map_err(|error| format!("Beeper Server: {error}"))
     }
 }
 
 impl Channel for Beeper {
-    fn find(&self, to: &str, chat: &str) -> Result<Found, String> {
-        let chat = self.chat(chat, to, &self.via)?;
+    fn find(&self, draft: &Draft) -> Result<Found, String> {
+        let chat = self.chat(&draft.chat, &draft.to, &self.via)?;
         let id = chat["id"].as_str().unwrap_or_default().to_owned();
-        let title = chat["title"].as_str().filter(|title| !title.is_empty()).unwrap_or(to).to_owned();
+        let title = chat["title"].as_str().filter(|title| !title.is_empty()).unwrap_or(&draft.to).to_owned();
         Ok(Found { id, title, network: network_of(&chat).unwrap_or_default() })
     }
 
-    fn post(&self, found: &Found, text: &str) -> Result<(), String> {
-        self.send(&format!("/v1/chats/{}/messages", encoded(&found.id)), &json!({"text": text})).map(|_| ())
+    fn post(&self, _draft: &Draft, found: &Found, text: &str) -> Result<String, String> {
+        self.send(&format!("/v1/chats/{}/messages", encoded(&found.id)), &json!({"text": text}))?;
+        Ok(found.id.clone())
     }
 
-    fn watch(&self, home: &Path, found: &Found, title: &str, session: &str, cwd: &str) -> Result<(), String> {
-        checker_wait(home, &["--chat", &found.id], &found.title, title, session, cwd)
+    fn watch(&self, home: &Path, draft: &Draft, found: &Found, place: &str) -> Result<(), String> {
+        checker_wait(home, &["--chat", place], &found.title, draft)
     }
 }
 
@@ -139,18 +124,6 @@ fn pick(items: Vec<Value>, to: &str, via: &str) -> Result<Value, String> {
 fn network_of(chat: &Value) -> Option<String> {
     let names = format!("{} {}", chat["network"].as_str().unwrap_or_default(), chat["accountID"].as_str().unwrap_or_default()).to_lowercase();
     NETWORKS.iter().find(|(_, marks)| marks.iter().any(|mark| names.contains(mark))).map(|(word, _)| (*word).to_owned())
-}
-
-/// A value inside a curl config's double quotes.
-fn quoted(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
-}
-
-fn encoded(text: &str) -> String {
-    text.bytes().map(|byte| match byte {
-        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (byte as char).to_string(),
-        other => format!("%{other:02X}"),
-    }).collect()
 }
 
 #[cfg(test)]
@@ -208,10 +181,5 @@ mod tests {
         let chat = Beeper::read(&home, "teams").and_then(|beeper| beeper.chat("", "Matthieu Therond", "teams")).unwrap();
 
         assert!(chat["accountID"].as_str().unwrap().contains("0ede6d96"), "{chat}");
-    }
-
-    #[test]
-    fn keeps_quotes_and_line_breaks_inside_a_curl_config_value() {
-        assert_eq!(quoted("a \"b\"\n\\c"), "a \\\"b\\\"\\n\\\\c");
     }
 }
