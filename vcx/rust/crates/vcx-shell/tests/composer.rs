@@ -1184,21 +1184,25 @@ fn names_what_a_model_alias_runs_in_the_model_palette(page: &Page) -> Result<(),
     check(models["palette"]["selected"] == 0 && detail == "claude-opus-5-5", format!("{models}, detail {detail}"))
 }
 
-/// Until the worker draws the sent row, its copy stands over the composer with the text exactly where it was typed:
-/// the composer never shows empty, and the text never jumps when the flight starts.
+/// Until the worker draws the sent row, its copy stands on the composer's own frame with the text exactly where it was
+/// typed: the composer never shows empty, and neither its box nor its text jumps when the flight starts.
 fn keeps_the_sent_text_where_it_was_typed_until_its_row_comes(page: &Page) -> Result<(), String> {
     let typed = "(() => { const node = document.getElementById('input'), box = node.getBoundingClientRect(), style = getComputedStyle(node); return [box.left + parseFloat(style.paddingLeft), box.top + parseFloat(style.paddingTop), style.font]; })()";
     let held = "(() => { const node = document.querySelector('.flight-typed'); if (!node) return null; const box = node.getBoundingClientRect(); return [box.left, box.top, getComputedStyle(node).font, node.textContent]; })()";
+    let frame = |selector: &str| format!("(() => {{ const node = document.querySelector({selector:?}); if (!node) return null; const box = node.getBoundingClientRect(); return [box.left, box.top, box.width, box.height]; }})()");
     page.keys("stay put")?;
     let before = page.eval(typed)?;
+    let composer = page.eval(&frame("#composer"))?;
 
     page.press(Key::Return, NONE)?;
     page.next("send")?;
     let waiting = page.eval(held)?;
+    let copy = page.eval(&frame(".flight-box"))?;
     page.deliver(json!({"type": "full", "serial": 2, "meta": {"ready": true}, "rows": [user_row("s1", "stay put", json!([]))], "draft": []}))?;
     page.wait("the copy to land", |page| page.eval("document.querySelector('.flight-box') === null").ok() == Some(json!(true)))?;
 
     let expected = json!([before[0], before[1], before[2], "stay put"]);
+    check(copy == composer, format!("the copy's box stood at {copy}, the composer at {composer}"))?;
     check(waiting == expected, format!("the copy over the composer stood at {waiting}, the typed text at {expected}"))
 }
 
