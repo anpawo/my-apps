@@ -1,9 +1,10 @@
 'use strict';
 // A draft for a person (```draft Title to="Name" via=teams), after Eliot Gourdoux's jarvis-terminal `redaction.js`:
-// the block's text is edited in place, a newer block of the same title is a new version (the older ones fade and
-// lock), and his edits ride along with his next message in <draft-edits>. Send posts it through Beeper (outbox.rs),
+// the block's text is edited in place, a newer block of the same title is a new version (the older ones go), and his
+// edits ride along with his next message in <draft-edits>. Send posts it through Beeper (outbox.rs),
 // the Watch tick has the checker wait for the answer, the Close tick closes the window once it left. The ticks used
-// for a person come back on the next draft to them. The chat is looked up as the block appears and its name shown;
+// for a person come back on the next draft to them. Any text he will paste is a draft; one no channel sends (a mail,
+// a ticket) keeps only Copy. The chat is looked up as the block appears and its name shown;
 // Send stays off until exactly one chat fits, then posts to that chat's id. The layout is Eliot's: who and the buttons
 // on top, the text in its own box, nothing under it.
 (() => {
@@ -152,10 +153,11 @@
     figure.classList.toggle('older', older);
     figure.classList.toggle('edited', state !== 'agent' && !left);
     const found = resolved.get(personOf(block));
+    const sendable = Boolean(block.to || block.chat) && found?.sendable !== false;
     block.chip.querySelector('.name').textContent = found?.ok ? found.title : (block.to || block.chat);
     // Only what went wrong is said: a failed send, or a watch the checker refused.
     const failure = failures.get(block) || left?.watchError || '';
-    block.mention.textContent = older ? 'Previous version' : failure;
+    block.mention.textContent = failure;
     block.mention.classList.toggle('failed', Boolean(failure));
     block.conflict.hidden = older || Boolean(left) || state !== 'conflict';
     const shown = ticksOf(block);
@@ -163,9 +165,9 @@
       const node = figure.querySelector(`.draft-tick.${name}`);
       node.classList.toggle('on', Boolean(shown[name]));
       node.setAttribute('aria-pressed', String(Boolean(shown[name])));
-      node.hidden = older || Boolean(left);
+      node.hidden = older || Boolean(left) || !sendable;
     }
-    block.send.hidden = older || Boolean(left);
+    block.send.hidden = older || Boolean(left) || !sendable;
     block.send.disabled = busy || state === 'conflict' || !found?.ok;
     const app = LABELS[block.via] ? ` on ${LABELS[block.via]}` : '';
     block.send.title = found && !found.ok ? found.error : `Send to ${block.chip.querySelector('.name').textContent}${app} through Beeper`;

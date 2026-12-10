@@ -1,9 +1,9 @@
 /* A draft for a person (draft.js), in Eliot's layout: who it goes to on the left of the header, Watch, Close, Copy and
-   Send on the right, the text in its own box, an empty band under it. An edited draft's borders turn amber, an older
-   version fades. */
+   Send on the right, the text in its own box, an empty band under it. An edited draft's borders turn amber; an older
+   version is gone. */
 figure.code.draft { --button-blue: rgb(45 114 210); background: rgb(255 255 255 / .45); border-color: rgb(0 0 0 / .08); transition: border-color 200ms ease-out, opacity 200ms ease-out; }
 figure.code.draft.edited { border-color: rgb(255 159 10 / .7); }
-figure.code.draft.older { opacity: .55; }
+figure.code.draft.older { display: none; }
 figure.code.draft > figcaption { justify-content: flex-start; flex-wrap: wrap; row-gap: 6px; padding: 9px 12px; border-bottom: 1px solid rgb(0 0 0 / .06); }
 figure.code.draft .draft-space { flex: 1; }
 /* The title only tells versions apart; the name says who gets it. */
