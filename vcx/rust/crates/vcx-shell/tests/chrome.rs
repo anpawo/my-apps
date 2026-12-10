@@ -1702,7 +1702,7 @@ fn the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band(pa
     ]), "the waiting answer keeps its ending alone and the withheld Done gives way to the task's developed Next")
 }
 
-const TESTS: [(&str, Test); 88] = [
+const TESTS: [(&str, Test); 89] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("the next band of an open task develops it and never follows a waiting band", the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
@@ -1791,7 +1791,42 @@ const TESTS: [(&str, Test); 88] = [
     ("opens the settings when the core asks", opens_the_settings_when_the_core_asks),
     ("shows the sign-in and cancels it", shows_the_sign_in_and_cancels_it),
     ("dismisses the account status", dismisses_the_account_status),
+    ("lists the project todos on hover and adds one from its plus", lists_the_project_todos_on_hover_and_adds_one_from_its_plus),
 ];
+
+fn lists_the_project_todos_on_hover_and_adds_one_from_its_plus(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    let asked = page.wait_post("todos")?;
+    check(asked["cwd"].as_str().is_some_and(|cwd| !cwd.is_empty()), format!("the first read names the window's folder: {asked}"))?;
+    same(&page.eval("window.vcxTodos.dump().hidden")?, json!(true), "the button before the core names a project")?;
+
+    page.deliver(json!({"type": "todos", "project": "VCX", "items": [
+        {"id": "a", "text": "Migrate VCX to Rust", "due": null, "allDay": false},
+        {"id": "b", "text": "VCX: todo button", "due": "2000-01-01T09:00:00Z", "allDay": false}]}))?;
+    page.eval("document.getElementById('todos').dispatchEvent(new PointerEvent('pointerenter'))")?;
+    let shown = page.eval("window.vcxTodos.dump()")?;
+    same(&shown["hidden"], json!(false), "the button once the core names a project")?;
+    same(&shown["open"], json!(true), "the box under the pointer")?;
+    same(&shown["name"], json!("VCX todos"), "the box's name")?;
+    same(&shown["count"], json!("2"), "the count")?;
+    same(&json!(shown["items"].as_array().map(|items| items.iter().map(|item| item["text"].clone()).collect::<Vec<_>>())), json!(["Migrate VCX to Rust", "VCX: todo button"]), "the rows")?;
+    check(shown["items"][0]["due"].is_null() && shown["items"][1]["due"].is_string(), format!("a due date only on the dated todo: {shown}"))?;
+
+    page.click("#todos .plus")?;
+    same(&page.eval("window.vcxTodos.dump().typing")?, json!(true), "the field after the plus")?;
+    page.type_into("#todos .add input", "Show the todo count")?;
+    page.eval("document.querySelector('#todos .add').requestSubmit()")?;
+    let added = page.wait_post("todoAdd")?;
+    same(&added["text"], json!("Show the todo count"), "the todo sent to the core")?;
+
+    page.deliver(json!({"type": "todos", "project": "VCX", "items": [{"id": "c", "text": "VCX: Show the todo count", "due": null, "allDay": false}]}))?;
+    let after = page.eval("window.vcxTodos.dump()")?;
+    same(&after["typing"], json!(false), "the field once the todo is in")?;
+    same(&after["count"], json!("1"), "the count once the list comes back")?;
+
+    page.deliver(json!({"type": "todos", "project": null, "items": []}))?;
+    same(&page.eval("window.vcxTodos.dump().hidden")?, json!(true), "the button outside his projects")
+}
 
 fn main() -> ExitCode {
     MainThreadMarker::new().expect("the chrome test runs on the main thread");

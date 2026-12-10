@@ -10,6 +10,7 @@ use crate::progress::{self, Progress};
 use crate::run;
 use crate::session::{self, Message, Output, Source};
 use crate::summary::Summary;
+use crate::todos;
 use crate::template::{self, Change, Store};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -308,6 +309,13 @@ impl Pane {
                         });
                     }
                 }
+                Vec::new()
+            }
+            // A check reads none of his todos and adds none.
+            FromPage::Todos(_) if self.quiet => Vec::new(),
+            FromPage::Todos(message) => {
+                let emit = self.emit.clone();
+                todos::handle(message, self.cwd.clone(), Arc::new(move |reply| emit(PaneEvent::Script(bridge::deliver(&reply)))));
                 Vec::new()
             }
             FromPage::Command { text } if is_frontend(&text) => vec![Note::Local(text)],

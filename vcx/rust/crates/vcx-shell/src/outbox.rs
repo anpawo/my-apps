@@ -179,7 +179,7 @@ fn curl(method: &str, url: &str, headers: &[String], body: Option<(&str, &str)>)
     Ok(serde_json::from_str(&out).unwrap_or(Value::Null))
 }
 
-fn node() -> Result<&'static str, String> {
+pub(crate) fn node() -> Result<&'static str, String> {
     NODE_CANDIDATES.iter().copied().find(|path| Path::new(path).is_file()).ok_or_else(|| "node is not installed".to_owned())
 }
 
