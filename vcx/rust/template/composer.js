@@ -574,7 +574,9 @@
         // A provider skill whose `argument-hint` reads `[a|b|c]` offers those words.
         const skill = catalog().find(command => (command.options || []).length && (command.name === verb || command.insert.trim() === verb));
         if (!skill) return [];
-        choices = skill.options.map(value => option(value, `${skill.name} ${value}`));
+        // "nothing" first: Return on the bare name opens this list, and only a row picked here sends.
+        const bare = { ...option('', `${skill.name} with no option`, 'nothing'), insert: verb };
+        choices = [bare, ...skill.options.map(value => option(value, `${skill.name} ${value}`))].map(choice => ({ ...choice, run: true }));
       }
     }
     return choices.filter(choice => !argument || choice.name.toLowerCase().includes(argument) || choice.insert.toLowerCase().includes(query));
@@ -687,7 +689,7 @@
     if (palette.kind === 'file') return chooseFile(option);
     const value = option.insert.trim();
     replace(palette.start, palette.end, option.insert);
-    if (value.includes(' ') && !option.insert.endsWith(' ') && RUN_AT_ONCE.some(verb => value.startsWith(verb))) submit();
+    if (option.run || (value.includes(' ') && !option.insert.endsWith(' ') && RUN_AT_ONCE.some(verb => value.startsWith(verb)))) submit();
   }
 
   function chooseFile(option) {
@@ -703,6 +705,9 @@
     if (palette.kind === 'file') return choose(highlighted);
     const typed = palette.query.trim();
     const exact = option => option.name.toLowerCase() === typed.toLowerCase() || option.insert.trim() === typed;
+    // A skill with preset options typed in full opens them instead of running bare.
+    const named = exact(highlighted) ? highlighted : palette.selected === palette.home && palette.options.find(exact);
+    if (named && (named.options || []).length && !typed.includes(' ')) return choose(named);
     if (exact(highlighted) || (palette.selected === palette.home && palette.options.some(exact))) return submit();
     choose(highlighted);
   }
