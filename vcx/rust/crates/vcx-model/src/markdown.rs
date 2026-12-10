@@ -11,6 +11,10 @@ const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 /// A fence longer than three marks exists only to hold nested fences: its content is a Markdown document.
 const PLAIN_FENCE: usize = 3;
 const MARKDOWN_LANGUAGES: [&str; 2] = ["md", "markdown"];
+const DRAFT_TAG: &str = "draft";
+/// What a draft's fence may say besides its title: who gets it, on which app, or the Beeper chat itself.
+const DRAFT_FIELDS: [&str; 4] = ["to", "via", "chat", "title"];
+const DRAFT_DEFAULT_TITLE: &str = "Draft";
 /// The copy icon, and the check it turns into once copied (the dashboard's button, template 26).
 const COPY_ICONS: &str = r#"<svg class="ready" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="done" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>"#;
 
@@ -238,6 +242,9 @@ fn code_block(kind: &CodeBlockKind<'_>, code: &str, source: &str) -> String {
         };
         return format!("<iframe sandbox=\"allow-scripts\" src=\"vcx://chart/{id}\" title=\"Embedded content\"></iframe>");
     }
+    if tags.first().map(String::as_str) == Some(DRAFT_TAG) && closed {
+        return draft_block(info, code);
+    }
     let markdown = matches!(kind, CodeBlockKind::Fenced(_)) && (MARKDOWN_LANGUAGES.contains(&tags.first().map(String::as_str).unwrap_or_default()) || fence > PLAIN_FENCE);
     let label = match (language.is_empty(), markdown) {
         (false, _) => escape(language),
@@ -250,6 +257,49 @@ fn code_block(kind: &CodeBlockKind<'_>, code: &str, source: &str) -> String {
     }
     let class = if language.is_empty() { String::new() } else { format!(" class=\"language-{}\"", escape(language)) };
     format!("<figure class=\"code\">{head}<pre><code{class}>{}</code></pre></figure>", escape(code))
+}
+
+/// A text for a person (```` ```draft Ping Mat to="Matthieu Therond" via=teams ````): a code block the page's
+/// `draft.js` turns into an editable sheet with Send, its recipient in data attributes.
+fn draft_block(info: &str, code: &str) -> String {
+    let mut title = Vec::new();
+    let mut fields = Vec::new();
+    for word in info_words(info).into_iter().skip(1) {
+        match word.split_once('=') {
+            Some((key, value)) if DRAFT_FIELDS.contains(&key.to_lowercase().as_str()) => fields.push((key.to_lowercase(), value.to_owned())),
+            _ => title.push(word),
+        }
+    }
+    let named = fields.iter().find(|(key, _)| key == "title").map(|(_, value)| value.clone());
+    let title = named.unwrap_or_else(|| title.join(" "));
+    let title = if title.trim().is_empty() { DRAFT_DEFAULT_TITLE.to_owned() } else { title.trim().to_owned() };
+    let data: String = fields.iter().filter(|(key, _)| key != "title").map(|(key, value)| format!(" data-{key}=\"{}\"", escape(value))).collect();
+    let head = format!("<figcaption><span class=\"language\">{}</span><button type=\"button\" class=\"copy b b-ghost icon sm\" aria-label=\"Copy draft\">{COPY_ICONS}</button></figcaption>", escape(&title));
+    format!("<figure class=\"code draft\" data-title=\"{}\"{data}>{head}<pre><code>{}</code></pre></figure>", escape(&title), escape(code.trim_end_matches('\n')))
+}
+
+/// A fence's info string split on spaces, a quoted part (`to="Matthieu Therond"`) kept whole without its quotes.
+fn info_words(info: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote = None;
+    for letter in info.chars() {
+        match (quote, letter) {
+            (Some(open), _) if letter == open => quote = None,
+            (Some(_), _) => word.push(letter),
+            (None, '"' | '\'') => quote = Some(letter),
+            (None, _) if letter.is_whitespace() => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+            }
+            (None, _) => word.push(letter),
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
 }
 
 /// The length of the block's opening fence and whether a fence closes it.
@@ -320,6 +370,22 @@ fn percent_decoded(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draws_a_draft_fence_with_its_title_and_recipient() {
+        let html = to_html("```draft Ping Mat to=\"Matthieu Therond\" via=teams\nsalut <3\n```\n");
+
+        assert!(html.contains("<figure class=\"code draft\" data-title=\"Ping Mat\" data-to=\"Matthieu Therond\" data-via=\"teams\">"), "{html}");
+        assert!(html.contains("<span class=\"language\">Ping Mat</span>"), "{html}");
+        assert!(html.contains("<pre><code>salut &lt;3</code></pre>"), "{html}");
+    }
+
+    #[test]
+    fn leaves_a_draft_still_being_written_as_plain_code() {
+        let html = to_html("```draft Ping Mat to=Mat\nsalut");
+
+        assert!(!html.contains("class=\"code draft\""), "{html}");
+    }
 
     #[test]
     fn renders_a_table_and_a_code_block() {

@@ -1237,7 +1237,67 @@ fn keeps_the_sent_text_where_it_was_typed_until_its_row_comes(page: &Page) -> Re
     check(waiting == expected, format!("the copy over the composer stood at {waiting}, the typed text at {expected}"))
 }
 
-const TESTS: [(&str, Test); 60] = [
+/// A draft as markdown.rs draws it: its title, its recipient and app, then the text.
+const DRAFT_REPLY: &str = r#"<div class="prose"><figure class="code draft" data-title="Ping Mat" data-to="Matthieu Therond" data-via="teams"><figcaption><span class="language">Ping Mat</span><button type="button" class="copy"></button></figcaption><pre><code>salut mat</code></pre></figure></div>"#;
+/// What a draft block shows, read from the live page.
+const DRAFT: &str = r#"(() => [...document.querySelectorAll('#rows figure.draft')].map(figure => ({
+  classes: [...figure.classList].filter(name => ['older', 'edited', 'sent'].includes(name)),
+  text: figure.querySelector('pre code').textContent,
+  editable: figure.querySelector('pre code').isContentEditable,
+  mention: figure.querySelector('.draft-mention').textContent,
+  status: figure.querySelector('.draft-status').textContent,
+  ticks: [...figure.querySelectorAll('.draft-tick')].filter(tick => !tick.hidden).map(tick => tick.textContent + (tick.classList.contains('on') ? ' on' : ' off')),
+  send: !figure.querySelector('.draft-send').hidden,
+  logo: Boolean(figure.querySelector('.draft-send img.logo[src="nets/teams.png"]')),
+})))()"#;
+
+fn sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent(page: &Page) -> Result<(), String> {
+    page.deliver(full(json!({"ready": true, "busy": false, "threadID": "T1", "cwd": "/tmp"}), json!([])))?;
+    page.show(DRAFT_REPLY, "figure.draft")?;
+    page.next("draftState")?;
+    page.deliver(json!({"type": "draftState", "ticks": {"teams:matthieu therond": {"watch": false, "close": true}}, "sent": {}}))?;
+    page.wait("the remembered ticks", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["ticks"] == json!(["Watch off", "Close on"])))?;
+    check(page.eval(DRAFT)?[0]["logo"] == true, "the Send button lacks the Teams icon")?;
+
+    page.click("#rows .draft-send")?;
+
+    let sent = page.next("draftSend")?;
+    check(sent["text"] == "salut mat" && sent["to"] == "Matthieu Therond" && sent["via"] == "teams" && sent["watch"] == false && sent["close"] == true && sent["session"] == "T1", format!("posted {sent}"))?;
+    page.deliver(json!({"type": "draftSent", "id": sent["id"], "key": sent["key"], "ok": true, "at": 0, "chat": "Matthieu Therond", "network": "teams", "watched": false}))?;
+    let closed = page.next("command")?;
+    check(closed["text"] == "/quit", format!("posted {closed}"))?;
+    let shown = &page.eval(DRAFT)?[0];
+    check(shown["classes"] == json!(["sent"]) && shown["mention"].as_str().is_some_and(|line| line.starts_with("Sent ") && line.ends_with(" on Teams")) && shown["send"] == false && shown["editable"] == false, format!("{shown}"))
+}
+
+fn edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once(page: &Page) -> Result<(), String> {
+    page.show(DRAFT_REPLY, "figure.draft")?;
+    page.wait("the editable draft", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["editable"] == true))?;
+    page.eval("(() => { const code = document.querySelector('#rows figure.draft pre code'); code.focus(); getSelection().selectAllChildren(code); getSelection().collapseToEnd(); })()")?;
+
+    page.keys(" demain")?;
+
+    page.wait("the typed words", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["text"] == "salut mat demain"))?;
+    let shown = &page.eval(DRAFT)?[0];
+    check(shown["classes"] == json!(["edited"]) && shown["text"] == "salut mat demain" && shown["status"] == "Edited: goes to the agent with your next message", format!("{shown}"))?;
+    let first = page.eval("vcxDrafts.attach('next')")?;
+    check(first.as_str().is_some_and(|text| text.contains("<draft-edits>") && text.contains("<draft title=\"Ping Mat\">\nsalut mat demain\n</draft>") && text.ends_with("\n\nnext")), format!("{first}"))?;
+    let second = page.eval("vcxDrafts.attach('again')")?;
+    check(second == "again", format!("the edit went out twice: {second}"))
+}
+
+fn fades_and_locks_an_older_version_of_the_same_draft(page: &Page) -> Result<(), String> {
+    page.show(DRAFT_REPLY, "figure.draft")?;
+    page.show(&DRAFT_REPLY.replace("salut mat", "salut mat, 3 pr"), "figure.draft")?;
+
+    page.wait("both versions", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts.as_array().is_some_and(|all| all.len() == 2)))?;
+
+    let drafts = page.eval(DRAFT)?;
+    check(drafts[0]["classes"] == json!(["older"]) && drafts[0]["editable"] == false && drafts[0]["mention"] == "Previous version" && drafts[0]["send"] == false, format!("{}", drafts[0]))?;
+    check(drafts[1]["classes"] == json!([]) && drafts[1]["editable"] == true && drafts[1]["send"] == true, format!("{}", drafts[1]))
+}
+
+const TESTS: [(&str, Test); 63] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1298,6 +1358,9 @@ const TESTS: [(&str, Test); 60] = [
     ("hides the placeholder while the sent message flies", hides_the_placeholder_while_the_sent_message_flies),
     ("splits resume rows with no detail by a hairline", splits_resume_rows_with_no_detail_by_a_hairline),
     ("names what a model alias runs in the model palette", names_what_a_model_alias_runs_in_the_model_palette),
+    ("sends a draft with the ticks last used for that person and closes once sent", sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent),
+    ("edits a draft in place and hands the edit to the next message once", edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once),
+    ("fades and locks an older version of the same draft", fades_and_locks_an_older_version_of_the_same_draft),
 ];
 
 fn main() -> ExitCode {

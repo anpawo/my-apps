@@ -166,9 +166,14 @@ fn attach_image(argument: &str, cwd: &Path) -> Value {
 
 /// Where pasted pictures are written.
 pub fn attachments_folder() -> PathBuf {
+    state_folder().join(ATTACHMENTS)
+}
+
+/// The Rust app's state folder.
+pub fn state_folder() -> PathBuf {
     let state = std::env::var_os(STATE_VARIABLE).filter(|value| !value.is_empty()).map(PathBuf::from);
     let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(STATE_DEFAULT);
-    state.unwrap_or_else(home).join(ATTACHMENTS)
+    state.unwrap_or_else(home)
 }
 
 /// The page's answer to a composer request the core serves: `files` (an `@` word's list, from `cwd`), `image` (a pasted

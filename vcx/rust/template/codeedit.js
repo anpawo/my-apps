@@ -97,7 +97,7 @@
 
   // Code blocks are drawn by app.js; each one of an answer gets its pencil once, before copy and after run.js's Run.
   function decorate() {
-    for (const figure of document.querySelectorAll('#rows .answer-item figure.code:not(.markdown)')) {
+    for (const figure of document.querySelectorAll('#rows .answer-item figure.code:not(.markdown):not(.draft)')) {
       if (blocks.has(figure)) continue;
       const code = figure.querySelector('pre code');
       const copy = figure.querySelector('figcaption button.copy');

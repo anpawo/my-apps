@@ -10,6 +10,7 @@ pub mod front;
 pub mod input;
 pub mod link;
 pub mod menu;
+pub mod outbox;
 pub mod pane;
 pub mod progress;
 pub mod run;
