@@ -1184,13 +1184,32 @@ fn names_what_a_model_alias_runs_in_the_model_palette(page: &Page) -> Result<(),
     check(models["palette"]["selected"] == 0 && detail == "claude-opus-5-5", format!("{models}, detail {detail}"))
 }
 
-const TESTS: [(&str, Test); 58] = [
+/// Until the worker draws the sent row, its copy stands over the composer with the text exactly where it was typed:
+/// the composer never shows empty, and the text never jumps when the flight starts.
+fn keeps_the_sent_text_where_it_was_typed_until_its_row_comes(page: &Page) -> Result<(), String> {
+    let typed = "(() => { const node = document.getElementById('input'), box = node.getBoundingClientRect(), style = getComputedStyle(node); return [box.left + parseFloat(style.paddingLeft), box.top + parseFloat(style.paddingTop), style.font]; })()";
+    let held = "(() => { const node = document.querySelector('.flight-typed'); if (!node) return null; const box = node.getBoundingClientRect(); return [box.left, box.top, getComputedStyle(node).font, node.textContent]; })()";
+    page.keys("stay put")?;
+    let before = page.eval(typed)?;
+
+    page.press(Key::Return, NONE)?;
+    page.next("send")?;
+    let waiting = page.eval(held)?;
+    page.deliver(json!({"type": "full", "serial": 2, "meta": {"ready": true}, "rows": [user_row("s1", "stay put", json!([]))], "draft": []}))?;
+    page.wait("the copy to land", |page| page.eval("document.querySelector('.flight-box') === null").ok() == Some(json!(true)))?;
+
+    let expected = json!([before[0], before[1], before[2], "stay put"]);
+    check(waiting == expected, format!("the copy over the composer stood at {waiting}, the typed text at {expected}"))
+}
+
+const TESTS: [(&str, Test); 59] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
     ("sends on the keys he gave the shortcut and no longer on Return", sends_on_the_keys_he_gave_the_shortcut_and_no_longer_on_return),
     ("breaks the line on the keys he gave the new line shortcut", breaks_the_line_on_the_keys_he_gave_the_new_line_shortcut),
     ("glides the sent message from the composer into the transcript", glides_the_sent_message_from_the_composer_into_the_transcript),
+    ("keeps the sent text where it was typed until its row comes", keeps_the_sent_text_where_it_was_typed_until_its_row_comes),
     ("sends with a real click and keeps the caret in the composer", sends_with_a_real_click_and_keeps_the_caret_in_the_composer),
     ("answers an open question card instead of sending", answers_an_open_question_card_instead_of_sending),
     ("sends nothing with a click while the session is not ready", sends_nothing_with_a_click_while_the_session_is_not_ready),

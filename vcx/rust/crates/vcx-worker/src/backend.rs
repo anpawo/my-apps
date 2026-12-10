@@ -1149,7 +1149,8 @@ impl SessionBackend {
         }
         let routing = self.routing(text, images, retry);
         let outgoing = self.session.borrow_mut().begin_send(text, images, draft, generation, retry);
-        self.schedule();
+        // The page holds the sent text over the composer until this row comes: it goes out at once, not with the next gathering.
+        self.publish();
         let Some(mut outgoing) = outgoing else { return Ok(Object::new()) };
         if let Prepared::Switch(next) = &prepared {
             if let Err(error) = self.switch_for_turn(next, &mut outgoing).await {
