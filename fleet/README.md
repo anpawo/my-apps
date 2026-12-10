@@ -318,10 +318,10 @@ under the pointer. An item's `tint` (`#RRGGBB`) is a dot before it in `rows`; it
 first message. A top-level `notify` (`[{"id", "title", "body"}]`) is posted as a banner, each id
 once; those already in the folder when Fleet starts are not.
 
-Two such programs ship with Fleet (`blocks/`, installed by `install.sh` with their agents):
+One such program ships with Fleet (`blocks/`, installed by `install.sh` with its agent):
 `fleet.messages` writes MESSAGES every minute from Beeper's local index (the three unread chats
-heard from last, each after its app's icon from `blocks/icons/`, and a banner for what came in), `fleet.s14` writes S14 every 15 minutes from the
-recon site's digest of the MO mailbox (to answer, maybe missed, waiting on them, settled). A group with no items is drawn only while ⌘ is held over the block, a block
+heard from last, each after its app's icon from `blocks/icons/`, and a banner for what came in). The S14 block
+(`fleet.s14`, the MO mailbox from the Mac recon's digest) went with that recon on 10/12/2026. A group with no items is drawn only while ⌘ is held over the block, a block
 with none is not drawn, and a file that does not parse is logged to `/tmp/fleet.log`. Blocks are
 ordered by file name.
 

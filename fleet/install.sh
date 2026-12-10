@@ -176,11 +176,11 @@ else
 fi
 launchctl bootstrap "gui/$UID" "$REELS_PLIST" 2>/dev/null || true
 
-# The programs behind MESSAGES and S14 (blocks/): each writes its block's JSON on its own clock,
+# The programs behind MESSAGES (blocks/): each writes its block's JSON on its own clock,
 # from a copy beside the app, so an edit in the checkout runs once installed and not before.
 SHARE="$HOME/.local/share/fleet"
 mkdir -p "$SHARE"
-cp blocks/messages.py blocks/s14.py blocks/reels-fetch.py blocks/trains-search.py blocks/trains-calendar.sh "$SHARE/"
+cp blocks/messages.py blocks/reels-fetch.py blocks/trains-search.py blocks/trains-calendar.sh "$SHARE/"
 cp -R blocks/icons "$SHARE/"
 block_agent() { # <label> <seconds> <script>
 	local label=$1 plist="$HOME/Library/LaunchAgents/$1.plist"
@@ -222,9 +222,8 @@ PLIST_EOF
 	fi
 	launchctl bootstrap "gui/$UID" "$plist" 2>/dev/null || true
 }
-# The unread list moves every 10 s. The MO digest moves once a day.
+# The unread list moves every 10 s.
 block_agent fleet.messages 10 messages.py
-block_agent fleet.s14 900 s14.py
 
 echo "==> Installing the fleet command to $BIN/fleet"
 mkdir -p "$BIN"
