@@ -1628,6 +1628,21 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
     same(&page.eval(tasks)?, json!(["done", "done"]), "both tasks are complete")
 }
 
+fn a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back(page: &Page) -> Result<(), String> {
+    let task = |status| format!("```session-tasks\n[{{\"id\":\"ping\",\"title\":\"Ping Mat\",\"status\":\"{status}\"}}]\n```");
+    let answer = |id: &str, status| json!({"id": id, "kind": "assistant", "items": [{"id": id, "type": "agentMessage", "text": task(status)}]});
+    let statuses = "[...document.querySelectorAll('#session-steps-list li')].map(node => node.dataset.status)";
+    let count = "document.getElementById('session-steps-count').textContent";
+
+    page.show(&json!({"rows": [answer("open", "todo"), answer("drop", "removed")]}))?;
+
+    same(&page.eval(statuses)?, json!([]), "the removed task is off the panel")?;
+    same(&page.eval(count)?, json!(""), "no task is counted")?;
+    same(&page.eval("window.vcxSessionSteps.tasks()")?, json!([]), "vcx --tasks lists none")?;
+    page.show(&json!({"rows": [answer("open", "todo"), answer("drop", "removed"), answer("again", "todo")]}))?;
+    same(&page.eval(statuses)?, json!(["todo"]), "a later todo brings it back")
+}
+
 fn only_the_task_cross_deletes_it_across_reloads_in_that_conversation(page: &Page) -> Result<(), String> {
     let mut snapshot = json!({"recordID": format!("delete-task-test-{}", std::process::id()), "rows": [
         {"id": "answer", "kind": "assistant", "items": [{"id": "message", "type": "agentMessage", "endedTurn": true,
@@ -1687,7 +1702,8 @@ fn the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band(pa
     ]), "the waiting answer keeps its ending alone and the withheld Done gives way to the task's developed Next")
 }
 
-const TESTS: [(&str, Test); 87] = [
+const TESTS: [(&str, Test); 88] = [
+    ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("the next band of an open task develops it and never follows a waiting band", the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),

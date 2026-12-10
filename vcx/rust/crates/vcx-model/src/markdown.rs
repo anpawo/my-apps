@@ -27,13 +27,15 @@ const BARE_SCHEMES: [&str; 2] = ["https://", "http://"];
 const TRAILING_PUNCTUATION: [char; 10] = ['.', ',', ':', ';', '!', '?', '\'', '"', '*', '_'];
 /// Brackets cut off an address's end only when it does not open them itself, as `(see https://a.b/c_(d))`.
 const CLOSING_BRACKETS: [(char, char); 2] = [('(', ')'), ('[', ']')];
+/// A task's statuses: `removed` takes it off the panel, for an entry that no longer applies.
+const TASK_STATUSES: [&str; 3] = ["todo", "done", "removed"];
 
 fn task_update(value: Value) -> Option<Value> {
     let id = value.get("id")?.as_str()?.trim();
     let title = value.get("title")?.as_str()?.trim();
     let status = value.get("status")?.as_str()?;
     let next = value.get("next").and_then(Value::as_str).map(str::trim).filter(|next| !next.is_empty());
-    (!id.is_empty() && !title.is_empty() && matches!(status, "todo" | "done")).then(|| match next {
+    (!id.is_empty() && !title.is_empty() && TASK_STATUSES.contains(&status)).then(|| match next {
         Some(next) => json!({"id": id, "title": title, "status": status, "next": next}),
         None => json!({"id": id, "title": title, "status": status}),
     })

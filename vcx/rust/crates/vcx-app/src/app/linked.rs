@@ -29,12 +29,29 @@ impl Linked {
         let name = self.name();
         let source = &self.entry.session_id;
         let answer = self.output.answer.as_ref().map(|(id, text)| report(source, &format!("answer:{id}"), &name, text));
-        let tasks = if self.output.tasks.is_empty() {
-            vec![json!({"id": "session", "title": name, "status": "todo"})]
+        [self.tasks_report(self.tasks())].into_iter().chain(answer)
+    }
+
+    fn tasks(&self) -> Vec<Value> {
+        if self.output.tasks.is_empty() {
+            vec![json!({"id": "session", "title": self.name(), "status": "todo"})]
         } else {
             self.output.tasks.clone()
-        };
-        [report(source, "tasks", &name, &format!("```session-tasks\n{tasks}\n```", tasks = json!(tasks)))].into_iter().chain(answer)
+        }
+    }
+
+    fn tasks_report(&self, tasks: Vec<Value>) -> Message {
+        let text = format!("```session-tasks\n{tasks}\n```", tasks = json!(tasks));
+        report(&self.entry.session_id, "tasks", &self.name(), &text)
+    }
+
+    /// Takes every task of this session off the host's panel, once it no longer reports there.
+    fn removal(&self) -> Message {
+        let mut tasks = self.tasks();
+        for task in &mut tasks {
+            task["status"] = json!("removed");
+        }
+        self.tasks_report(tasks)
     }
 }
 
@@ -103,6 +120,10 @@ impl App {
 
     pub(crate) fn unlink(&mut self, target: &EventLoopWindowTarget<AppEvent>, id: &str) -> Result<Value, String> {
         let key = self.find_linked(id).ok_or("No linked session matches that ID.")?;
+        let link = &self.linked[&key];
+        if let Some(host) = self.windows.values().find(|win| Some(&win.session_id) == link.entry.linked_to.as_ref()) {
+            host.pane.tell(link.removal());
+        }
         let id = self.detach_link(key);
         self.attach(target, &id);
         Ok(json!({"sessionId": id}))
