@@ -16,8 +16,11 @@
     telegram: '<svg class="logo" viewBox="-3 -3 30 30"><rect x="-3" y="-3" width="30" height="30" rx="7" fill="#fff"/><path fill="#26A5E4" d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>',
     teams: '<img class="logo" src="nets/teams.png" alt="">',
     matrix: '<img class="logo" src="nets/element.png" alt="">',
+    gmail: '<svg class="logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#fff"/><path fill="#4285F4" d="M4 18h3v-7.3L3 8v8.5C3 17.3 3.7 18 4 18z"/><path fill="#34A853" d="M17 18h3c.3 0 1-.7 1-1.5V8l-4 2.7z"/><path fill="#FBBC04" d="M17 6.5v4.2L21 8V6.9c0-1.6-1.8-2.5-3-1.5z"/><path fill="#EA4335" d="M7 10.7V6.5l5 3.7 5-3.7v4.2l-5 3.7z"/><path fill="#C5221F" d="M3 6.9V8l4 2.7V6.5L6 5.4C4.8 4.4 3 5.3 3 6.9z"/></svg>',
+    outlook: '<svg class="logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#0F6CBD"/><ellipse cx="12" cy="12" rx="4.2" ry="5" fill="none" stroke="#fff" stroke-width="2.2"/></svg>',
   };
-  const LABELS = { teams: 'Teams', whatsapp: 'WhatsApp', matrix: 'Matrix', instagram: 'Instagram', discord: 'Discord', linkedin: 'LinkedIn', sms: 'SMS', telegram: 'Telegram', signal: 'Signal', slack: 'Slack' };
+  NETS.mail = NETS.gmail;
+  const LABELS = { gmail: 'Gmail', mail: 'Gmail', outlook: 'Outlook', teams: 'Teams', whatsapp: 'WhatsApp', matrix: 'Matrix', instagram: 'Instagram', discord: 'Discord', linkedin: 'LinkedIn', sms: 'SMS', telegram: 'Telegram', signal: 'Signal', slack: 'Slack' };
   const SEND = '<svg class="paper" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>';
   const TICK = '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>';
   const DEFAULT_TICKS = { watch: true, close: false };
@@ -35,7 +38,7 @@
   let closing = false;
   const sending = new Set();
   const failures = new Map();
-  // Person → the core's draftResolved answer, null while it is looked up.
+  // A lookup (lookupOf) → the core's draftResolved answer, null while it is looked up.
   const resolved = new Map();
 
   const post = message => window.vcx?.post(message);
@@ -43,6 +46,8 @@
   const latest = doc => doc.versions[doc.versions.length - 1] ?? '';
   const sentKey = (doc, text) => `${doc.key}\n${text}`;
   const personOf = block => `${(block.via || '').toLowerCase()}:${(block.chat || block.to || '').toLowerCase()}`;
+  // What a lookup depends on: a mail's subject, box and thread too.
+  const lookupOf = block => [personOf(block), block.from, block.subject, block.reply].join('\n');
 
   function make(tag, className, text) {
     const node = document.createElement(tag);
@@ -91,11 +96,12 @@
     const caption = figure.querySelector('figcaption');
     const copy = caption?.querySelector('button.copy');
     if (!code || !copy) return null;
-    const { title, to = '', via = '', chat = '' } = figure.dataset;
-    const block = { figure, code, title, to, via: via.toLowerCase(), chat, original: code.textContent, doc: doc(title) };
+    const { title, to = '', via = '', chat = '', subject = '', from = '', reply = '' } = figure.dataset;
+    const block = { figure, code, title, to, via: via.toLowerCase(), chat, subject, from, reply, original: code.textContent, doc: doc(title) };
     const net = block.via;
     const chip = make('span', 'draft-to');
-    chip.innerHTML = `${NETS[net] || ''}<span class="name"></span>`;
+    chip.innerHTML = `${NETS[net] || ''}<span class="name"></span><span class="subject"></span>`;
+    chip.querySelector('.subject').textContent = subject;
     chip.hidden = !to && !chat;
     const mention = make('span', 'draft-mention');
     const send = make('button', 'draft-send');
@@ -152,7 +158,7 @@
     const figure = block.figure;
     figure.classList.toggle('older', older);
     figure.classList.toggle('edited', state !== 'agent' && !left);
-    const found = resolved.get(personOf(block));
+    const found = resolved.get(lookupOf(block));
     const sendable = Boolean(block.to || block.chat) && found?.sendable !== false;
     block.chip.querySelector('.name').textContent = found?.ok ? found.title : (block.to || block.chat);
     // Only what went wrong is said: a failed send, or a watch the checker refused.
@@ -185,7 +191,7 @@
   // ---- Send ----
   function sendDraft(block) {
     const doc = block.doc;
-    const found = resolved.get(personOf(block));
+    const found = resolved.get(lookupOf(block));
     if (sending.has(block) || stateOf(doc) === 'conflict' || !found?.ok) return;
     const text = current(doc);
     const shown = ticksOf(block);
@@ -193,7 +199,7 @@
     failures.delete(block);
     block.sendKey = sentKey(doc, text);
     refresh(block);
-    post({ type: 'draftSend', id: block.sendKey, key: block.sendKey, person: personOf(block), text, title: block.title, to: block.to, via: block.via, chat: found.chat,
+    post({ type: 'draftSend', id: block.sendKey, key: block.sendKey, person: personOf(block), text, title: block.title, to: block.to, via: block.via, chat: found.chat, subject: block.subject, from: block.from, reply: block.reply,
       watch: Boolean(shown.watch), close: Boolean(shown.close), session: meta.threadID || '', cwd: meta.cwd || '' });
   }
 
@@ -261,10 +267,10 @@
       post({ type: 'draftState' });
     }
     for (const block of added) {
-      const person = personOf(block);
-      if (resolved.has(person) || !(block.to || block.chat)) continue;
-      resolved.set(person, null);
-      post({ type: 'draftResolve', id: person, to: block.to, via: block.via, chat: block.chat });
+      const lookup = lookupOf(block);
+      if (resolved.has(lookup) || !(block.to || block.chat)) continue;
+      resolved.set(lookup, null);
+      post({ type: 'draftResolve', id: lookup, to: block.to, via: block.via, chat: block.chat, subject: block.subject, from: block.from, reply: block.reply });
     }
     refreshAll();
   }
