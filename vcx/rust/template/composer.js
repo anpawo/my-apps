@@ -516,7 +516,7 @@
   function catalog() {
     const commands = APP_COMMANDS.map(([name, detail, argument]) => ({ name: `/${name}`, detail, source: 'vcx', insert: `/${name}${argument ? ' ' : ''}` }));
     for (const command of meta.providerCommands || []) {
-      if (command && typeof command.name === 'string') commands.push({ name: command.name, detail: command.detail || '', source: command.source || meta.providerLabel || '', insert: command.insert || command.name });
+      if (command && typeof command.name === 'string') commands.push({ name: command.name, detail: command.detail || '', source: command.source || meta.providerLabel || '', insert: command.insert || command.name, options: command.options || [] });
     }
     if (['claude', 'codex'].includes(provider())) {
       commands.push({ name: '/compact', detail: 'Compact the current context', source: meta.providerLabel, insert: '/compact' });
@@ -570,8 +570,12 @@
       case '/resume':
         choices = (meta.recent || []).filter(saved => saved && saved.id).map(saved => option(saved.id, '', saved.title || saved.id));
         break;
-      default:
-        return [];
+      default: {
+        // A provider skill whose `argument-hint` reads `[a|b|c]` offers those words.
+        const skill = catalog().find(command => (command.options || []).length && (command.name === verb || command.insert.trim() === verb));
+        if (!skill) return [];
+        choices = skill.options.map(value => option(value, `${skill.name} ${value}`));
+      }
     }
     return choices.filter(choice => !argument || choice.name.toLowerCase().includes(argument) || choice.insert.toLowerCase().includes(query));
   }

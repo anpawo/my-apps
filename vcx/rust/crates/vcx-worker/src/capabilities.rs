@@ -28,6 +28,9 @@ pub struct Command {
     pub insert: String,
     #[serde(rename = "isCurrent")]
     pub is_current: bool,
+    /// The values the palette offers after the name, from an `argument-hint` written `[a|b|c]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -62,8 +65,27 @@ fn skill_insert(provider: Provider, name: &str) -> String {
     if APP_COMMANDS.contains(&name) { format!("/{provider}:skill:{name} ") } else { format!("/{name} ") }
 }
 
-fn command(name: &str, detail: &str, source: &str, provider: Provider) -> Command {
-    Command { name: format!("/{name}"), detail: detail.to_owned(), source: source.to_owned(), insert: skill_insert(provider, name), is_current: false }
+fn command(name: &str, detail: &str, source: &str, provider: Provider, hint: &str) -> Command {
+    Command { name: format!("/{name}"), detail: detail.to_owned(), source: source.to_owned(), insert: skill_insert(provider, name), is_current: false, options: hint_options(hint) }
+}
+
+/// `[pr|msg|mail]` offers its words; free text (`<file>`, `[name]`, `[a|b] [path]`) offers none.
+fn hint_options(hint: &str) -> Vec<String> {
+    let Some(inner) = hint.trim().strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) else { return Vec::new() };
+    let options: Vec<String> = inner.split('|').map(|option| option.trim().to_owned()).collect();
+    let word = |option: &String| !option.is_empty() && !option.contains(|letter: char| letter.is_whitespace() || "[]<>".contains(letter));
+    if options.len() > 1 && options.iter().all(word) { options } else { Vec::new() }
+}
+
+/// The `argument-hint` of a skill or command file's frontmatter.
+fn file_hint(path: &Path) -> String {
+    let Ok(text) = std::fs::read_to_string(path) else { return String::new() };
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some("---") {
+        return String::new();
+    }
+    let value = lines.take_while(|line| line.trim() != "---").find_map(|line| line.strip_prefix("argument-hint:"));
+    value.map(|value| value.trim().trim_matches(['"', '\'']).to_owned()).unwrap_or_default()
 }
 
 /// `/claude:skill:sm` and `/codex:sm` name the skill `/sm` names.
@@ -83,8 +105,9 @@ impl Capabilities {
         if let Some(commands) = catalog["commands"].as_array() {
             self.provider_commands = commands.iter().flat_map(|entry| {
                 let detail = entry["description"].as_str().unwrap_or("Claude command");
+                let hint = entry["argumentHint"].as_str().unwrap_or_default();
                 let aliases = entry["aliases"].as_array().into_iter().flatten().filter_map(Value::as_str);
-                entry["name"].as_str().into_iter().chain(aliases).map(|name| command(name, detail, "Claude", Provider::Claude)).collect::<Vec<_>>()
+                entry["name"].as_str().into_iter().chain(aliases).map(|name| command(name, detail, "Claude", Provider::Claude, hint)).collect::<Vec<_>>()
             }).collect();
             self.skills = read.skills;
             self.builtin_commands = read.commands;
@@ -131,22 +154,28 @@ impl Capabilities {
         self.mcp = servers.into_iter().map(|(name, disabled)| format!("{name} · {}", if disabled { "disabled" } else { "configured" })).collect();
         let skill_roots = [home.join(".gemini/skills"), config.join("skills"), home.join(".gemini/antigravity-cli/skills")]
             .into_iter().chain(project_configs.iter().map(|folder| folder.join("skills")));
-        let skills: BTreeSet<String> = skill_roots.flat_map(|root| std::fs::read_dir(root).into_iter().flatten().flatten())
-            .filter(|entry| entry.path().join("SKILL.md").is_file())
-            .filter_map(|entry| entry.file_name().into_string().ok()).collect();
-        self.legacy_command_paths = legacy_commands(&home.join(".claude"), cwd).into_iter().filter(|(name, _)| !skills.contains(name)).collect();
-        self.provider_commands = skills.iter().map(|name| command(name, "Antigravity skill", "Antigravity", Provider::Agy))
-            .chain(self.legacy_command_paths.keys().map(|name| command(name, "Claude command", "Claude command", Provider::Agy))).collect();
-        self.skills = skills.into_iter().chain(self.legacy_command_paths.keys().cloned()).collect();
+        let mut skills: BTreeMap<String, PathBuf> = BTreeMap::new();
+        for entry in skill_roots.flat_map(|root| std::fs::read_dir(root).into_iter().flatten().flatten()).filter(|entry| entry.path().join("SKILL.md").is_file()) {
+            if let Ok(name) = entry.file_name().into_string() {
+                skills.entry(name).or_insert_with(|| entry.path().join("SKILL.md"));
+            }
+        }
+        self.legacy_command_paths = legacy_commands(&home.join(".claude"), cwd).into_iter().filter(|(name, _)| !skills.contains_key(name)).collect();
+        self.provider_commands = skills.iter().map(|(name, path)| command(name, "Antigravity skill", "Antigravity", Provider::Agy, &file_hint(path)))
+            .chain(self.legacy_command_paths.iter().map(|(name, path)| command(name, "Claude command", "Claude command", Provider::Agy, &file_hint(Path::new(path))))).collect();
+        self.skills = skills.into_keys().chain(self.legacy_command_paths.keys().cloned()).collect();
         self.skills.sort();
     }
 
     pub fn codex_skills(&mut self, listed: &Value, legacy: BTreeMap<String, String>) {
         let entries: Vec<&Value> = listed["data"].as_array().into_iter().flatten().flat_map(|group| group["skills"].as_array().into_iter().flatten()).filter(|skill| skill["enabled"] != false).collect();
         self.skill_paths = entries.iter().filter_map(|skill| Some((skill["name"].as_str()?.to_owned(), skill["path"].as_str()?.to_owned()))).rev().collect();
-        self.provider_commands = entries.iter().filter_map(|skill| Some(command(skill["name"].as_str()?, skill["description"].as_str().unwrap_or("Codex skill"), "Codex skill", Provider::Codex))).collect();
+        self.provider_commands = entries.iter().filter_map(|skill| {
+            let hint = skill["path"].as_str().map(|path| file_hint(Path::new(path))).unwrap_or_default();
+            Some(command(skill["name"].as_str()?, skill["description"].as_str().unwrap_or("Codex skill"), "Codex skill", Provider::Codex, &hint))
+        }).collect();
         self.legacy_command_paths = legacy.into_iter().filter(|(name, _)| !self.skill_paths.contains_key(name)).collect();
-        let legacy = self.legacy_command_paths.keys().map(|name| command(name, "Claude command translated for Codex", "Claude command", Provider::Codex));
+        let legacy = self.legacy_command_paths.iter().map(|(name, path)| command(name, "Claude command translated for Codex", "Claude command", Provider::Codex, &file_hint(Path::new(path))));
         self.provider_commands.extend(legacy);
         let names: BTreeSet<String> = entries.iter().filter_map(|skill| skill["name"].as_str().map(str::to_owned)).chain(self.legacy_command_paths.keys().cloned()).collect();
         self.skills = names.into_iter().collect();
@@ -429,7 +458,7 @@ mod tests {
     }
 
     fn codex_skill(name: &str, path: Option<&str>) -> Capabilities {
-        let mut capabilities = Capabilities { provider_commands: vec![command(name, "Fixture", "Codex skill", Provider::Codex)], ..Capabilities::default() };
+        let mut capabilities = Capabilities { provider_commands: vec![command(name, "Fixture", "Codex skill", Provider::Codex, "")], ..Capabilities::default() };
         capabilities.skill_paths.extend(path.map(|path| (name.to_owned(), path.to_owned())));
         capabilities
     }
@@ -473,6 +502,40 @@ mod tests {
         let names: Vec<&str> = capabilities.provider_commands.iter().map(|command| command.name.as_str()).collect();
         assert_eq!(names, ["/review", "/rv", "/compact"]);
         assert_eq!((capabilities.skills, capabilities.builtin_commands, capabilities.mcp, mode), (vec!["review".into()], vec!["compact".into()], vec!["kept".into()], Some("ask".into())));
+    }
+
+    #[test]
+    fn offers_the_words_of_a_bracketed_hint_and_none_for_free_text() {
+        let catalog = json!({"commands": [
+            {"name": "s14", "description": "Round", "argumentHint": "[pr|msg|mail|todo]"},
+            {"name": "clear", "argumentHint": "[name]", "builtin": true},
+            {"name": "review", "argumentHint": "<file>"},
+            {"name": "run", "argumentHint": "[a|b] [path]"},
+        ]});
+        let mut capabilities = Capabilities::default();
+
+        capabilities.claude_catalog(&catalog);
+
+        let options: Vec<&[String]> = capabilities.provider_commands.iter().map(|command| command.options.as_slice()).collect();
+        assert_eq!(options, [&["pr", "msg", "mail", "todo"].map(String::from)[..], &[], &[], &[]]);
+    }
+
+    #[test]
+    fn reads_the_hint_of_codex_and_antigravity_skills_from_their_frontmatter() {
+        let root = folder("hints");
+        let codex_skill = root.join("codex/sweeper/SKILL.md");
+        write(&codex_skill, "---\nname: sweeper\nargument-hint: \"[run|scan|list]\"\n---\n# sweeper\nargument-hint: [no|body]\n");
+        write(&root.join(".gemini/skills/s14/SKILL.md"), "---\nname: s14\nargument-hint: '[pr|msg]'\n---\n");
+        write(&root.join(".gemini/skills/plain/SKILL.md"), "# no frontmatter\nargument-hint: [a|b]\n");
+        let listed = json!({"data": [{"skills": [{"name": "sweeper", "path": codex_skill}]}]});
+        let (mut codex, mut agy) = (Capabilities::default(), Capabilities::default());
+
+        codex.codex_skills(&listed, BTreeMap::new());
+        agy.agy(Local { instructions: Vec::new(), hooks: Vec::new() }, &root, &root);
+
+        assert_eq!(codex.provider_commands[0].options, ["run", "scan", "list"]);
+        let agy_options: Vec<(&str, &[String])> = agy.provider_commands.iter().map(|command| (command.name.as_str(), command.options.as_slice())).collect();
+        assert_eq!(agy_options, [("/plain", &[][..]), ("/s14", &["pr", "msg"].map(String::from)[..])]);
     }
 
     #[test]
