@@ -3,8 +3,9 @@
 // the block's text is edited in place, a newer block of the same title is a new version (the older ones fade and
 // lock), and his edits ride along with his next message in <draft-edits>. Send posts it through Beeper (outbox.rs),
 // the Watch tick has the checker wait for the answer, the Close tick closes the window once it left. The ticks used
-// for a person come back on the next draft to them. The chat is looked up as the block appears and shown on it; Send
-// stays off until exactly one chat fits, then posts to that chat's id.
+// for a person come back on the next draft to them. The chat is looked up as the block appears and its name shown;
+// Send stays off until exactly one chat fits, then posts to that chat's id. The layout is Eliot's: who and the buttons
+// on top, the text in its own box, nothing under it.
 (() => {
   const NETS = {
     whatsapp: '<svg class="logo" viewBox="-3 -3 30 30"><rect x="-3" y="-3" width="30" height="30" rx="7" fill="#25D366"/><path fill="#fff" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.450-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>',
@@ -66,16 +67,6 @@
   const current = doc => stateOf(doc) === 'agent' ? latest(doc) : doc.mine;
   const untold = doc => stateOf(doc) === 'edited' && doc.mine !== doc.told;
 
-  function count(text) {
-    const words = (text.match(/\S+/g) || []).length;
-    return `${words} word${words === 1 ? '' : 's'} · ${text.length} character${text.length === 1 ? '' : 's'}`;
-  }
-  function day(iso) { return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' }); }
-  function chatLine(found) {
-    const parts = [LABELS[found.network] || found.network, found.kind === 'group' ? 'group' : ''];
-    if (found.last) parts.push(`last message ${day(found.last)}`);
-    return parts.filter(Boolean).join(', ');
-  }
   function time(ms) { return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }
 
   // ---- The block ----
@@ -103,22 +94,22 @@
     const block = { figure, code, title, to, via: via.toLowerCase(), chat, original: code.textContent, doc: doc(title) };
     const net = block.via;
     const chip = make('span', 'draft-to');
-    chip.innerHTML = `${NETS[net] || ''}<span class="name"></span><small></small>`;
+    chip.innerHTML = `${NETS[net] || ''}<span class="name"></span>`;
     chip.hidden = !to && !chat;
     const mention = make('span', 'draft-mention');
     const send = make('button', 'draft-send');
     send.type = 'button';
-    send.innerHTML = `<span class="app">${NETS[net] || SEND}</span><span class="send-label">Send</span>`;
-    send.title = to ? `Send to ${to}${LABELS[net] ? ` on ${LABELS[net]}` : ''} through Beeper` : 'Send through Beeper';
+    send.innerHTML = `<span class="app">${SEND}</span><span class="send-label">Send</span>`;
     send.addEventListener('click', () => sendDraft(block));
     caption.querySelector('.language').after(chip, mention, make('span', 'draft-space'));
-    copy.before(tick('watch', 'Watch'), tick('close', 'Close'), send);
+    copy.append(make('span', 'copy-label', 'Copy'));
+    copy.before(tick('watch', 'Watch'), tick('close', 'Close'));
+    copy.after(send);
     const conflict = make('div', 'draft-conflict');
     conflict.append(make('span', '', 'The agent wrote a new version while you edited yours.'), button('See theirs', () => { forget(block.doc); refreshAll(); }),
       button('Keep mine', () => { block.doc.kept = latest(block.doc); block.doc.told = null; refreshAll(); }, 'primary'));
     figure.querySelector('pre').before(conflict);
     const foot = make('div', 'draft-foot');
-    foot.append(make('span', 'draft-count'), make('span', 'draft-status'), button('Back to the agent\'s version', () => { forget(block.doc); refreshAll(); }, 'link revert'));
     figure.append(foot);
     code.spellcheck = true;
     code.addEventListener('input', () => edited(block));
@@ -160,22 +151,13 @@
     const figure = block.figure;
     figure.classList.toggle('older', older);
     figure.classList.toggle('edited', state !== 'agent' && !left);
-    figure.classList.toggle('sent', Boolean(left));
-    block.mention.textContent = older ? 'Previous version' : left ? sentLine(left) : state !== 'agent' ? 'Edited by you' : '';
-    block.conflict.hidden = older || Boolean(left) || state !== 'conflict';
-    block.foot.hidden = older;
-    block.foot.querySelector('.draft-count').textContent = count(text);
-    const status = block.foot.querySelector('.draft-status');
     const found = resolved.get(personOf(block));
-    const unfound = found && !found.ok && !left ? found.error : '';
-    block.chip.classList.toggle('bad', Boolean(unfound));
     block.chip.querySelector('.name').textContent = found?.ok ? found.title : (block.to || block.chat);
-    block.chip.querySelector('small').textContent = left ? '' : found?.ok ? chatLine(found) : found ? '' : 'looking up the chat';
-    const failure = failures.get(block) || unfound;
-    status.className = `draft-status${failure ? ' failed' : state !== 'agent' && !left ? ' edited' : ''}`;
-    status.textContent = failure || (left ? (left.watchError || '') : busy ? 'Sending…' : state === 'conflict' ? 'Waiting for your choice'
-      : untold(doc) ? 'Edited: goes to the agent with your next message' : state === 'edited' ? 'Edited, already told to the agent' : 'Edit the text right here');
-    block.foot.querySelector('.revert').hidden = Boolean(left) || state === 'agent';
+    // Only what went wrong is said: a failed send, or a watch the checker refused.
+    const failure = failures.get(block) || left?.watchError || '';
+    block.mention.textContent = older ? 'Previous version' : failure;
+    block.mention.classList.toggle('failed', Boolean(failure));
+    block.conflict.hidden = older || Boolean(left) || state !== 'conflict';
     const shown = ticksOf(block);
     for (const name of ['watch', 'close']) {
       const node = figure.querySelector(`.draft-tick.${name}`);
@@ -185,12 +167,9 @@
     }
     block.send.hidden = older || Boolean(left);
     block.send.disabled = busy || state === 'conflict' || !found?.ok;
+    const app = LABELS[block.via] ? ` on ${LABELS[block.via]}` : '';
+    block.send.title = found && !found.ok ? found.error : `Send to ${block.chip.querySelector('.name').textContent}${app} through Beeper`;
     block.send.querySelector('.send-label').textContent = busy ? 'Sending…' : 'Send';
-  }
-
-  function sentLine(left) {
-    const app = LABELS[left.network] ? ` on ${LABELS[left.network]}` : '';
-    return `Sent ${time(left.at)}${app}${left.watched ? ' · answer watched' : ''}`;
   }
 
   function refreshAll(except) {
