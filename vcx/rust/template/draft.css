@@ -11,8 +11,6 @@ figure.code.draft .language { display: none; }
 
 .draft-to { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font: 600 13px var(--text-font); color: var(--ink); }
 .draft-to[hidden] { display: none; }
-.draft-to .subject { margin-left: 4px; font-weight: 500; color: var(--muted); }
-.draft-to .subject:empty { display: none; }
 .draft .logo { width: 18px; height: 18px; border-radius: 4px; flex: none; }
 .draft-mention { font: 500 12.5px var(--text-font); color: var(--muted); }
 .draft-mention.failed { color: var(--failed); }

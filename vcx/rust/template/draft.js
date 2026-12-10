@@ -100,8 +100,7 @@
     const block = { figure, code, title, to, via: via.toLowerCase(), chat, subject, from, reply, original: code.textContent, doc: doc(title) };
     const net = block.via;
     const chip = make('span', 'draft-to');
-    chip.innerHTML = `${NETS[net] || ''}<span class="name"></span><span class="subject"></span>`;
-    chip.querySelector('.subject').textContent = subject;
+    chip.innerHTML = `${NETS[net] || ''}<span class="name"></span>`;
     chip.hidden = !to && !chat;
     const mention = make('span', 'draft-mention');
     const send = make('button', 'draft-send');
