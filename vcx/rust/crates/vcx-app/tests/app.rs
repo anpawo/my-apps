@@ -1169,6 +1169,7 @@ fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
     let after = find_source(&run.wait_for(|report| find_source(report).is_some_and(|win| drew_turns(&win, 2)))).unwrap();
 
     run.wait_for(|_| counts(""));
+    run.wait_for(|_| serde_json::from_slice::<Vec<Value>>(&run.cli(&["--tasks", &host]).stdout).is_ok_and(|panel| panel.iter().all(|task| task["id"] != "verified")));
     assert_eq!(after["threadId"], before["threadId"]);
     assert_eq!(after["socket"], before["socket"]);
     assert!(after["page"]["rows"].to_string().contains("Follow up"));

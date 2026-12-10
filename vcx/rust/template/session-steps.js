@@ -44,6 +44,11 @@
       for (const item of rows.get(id)?.items || []) {
         for (const step of item.sessionTasks || []) {
           if (deleted.has(step.id)) continue;
+          if (step.status === 'removed') {
+            steps.delete(step.id);
+            pending.delete(step.id);
+            continue;
+          }
           steps.set(step.id, step);
           if (step.status === 'done') pending.delete(step.id);
           else pending.add(step.id);
