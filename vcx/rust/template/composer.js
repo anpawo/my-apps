@@ -726,7 +726,8 @@
     if (!answered) {
       // Swift's `send` there: the worker says why with a notice, and the draft and the edited blocks stay.
       if (blocked()) return post({ type: 'send', text, images, draft: pieces(), generation });
-      const sending = window.vcxCodeEdits?.attach(text) ?? text;
+      const edited = window.vcxCodeEdits?.attach(text) ?? text;
+      const sending = window.vcxDrafts?.attach(edited) ?? edited;
       post({ type: 'send', text: sending, images, draft: pieces(), generation });
       prepareFlight(sending, images);
     }
@@ -1129,6 +1130,7 @@
 
   function receive(message) {
     window.vcxRun?.receive(message);
+    window.vcxDrafts?.receive(message);
     if (message.type === 'full' || message.type === 'patch') {
       track(message);
       // After app.js has drawn the rows of this message, before the page paints them.

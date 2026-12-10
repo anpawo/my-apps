@@ -5,6 +5,7 @@ use crate::bridge::{self, FromPage};
 use crate::chart;
 use crate::composer;
 use crate::front;
+use crate::outbox;
 use crate::progress::{self, Progress};
 use crate::run;
 use crate::session::{self, Message, Output, Source};
@@ -290,6 +291,12 @@ impl Pane {
                     Some("run" | "runInput" | "runStop") => {
                         let emit = self.emit.clone();
                         run::handle(&message, &self.cwd, Arc::new(move |reply| emit(PaneEvent::Script(bridge::deliver(&reply)))));
+                    }
+                    // A check never sends a message for Marius.
+                    Some("draftState" | "draftSend") if self.quiet => {}
+                    Some("draftState" | "draftSend") => {
+                        let emit = self.emit.clone();
+                        outbox::handle(message, composer::state_folder(), Arc::new(move |reply| emit(PaneEvent::Script(bridge::deliver(&reply)))));
                     }
                     // `files`, `image` and `dropped` read or write the disk: off the main thread, back as a script.
                     _ => {

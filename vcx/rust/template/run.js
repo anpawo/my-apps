@@ -43,7 +43,7 @@
 
   // Code blocks and inline code are drawn by app.js; each one that runs gets its Run button or its link once.
   function decorate() {
-    for (const figure of document.querySelectorAll('#rows figure.code:not(.markdown)')) {
+    for (const figure of document.querySelectorAll('#rows figure.code:not(.markdown):not(.draft)')) {
       const caption = figure.querySelector('figcaption');
       const code = figure.querySelector('pre code');
       if (!caption || !code || caption.querySelector('button.run')) continue;
