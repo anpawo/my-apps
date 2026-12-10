@@ -15,8 +15,6 @@
   // Until its row is drawn the copy holds the sent text where it was typed, for at most this long before it fades.
   const FLIGHT_HOLD_MS = 400;
   const FLIGHT_HOLD_FADE_MS = 120;
-  // On takeoff the composer's lines give way to the bubble's, which can wrap and space them otherwise.
-  const FLIGHT_SWAP_MS = 90;
   // The palette's list: at most 250 pt, and 90 pt short of the transcript's height (Swift `maxListHeight`).
   const PALETTE_LIST_MAX_PX = 250;
   const PALETTE_LIST_MIN_PX = 40;
@@ -973,7 +971,7 @@
   // takes the composer's place, its frame exactly the composer's and its lines exactly where they were typed, so the
   // composer never shows empty while the worker answers. Once the row is drawn the copy shrinks from that frame to the
   // bubble's, which it tracks every frame while the transcript scrolls and the composer shrinks, its text sliding to
-  // the bubble's padding; the composer's grey blends into the bubble's tint and its lines into the bubble's on the way.
+  // the bubble's padding; the composer's grey blends into the bubble's tint on the way.
   // The bubble stays hidden until the copy lands on it. A message taller than the transcript lands on its last lines.
   // One already shown before the send never flies.
   function prepareFlight(text, images) {
@@ -1056,10 +1054,11 @@
     ghost.className = `${bubble.className} flight-box`;
     ghost.dataset.flight = id;
     const shade = ghost.querySelector('.flight-shade');
-    const typed = ghost.querySelector('.flight-typed');
-    const content = flightContent(bubble, first, inset);
-    if (typed) content.style.opacity = '0';
-    ghost.append(content);
+    // The composer's lines give way to the bubble's in one frame, at the same place: faded across each other, the two
+    // wrapped and spaced differently showed as a second text under the first.
+    ghost.querySelector('.flight-typed')?.remove();
+    ghost.append(flightContent(bubble, first, inset));
+    const content = ghost.lastElementChild;
     // The row can be drawn again mid-flight (the provider's echo): its bubble is looked up on every frame.
     const selector = `[data-row="${CSS.escape(id)}"] .bubble`;
     let target = bubble;
@@ -1090,14 +1089,7 @@
         height: `${mix(origin.height, to.height)}px` });
       shade.style.opacity = String(1 - eased);
       content.style.left = `${mix(from.left, inset.x)}px`;
-      content.style[first.tall ? 'bottom' : 'top'] = `${mix(first.tall ? from.bottom : from.top, inset.y)}px`;
-      if (typed) {
-        typed.style.left = content.style.left;
-        typed.style.top = `${mix(from.top, inset.y) - scrolled}px`;
-        const swapped = Math.min(1, (now - started) / FLIGHT_SWAP_MS);
-        typed.style.opacity = String(1 - swapped);
-        content.style.opacity = String(swapped);
-      }
+      content.style[first.tall ? 'bottom' : 'top'] = `${mix(first.tall ? from.bottom : from.top - scrolled, inset.y)}px`;
       if (progress < 1) return void requestAnimationFrame(step);
       finish();
     };

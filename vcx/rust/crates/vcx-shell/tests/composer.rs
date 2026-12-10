@@ -1199,10 +1199,13 @@ fn keeps_the_sent_text_where_it_was_typed_until_its_row_comes(page: &Page) -> Re
     let waiting = page.eval(held)?;
     let copy = page.eval(&frame(".flight-box"))?;
     page.deliver(json!({"type": "full", "serial": 2, "meta": {"ready": true}, "rows": [user_row("s1", "stay put", json!([]))], "draft": []}))?;
+    let texts = page.eval("(() => { const box = document.querySelector('.flight-box'); return box && [...box.children].filter(layer => !layer.matches('.flight-shade')).map(layer => [layer.className, Math.round(layer.getBoundingClientRect().top)]); })()")?;
     page.wait("the copy to land", |page| page.eval("document.querySelector('.flight-box') === null").ok() == Some(json!(true)))?;
 
     let expected = json!([before[0], before[1], before[2], "stay put"]);
     check(copy == composer, format!("the copy's box stood at {copy}, the composer at {composer}"))?;
+    // A second text faded under the first showed through the box as a duplicate.
+    check(texts == json!([["", before[1].as_f64().map_or(0, |top| top.round() as i64)]]), format!("the flying copy held {texts}, one text at the typed line wanted"))?;
     check(waiting == expected, format!("the copy over the composer stood at {waiting}, the typed text at {expected}"))
 }
 
