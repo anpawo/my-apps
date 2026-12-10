@@ -64,6 +64,8 @@ pub fn run(command: Command, context: &Context, stdin: &mut dyn Read, out: &mut 
         }),
         Command::LinkedSessions { host } => ask(context, json!({"linkedSessions": {"host": host, "threads": context.threads}}))
             .and_then(|answer| say(out, &answer["sessions"].to_string())),
+        Command::Tasks { to } => ask(context, json!({"tasks": {"to": to, "threads": context.threads}}))
+            .and_then(|answer| say(out, &answer["tasks"].to_string())),
         Command::UnlinkSession { id } => session_action(context, json!({"unlinkSession": {"id": id}}), out),
         Command::Background(arguments) => background(context, &arguments).and_then(|process| Err(exec(process))),
         Command::Chart(arguments) => chart(context, &arguments).and_then(|process| Err(exec(process))),

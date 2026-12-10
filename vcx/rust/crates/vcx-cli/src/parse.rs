@@ -11,6 +11,7 @@ pub const USAGE: &str = "usage: vcx-rust [--cwd FOLDER] [--resume [ID]] [--focus
        vcx-rust --link-session <source window id> <host window id or self>
        vcx-rust --start-linked <host window id or self> <folder> <prompt… | ->
        vcx-rust --linked-sessions <host window id or self>
+       vcx-rust --tasks <window id or name | self>
        vcx-rust --unlink-session <linked session id>
        vcx-rust --chart CSV --time COLUMN --series COLUMN [--series COLUMN] [--title TITLE] [--scale linear|log]
        vcx-rust -p [--provider auto|claude|codex|qwen] [--output-format text|json|stream-json] [PROMPT…]
@@ -93,6 +94,8 @@ pub enum Command {
     LinkSession { source: String, host: String },
     StartLinked { host: String, cwd: PathBuf, prompt: String },
     LinkedSessions { host: String },
+    /// The window's Tasks panel, as JSON.
+    Tasks { to: String },
     UnlinkSession { id: String },
     /// `background.py` with these words, as the Swift app runs it.
     Background(Vec<String>),
@@ -122,6 +125,10 @@ pub fn parse(arguments: &[String], cwd: &Path) -> Result<Command, String> {
         Some("--linked-sessions") => return match rest {
             [host] => Ok(Command::LinkedSessions { host: host.clone() }),
             _ => Err("--linked-sessions needs a host window ID or self.".into()),
+        },
+        Some("--tasks") => return match rest {
+            [to] => Ok(Command::Tasks { to: to.clone() }),
+            _ => Err("--tasks needs a window ID, a name or self.".into()),
         },
         Some("--unlink-session") => return match rest {
             [id] => Ok(Command::UnlinkSession { id: id.clone() }),

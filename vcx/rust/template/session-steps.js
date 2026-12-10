@@ -6,6 +6,7 @@
   let storageKey;
   let deleted = new Set();
   let nextByAnswer = new Map();
+  let shown = [];
 
   function taskNode(id) {
     const node = document.createElement('li');
@@ -62,6 +63,7 @@
     }
     let position = list.firstElementChild;
     const ordered = [...steps].sort(([, a], [, b]) => Number(a.status === 'done') - Number(b.status === 'done'));
+    shown = ordered.map(([, step]) => step);
     for (const [id, step] of ordered) {
       let node = nodes.get(id);
       if (!node) {
@@ -84,5 +86,12 @@
     return changed;
   }
 
-  window.vcxSessionSteps = { update, next: id => nextByAnswer.get(id) };
+  // What `vcx --tasks` prints: the list as drawn, each linked task under the id its own session gave it.
+  function tasks() {
+    return shown.map(({ id, title, status, next, source }) => ({
+      id: source ? id.slice(source.sessionId.length + 1) : id, title, status, next: next ?? null, source: source ?? null,
+    }));
+  }
+
+  window.vcxSessionSteps = { update, next: id => nextByAnswer.get(id), tasks };
 })();

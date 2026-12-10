@@ -1157,6 +1157,9 @@ fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
     run.wait_for(|_| counts("1 Claude, 1 GPT"));
     let task = run.ask(&json!({"evaluate": {"to": host, "script": "document.querySelector('#session-steps-list li[data-status=done]')?.textContent"}})).unwrap();
     assert!(task["result"].as_str().is_some_and(|text| text.contains("Confirmed Claude work")), "{task}");
+    let panel: Vec<Value> = serde_json::from_slice(&run.cli(&["--tasks", &host]).stdout).unwrap();
+    let linked = panel.iter().find(|task| task["id"] == "verified").unwrap_or_else(|| panic!("{panel:?}"));
+    assert_eq!((&linked["status"], &linked["source"]["sessionId"], &linked["source"]["linked"]), (&json!("done"), &json!(source), &json!(true)));
     assert!(run.cli(&["--send", &source, "--from", &host, "Follow up"]).status.success());
     run.wait_for(|report| windows(report)[0]["page"]["rows"].as_array().is_some_and(|rows| {
         rows.iter().any(|row| row["kind"] == "linked" && row["text"].as_str().is_some_and(|text| text.contains("Follow up")))
@@ -1169,6 +1172,29 @@ fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
     assert_eq!(after["threadId"], before["threadId"]);
     assert_eq!(after["socket"], before["socket"]);
     assert!(after["page"]["rows"].to_string().contains("Follow up"));
+}
+
+#[test]
+fn prints_a_window_tasks_panel_in_its_order_todo_before_done() {
+    let worker = rust_worker().expect("build vcx-worker before running task panel checks");
+    let mut run = Run::on("tasks", &worker);
+    let folder = run.folder("project");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/native_peer.py").canonicalize().unwrap();
+    let command = run.root.join("claude.json");
+    fs::write(&command, json!(["/usr/bin/python3", fixture, "claude", "--echo-prompt"]).to_string()).unwrap();
+    let settings = json!({"worker": worker, "workerArguments": ["--runtime-test", "--runtime-fixture-command", command, "--runtime-fixture-provider", "claude"]});
+    fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
+    let tasks = r#"[{"id":"built","title":"Build it","status":"done"},{"id":"ship","title":"Ship it","status":"todo","next":"Ship the build?"}]"#;
+    run.start(&["--cwd", folder.to_str().unwrap(), &format!("Plan\n\n```session-tasks\n{tasks}\n```")]);
+    let window = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0].clone();
+    let id = window["sessionId"].as_str().unwrap();
+
+    let listed = run.cli(&["--tasks", &id[..8]]);
+
+    let panel: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap_or_else(|_| panic!("{}", text(&listed)));
+    let shown: Vec<(&Value, &Value, &Value)> = panel.iter().map(|task| (&task["id"], &task["status"], &task["next"])).collect();
+    assert_eq!(shown, [(&json!("ship"), &json!("todo"), &json!("Ship the build?")), (&json!("built"), &json!("done"), &Value::Null)]);
+    assert_eq!((&panel[0]["source"]["sessionId"], &panel[0]["source"]["linked"]), (&json!(id), &json!(false)));
 }
 
 #[test]
