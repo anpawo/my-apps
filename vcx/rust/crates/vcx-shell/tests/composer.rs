@@ -716,18 +716,28 @@ fn lists_provider_skills_beside_the_commands_of_vcx(page: &Page) -> Result<(), S
     check(page.next("send")?["text"] == "/sm", format!("/sm ran: {state}"))
 }
 
-fn offers_the_preset_options_of_a_skill_after_its_name(page: &Page) -> Result<(), String> {
+fn offers_the_preset_options_of_a_skill_before_running_it(page: &Page) -> Result<(), String> {
     let s14 = json!({"name": "/s14", "detail": "S14 round", "source": "Claude", "insert": "/s14 ", "options": ["pr", "msg", "mail", "todo"]});
     let free = json!({"name": "/explain", "detail": "Explain a file", "source": "Claude", "insert": "/explain "});
     let skills = json!({"type": "patch", "meta": {"providerLabel": "Claude", "providerCommands": [s14, free]}});
     page.deliver(skills.clone())?;
 
-    page.keys("/s14 ")?;
-    page.state("the options of /s14", |state| state["palette"]["options"] == json!(["pr", "msg", "mail", "todo"]))?;
+    page.keys("/s14")?;
+    page.state("the palette for /s14", |state| state["palette"]["options"][0] == "/s14")?;
     page.press(Key::Return, NONE)?;
+    let offered = page.state("the options of /s14", |state| state["palette"]["options"] == json!(["nothing", "pr", "msg", "mail", "todo"]))?;
+    check(offered["value"] == "/s14 " && page.quiet("send"), format!("/s14 ran before an option was picked: {offered}"))?;
+    page.press(Key::Return, NONE)?;
+    check(page.next("send")?["text"] == "/s14", "nothing did not run /s14 bare")?;
 
-    let chosen = page.value("/s14 pr")?;
-    check(page.quiet("send"), format!("choosing an option sent the command: {chosen}"))?;
+    page.reset()?;
+    page.deliver(skills.clone())?;
+    page.keys("/s14 ")?;
+    page.state("the options of /s14", |state| state["palette"]["options"][1] == "pr")?;
+    page.press(Key::Down, NONE)?;
+    page.press(Key::Return, NONE)?;
+    check(page.next("send")?["text"] == "/s14 pr", "picking pr did not run /s14 pr")?;
+
     page.reset()?;
     page.deliver(skills)?;
     page.keys("/explain ")?;
@@ -1262,7 +1272,7 @@ const TESTS: [(&str, Test); 60] = [
     ("keeps the palette within the composer column while its rows are walked", keeps_the_palette_within_the_composer_column_while_its_rows_are_walked),
     ("opens the menu the worker answers to a command run with Return", opens_the_menu_the_worker_answers_to_a_command_run_with_return),
     ("lists provider skills beside the commands of VCX", lists_provider_skills_beside_the_commands_of_vcx),
-    ("offers the preset options of a skill after its name", offers_the_preset_options_of_a_skill_after_its_name),
+    ("offers the preset options of a skill before running it", offers_the_preset_options_of_a_skill_before_running_it),
     ("completes a file after an at sign from the list the core gives", completes_a_file_after_an_at_sign_from_the_list_the_core_gives),
     ("brings back sent prompts with the up arrow", brings_back_sent_prompts_with_the_up_arrow),
     ("keeps the draft of the session and takes only newer ones", keeps_the_draft_of_the_session_and_takes_only_newer_ones),
