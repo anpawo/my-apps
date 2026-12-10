@@ -1245,13 +1245,15 @@ const DRAFT: &str = r#"(() => [...document.querySelectorAll('#rows figure.draft'
   text: figure.querySelector('pre code').textContent,
   editable: figure.querySelector('pre code').isContentEditable,
   mention: figure.querySelector('.draft-mention').textContent,
-  status: figure.querySelector('.draft-status').textContent,
+  sendTitle: figure.querySelector('.draft-send').title,
+  copy: figure.querySelector('button.copy').textContent,
   ticks: [...figure.querySelectorAll('.draft-tick')].filter(tick => !tick.hidden).map(tick => tick.textContent + (tick.classList.contains('on') ? ' on' : ' off')),
   send: !figure.querySelector('.draft-send').hidden,
   enabled: !figure.querySelector('.draft-send').disabled,
   chip: figure.querySelector('.draft-to').textContent,
   title: getComputedStyle(figure.querySelector('.language')).display !== 'none',
-  logo: Boolean(figure.querySelector('.draft-send img.logo[src="nets/teams.png"]')),
+  logos: figure.querySelectorAll('img.logo[src="nets/teams.png"]').length,
+  logoByName: Boolean(figure.querySelector('.draft-to img.logo[src="nets/teams.png"]')),
 })))()"#;
 
 fn sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent(page: &Page) -> Result<(), String> {
@@ -1263,9 +1265,9 @@ fn sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent(p
     let looked = page.next("draftResolve")?;
     check(page.eval(DRAFT)?[0]["enabled"] == false, "Send was on before the chat was known")?;
     page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": true, "chat": "!mat:s14", "title": "Matthieu Therond", "network": "teams", "kind": "single"}))?;
-    page.wait("the chat on the chip", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["chip"] == "Matthieu TherondTeams"))?;
+    page.wait("the chat on the chip", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["chip"] == "Matthieu Therond"))?;
     let shown = &page.eval(DRAFT)?[0];
-    check(shown["logo"] == true && shown["enabled"] == true && shown["title"] == false, format!("{shown}"))?;
+    check(shown["logos"] == 1 && shown["logoByName"] == true && shown["copy"] == "Copy" && shown["enabled"] == true && shown["title"] == false, format!("{shown}"))?;
 
     page.click("#rows .draft-send")?;
 
@@ -1275,7 +1277,7 @@ fn sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent(p
     let closed = page.next("command")?;
     check(closed["text"] == "/quit", format!("posted {closed}"))?;
     let shown = &page.eval(DRAFT)?[0];
-    check(shown["classes"] == json!(["sent"]) && shown["mention"].as_str().is_some_and(|line| line.starts_with("Sent ") && line.ends_with(" on Teams")) && shown["send"] == false && shown["editable"] == false, format!("{shown}"))
+    check(shown["classes"] == json!([]) && shown["mention"] == "" && shown["send"] == false && shown["editable"] == false, format!("{shown}"))
 }
 
 fn keeps_send_off_while_the_name_fits_two_people(page: &Page) -> Result<(), String> {
@@ -1284,9 +1286,9 @@ fn keeps_send_off_while_the_name_fits_two_people(page: &Page) -> Result<(), Stri
 
     page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": false, "error": "Mat on teams fits 2 chats (Mathis Rapaccioli, Matthieu Therond)"}))?;
 
-    page.wait("the refusal", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["status"].as_str().is_some_and(|status| status.contains("fits 2 chats"))))?;
+    page.wait("the refusal", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["sendTitle"].as_str().is_some_and(|title| title.contains("fits 2 chats"))))?;
     let shown = &page.eval(DRAFT)?[0];
-    check(looked["to"] == "Mat" && looked["via"] == "teams" && shown["enabled"] == false, format!("asked {looked}, shown {shown}"))
+    check(looked["to"] == "Mat" && looked["via"] == "teams" && shown["enabled"] == false && shown["mention"] == "", format!("asked {looked}, shown {shown}"))
 }
 
 fn edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once(page: &Page) -> Result<(), String> {
@@ -1298,7 +1300,7 @@ fn edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once(page: &Pag
 
     page.wait("the typed words", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["text"] == "salut mat demain"))?;
     let shown = &page.eval(DRAFT)?[0];
-    check(shown["classes"] == json!(["edited"]) && shown["text"] == "salut mat demain" && shown["status"] == "Edited: goes to the agent with your next message", format!("{shown}"))?;
+    check(shown["classes"] == json!(["edited"]) && shown["text"] == "salut mat demain" && shown["mention"] == "", format!("{shown}"))?;
     let first = page.eval("vcxDrafts.attach('next')")?;
     check(first.as_str().is_some_and(|text| text.contains("<draft-edits>") && text.contains("<draft title=\"Ping Mat\">\nsalut mat demain\n</draft>") && text.ends_with("\n\nnext")), format!("{first}"))?;
     let second = page.eval("vcxDrafts.attach('again')")?;

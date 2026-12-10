@@ -1,63 +1,57 @@
-/* A draft for a person (draft.js): the code block keeps its card and its font; its text is edited in place, its header
-   names who gets it and carries the Watch and Close ticks and Send, with the icon of the app it goes through. An edited
-   draft's border turns amber, an older version fades, a sent one says when it left. */
-figure.code.draft { --button-blue: rgb(45 114 210); transition: border-color 200ms ease-out, opacity 200ms ease-out; }
+/* A draft for a person (draft.js), in Eliot's layout: who it goes to on the left of the header, Watch, Close, Copy and
+   Send on the right, the text in its own box, an empty band under it. An edited draft's borders turn amber, an older
+   version fades. */
+figure.code.draft { --button-blue: rgb(45 114 210); background: rgb(255 255 255 / .45); border-color: rgb(0 0 0 / .08); transition: border-color 200ms ease-out, opacity 200ms ease-out; }
 figure.code.draft.edited { border-color: rgb(255 159 10 / .7); }
 figure.code.draft.older { opacity: .55; }
-figure.code.draft.sent { border-color: rgb(52 199 89 / .45); }
-figure.code.draft > figcaption { justify-content: flex-start; flex-wrap: wrap; row-gap: 6px; }
+figure.code.draft > figcaption { justify-content: flex-start; flex-wrap: wrap; row-gap: 6px; padding: 9px 12px; border-bottom: 1px solid rgb(0 0 0 / .06); }
 figure.code.draft .draft-space { flex: 1; }
-/* The title only tells versions apart; the chip says who gets it. */
+/* The title only tells versions apart; the name says who gets it. */
 figure.code.draft .language { display: none; }
 
-.draft-to { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 3px; border-radius: 999px; background: var(--accent-wash); font-size: 12px; color: var(--ink); }
+.draft-to { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font: 600 13px var(--text-font); color: var(--ink); }
 .draft-to[hidden] { display: none; }
-.draft-to small { font-size: 11px; color: var(--muted); }
-.draft-to small:empty { display: none; }
-.draft-to small::before { content: '· '; }
-.draft-to.bad { background: color-mix(in srgb, var(--failed) 12%, transparent); color: var(--failed); }
-.draft .logo { width: 16px; height: 16px; border-radius: 4px; flex: none; }
-.draft-mention { font-size: 12px; color: var(--muted); }
-.draft.edited .draft-mention { color: #c77700; }
-.draft.sent .draft-mention { color: #1f8f3f; }
+.draft .logo { width: 18px; height: 18px; border-radius: 4px; flex: none; }
+.draft-mention { font: 500 12.5px var(--text-font); color: var(--muted); }
+.draft-mention.failed { color: var(--failed); }
 
-.draft-tick { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px 0 5px; border: 1px solid rgb(0 0 0 / .1); border-radius: 6px;
-  background: rgb(255 255 255 / .6); font: 500 12px var(--text-font); color: var(--ink); cursor: pointer; transition: background-color 150ms ease-out, border-color 150ms ease-out; }
-.draft-tick:hover { background: rgb(255 255 255 / .9); }
+.draft-tick, figure.code.draft button.copy.b, .draft-send { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 28px; border-radius: 7px; white-space: nowrap;
+  font: 600 12.5px var(--text-font); cursor: pointer; transition: background-color 150ms ease-out, border-color 150ms ease-out, opacity 150ms ease-out, scale 120ms ease-out; }
+.draft-tick { padding: 0 9px 0 7px; border: 1px solid rgb(0 0 0 / .1); background: rgb(255 255 255 / .7); font-weight: 500; color: var(--ink); }
+.draft-tick:hover { background: #fff; }
 .draft-tick .box { display: grid; place-items: center; width: 14px; height: 14px; border: 1.5px solid rgb(0 0 0 / .3); border-radius: 4px; transition: background-color 150ms ease-out, border-color 150ms ease-out; }
 .draft-tick svg { width: 10px; height: 10px; fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity 150ms ease-out; }
-.draft-tick.on .box { background: var(--button-blue, #3b82f6); border-color: var(--button-blue, #3b82f6); }
+.draft-tick.on .box { background: var(--button-blue); border-color: var(--button-blue); }
 .draft-tick.on svg { opacity: 1; }
 .draft-tick[hidden], .draft-send[hidden] { display: none; }
 
-.draft-send { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px 0 6px; border: 0; border-radius: 7px; background: var(--button-blue, #3b82f6); color: #fff;
-  font: 600 12.5px var(--text-font); cursor: pointer; transition: opacity 150ms ease-out, scale 120ms ease-out; }
+/* The header band copies on a click (app.js); the button only shows it. */
+figure.code.draft button.copy.b { width: auto; padding: 0 12px 0 10px; border: 1px solid rgb(0 0 0 / .12); background: #fff; color: var(--ink); }
+figure.code.draft button.copy svg { width: 14px; height: 14px; stroke-width: 2; }
+figure.code.draft button.copy .done { width: 14px; height: 14px; stroke-width: 2; }
+
+.draft-send { padding: 0 12px 0 10px; border: 0; background: var(--button-blue); color: #fff; }
 .draft-send:active:not(:disabled) { scale: .96; }
-.draft-send:disabled { opacity: .5; cursor: default; }
+.draft-send:disabled { opacity: .45; cursor: default; }
 .draft-send > span { display: block; line-height: 16px; }
-.draft-send .app { display: grid; place-items: center; width: 16px; height: 16px; }
-.draft-send .paper { width: 13px; height: 13px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.draft-send .app { display: grid; place-items: center; width: 14px; height: 14px; }
+.draft-send .paper { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* The text keeps the code block's font; only the caret and the focus ring say it is a field. */
+/* The text keeps the code block's font, in its own box as Eliot's. */
+figure.code.draft pre { margin: 12px 12px 0; padding: 12px 14px; border: 1px solid rgb(0 0 0 / .12); border-radius: 8px; background: rgb(255 255 255 / .75); }
+figure.code.draft.edited pre { border-color: rgb(160 110 20 / .55); }
 figure.code.draft pre code[contenteditable=plaintext-only] { display: block; outline: none; cursor: text; caret-color: var(--accent); }
-figure.code.draft pre:has(code:focus) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); background: rgb(255 255 255 / .35); }
+figure.code.draft pre:has(code:focus) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.draft-foot { height: 12px; }
+.draft-foot[hidden] { display: none; }
 
-.draft-conflict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 12px 0; padding: 7px 10px; border-radius: 8px;
+.draft-conflict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 12px 0; padding: 7px 10px; border-radius: 8px;
   background: rgb(255 159 10 / .12); border: 1px solid rgb(255 159 10 / .45); font-size: 12.5px; }
 .draft-conflict > span { flex: 1 1 200px; }
-.draft-conflict[hidden], .draft-foot[hidden] { display: none; }
+.draft-conflict[hidden] { display: none; }
 .draft-button { height: 24px; padding: 0 10px; border: 1px solid rgb(0 0 0 / .12); border-radius: 6px; background: #fff; font: 600 12px var(--text-font); color: var(--ink); cursor: pointer; }
 .draft-button.primary { background: var(--attention); border-color: var(--attention); color: #fff; }
-.draft-button.link { height: auto; padding: 0; border: 0; background: none; font-weight: 500; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-.draft-button.link:hover { color: var(--ink); }
-.draft-button[hidden] { display: none; }
-
-.draft-foot { display: flex; align-items: center; gap: 12px; padding: 0 14px 10px; font-size: 12px; color: var(--muted); }
-.draft-count { font-variant-numeric: tabular-nums; }
-.draft-status { flex: 1; }
-.draft-status.edited { color: #c77700; }
-.draft-status.failed { color: var(--failed); }
 
 @media (prefers-reduced-motion: reduce) {
-  figure.code.draft, .draft-tick, .draft-tick .box, .draft-tick svg, .draft-send { transition-duration: 1ms; }
+  figure.code.draft, .draft-tick, .draft-tick .box, .draft-tick svg, .draft-send, figure.code.draft button.copy.b { transition-duration: 1ms; }
 }
