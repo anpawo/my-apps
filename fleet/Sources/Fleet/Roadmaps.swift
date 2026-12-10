@@ -30,7 +30,6 @@ struct RoadmapProject: Identifiable {
             return Self(name: name, root: root, sources: files.map { root.appendingPathComponent($0) }, kind: kind)
         }
         return [
-            project("Recon", "s14/recon-v3-mr", ["PROGRESS.md"], .progress),
             project("Stele", "s14/stele", ["docs/roadmap/stele-roadmap-paper.md"], .roadmap),
             project("CER", "m3-labs/clients/cer", ["roadmap/drive-planner-roadmap.md"], .roadmap),
             project("Webstone", "webstone", ["PROGRESS.md"], .progress),

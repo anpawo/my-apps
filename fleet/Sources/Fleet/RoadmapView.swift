@@ -60,7 +60,6 @@ struct RoadmapColumn: View {
     private var groups: [RoadmapGroup] { RoadmapGrouping.groups(snapshot) }
     private var accent: Color {
         switch snapshot.project.name {
-        case "Recon": return Color(red: 0.45, green: 0.90, blue: 0.85)
         case "Stele": return Color(red: 0.78, green: 0.68, blue: 1)
         case "CER": return Color(red: 1, green: 0.78, blue: 0.40)
         case "Webstone": return Color(red: 0.56, green: 0.76, blue: 1)
