@@ -887,7 +887,31 @@ function highlightTarget() {
 // Discord images come with the sender's name as their caption (<strong>name: </strong>): no text at all.
 const plain = s => (s && /^\s*<strong>[^<]*:\s*<\/strong>\s*$/.test(s) ? '' : s && /<\/?[a-z][^>]*>|&(#\d+|#x[\da-f]+|[a-z]+);/i.test(s) ? new DOMParser().parseFromString(s, 'text/html').body.textContent : s);
 // Discord and Matrix formatting reaches Beeper as HTML: these tags are kept, the others give way to their text.
-const RICH = new Set(['P', 'BR', 'UL', 'OL', 'LI', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'CODE', 'PRE', 'BLOCKQUOTE', 'A', 'H1', 'H2', 'H3']);
+const RICH = new Set(['P', 'BR', 'UL', 'OL', 'LI', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'CODE', 'PRE', 'BLOCKQUOTE', 'A', 'H1', 'H2', 'H3', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD']);
+// A table drawn in box characters (┌─┬─┐ │ ├─┼─┤), as Teams passes on a pasted terminal table, becomes a real one:
+// the lines between two rules are one row, each cell's lines joined. Text around it stays text; null when there is none.
+const BOX_TOP = /^\s*┌/, BOX_BOTTOM = /^\s*└/, BOX_RULE = /^\s*[├╞╟┝]/, BOX_ROW = /^\s*[│┃]/;
+function boxTables(text) {
+  const lines = text.split('\n');
+  if (!lines.some(l => BOX_TOP.test(l))) return null;
+  const out = [], loose = [];
+  const flush = () => { const t = loose.splice(0).map(l => l.trim()).filter(Boolean); if (t.length) out.push(`<p>${t.map(linkify).join('<br>')}</p>`); };
+  for (let i = 0; i < lines.length; i++) {
+    if (!BOX_TOP.test(lines[i])) { loose.push(lines[i]); continue; }
+    flush();
+    const rows = [[]];
+    for (i++; i < lines.length && !BOX_BOTTOM.test(lines[i]); i++) {
+      if (BOX_RULE.test(lines[i])) rows.push([]);
+      else if (BOX_ROW.test(lines[i])) rows.at(-1).push(lines[i].trim().slice(1).replace(/[│┃]\s*$/, '').split(/[│┃]/));
+    }
+    const cells = rows.filter(r => r.length).map(r => r[0].map((_, c) => r.map(l => (l[c] || '').trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ')));
+    const tr = (r, tag) => `<tr>${r.map(c => `<${tag}>${linkify(c)}</${tag}>`).join('')}</tr>`;
+    const head = cells.length > 1 ? `<thead>${tr(cells.shift(), 'th')}</thead>` : '';
+    out.push(`<table>${head}<tbody>${cells.map(r => tr(r, 'td')).join('')}</tbody></table>`);
+  }
+  flush();
+  return out.join('');
+}
 function rich(s) {
   const body = new DOMParser().parseFromString(s, 'text/html').body;
   const clean = n => {
@@ -902,6 +926,12 @@ function rich(s) {
     }
   };
   clean(body);
+  for (const block of body.querySelectorAll('p, pre')) {
+    const copy = block.cloneNode(true);
+    for (const br of copy.querySelectorAll('br')) br.replaceWith('\n');
+    const table = boxTables(copy.textContent);
+    if (table) block.outerHTML = table;
+  }
   return body.innerHTML.trim();
 }
 const SHARE = /https:\/\/www\.instagram\.com\/(?:reels?|p|stories)\/[\w-]+\/?\S*/;
@@ -938,7 +968,8 @@ function bubbleHTML(m, revealed = false) {
     else if (a.type === 'img' && a.srcURL && !a.isSticker) parts.push(`<div class="bubble media"><img src="${esc(asset(a.srcURL))}"${fit(a.size)} loading="lazy" decoding="async"></div>`);
     else parts.push(`<div class="bubble note">${a.isVoiceNote ? 'Voice message' + (a.transcription ? `: ${esc(a.transcription)}` : '') : a.type === 'video' ? 'Video' : a.isSticker ? 'Sticker' : esc(a.fileName || 'Attachment')}</div>`);
   }
-  if (text) parts.push(/<\/?[a-z][^>]*>/i.test(m.text) ? `<div class="bubble rich">${rich(m.text)}</div>` : `<div class="bubble">${linkify(text)}</div>`);
+  const boxed = text && !/<\/?[a-z][^>]*>/i.test(m.text) && boxTables(text);
+  if (text) parts.push(boxed ? `<div class="bubble rich">${boxed}</div>` : /<\/?[a-z][^>]*>/i.test(m.text) ? `<div class="bubble rich">${rich(m.text)}</div>` : `<div class="bubble">${linkify(text)}</div>`);
   if (!parts.length) parts.push(`<div class="bubble note">${esc((m.type || 'event').toLowerCase())}</div>`);
   return parts.join('');
 }

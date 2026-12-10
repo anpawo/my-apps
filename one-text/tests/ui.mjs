@@ -1181,6 +1181,14 @@ const rich = await page.evaluate(() => {
 });
 check(rich.li === 2 && rich.img === 0 && rich.hrefs.join() === 'https://e.com/', `a formatted message keeps its list, code and links, nothing else (${JSON.stringify(rich)})`);
 
+const boxTable = await page.evaluate(() => {
+  const nb = s => s.replace(/ /g, '&nbsp;');
+  const lines = ['┌──────┬───────┐', nb('│ Band │ Where │'), '├──────┼───────┤', nb('│ 125B │ VRAM  │'), nb('│      │ + RAM │'), '├──────┼───────┤', nb('│ 2.8T │ disk  │'), '└──────┴───────┘'];
+  const b = Object.assign(document.createElement('div'), { innerHTML: bubbleHTML({ text: `<blockquote>\n<p>${lines.join('<br>\n')}</p>\n</blockquote>` }) });
+  return { head: [...b.querySelectorAll('th')].map(c => c.textContent), cells: [...b.querySelectorAll('td')].map(c => c.textContent), box: /[┌│]/.test(b.textContent) };
+});
+check(boxTable.head.join() === 'Band,Where' && boxTable.cells.join() === '125B,VRAM + RAM,2.8T,disk' && !boxTable.box, `a table drawn in box characters shows as a table, each cell's lines joined (${JSON.stringify(boxTable)})`);
+
 check(errors.length === 0, `no page errors ${errors.join(' | ')}`);
 await browser.close();
 console.log(fails.length ? `${fails.length} FAILED` : 'all passed');
