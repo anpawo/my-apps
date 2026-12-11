@@ -490,7 +490,7 @@ fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit, titlebar: f64) -> 
     let crashed = emit.clone();
     // Files dragged over the window are the composer's: WebKit would put their URL in the text or open them.
     let carrying_files = Cell::new(false);
-    WebViewBuilder::new()
+    let webview = WebViewBuilder::new()
         .with_custom_protocol(template::SCHEME.into(), move |_, request| files.respond(request.uri().host(), request.uri().path()))
         .with_ipc_handler(move |request| {
             if bridge::is_template(&request.uri().to_string()) {
@@ -518,8 +518,14 @@ fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit, titlebar: f64) -> 
         .with_on_web_content_process_terminate_handler(move || crashed(PaneEvent::PageCrashed))
         .with_initialization_script(format!("document.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--titlebar', '{titlebar}px'))"))
         .with_url(template::HOME)
+        // wry's default activates the app at every build: each window a new build took over during an update pulled
+        // the focus from the window he typed in (11/12). Whether a window comes forward is the caller's to decide.
+        .with_focused(false)
         .build(window)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    // Unfocused, wry leaves the window's keys to the window: the page takes them, as before, without activating.
+    webview.focus().map_err(|error| error.to_string())?;
+    Ok(webview)
 }
 
 /// The verb as the worker reads it: the first word, lower-cased, a plugin's `name:` prefix dropped.
