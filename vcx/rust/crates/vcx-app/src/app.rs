@@ -57,6 +57,7 @@ const PAGE_REPORT: &str = r#"(() => JSON.stringify({
   visibility: document.visibilityState,
   location: location.href,
   ready: document.readyState,
+  loaded: Math.round(performance.timeOrigin),
   status: document.getElementById('status-text')?.textContent ?? null,
   notice: document.getElementById('notice')?.hidden === false ? document.getElementById('notice').textContent : null,
   rows: [...document.querySelectorAll('[data-row]')].map(row => ({ kind: row.dataset.kind, text: row.innerText })),
