@@ -191,6 +191,8 @@ body { display: flex; flex-direction: column; }
 .prose tbody tr:hover { background: rgb(0 0 0 / 0.05); }
 .prose tbody tr:nth-child(2n):hover { background: rgb(0 0 0 / 0.075); }
 .prose :is(th, td).number { color: rgb(0 0 0 / 0.4); text-align: right; }
+.prose :is(th, td).right { text-align: right; font-variant-numeric: tabular-nums; }
+.prose :is(th, td).center { text-align: center; }
 .prose table.measuring { width: max-content; }
 
 /* The answer lines, each in its own band: the short answer green, Done orange, Next blue, Waiting violet. */
