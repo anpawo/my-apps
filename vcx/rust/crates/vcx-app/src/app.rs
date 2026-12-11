@@ -1392,7 +1392,7 @@ fn describe(win: &Win, page: Option<Value>) -> Value {
     let summary = win.summary.clone().unwrap_or_default();
     json!({
         "sessionId": win.session_id, "socket": win.socket, "cwd": win.cwd, "recordID": win.record_id,
-        "frame": [frame.x, frame.y, frame.width, frame.height], "visible": win.window.is_visible(), "desktop": win.desktop,
+        "frame": [frame.x, frame.y, frame.width, frame.height], "visible": win.window.is_visible(), "onScreen": on_screen(&win.window), "desktop": win.desktop,
         // A snapshot came from the worker: the switch counts a window taken over only then, and once its draft is carried.
         "attached": win.summary.is_some(), "carried": win.carry.is_none(), "draftGeneration": summary.draft_generation,
         "state": summary.state, "idle": summary.idle, "taskFile": summary.task_file, "progressFile": summary.progress_file, "prompt": summary.prompt, "threadId": summary.thread_id,
