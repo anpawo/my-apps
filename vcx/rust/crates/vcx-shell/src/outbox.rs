@@ -132,6 +132,11 @@ fn send(message: &Value, state: &Path) -> Value {
         return failed("The draft is empty.".into());
     }
     let draft = Draft::of(message);
+    // A draft the agent marked send=now goes once: a page drawn again (a reload, a resumed session) never sends it twice.
+    let auto = message["auto"].as_bool().unwrap_or(false);
+    if auto && !claim(state, &key) {
+        return failed("Already sent once without a click: click Send to send it again.".into());
+    }
     let home = match home() {
         Ok(home) => home,
         Err(error) => return failed(error),
@@ -153,7 +158,8 @@ fn send(message: &Value, state: &Path) -> Value {
     let watch = message["watch"].as_bool().unwrap_or(false);
     let watch_error = if watch { channel.watch(&home, &draft, &found, &place).err() } else { None };
     let watched = watch && watch_error.is_none();
-    let person = message["person"].as_str().unwrap_or_default();
+    // The fence's own watch= and close= do not become his ticks for that person.
+    let person = if auto { "" } else { message["person"].as_str().unwrap_or_default() };
     remember(state, person, message, &key, json!({"at": at, "chat": found.title, "network": found.network, "watched": watched}));
     json!({"type": "draftSent", "id": id, "key": key, "ok": true, "at": at, "chat": found.title, "network": found.network, "watched": watched, "watchError": watch_error})
 }
@@ -228,23 +234,43 @@ fn remember(state: &Path, person: &str, message: &Value, key: &Value, sent: Valu
     }
     if let Some(key) = key.as_str().filter(|key| !key.is_empty()) {
         store["sent"][key] = sent;
-        if let Some(all) = store["sent"].as_object_mut()
-            && all.len() > SENT_KEPT
-        {
-            let mut ages: Vec<(String, i64)> = all.iter().map(|(key, sent)| (key.clone(), sent["at"].as_i64().unwrap_or_default())).collect();
-            ages.sort_by_key(|(_, at)| *at);
-            for (old, _) in ages.iter().take(all.len() - SENT_KEPT) {
-                all.remove(old);
-            }
-        }
+        prune(&mut store["sent"]);
     }
+    save(state, &store);
+}
+
+/// Marks `key` as sent without a click; false when it already was.
+fn claim(state: &Path, key: &Value) -> bool {
+    let _held = STORE.lock();
+    let mut store = load(state);
+    let Some(key) = key.as_str().filter(|key| !key.is_empty()) else { return false };
+    if store["auto"].get(key).is_some() {
+        return false;
+    }
+    store["auto"][key] = json!({"at": now_ms()});
+    prune(&mut store["auto"]);
+    save(state, &store);
+    true
+}
+
+/// Keeps the newest `SENT_KEPT` entries of a `{key: {at}}` map.
+fn prune(entries: &mut Value) {
+    let Some(all) = entries.as_object_mut().filter(|all| all.len() > SENT_KEPT) else { return };
+    let mut ages: Vec<(String, i64)> = all.iter().map(|(key, entry)| (key.clone(), entry["at"].as_i64().unwrap_or_default())).collect();
+    ages.sort_by_key(|(_, at)| *at);
+    for (old, _) in ages.iter().take(all.len() - SENT_KEPT) {
+        all.remove(old);
+    }
+}
+
+fn save(state: &Path, store: &Value) {
     let _ = fs::create_dir_all(state);
     let _ = fs::write(state.join(STORE_FILE), store.to_string());
 }
 
 fn load(state: &Path) -> Value {
     let mut store: Value = fs::read_to_string(state.join(STORE_FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| json!({}));
-    for part in ["ticks", "sent"] {
+    for part in ["ticks", "sent", "auto"] {
         if !store[part].is_object() {
             store[part] = json!({});
         }
@@ -284,6 +310,19 @@ mod tests {
 
         assert_eq!(state["ticks"]["teams:mat"], json!({"watch": true, "close": false}));
         assert_eq!(state["sent"]["k1"]["at"], 1);
+        let _ = fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn sends_a_draft_without_a_click_only_once() {
+        let folder = std::env::temp_dir().join(format!("vcx-outbox-auto-{}", now_ms()));
+        let message = json!({"type": "draftSend", "id": "k", "key": "k", "auto": true, "text": "salut", "via": "jira", "to": "ops"});
+
+        let first = send(&message, &folder);
+        let again = send(&message, &folder);
+
+        assert!(first["error"].as_str().is_some_and(|error| error.contains("sends nothing through jira")), "{first}");
+        assert!(again["error"].as_str().is_some_and(|error| error.starts_with("Already sent once")), "{again}");
         let _ = fs::remove_dir_all(folder);
     }
 }

@@ -1307,6 +1307,19 @@ fn sends_a_mail_draft_with_its_subject_and_box_under_the_gmail_icon(page: &Page)
     check(sent["via"] == "gmail" && sent["to"] == "rh@s14.com" && sent["subject"] == "RIB" && sent["from"] == "me@gmail.com" && sent["text"] == "bonjour", format!("posted {sent}"))
 }
 
+fn sends_a_draft_marked_send_now_without_a_click_with_its_own_ticks(page: &Page) -> Result<(), String> {
+    page.deliver(full(json!({"ready": true, "busy": false, "threadID": "T1"}), json!([])))?;
+    page.show(&DRAFT_REPLY.replace(r#"data-via="teams""#, r#"data-via="teams" data-send="now" data-watch="no""#), "figure.draft")?;
+    page.next("draftState")?;
+    let looked = page.next("draftResolve")?;
+
+    page.deliver(json!({"type": "draftState", "ticks": {"teams:matthieu therond": {"watch": true, "close": true}}, "sent": {}}))?;
+    page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": true, "sendable": true, "chat": "!mat:s14", "title": "Matthieu Therond", "network": "teams"}))?;
+
+    let sent = page.next("draftSend")?;
+    check(sent["auto"] == true && sent["chat"] == "!mat:s14" && sent["watch"] == false && sent["close"] == true && sent["text"] == "salut mat", format!("posted {sent}"))
+}
+
 fn edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once(page: &Page) -> Result<(), String> {
     page.show(DRAFT_REPLY, "figure.draft")?;
     page.wait("the editable draft", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["editable"] == true))?;
@@ -1345,7 +1358,7 @@ fn keeps_only_copy_on_a_draft_no_channel_sends(page: &Page) -> Result<(), String
     check(shown["ticks"] == json!([]) && shown["copy"] == "Copy" && shown["editable"] == true && shown["mention"] == "", format!("{shown}"))
 }
 
-const TESTS: [(&str, Test); 66] = [
+const TESTS: [(&str, Test); 67] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1410,6 +1423,7 @@ const TESTS: [(&str, Test); 66] = [
     ("edits a draft in place and hands the edit to the next message once", edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once),
     ("hides an older version of the same draft", hides_an_older_version_of_the_same_draft),
     ("keeps only Copy on a draft no channel sends", keeps_only_copy_on_a_draft_no_channel_sends),
+    ("sends a draft marked send=now without a click with its own ticks", sends_a_draft_marked_send_now_without_a_click_with_its_own_ticks),
     ("sends a mail draft with its subject and box under the Gmail icon", sends_a_mail_draft_with_its_subject_and_box_under_the_gmail_icon),
     ("keeps Send off while the name fits two people", keeps_send_off_while_the_name_fits_two_people),
 ];
