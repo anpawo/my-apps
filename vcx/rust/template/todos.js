@@ -1,10 +1,10 @@
 'use strict';
-// The Todos panel under Tasks: the phone's open todos that name this window's project (`todos.rs`), drawn as the
-// session tasks are, and a new one typed after the plus in its title. Hidden while the window is in no project, Tasks
+// The Todos panel under Tasks: the open items of this window project's TODO.md (`todos.rs`), drawn as the session tasks
+// are, and a new one typed after the plus in its title. Hidden while the window is in no project, Tasks
 // then taking the whole column.
 (() => {
-  // How often an open window reads the list again; the core answers from its shared copy when it is recent.
-  const REFRESH_MS = 5 * 60 * 1000;
+  // How often an open window reads its TODO.md again, so an item an agent writes or ticks shows without a click.
+  const REFRESH_MS = 10 * 1000;
   const post = message => window.vcx?.post(message);
   const $ = id => document.getElementById(id);
   const panel = $('todos'), list = $('todos-list'), form = $('todos-new'), input = form.querySelector('input');
@@ -63,7 +63,8 @@
     list.hidden = !items.length;
     $('todos-count').textContent = items.length ? String(items.length) : '';
     $('todos-empty').hidden = items.length > 0;
-    $('todos-empty').textContent = `No open todo names ${message.project}`;
+    $('todos-empty').textContent = `No open todo in ${message.project}'s TODO.md`;
+    $('todos-heading').title = message.file || '';
     $('todos-error').hidden = !message.error;
     $('todos-error').textContent = message.error || '';
     if (adding) {
