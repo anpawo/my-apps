@@ -3,8 +3,8 @@
 //! to a project when its text names the project's folder, as Fleet files a todo (`VCX.folder(for:)`), so a todo added
 //! here starts with that name unless the text already says it.
 //!
-//! The page posts `todos {cwd}` and `todoAdd {cwd, text}`; it hears back `todos {project, items: [{id, text, due,
-//! allDay}], error}`, `project` null outside his projects.
+//! The page posts `todos {cwd}` and `todoAdd {cwd, text}`; it hears back `todos {project, items: [{id, text}],
+//! error}`, `project` null outside his projects.
 
 use crate::outbox::{self, Emit};
 use serde_json::{Value, json};
@@ -31,8 +31,6 @@ const SIGN_IN_REFUSED: i32 = 4;
 struct Todo {
     id: String,
     text: String,
-    due: Value,
-    all_day: bool,
 }
 
 /// The last read of the whole open list, shared by every window, and when it was made.
@@ -99,8 +97,6 @@ fn read(home: &Path, since: Option<Instant>) -> Result<Vec<Todo>, String> {
     let list: Vec<Todo> = rows.iter().map(|row| Todo {
         id: row["id"].as_str().unwrap_or_default().to_owned(),
         text: row["name"].as_str().unwrap_or_default().to_owned(),
-        due: row["due"].clone(),
-        all_day: row["dueAllDay"].as_bool().unwrap_or(false),
     }).collect();
     *LIST.lock().unwrap() = Some((Instant::now(), list.clone()));
     Ok(list)
@@ -160,7 +156,7 @@ fn names_any(text: &str, names: &[String]) -> bool {
 fn items(list: &[Todo], names: &[String]) -> Vec<Value> {
     list.iter().filter(|todo| names_any(&todo.text, names)).map(|todo| {
         let first = todo.text.lines().next().unwrap_or_default().trim();
-        json!({"id": todo.id, "text": first, "due": todo.due, "allDay": todo.all_day})
+        json!({"id": todo.id, "text": first})
     }).collect()
 }
 
@@ -183,7 +179,7 @@ mod tests {
     use super::*;
 
     fn todo(text: &str) -> Todo {
-        Todo { id: text.into(), text: text.into(), due: Value::Null, all_day: false }
+        Todo { id: text.into(), text: text.into() }
     }
 
     fn folder(name: &str) -> PathBuf {

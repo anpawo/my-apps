@@ -1,4 +1,4 @@
-/* The Todos panel takes the Tasks panel's look (chrome.css); here only what Tasks has not: the plus, the field, the date. */
+/* The Todos panel takes the Tasks panel's look (chrome.css); here only what Tasks has not: the plus and the field. */
 #todos-add { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin: -2px -6px -2px 0; padding: 0; border: 0; border-radius: 4px;
   background: none; color: rgb(0 0 0 / .45); cursor: pointer; transition: color 150ms, background-color 150ms; }
 #todos-add:hover { background: rgb(0 0 0 / .06); color: var(--ink); }
@@ -10,9 +10,6 @@
   color: var(--ink); font: 500 13px/1.5 var(--text-font); outline: none; }
 #todos-new input:focus { box-shadow: 0 0 0 2px var(--accent-hover); }
 #todos-new input:disabled { opacity: .6; }
-#todos-list small { flex: none; padding-right: 8px; color: rgb(0 0 0 / .45); font-size: 11px; font-weight: 600; white-space: nowrap; }
-#todos-list small[data-tone=today] { color: rgb(201 110 0); }
-#todos-list small[data-tone=late] { color: var(--failed); }
 #todos-error { margin: 0; padding: 6px 8px 0; color: var(--failed); }
 #todos-error[hidden], #todos-empty[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { #todos-add { transition: none; } }

@@ -3,11 +3,8 @@
 // session tasks are, and a new one typed after the plus in its title. Hidden while the window is in no project, Tasks
 // then taking the whole column.
 (() => {
-  const DAY_MS = 24 * 60 * 60 * 1000;
   // How often an open window reads the list again; the core answers from its shared copy when it is recent.
   const REFRESH_MS = 5 * 60 * 1000;
-  const MONTH_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
-  const HOUR = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
   const post = message => window.vcx?.post(message);
   const $ = id => document.getElementById(id);
   const panel = $('todos'), list = $('todos-list'), form = $('todos-new'), input = form.querySelector('input');
@@ -43,17 +40,6 @@
     post({ type: 'todoAdd', cwd, text });
   });
 
-  function due(item) {
-    if (!item.due) return null;
-    const at = new Date(item.due), today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const day = new Date(at);
-    day.setHours(0, 0, 0, 0);
-    const days = Math.round((day - today) / DAY_MS);
-    const words = days === 0 ? 'today' : days === 1 ? 'tomorrow' : MONTH_DAY.format(at);
-    return { words: item.allDay ? words : `${words} ${HOUR.format(at)}`, tone: days < 0 ? 'late' : days === 0 ? 'today' : '' };
-  }
-
   function row(item) {
     const node = document.createElement('li');
     node.dataset.id = item.id;
@@ -61,13 +47,6 @@
     text.textContent = item.text;
     text.title = item.text;
     node.append(text);
-    const when = due(item);
-    if (when) {
-      const tag = document.createElement('small');
-      if (when.tone) tag.dataset.tone = when.tone;
-      tag.textContent = when.words;
-      node.append(tag);
-    }
     return node;
   }
 
@@ -103,7 +82,7 @@
   window.vcxTodos = {
     dump: () => ({
       hidden: panel.hidden, count: $('todos-count').textContent,
-      items: [...list.querySelectorAll('li')].map(node => ({ text: node.querySelector('span').textContent, due: node.querySelector('small')?.textContent ?? null })),
+      items: [...list.querySelectorAll('li')].map(node => node.querySelector('span').textContent),
       none: $('todos-empty').hidden ? null : $('todos-empty').textContent, error: $('todos-error').hidden ? null : $('todos-error').textContent, typing: !form.hidden,
     }),
   };
