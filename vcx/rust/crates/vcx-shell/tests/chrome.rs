@@ -1598,7 +1598,7 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
     same(&page.eval(steps)?, json!([]), "a different session starts with its own steps")
 }
 
-fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page) -> Result<(), String> {
+fn keeps_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page) -> Result<(), String> {
     let task = |status| format!("```session-tasks\n[{{\"id\":\"open\",\"title\":\"Finish the check\",\"status\":\"{status}\"}}]\n```");
     let earlier = "Checked the build.\n\n```session-tasks\n[{\"id\":\"build\",\"title\":\"Check the build\",\"status\":\"done\"}]\n```";
     let snapshot = json!({"rows": [
@@ -1609,11 +1609,13 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
     let mut state = page.show(&snapshot)?;
     let done = "[...document.querySelectorAll('#rows p.answer.done')].map(node => node.textContent)";
     let next = "[...document.querySelectorAll('#rows p.answer.next')].map(node => node.textContent)";
+    let task_bands = "[...document.querySelectorAll('#rows p.answer.task')].map(node => node.textContent)";
     let count = "document.getElementById('session-steps-count').textContent";
     let tasks = "[...document.querySelectorAll('#session-steps-list li')].map(node => node.dataset.status)";
 
-    same(&page.eval(done)?, json!([]), "the completion line while a task is open")?;
-    same(&page.eval(next)?, json!(["Finish the check"]), "the next line names the open task")?;
+    same(&page.eval(done)?, json!(["Everything is finished."]), "the answer's own completion line while a task is open")?;
+    same(&page.eval(next)?, json!([]), "no Next band the answer did not write")?;
+    same(&page.eval(task_bands)?, json!(["Open taskFinish the check"]), "the open task's band, labelled as a task")?;
     same(&page.eval(count)?, json!("1"), "only the open task is counted")?;
     same(&page.eval(tasks)?, json!(["todo", "done"]), "open tasks appear first")?;
     same(&page.eval("getComputedStyle(document.getElementById('session-steps-list')).scrollbarWidth")?, json!("none"), "the tasks scrollbar is hidden")?;
@@ -1623,7 +1625,8 @@ fn withholds_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page)
     page.patch(&mut state, json!({"items": [{"id": "finished", "type": "agentMessage", "text": format!("{}\n\n✓ Done: The check is finished.", task("done")), "endedTurn": true}],
         "rowUpdates": [{"id": "complete", "kind": "assistant", "itemIDs": ["finished"]}], "rowOrder": ["earlier", "progress", "premature", "complete"]}))?;
 
-    same(&page.eval(done)?, json!(["The check is finished."]), "only the valid completion line")?;
+    same(&page.eval(done)?, json!(["The check is finished."]), "the last answer's completion line")?;
+    same(&page.eval(task_bands)?, json!([]), "no task band once its task is done")?;
     same(&page.eval(count)?, json!("0"), "0 once every task is done")?;
     same(&page.eval(tasks)?, json!(["done", "done"]), "both tasks are complete")
 }
@@ -1684,7 +1687,7 @@ fn up_arrow_recalls_an_unread_prompt_without_stopping_the_turn(page: &Page) -> R
     same(&json!(page.posted("stop")), json!([]), "there is no request to stop the turn")
 }
 
-fn the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band(page: &Page) -> Result<(), String> {
+fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band(page: &Page) -> Result<(), String> {
     let task = "```session-tasks\n[{\"id\":\"file\",\"title\":\"File the Reel\",\"status\":\"todo\",\"next\":\"I file the Reel and its analysis in reels/ai.md so it shows up in the next search?\"}]\n```";
     let snapshot = json!({"rows": [
         {"id": "waiting", "kind": "assistant", "items": [{"id": "wait", "type": "agentMessage", "endedTurn": true,
@@ -1693,22 +1696,49 @@ fn the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band(pa
         {"id": "premature", "kind": "assistant", "items": [{"id": "answer", "type": "agentMessage", "endedTurn": true, "text": "The job finished.\n\n✓ Done: Everything is finished."}]}
     ]});
     page.show(&snapshot)?;
-    let bands = "[...document.querySelectorAll('#rows .row')].map(row => [...row.querySelectorAll('p.answer.next, p.answer.waiting')].map(node => node.className + ': ' + node.textContent))";
+    let bands = "[...document.querySelectorAll('#rows .row')].map(row => [...row.querySelectorAll('p.answer')].map(node => node.className + ': ' + node.textContent))";
 
     same(&page.eval(bands)?, json!([
         ["answer waiting: the job's token counts."],
         [],
-        ["answer next: I file the Reel and its analysis in reels/ai.md so it shows up in the next search?"]
-    ]), "the waiting answer keeps its ending alone and the withheld Done gives way to the task's developed Next")
+        ["answer done: Everything is finished.", "answer task: Open task: File the ReelI file the Reel and its analysis in reels/ai.md so it shows up in the next search?"]
+    ]), "the waiting answer keeps its ending alone and the Done answer keeps its ending, then the task's question")
 }
 
-const TESTS: [(&str, Test); 90] = [
+fn a_message_sent_under_a_next_band_carries_that_next(page: &Page) -> Result<(), String> {
+    let task = "```session-tasks\n[{\"id\":\"keep\",\"title\":\"Keep text\",\"status\":\"todo\",\"next\":\"Should I store the typed text?\"}]\n```";
+    let answer = |text: &str| json!({"id": "answer", "kind": "assistant", "items": [{"id": "reply", "type": "agentMessage", "endedTurn": true, "text": text}]});
+    let send = |page: &Page, text: &str| -> Result<Value, String> {
+        page.type_into("#input", text)?;
+        page.eval("document.getElementById('input').form.requestSubmit()")?;
+        page.wait_post("send")
+    };
+
+    page.show(&json!({"ready": true, "rows": [answer("Built.\n\n⟶ Next: Ship it to the store?")]}))?;
+    same(&send(page, "yes")?["next"], json!("Ship it to the store?"), "the answer's own Next")?;
+
+    page.reload()?;
+    page.show(&json!({"ready": true, "rows": [answer(&format!("Built.\n\n{task}\n\n✓ Done: Built."))]}))?;
+    same(&send(page, "yes")?["next"], json!("Should I store the typed text?"), "the open task's question under a Done answer")?;
+
+    page.reload()?;
+    page.show(&json!({"ready": true, "rows": [answer("Built.\n\n⟶ Waiting: the build.")]}))?;
+    same(&send(page, "and now?")?["next"], Value::Null, "nothing under a Waiting band")?;
+
+    page.reload()?;
+    page.show(&json!({"ready": true, "rows": [answer("Built.\n\n⟶ Next: Ship it?"),
+        {"id": "asked", "kind": "user", "items": [{"id": "sent", "type": "userMessage", "content": [{"type": "text", "text": "yes"}]}]}]}))?;
+    same(&send(page, "also this")?["next"], Value::Null, "nothing once a message already answered it")
+}
+
+const TESTS: [(&str, Test); 91] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
-    ("the next band of an open task develops it and never follows a waiting band", the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band),
+    ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
+    ("a message sent under a next band carries that next", a_message_sent_under_a_next_band_carries_that_next),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
-    ("withholds Done and lists open tasks first until all are finished", withholds_done_and_lists_open_tasks_first_until_all_are_finished),
+    ("keeps Done and lists open tasks first until all are finished", keeps_done_and_lists_open_tasks_first_until_all_are_finished),
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),

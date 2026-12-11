@@ -205,6 +205,10 @@ body { display: flex; flex-direction: column; }
 /* Each as a session card: a light, see-through wash of its colour inside an edge of that colour, its soft lift. */
 .prose p.answer:is(.short, .done, .next, .waiting) { border: 1px solid var(--band); border-radius: var(--card-radius); background: color-mix(in srgb, var(--band) 12%, transparent); box-shadow: var(--lift); }
 
+/* An open task's question under an answer that asks nothing: the Next colour, outlined, so it never reads as the answer's own ending. */
+.prose p.answer.task { --band: var(--next-band); border: 1px dashed var(--band); border-radius: var(--card-radius); font-weight: 400; }
+.prose p.answer.task > .task-label { display: block; margin-bottom: 4px; color: var(--band); font-size: 11px; font-weight: 600; }
+
 /* Swift's CodeBlock: a faint card with a hairline, its header band the copy button, the code wrapped. */
 figure.code { border: 1px solid rgb(0 0 0 / 0.06); border-radius: 12px; background: rgb(0 0 0 / 0.045); overflow: hidden; }
 figure.code > figcaption { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px; background: rgb(0 0 0 / 0.025);

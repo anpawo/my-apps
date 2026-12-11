@@ -241,14 +241,17 @@ impl Pane {
                 Vec::new()
             }
             FromPage::Ready { contract } => self.fall_back(&format!("The template's page speaks contract {contract}; this build speaks contract {CONTRACT_VERSION}.")),
-            FromPage::Send { text, images, draft, generation } if images.is_empty() && is_frontend(&text) => {
+            FromPage::Send { text, images, draft, generation, .. } if images.is_empty() && is_frontend(&text) => {
                 if let (Some(draft), Some(generation)) = (draft, generation) {
                     self.tell(Message::Act { action: "checkpoint", params: json!({"draft": draft, "generation": generation}) });
                 }
                 vec![Note::Local(text)]
             }
-            FromPage::Send { text, images, draft, generation } => {
+            FromPage::Send { text, images, draft, generation, next } => {
                 let mut params = json!({"text": text, "images": images});
+                if let Some(next) = next {
+                    params["next"] = json!(next);
+                }
                 if let (Some(draft), Some(generation)) = (draft, generation) {
                     params["draft"] = draft;
                     params["generation"] = json!(generation);

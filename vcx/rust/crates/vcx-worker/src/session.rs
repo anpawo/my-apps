@@ -635,7 +635,8 @@ impl Session {
         self.set_item(id, item);
     }
 
-    /// A prompt comes back with the recalled ERRORS note the worker added: the note goes, its lines stay on the item.
+    /// A prompt comes back with the notes the worker added (recalled ERRORS lines, the Next it answers): the notes go,
+    /// the ERRORS lines stay on the item.
     fn strip_recalled(&mut self, data: &mut Object) {
         let Some(Value::Array(content)) = data.get("content").filter(|_| text(data, "type") == Some("userMessage")) else { return };
         let mut lines = Vec::new();
@@ -654,10 +655,13 @@ impl Session {
                 None => kept.push(piece.clone()),
             }
         }
-        if lines.is_empty() {
+        if lines.is_empty() && kept == *content {
             return;
         }
         data.insert("content".into(), Value::Array(kept));
+        if lines.is_empty() {
+            return;
+        }
         data.insert("recalled".into(), json!(lines));
         for line in lines {
             if !self.recalled_rules.contains(&line) {
