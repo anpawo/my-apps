@@ -1702,7 +1702,7 @@ fn the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band(pa
     ]), "the waiting answer keeps its ending alone and the withheld Done gives way to the task's developed Next")
 }
 
-const TESTS: [(&str, Test); 89] = [
+const TESTS: [(&str, Test); 90] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("the next band of an open task develops it and never follows a waiting band", the_next_band_of_an_open_task_develops_it_and_never_follows_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
@@ -1792,6 +1792,7 @@ const TESTS: [(&str, Test); 89] = [
     ("shows the sign-in and cancels it", shows_the_sign_in_and_cancels_it),
     ("dismisses the account status", dismisses_the_account_status),
     ("lists the project todos under the tasks and adds one from its plus", lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus),
+    ("widens a cut todo leftwards under the pointer until it shows whole", widens_a_cut_todo_leftwards_under_the_pointer_until_it_shows_whole),
 ];
 
 fn lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus(page: &Page) -> Result<(), String> {
@@ -1826,6 +1827,27 @@ fn lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus(page: &Pag
     page.deliver(json!({"type": "todos", "project": null, "items": []}))?;
     same(&page.eval("window.vcxTodos.dump().hidden")?, json!(true), "the panel outside his projects")?;
     same(&page.eval("Math.round(document.getElementById('session-steps').getBoundingClientRect().height) > Math.round(window.innerHeight / 2)")?, json!(true), "Tasks taking the column back")
+}
+
+fn widens_a_cut_todo_leftwards_under_the_pointer_until_it_shows_whole(page: &Page) -> Result<(), String> {
+    let long = "Prices per package on the rules page, and each imported student's lessons left with the previous school";
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "todos", "project": "CER", "items": [{"id": 5, "text": long}, {"id": 8, "text": "Short"}]}))?;
+    let hover = |index: usize| page.eval(&format!("document.querySelectorAll('#todos-list li')[{index}].dispatchEvent(new PointerEvent('pointerover', {{ bubbles: true }}))"));
+
+    hover(1)?;
+    same(&page.eval("window.vcxTodos.dump().peek")?, json!(null), "nothing over a row that shows whole")?;
+    hover(0)?;
+    page.settle()?;
+    same(&page.eval("(() => { const peek = window.vcxTodos.dump().peek, row = document.querySelector('#todos-list li').getBoundingClientRect(); return !!peek && peek.box.width > row.width * 2; })()")?, json!(true), "the copy widened past the row")?;
+    let open = page.eval("(() => { const peek = document.getElementById('todos-peek'), row = document.querySelector('#todos-list li').getBoundingClientRect(), box = peek.getBoundingClientRect(); return [peek.textContent, Math.round(box.right) === Math.round(row.right), Math.round(box.top) === Math.round(row.top), box.left < document.getElementById('todos').getBoundingClientRect().left, peek.scrollWidth <= peek.clientWidth]; })()")?;
+    same(&open, json!([long, true, true, true, true]), "the row's copy: its whole text, from the row's right edge out past the panel's left")?;
+
+    hover(1)?;
+    page.until("window.vcxTodos.dump().peek", json!(null))?;
+    hover(0)?;
+    page.eval("document.getElementById('todos-list').dispatchEvent(new PointerEvent('pointerleave'))")?;
+    page.until("window.vcxTodos.dump().peek", json!(null))
 }
 
 fn main() -> ExitCode {

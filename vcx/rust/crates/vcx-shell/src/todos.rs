@@ -1,7 +1,8 @@
 //! The Todos panel (`todos.js`): the open items of the window project's `TODO.md`, and a new one added from it. The
 //! project is the deepest repository or `.fleet` sub-project holding the window's folder, else its top folder under
 //! `~/self`, as Fleet names a card. An open item is a top-level `- [ ] ` line; a new one goes after the last of them,
-//! or starts the file.
+//! or starts the file. A row shows the item's description: its leading bold part, else its text up to the first
+//! sentence end or colon outside parentheses.
 //!
 //! The page posts `todos {cwd}` and `todoAdd {cwd, text}`; it hears back `todos {project, file, items: [{id, text}],
 //! error}`, `project` null outside his projects.
@@ -18,6 +19,9 @@ const FILE: &str = "TODO.md";
 const OPEN: [&str; 2] = ["- [ ] ", "* [ ] "];
 /// Markdown marks dropped from a row: the panel shows plain text.
 const MARKS: [&str; 3] = ["**", "__", "`"];
+const BOLD: &str = "**";
+/// Where an item's description ends, outside parentheses: the rest is its detail.
+const BREAKS: [&str; 3] = [": ", ". ", "; "];
 /// A project name this short is an acronym (VCX, S14, CER) and is written in capitals.
 const LONGEST_ACRONYM: usize = 4;
 
@@ -75,10 +79,26 @@ fn open_text(line: &str) -> Option<&str> {
 
 fn open_items(text: &str) -> Vec<Value> {
     text.lines().enumerate().filter_map(|(index, line)| {
-        let item = MARKS.iter().fold(open_text(line)?.to_owned(), |item, mark| item.replace(mark, ""));
-        let item = item.trim();
+        let item = description(open_text(line)?);
         (!item.is_empty()).then(|| json!({"id": index + 1, "text": item}))
     }).collect()
+}
+
+fn description(item: &str) -> String {
+    let item = item.trim();
+    let lead = item.strip_prefix(BOLD).and_then(|rest| rest.split_once(BOLD)).map(|(bold, _)| bold);
+    let plain = MARKS.iter().fold(lead.unwrap_or(item).to_owned(), |text, mark| text.replace(mark, ""));
+    let mut depth = 0usize;
+    let end = plain.char_indices().find(|&(at, letter)| {
+        match letter {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0 && BREAKS.iter().any(|stop| plain[at..].starts_with(stop))
+    });
+    let cut = end.map_or(plain.as_str(), |(at, _)| &plain[..at]);
+    cut.trim().trim_end_matches(['.', ':', ';']).trim_end().to_owned()
 }
 
 /// Puts `- [ ] text` after the last open item and the lines indented under it; at the end of a file with none; in a new
@@ -146,7 +166,28 @@ mod tests {
 
         let items = open_items(text);
 
-        assert_eq!(items, vec![json!({"id": 6, "text": "Bas: the recon rows"}), json!({"id": 8, "text": "Second"})]);
+        assert_eq!(items, vec![json!({"id": 6, "text": "Bas"}), json!({"id": 8, "text": "Second"})]);
+    }
+
+    #[test]
+    fn shows_only_the_description_before_an_item_detail() {
+        let items = [
+            "**BofA's daily statement as a second check** (noted 2026-12-10, Marius: not yet). v0 compares",
+            "Pass the director a provisional password: administrator login director@example.fr, and",
+            "Replace the 15 s revision polling with Realtime.",
+            "The client's answers on the rules (asked 01/12: twice). Then the prices",
+            "Read the terms of https://filings.xbrl.org before any script touches it.",
+        ];
+
+        let descriptions: Vec<String> = items.iter().map(|item| description(item)).collect();
+
+        assert_eq!(descriptions, [
+            "BofA's daily statement as a second check",
+            "Pass the director a provisional password",
+            "Replace the 15 s revision polling with Realtime",
+            "The client's answers on the rules (asked 01/12: twice)",
+            "Read the terms of https://filings.xbrl.org before any script touches it",
+        ]);
     }
 
     #[test]
