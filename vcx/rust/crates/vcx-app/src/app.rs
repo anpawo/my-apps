@@ -1285,11 +1285,13 @@ impl App {
     }
 
     /// A page edit reaches each window on its own once its agent's turn is over and he is not typing in it, so no
-    /// window goes blank while it works or under his hands; its scroll is read first and put back once drawn.
+    /// window goes blank while it works or under his hands; one out of sight (another desk, covered, minimised) takes
+    /// it at once, mid-turn too, since no one sees it blank. Its scroll is read first and put back once drawn.
     fn load_due_pages(&self) {
         for (&key, win) in &self.windows {
             let settled = win.summary.as_ref().is_some_and(|summary| summary.idle && !summary.deciding);
-            if win.pane.page_due() && settled && !win.window.is_focused() {
+            let away = !self.windowless && !on_screen(&win.window);
+            if win.pane.page_due() && (away || settled && !win.window.is_focused()) {
                 let proxy = self.proxy.clone();
                 win.pane.read(scroll::READ, move |answer| drop(proxy.send_event(AppEvent::PageAnchor(key, answer))));
             }
