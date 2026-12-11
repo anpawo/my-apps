@@ -103,7 +103,7 @@ pub struct Outgoing {
     pub id: String,
     pub method: &'static str,
     pub params: Value,
-    was_busy: bool,
+    pub was_busy: bool,
     saved_draft: Vec<Value>,
     /// What the prompt row shows, kept to rebuild `params` once an account switch behind the row is done.
     content: Vec<Value>,
@@ -177,6 +177,8 @@ pub struct Session {
     pub opening_prompt: bool,
     /// The prompt of the running turn, guidance included, sent again to a fallback account.
     pub pending_input: Option<(String, Vec<String>)>,
+    /// The Next that prompt answers, sent again with it.
+    pub answered_next: Option<String>,
     /// The recent conversation a newly connected agent gets before its first prompt.
     pub injected_context: String,
     /// Retries sent on their own since the last turn that went well.

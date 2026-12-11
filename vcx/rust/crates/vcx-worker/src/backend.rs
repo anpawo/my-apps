@@ -1173,8 +1173,12 @@ impl SessionBackend {
                 return Ok(Object::new());
             }
         }
-        if let (Some(next), Some(input)) = (next, outgoing.params["input"].as_array_mut()) {
+        let next = if retry { self.session.borrow().answered_next.clone() } else { next.map(str::to_owned) };
+        if let (Some(next), Some(input)) = (&next, outgoing.params["input"].as_array_mut()) {
             input.push(json!({"type": "text", "text": recall::next_note(next)}));
+        }
+        if !outgoing.was_busy {
+            self.session.borrow_mut().answered_next = next;
         }
         let recalled = self.recall(text);
         if !recalled.is_empty() {
