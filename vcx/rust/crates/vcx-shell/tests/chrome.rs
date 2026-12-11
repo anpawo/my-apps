@@ -1801,13 +1801,13 @@ fn lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus(page: &Pag
     same(&page.eval("window.vcxTodos.dump().hidden")?, json!(true), "the panel before the core names a project")?;
 
     page.deliver(json!({"type": "todos", "project": "VCX", "items": [
-        {"id": "a", "text": "Migrate VCX to Rust", "due": null, "allDay": false},
-        {"id": "b", "text": "VCX: todo button", "due": "2000-01-01T09:00:00Z", "allDay": false}]}))?;
+        {"id": "a", "text": "Migrate VCX to Rust"},
+        {"id": "b", "text": "VCX: todo button"}]}))?;
     let shown = page.eval("window.vcxTodos.dump()")?;
     same(&shown["hidden"], json!(false), "the panel once the core names a project")?;
     same(&shown["count"], json!("2"), "the count")?;
-    same(&json!(shown["items"].as_array().map(|items| items.iter().map(|item| item["text"].clone()).collect::<Vec<_>>())), json!(["Migrate VCX to Rust", "VCX: todo button"]), "the rows")?;
-    check(shown["items"][0]["due"].is_null() && shown["items"][1]["due"].is_string(), format!("a due date only on the dated todo: {shown}"))?;
+    same(&shown["items"], json!(["Migrate VCX to Rust", "VCX: todo button"]), "the rows, their text alone")?;
+    same(&page.eval("document.getElementById('todos-list').innerText.includes('2000')")?, json!(false), "no date on a row")?;
     let halves = page.eval("(() => { const tasks = document.getElementById('session-steps').getBoundingClientRect(), todos = document.getElementById('todos').getBoundingClientRect(); return [Math.abs(tasks.height - todos.height) < 1, todos.top > tasks.bottom, tasks.left === todos.left]; })()")?;
     same(&halves, json!([true, true, true]), "Tasks over Todos, each half of the column")?;
 
@@ -1818,7 +1818,7 @@ fn lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus(page: &Pag
     let added = page.wait_post("todoAdd")?;
     same(&added["text"], json!("Show the todo count"), "the todo sent to the core")?;
 
-    page.deliver(json!({"type": "todos", "project": "VCX", "items": [{"id": "c", "text": "VCX: Show the todo count", "due": null, "allDay": false}]}))?;
+    page.deliver(json!({"type": "todos", "project": "VCX", "items": [{"id": "c", "text": "VCX: Show the todo count"}]}))?;
     let after = page.eval("window.vcxTodos.dump()")?;
     same(&after["typing"], json!(false), "the field once the todo is in")?;
     same(&after["count"], json!("1"), "the count once the list comes back")?;
