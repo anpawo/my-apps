@@ -19,11 +19,20 @@
   <div id="empty"><span class="sparkle" aria-hidden="true"></span><p class="title">Vibe Code X</p><p class="subtitle">A clear space to build with all your agents.</p></div>
   <div id="rows" aria-live="polite"></div>
 </main>
+<div id="side-right">
 <aside id="session-steps" aria-labelledby="session-steps-heading">
   <h2 id="session-steps-heading"><span>Tasks</span><span id="session-steps-count"></span></h2>
   <p id="session-steps-empty">No tasks yet</p>
   <ul id="session-steps-list" tabindex="0" aria-live="polite" hidden></ul>
 </aside>
+<aside id="todos" aria-labelledby="todos-heading" hidden>
+  <h2 id="todos-heading"><span>Todos</span><span id="todos-count"></span><button type="button" id="todos-add" aria-label="Add a todo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></h2>
+  <form id="todos-new" hidden><input type="text" placeholder="New todo" aria-label="New todo" autocomplete="off" spellcheck="true"></form>
+  <p id="todos-empty"></p>
+  <ul id="todos-list" tabindex="0" aria-live="polite" hidden></ul>
+  <p id="todos-error" role="status" hidden></p>
+</aside>
+</div>
 <div id="find" role="search" hidden>
   <label class="find"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="find-input" type="search" placeholder="Find in conversation" aria-label="Find in the transcript" autocomplete="off" spellcheck="false"></label>
   <span id="find-count" aria-live="polite"></span>

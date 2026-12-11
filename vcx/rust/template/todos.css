@@ -1,42 +1,18 @@
-/* ---- Effect: settings box that widens on hover (his template settings-expand), in the composer's ivory and gold ---- */
-/* Centred under the title bar, inside the transcript's top padding; it widens both ways and drops its rows. */
-#todos { --wide: 380px; --open: 300ms; position: fixed; top: calc(var(--titlebar, 0px) + 1px); left: 50%; z-index: 30; translate: -50% 0;
-  font: 12.5px/18px var(--text-font); }
-#todos[hidden] { display: none; }
-#todos .fold { display: flex; flex-direction: column; width: 150px; max-height: 70vh; overflow: hidden; border: 1px solid var(--box-edge); border-radius: 12px;
-  background: var(--box-fill); color: rgb(0 0 0 / .6); box-shadow: 0 1px 2px rgb(0 0 0 / .06);
-  transition: width var(--open) ease-out, box-shadow var(--open) ease-out; }
-#todos .fold-head { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; font-weight: 600; white-space: nowrap; }
-#todos svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#todos .name { overflow: hidden; text-overflow: ellipsis; }
-#todos .count { min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--accent-wash-strong); color: var(--accent); font-size: 11px; text-align: center;
-  font-variant-numeric: tabular-nums; }
-#todos .count:empty { display: none; }
-#todos .plus { display: grid; place-items: center; width: 20px; height: 20px; margin-left: auto; padding: 0; border: 0; border-radius: 6px; background: none;
-  color: inherit; cursor: pointer; opacity: 0; transition: opacity 200ms ease-out, background-color 150ms; }
-#todos .plus:hover { background: rgb(0 0 0 / .06); }
-#todos .plus:focus-visible { opacity: 1; box-shadow: 0 0 0 2px #4c90f0; outline: none; }
-#todos .fold-body { display: grid; grid-template-rows: minmax(0, 0fr); min-height: 0; opacity: 0;
-  transition: grid-template-rows var(--open) ease-out, opacity var(--open) ease-out; }
-#todos .fold-body > div { display: flex; flex-direction: column; gap: 2px; width: calc(var(--wide) - 2px); min-height: 0; overflow-y: auto; scrollbar-width: none;
-  padding: 0 6px 6px; }
-#todos.open .fold, #todos:focus-within .fold { width: var(--wide); box-shadow: var(--lift); }
-#todos.open .fold-body, #todos:focus-within .fold-body { grid-template-rows: minmax(0, 1fr); opacity: 1; }
-#todos.open .plus, #todos:focus-within .plus { opacity: .7; }
-#todos .list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
-#todos .list li { display: flex; align-items: baseline; gap: 10px; padding: 5px 6px; border-radius: 6px; color: var(--ink); font-weight: 500;
-  transition: background-color 150ms; }
-#todos .list li:hover { background: rgb(0 0 0 / .05); }
-#todos .text { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-#todos .due { flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; }
-#todos .due[data-tone=today] { color: rgb(201 110 0); }
-#todos .due[data-tone=late] { color: var(--failed); }
-#todos :is(.none, .error) { margin: 0; padding: 5px 6px; color: var(--muted); }
-#todos .error { color: var(--failed); }
-#todos .add { padding: 2px 0 4px; }
-#todos .add[hidden] { display: none; }
-#todos .add input { width: 100%; padding: 5px 8px; border: 1px solid var(--box-edge); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; outline: none; }
-#todos .add input:focus { box-shadow: 0 0 0 2px var(--accent-hover); }
-#todos .add input:disabled { opacity: .6; }
-@media (prefers-reduced-motion: reduce) { #todos :is(.fold, .fold-body, .plus, .list li) { transition: none; } }
-/* ---- End of effect ---- */
+/* The Todos panel takes the Tasks panel's look (chrome.css); here only what Tasks has not: the plus, the field, the date. */
+#todos-add { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin: -2px -6px -2px 0; padding: 0; border: 0; border-radius: 4px;
+  background: none; color: rgb(0 0 0 / .45); cursor: pointer; transition: color 150ms, background-color 150ms; }
+#todos-add:hover { background: rgb(0 0 0 / .06); color: var(--ink); }
+#todos-add:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+#todos-add svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#todos-new { padding-top: 14px; }
+#todos-new[hidden] { display: none; }
+#todos-new input { width: 100%; padding: 6px 10px; border: 1px solid var(--box-edge); border-radius: var(--card-radius); background: var(--box-fill);
+  color: var(--ink); font: 500 13px/1.5 var(--text-font); outline: none; }
+#todos-new input:focus { box-shadow: 0 0 0 2px var(--accent-hover); }
+#todos-new input:disabled { opacity: .6; }
+#todos-list small { flex: none; padding-right: 8px; color: rgb(0 0 0 / .45); font-size: 11px; font-weight: 600; white-space: nowrap; }
+#todos-list small[data-tone=today] { color: rgb(201 110 0); }
+#todos-list small[data-tone=late] { color: var(--failed); }
+#todos-error { margin: 0; padding: 6px 8px 0; color: var(--failed); }
+#todos-error[hidden], #todos-empty[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { #todos-add { transition: none; } }

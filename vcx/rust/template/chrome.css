@@ -234,37 +234,40 @@ body #find { right: calc(var(--side-width) + 24px); }
 /* The session panel down the window's left side (Swift `sessionPanel`). */
 /* A panel floating over the window, as one-text's side bar:
    inset from its edges, rounded, the transcript running full bleed beside it. */
-:is(#session, #session-steps) { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 10px; min-height: 0;
+:is(#session, #session-steps, #todos) { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 10px; min-height: 0;
   padding: 10px; border: 1px solid var(--box-edge); border-radius: 12px; background: rgb(0 0 0 / .025);
   box-shadow: 0 4px 16px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .06); font: 13px/1.5 var(--text-font); }
 /* No top padding: each title centres itself in the block over its line. */
 #session { position: relative; z-index: 40; grid-column: 1; min-width: 168px; margin: 7px 0 7px 7px; padding-top: 0; }
-#session-steps { grid-column: 3; min-width: 0; margin: 7px 7px 7px 0; padding-top: 0; overflow: hidden; }
+/* The right column: Tasks over Todos, each half of it; Tasks takes it all when the window is in no project. */
+#side-right { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 7px; min-width: 0; min-height: 0; margin: 7px 7px 7px 0; }
+:is(#session-steps, #todos) { flex: 1 1 0; min-width: 0; padding-top: 0; overflow: hidden; }
+#todos[hidden] { display: none; }
 /* The list starts right under the line (no panel gap), so its scrolled tasks pass under it, not under a strip above it. */
-#session-steps h2 { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -10px -10px; padding: 12px 16px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; text-transform: uppercase; }
+:is(#session-steps, #todos) h2 { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -10px -10px; padding: 12px 16px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; text-transform: uppercase; }
 /* Each panel's title over a line of the composer's edge, from side to side, with a soft shadow under it. */
-:is(#tasks header, #session-steps h2) { border-bottom: 1px solid var(--box-edge); box-shadow: 0 6px 8px -6px rgb(0 0 0 / .2); }
+:is(#tasks header, #session-steps h2, #todos h2) { border-bottom: 1px solid var(--box-edge); box-shadow: 0 6px 8px -6px rgb(0 0 0 / .2); }
 /* Only what is left to do, right-aligned as the sessions' count. */
-#session-steps-count { margin-left: auto; color: rgb(0 0 0 / .45); letter-spacing: 0; }
-#session-steps-empty { margin: 0; padding: 10px 8px 0; color: var(--muted); }
-#session-steps-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0; padding: 0 2px 2px 0; list-style: none; }
+:is(#session-steps-count, #todos-count) { margin-left: auto; color: rgb(0 0 0 / .45); letter-spacing: 0; }
+:is(#session-steps-empty, #todos-empty) { margin: 0; padding: 10px 8px 0; color: var(--muted); }
+:is(#session-steps-list, #todos-list) { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0; padding: 0 2px 2px 0; list-style: none; }
 /* A task drawn as a session card: its state's colour (the session bar's waiting blue, its ready green once done) on the
    border over a faint wash of it, a soft lift under it; the list keeps room for that shadow on its sides. */
-#session-steps-list { margin-inline: -8px; padding: 12px 8px 16px; }
-#session-steps-list li { --full: rgb(69 158 255); display: flex; align-items: center; gap: 8px;
+:is(#session-steps-list, #todos-list) { margin-inline: -8px; padding: 12px 8px 16px; }
+:is(#session-steps-list, #todos-list) li { --full: rgb(69 158 255); display: flex; align-items: center; gap: 8px;
   padding: 8px 4px 8px 12px; border: 1px solid var(--full); border-radius: var(--card-radius); color: #1f2328;
   background: color-mix(in srgb, var(--full) 12%, transparent); box-shadow: var(--lift);
   font: 600 13.5px/1.5 var(--text-font); transition: background-color 200ms ease-out, border-color 200ms ease-out; }
-#session-steps-list button { flex: none; width: 20px; padding: 2px 0; border: 0; border-radius: 4px; background: none;
+:is(#session-steps-list, #todos-list) button { flex: none; width: 20px; padding: 2px 0; border: 0; border-radius: 4px; background: none;
   color: inherit; font: inherit; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 200ms ease-out; }
-#session-steps-list li:hover button, #session-steps-list button:focus-visible { opacity: .6; pointer-events: auto; }
-#session-steps-list li button:hover { color: var(--failed); opacity: 1; }
-#session-steps-list button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
-#session-steps-list li + li { margin-top: 10px; }
-#session-steps-list li[data-status="done"] { --full: rgb(61 209 89); }
+:is(#session-steps-list, #todos-list) li:hover button, :is(#session-steps-list, #todos-list) button:focus-visible { opacity: .6; pointer-events: auto; }
+:is(#session-steps-list, #todos-list) li button:hover { color: var(--failed); opacity: 1; }
+:is(#session-steps-list, #todos-list) button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+:is(#session-steps-list, #todos-list) li + li { margin-top: 10px; }
+:is(#session-steps-list, #todos-list) li[data-status="done"] { --full: rgb(61 209 89); }
 /* A task waiting on the user's own hands: amber, no word for it. */
-#session-steps-list li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { #session-steps-list :is(li, button) { transition: none; } }
+:is(#session-steps-list, #todos-list) li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { :is(#session-steps-list, #todos-list) :is(li, button) { transition: none; } }
 /* ---- Effect: button in the dashboard's variants. Copy from here ---- */
 /* Nested under the panel, so the composer's own .b buttons keep their look. */
 :is(#session, #settings) {
