@@ -1,5 +1,5 @@
 use crate::assets;
-use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{Alignment, CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -86,7 +86,7 @@ fn render(markdown: &str, mut tasks: Option<&mut Option<Vec<Value>>>) -> String 
         }
     }
     mark_answer_lines(&mut events);
-    let events = link_bare_urls(number_tables(events));
+    let events = link_bare_urls(align_columns(number_tables(events)));
     let mut output = String::with_capacity(markdown.len() * 3 / 2);
     html::push_html(&mut output, events.into_iter());
     output
@@ -219,6 +219,97 @@ fn number_tables(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
         }
     }
     numbered
+}
+
+/// Letters a unit after a figure may have ("19 min", "91 GB") for its column to still read as numbers.
+const MAX_UNIT_LETTERS: usize = 5;
+const PLACEHOLDER_CELLS: [&str; 7] = ["", "-", "\u{2013}", "\u{2014}", "?", "n/a", "\u{2026}"];
+
+/// Names left, numbers right: a column whose body cells are all figures is right-aligned unless the markdown sets its
+/// own alignment. Alignment goes through classes because the page's policy refuses pulldown's inline `style`.
+fn align_columns(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
+    let mut tables = table_alignments(&events).into_iter();
+    let mut aligns: Vec<Alignment> = Vec::new();
+    let (mut in_head, mut column) = (false, 0);
+    let mut aligned = Vec::with_capacity(events.len());
+    for event in events {
+        match event {
+            Event::Start(Tag::Table(declared)) => {
+                aligns = tables.next().unwrap_or_default();
+                aligned.push(Event::Start(Tag::Table(vec![Alignment::None; declared.len()])));
+            }
+            Event::Start(Tag::TableHead) | Event::Start(Tag::TableRow) => {
+                in_head = matches!(event, Event::Start(Tag::TableHead));
+                column = 0;
+                aligned.push(event);
+            }
+            Event::Start(Tag::TableCell) => {
+                let tag = if in_head { "th" } else { "td" };
+                let class = match aligns.get(column) {
+                    Some(Alignment::Right) => " class=\"right\"",
+                    Some(Alignment::Center) => " class=\"center\"",
+                    _ => "",
+                };
+                aligned.push(Event::Html(format!("<{tag}{class}>").into()));
+                column += 1;
+            }
+            other => aligned.push(other),
+        }
+    }
+    aligned
+}
+
+/// Each table's alignment per column, in order: the declared one, or right for a column of figures.
+fn table_alignments(events: &[Event<'_>]) -> Vec<Vec<Alignment>> {
+    let mut tables = Vec::new();
+    let mut cells: Vec<Vec<String>> = Vec::new();
+    let mut declared: &[Alignment] = &[];
+    let (mut in_head, mut column) = (false, 0);
+    for event in events {
+        match event {
+            Event::Start(Tag::Table(aligns)) => {
+                declared = aligns;
+                cells = vec![Vec::new(); aligns.len()];
+            }
+            Event::Start(Tag::TableHead) => in_head = true,
+            Event::End(TagEnd::TableHead) => in_head = false,
+            Event::Start(Tag::TableRow) => column = 0,
+            Event::Start(Tag::TableCell) if !in_head => cells.get_mut(column).into_iter().for_each(|cells| cells.push(String::new())),
+            Event::End(TagEnd::TableCell) => column += 1,
+            Event::Text(text) | Event::Code(text) if !in_head => {
+                if let Some(cell) = cells.get_mut(column).and_then(|cells| cells.last_mut()) {
+                    cell.push_str(text);
+                }
+            }
+            Event::End(TagEnd::Table) => tables.push(
+                declared
+                    .iter()
+                    .zip(&cells)
+                    .map(|(align, cells)| match align {
+                        Alignment::None if is_number_column(cells) => Alignment::Right,
+                        other => *other,
+                    })
+                    .collect(),
+            ),
+            _ => {}
+        }
+    }
+    tables
+}
+
+fn is_number_column(cells: &[String]) -> bool {
+    let filled: Vec<&str> = cells.iter().map(|cell| cell.trim()).filter(|cell| !PLACEHOLDER_CELLS.contains(&cell.to_lowercase().as_str())).collect();
+    !filled.is_empty() && filled.iter().all(|cell| is_number(cell))
+}
+
+/// A figure, signed or not, with an optional currency before and a short unit after: "1,200", "-3.5%", "$40", "19 min".
+fn is_number(cell: &str) -> bool {
+    let cell = cell.trim_start_matches(['~', '\u{2248}', '<', '>', '+', '-', '\u{2212}', '$', '\u{20ac}', '\u{a3}']);
+    let figure_end = cell.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',' | ' ' | '\'' | '\u{a0}' | '\u{202f}'))).unwrap_or(cell.len());
+    let (figure, unit) = cell.split_at(figure_end);
+    let unit = unit.trim();
+    figure.starts_with(|c: char| c.is_ascii_digit())
+        && (["", "%", "\u{d7}", "\u{20ac}", "$"].contains(&unit) || (unit.chars().count() <= MAX_UNIT_LETTERS && unit.chars().all(char::is_alphabetic)))
 }
 
 fn code_block(kind: &CodeBlockKind<'_>, code: &str, source: &str) -> String {
@@ -401,9 +492,32 @@ mod tests {
         let html = to_html("| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nlet x = 1;\n```\n");
 
         assert!(html.contains("<div class=\"table\"><table>"), "{html}");
-        assert!(html.contains("<th class=\"number\">#</th><th>a</th>"), "{html}");
-        assert!(html.contains("<tr><td class=\"number\">1</td><td>1</td>"), "{html}");
+        assert!(html.contains("<th class=\"number\">#</th><th class=\"right\">a</th>"), "{html}");
+        assert!(html.contains("<tr><td class=\"number\">1</td><td class=\"right\">1</td>"), "{html}");
         assert!(html.contains("<code class=\"language-rust\">let x = 1;"), "{html}");
+    }
+
+    #[test]
+    fn right_aligns_a_column_of_figures_and_leaves_names_left() {
+        let html = to_html("| name | size | runs |\n|---|---|---|\n| qwen | 91 GB | 1,200 |\n| fp8 | - | 40% |\n");
+
+        assert!(html.contains("<th>name</th><th class=\"right\">size</th><th class=\"right\">runs</th>"), "{html}");
+        assert!(html.contains("<td>qwen</td><td class=\"right\">91 GB</td><td class=\"right\">1,200</td>"), "{html}");
+        assert!(!html.contains("style="), "{html}");
+    }
+
+    #[test]
+    fn keeps_a_column_left_when_one_cell_is_not_a_figure() {
+        let html = to_html("| when | commit |\n|---|---|\n| 12 | 0f660ab |\n| soon | 57fb8a2 |\n");
+
+        assert!(html.contains("<th>when</th><th>commit</th>"), "{html}");
+    }
+
+    #[test]
+    fn keeps_the_alignment_the_markdown_declares() {
+        let html = to_html("| a | b |\n|:-:|:--|\n| x | 3 |\n");
+
+        assert!(html.contains("<td class=\"center\">x</td><td>3</td>"), "{html}");
     }
 
     #[test]
@@ -411,7 +525,7 @@ mod tests {
         let html = to_html("| # | a |\n|---|---|\n| 7 | x |\n");
 
         assert!(!html.contains("class=\"number\""), "{html}");
-        assert!(html.contains("<th>#</th><th>a</th>"), "{html}");
+        assert!(html.contains("<th class=\"right\">#</th><th>a</th>"), "{html}");
     }
 
     #[test]
