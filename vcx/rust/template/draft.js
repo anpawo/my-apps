@@ -4,7 +4,8 @@
 // edits ride along with his next message in <draft-edits>. Send posts it through Beeper (outbox.rs),
 // the Watch tick has the checker wait for the answer, the Close tick closes the window once it left. The ticks used
 // for a person come back on the next draft to them. Any text he will paste is a draft; one no channel sends (a mail,
-// a ticket) keeps only Copy. The chat is looked up as the block appears and its name shown;
+// a ticket) keeps only Copy. A draft the agent marks send=now goes without his click, once its chat is found, with
+// the fence's watch= and close= over his ticks. The chat is looked up as the block appears and its name shown;
 // Send stays off until exactly one chat fits, then posts to that chat's id. The layout is Eliot's: who and the buttons
 // on top, the text in its own box, nothing under it.
 (() => {
@@ -35,6 +36,7 @@
   let told = [];
   let meta = {};
   let asked = false;
+  let stateIn = false;
   let closing = false;
   const sending = new Set();
   const failures = new Map();
@@ -96,8 +98,9 @@
     const caption = figure.querySelector('figcaption');
     const copy = caption?.querySelector('button.copy');
     if (!code || !copy) return null;
-    const { title, to = '', via = '', chat = '', subject = '', from = '', reply = '' } = figure.dataset;
-    const block = { figure, code, title, to, via: via.toLowerCase(), chat, subject, from, reply, original: code.textContent, doc: doc(title) };
+    const { title, to = '', via = '', chat = '', subject = '', from = '', reply = '', send: when = '', watch = '', close = '' } = figure.dataset;
+    const block = { figure, code, title, to, via: via.toLowerCase(), chat, subject, from, reply, original: code.textContent, doc: doc(title),
+      auto: when.toLowerCase() === 'now', fence: { watch, close } };
     const net = block.via;
     const chip = make('span', 'draft-to');
     chip.innerHTML = `${NETS[net] || ''}<span class="name"></span>`;
@@ -188,18 +191,37 @@
   }
 
   // ---- Send ----
-  function sendDraft(block) {
+  // The fence's watch=yes|no and close=yes|no, over his ticks for that person.
+  function autoTicks(block) {
+    const shown = { ...ticksOf(block) };
+    for (const name of ['watch', 'close']) if (/^(yes|no)$/i.test(block.fence[name])) shown[name] = block.fence[name].toLowerCase() === 'yes';
+    return shown;
+  }
+
+  function sendAuto() {
+    if (!stateIn) return;
+    for (const figure of document.querySelectorAll('#rows figure.code.draft')) {
+      const block = blocks.get(figure);
+      if (!block?.auto || block.autoTried || latest(block.doc) !== block.original || sent[sentKey(block.doc, block.original)]) continue;
+      if (!resolved.get(lookupOf(block))?.ok) continue;
+      block.autoTried = true;
+      sendDraft(block, true);
+    }
+  }
+
+  function sendDraft(block, auto = false) {
     const doc = block.doc;
     const found = resolved.get(lookupOf(block));
     if (sending.has(block) || stateOf(doc) === 'conflict' || !found?.ok) return;
     const text = current(doc);
-    const shown = ticksOf(block);
+    const shown = auto ? autoTicks(block) : ticksOf(block);
+    block.sentAuto = auto;
     sending.add(block);
     failures.delete(block);
     block.sendKey = sentKey(doc, text);
     refresh(block);
     post({ type: 'draftSend', id: block.sendKey, key: block.sendKey, person: personOf(block), text, title: block.title, to: block.to, via: block.via, chat: found.chat, subject: block.subject, from: block.from, reply: block.reply,
-      watch: Boolean(shown.watch), close: Boolean(shown.close), session: meta.threadID || '', cwd: meta.cwd || '' });
+      watch: Boolean(shown.watch), close: Boolean(shown.close), auto, session: meta.threadID || '', cwd: meta.cwd || '' });
   }
 
   function arrived(message) {
@@ -212,8 +234,8 @@
     }
     sent[message.key] = { at: message.at, chat: message.chat, network: message.network, watched: message.watched, watchError: message.watchError };
     if (block) {
-      const shown = ticksOf(block);
-      ticks[person] = { watch: Boolean(shown.watch), close: Boolean(shown.close) };
+      const shown = block.sentAuto ? autoTicks(block) : ticksOf(block);
+      if (!block.sentAuto) ticks[person] = { watch: Boolean(shown.watch), close: Boolean(shown.close) };
       chosen.delete(person);
       forget(block.doc);
       told.push({ title: block.title, to: message.chat || block.to, network: LABELS[message.network] || message.network, at: message.at, watched: message.watched });
@@ -272,6 +294,7 @@
       post({ type: 'draftResolve', id: lookup, to: block.to, via: block.via, chat: block.chat, subject: block.subject, from: block.from, reply: block.reply });
     }
     refreshAll();
+    sendAuto();
   }
 
   function receive(message) {
@@ -280,10 +303,13 @@
     if (message.type === 'draftState') {
       ticks = message.ticks || {};
       sent = { ...(message.sent || {}), ...sent };
+      stateIn = true;
       refreshAll();
+      sendAuto();
     } else if (message.type === 'draftResolved') {
       resolved.set(message.id, message);
       refreshAll();
+      sendAuto();
     } else if (message.type === 'draftSent') arrived(message);
     closeWhenIdle();
   }
