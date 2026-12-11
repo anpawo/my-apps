@@ -12,4 +12,15 @@
 #todos-new input:disabled { opacity: .6; }
 #todos-error { margin: 0; padding: 6px 8px 0; color: var(--failed); }
 #todos-error[hidden], #todos-empty[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { #todos-add { transition: none; } }
+/* A cut row seen whole (todos.js): the row's card, opaque over the conversation, widening leftwards from the row's own
+   width with its text still cut until it fits; one too long for the window wraps once it has widened. Over the session
+   panel (40), under the image preview (47) and dialogs (50). */
+#todos-peek { --full: rgb(69 158 255); position: fixed; z-index: 45; box-sizing: border-box; padding: 8px 4px 8px 12px; overflow: hidden;
+  border: 1px solid var(--full); border-radius: var(--card-radius); color: #1f2328; pointer-events: none;
+  background: linear-gradient(color-mix(in srgb, var(--full) 12%, transparent) 0 0), var(--box-fill); box-shadow: var(--lift);
+  font: 600 13.5px/1.5 var(--text-font); white-space: nowrap; text-overflow: ellipsis;
+  transition: width 250ms cubic-bezier(.2, .8, .2, 1), box-shadow 250ms ease-out; }
+#todos-peek.open { box-shadow: var(--lift), 0 8px 24px rgb(0 0 0 / .12); }
+#todos-peek.wrap { white-space: normal; }
+#todos-peek[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { #todos-add, #todos-peek { transition: none; } }
