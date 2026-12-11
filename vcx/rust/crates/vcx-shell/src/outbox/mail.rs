@@ -247,4 +247,19 @@ mod tests {
 
         assert!(found.id.ends_with("@gmail.com"), "{}", found.id);
     }
+
+    /// Sends a real mail from his first Gmail box to `VCX_SEND_TEST_TO`; nothing without it.
+    /// `VCX_SEND_TEST_TO=<address> cargo test -p vcx-shell --lib sends_a_real_mail -- --ignored`.
+    #[test]
+    #[ignore = "sends a real mail"]
+    fn sends_a_real_mail_to_the_test_address() {
+        let Ok(to) = std::env::var("VCX_SEND_TEST_TO") else { return };
+        let draft = draft(&to, "VCX draft send test");
+        let found = Gmail.find(&draft).unwrap();
+
+        let thread = Gmail.post(&draft, &found, "Sent by VCX's draft Send, as a test.\nSecond line, é à ç.").unwrap();
+
+        assert!(!thread.is_empty(), "Gmail gave no thread id");
+        println!("thread {thread} from {}", found.id);
+    }
 }
