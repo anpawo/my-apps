@@ -728,7 +728,8 @@
       if (blocked()) return post({ type: 'send', text, images, draft: pieces(), generation });
       const edited = window.vcxCodeEdits?.attach(text) ?? text;
       const sending = window.vcxDrafts?.attach(edited) ?? edited;
-      post({ type: 'send', text: sending, images, draft: pieces(), generation });
+      const next = window.vcx?.shownNext?.();
+      post({ type: 'send', text: sending, images, draft: pieces(), generation, ...(next && !text.startsWith('/') ? { next } : {}) });
       prepareFlight(sending, images);
     }
     clearTimeout(saveTimer);

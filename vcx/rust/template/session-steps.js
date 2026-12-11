@@ -55,9 +55,8 @@
         }
         if (item.type !== 'agentMessage') continue;
         const open = steps.get(pending.values().next().value);
-        const title = open && (open.next || open.title);
-        if (title) next.set(item.id, title);
-        if (title !== nextByAnswer.get(item.id)) changed.add(id);
+        if (open) next.set(item.id, open);
+        if (open?.title !== nextByAnswer.get(item.id)?.title || open?.next !== nextByAnswer.get(item.id)?.next) changed.add(id);
       }
     }
     nextByAnswer = next;
@@ -98,5 +97,11 @@
     }));
   }
 
-  window.vcxSessionSteps = { update, next: id => nextByAnswer.get(id), tasks };
+  // The first open task when answer `id` came, which its band shows under that answer.
+  function task(id) {
+    const open = nextByAnswer.get(id);
+    return open && { title: open.title, question: open.next || null };
+  }
+
+  window.vcxSessionSteps = { update, task, tasks };
 })();

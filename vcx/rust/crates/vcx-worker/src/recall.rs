@@ -50,6 +50,12 @@ pub fn note(lines: &[String]) -> String {
     format!("{MARKER} past mistakes from Marius's ERRORS files that may apply to it.\n{}", listed.join("\n"))
 }
 
+/// The Next block on screen when he sent his message, which a bare "yes" answers.
+pub fn next_note(next: &str) -> String {
+    let next = next.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("{MARKER} this answers the Next shown: \"{next}\"")
+}
+
 pub fn lines(text: &str) -> Vec<String> {
     let Some(at) = text.find(MARKER) else { return Vec::new() };
     text[at + MARKER.len()..].split('\n').filter_map(|line| line.strip_prefix(RULE_PREFIX)).map(str::to_owned).collect()

@@ -340,12 +340,30 @@
     image.src = crop.toDataURL();
   }
 
+  // An answer keeps its own ending; one that asks nothing is followed by its open task's question, marked as the task's.
   function answerHtml(item) {
-    const next = window.vcxSessionSteps?.next(item.id);
-    if (!next) return item.html;
-    const html = item.html.replace(/<p class="answer done">[\s\S]*?<\/p>\n?/g, '');
-    if (!item.endedTurn || /<p class="answer (next|waiting)">/.test(html)) return html;
-    return html + make('p', 'answer next', next).outerHTML;
+    const task = item.endedTurn && window.vcxSessionSteps?.task(item.id);
+    if (!task || /<p class="answer (next|waiting)">/.test(item.html)) return item.html;
+    const band = make('p', 'answer task');
+    band.append(make('span', 'task-label', task.question ? `Open task: ${task.title}` : 'Open task'), task.question || task.title);
+    return item.html + band.outerHTML;
+  }
+
+  // The Next band under the last answer, which a message sent now answers: the worker tells the agent which one.
+  function shownNext() {
+    for (let index = ids.length - 1; index >= 0; index--) {
+      const row = data.get(ids[index]);
+      if (!row || row.kind === 'user') return null;
+      if (row.kind !== 'assistant') continue;
+      const item = row.items.findLast(item => item.type === 'agentMessage');
+      if (!item?.endedTurn) return null;
+      const box = document.createElement('template');
+      box.innerHTML = answerHtml(item);
+      const band = [...box.content.querySelectorAll('p.answer.next, p.answer.task')].pop();
+      band?.querySelector('.task-label')?.remove();
+      return band?.textContent.trim() || null;
+    }
+    return null;
   }
 
   // A streamed answer is redrawn in place: its unchanged blocks stay, so a chart frame in it is not loaded again.
@@ -1543,7 +1561,7 @@
     return true;
   }
 
-  window.vcx = { receive, restyle, post, previewLast, toggleDetails, findable, reveal };
+  window.vcx = { receive, restyle, post, previewLast, toggleDetails, findable, reveal, shownNext };
   // Read by the app before a live update, which turns details back on in the new page.
   Object.defineProperty(window.vcx, 'details', { get: () => detailsOn });
   post({ type: 'ready', contract: CONTRACT });

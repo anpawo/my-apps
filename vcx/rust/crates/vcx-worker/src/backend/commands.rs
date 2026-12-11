@@ -200,7 +200,7 @@ impl SessionBackend {
     /// answers a menu to open or nothing, its error shown as a notice.
     pub(super) async fn command(self: Rc<Self>, text: &str) -> Result<Object, String> {
         if let Some(skill) = self.skill(text) {
-            return self.send_as(&skill.text.clone(), &[], None, None, false, Some(skill)).await;
+            return self.send_as(&skill.text.clone(), &[], None, None, false, Some(skill), None).await;
         }
         let token = text.split_whitespace().next().unwrap_or_default().to_lowercase();
         let verb = format!("/{}", token.rsplit(':').next().unwrap_or_default().trim_matches('/'));
