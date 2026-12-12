@@ -225,27 +225,27 @@ figure.code button.copy.copied { color: var(--ink); }
 details > summary { list-style: none; cursor: pointer; user-select: none; }
 details > summary::-webkit-details-marker { display: none; }
 
-.work { border-radius: 12px; background: rgb(0 0 0 / 0.025); overflow: hidden; }
+.work.sent { border-radius: 12px; background: rgb(0 0 0 / 0.025); overflow: hidden; }
 /* Swift's reactive header: tinted under the pointer, darker and a touch smaller while pressed. */
-:is(.work, .action) > summary { transition: background-color 120ms ease-out, scale 80ms ease-out; }
-:is(.work, .action) > summary:hover { background: rgb(0 0 0 / 0.05); }
-:is(.work, .action) > summary:active { background: rgb(0 0 0 / 0.1); scale: 0.99; transition-duration: 80ms; }
+:is(.work.sent, .action) > summary { transition: background-color 120ms ease-out, scale 80ms ease-out; }
+:is(.work.sent, .action) > summary:hover { background: rgb(0 0 0 / 0.05); }
+:is(.work.sent, .action) > summary:active { background: rgb(0 0 0 / 0.1); scale: 0.99; transition-duration: 80ms; }
 .gliding { overflow: hidden; }
-.work > summary { display: flex; align-items: center; gap: 12px; height: 40px; color: rgb(0 0 0 / 0.6); font-size: 12px; font-weight: 500; }
+.work.sent > summary { display: flex; align-items: center; gap: 12px; height: 40px; color: rgb(0 0 0 / 0.6); font-size: 12px; font-weight: 500; }
 .work > summary .chevron { display: grid; place-items: center; align-self: stretch; width: 44px; transition: background 280ms ease-out; }
 .work > summary .chevron::before { content: "›"; font-size: 14px; transition: transform 280ms ease-out; }
 .work.opened > summary .chevron { background: var(--accent-hover); }
 .work.opened > summary .chevron::before { transform: rotate(90deg); }
-.work > .row { margin: 0 14px 10px; }
-.work > .row:last-child { margin-bottom: 14px; }
-.work > .row[data-kind="activity"] { display: flex; flex-direction: column; gap: 10px; }
+.work.sent > .row { margin: 0 14px 10px; }
+.work.sent > .row:last-child { margin-bottom: 14px; }
 
-/* How many hooks fed the agent for a question: a word under its bubble, on the right as it is, what each said once
-   opened, no wider than a bubble. */
-.hooks { margin: -6px 0 0 56px; }
-.hooks > summary { width: fit-content; margin: 0 6px 0 auto; color: rgb(0 0 0 / 0.45); font-size: 11px; line-height: 14px; transition: color 120ms ease-out; }
-.hooks > summary:hover, .hooks.opened > summary { color: rgb(0 0 0 / 0.7); }
-.hooks > .row { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+/* How many hooks fed the agent for a question, and how many actions it took: a word each under its bubble, on the
+   right as it is, what they hold once opened, no wider than a bubble. */
+:is(.hooks, .work.trail) { margin: -6px 0 0 56px; }
+:is(.hooks, .work.trail) > summary { width: fit-content; margin: 0 6px 0 auto; color: rgb(0 0 0 / 0.45); font-size: 11px; line-height: 14px; transition: color 120ms ease-out; }
+:is(.hooks, .work.trail) > summary:hover, :is(.hooks, .work.trail).opened > summary { color: rgb(0 0 0 / 0.7); }
+:is(.hooks, .work.trail) > .row { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+:is(.hooks, .work.trail) > .row + .row { margin-top: 6px; }
 
 .action { border-radius: 8px; background: rgb(0 0 0 / 0.035); color: rgb(0 0 0 / 0.65); font-size: 12px; overflow: hidden; }
 .action > summary { display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
@@ -375,7 +375,7 @@ footer { padding: 8px calc(var(--side-gap) + var(--column-inset)) 20px; }
   #dot.busy, .waiting .spinner { animation: none; }
   #question { animation: fade 120ms linear; }
   .work > summary .chevron, .work > summary .chevron::before, .action > summary .icon::before, #dot { transition: none; }
-  :is(.work, .action) > summary:active { scale: none; }
+  :is(.work.sent, .action) > summary:active { scale: none; }
 }
 
 /* The page's own buttons (find, Back to latest, a question's Cancel, a code block's copy) are the dashboard's
