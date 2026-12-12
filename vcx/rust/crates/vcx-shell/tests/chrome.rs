@@ -231,7 +231,7 @@ fn wraps_the_status_bar_when_the_window_is_narrow(page: &Page) -> Result<(), Str
     const LAYOUT: &str = "(() => {
         const bar = document.getElementById('chips');
         const chips = [...bar.querySelectorAll('[data-chip]')];
-        const rows = 1 + chips.slice(1).filter((chip, i) => chip.offsetLeft <= chips[i].offsetLeft).length;
+        const rows = new Set(chips.map(chip => chip.offsetTop)).size;
         return { rows, fits: bar.scrollWidth <= bar.clientWidth };
     })()";
     page.show(&demo()?)?;
@@ -325,7 +325,7 @@ fn keeps_pills_the_same_height_with_long_labels_and_progress(page: &Page) -> Res
     page.deliver(json!({"type": "progress", "label": "Building", "detail": "45%", "fraction": 0.45}))?;
 
     let pills = page.eval("(() => {
-        const chips = [...document.querySelectorAll('#chips [data-chip]')];
+        const chips = [...document.querySelectorAll('footer [data-chip]')];
         const label = chips.find(chip => chip.dataset.chip === 'directory').firstElementChild;
         return { heights: [...new Set(chips.map(chip => chip.offsetHeight))],
             clipped: label.scrollWidth > label.clientWidth, overflow: getComputedStyle(label).textOverflow };
@@ -795,18 +795,27 @@ fn shows_the_whole_update_while_the_pointer_is_on_its_chip(page: &Page) -> Resul
     same(&left[0], json!(false), "the bubble once the pointer left")
 }
 
-fn moves_the_timer_next_to_ready_when_thinking_ends(page: &Page) -> Result<(), String> {
-    let mut state = page.show(&json!({"ready": true, "busy": true, "rows": []}))?;
+fn moves_progress_and_the_timer_next_to_ready_when_thinking_ends(page: &Page) -> Result<(), String> {
+    let thought = json!({"id": "R2a", "type": "agentMessage", "text": "Checking progress.", "endedTurn": false, "thought": true});
+    let mut state = page.show(&json!({"ready": true, "busy": true, "rows": [{"id": "R2", "kind": "assistant", "items": [thought]}]}))?;
     page.deliver(json!({"type": "progress", "label": "Qwen4 checked-parser", "fraction": 0.35, "detail": "1.1 h left"}))?;
-    let busy = page.dump()?;
+    let below = "document.querySelector('#status + [data-chip=progress]')?.textContent";
+    let busy = page.eval(below)?;
+    let underneath = page.eval("document.getElementById('status-progress').getBoundingClientRect().top > document.getElementById('status-doing').getBoundingClientRect().bottom")?;
 
     page.patch(&mut state, json!({"meta": {"busy": false, "status": "Ready"}}))?;
     page.until("window.vcxChrome.dump().status", json!("Ready"))?;
     let ready = page.dump()?;
 
-    same(chip(&busy, "progress"), json!("Qwen4 checked-parser · 1.1 h left"), "the timer while thinking")?;
+    same(&busy, json!("Qwen4 checked-parser · 1.1 h left"), "the timer while thinking")?;
+    same(&underneath, json!(true), "progress below the thought")?;
     same(&ready["elapsed"], json!("· 1.1 h left"), "the time beside Ready")?;
-    same(chip(&ready, "progress"), json!("Qwen4 checked-parser"), "the label without a trailing separator")
+    same(chip(&ready, "progress"), Value::Null, "no duplicate in the lower bar")?;
+    let inline = "document.querySelector('#status-pill + #status-elapsed + [data-chip=progress]')";
+    same(&page.eval(&format!("{inline}?.textContent"))?, json!("Qwen4 checked-parser"), "the label beside the timer")?;
+    page.patch(&mut state, json!({"meta": {"busy": true}}))?;
+    same(&page.eval(below)?, busy, "the original pill while thinking again")?;
+    same(&page.eval("document.querySelectorAll('[data-chip=progress]').length")?, json!(1), "one progress pill")
 }
 
 fn shows_the_progress_file_and_drops_it_when_done(page: &Page) -> Result<(), String> {
@@ -814,12 +823,11 @@ fn shows_the_progress_file_and_drops_it_when_done(page: &Page) -> Result<(), Str
 
     page.deliver(json!({"type": "progress", "label": "Downloading the Qwen model weights for the PC", "fraction": 0.42, "detail": "42% · 1.2 of 2.9 GB · 30 MB/s · 57 s left"}))?;
 
-    let dump = page.dump()?;
-    same(&dump["chips"][0]["kind"], json!("progress"), "the first chip")?;
-    same(&dump["chips"][0]["text"], json!("Downloading the Qwen model weights for … · 42% · 1.2 of 2.9 GB · 30 MB/s · 57 s left"), "the progress chip")?;
-    same(&page.eval("document.querySelector('[data-chip=progress] .pg').style.getPropertyValue('--value')")?, json!("42"), "the bar")?;
+    let label = "document.querySelector('#status [data-chip=progress]')?.textContent";
+    same(&page.eval(label)?, json!("Downloading the Qwen model weights for … · 42% · 1.2 of 2.9 GB · 30 MB/s · 57 s left"), "the download beside Ready")?;
+    same(&page.eval("document.querySelector('#status [data-chip=progress] .pg').style.getPropertyValue('--value')")?, json!("42"), "the bar")?;
     page.deliver(json!({"type": "progress"}))?;
-    same(&kinds(&page.dump()?)[0], json!("directory"), "the first chip once done")
+    same(&page.eval(label)?, Value::Null, "no progress beside Ready once done")
 }
 
 fn lists_every_windows_task_by_project_and_brings_one_up(page: &Page) -> Result<(), String> {
@@ -1836,7 +1844,7 @@ const TESTS: [(&str, Test); 94] = [
     ("opens an account on a click to rename, disable or delete it", opens_an_account_on_a_click_to_rename_disable_or_delete_it),
     ("opens Antigravity like an account to rename, disable or delete it", opens_antigravity_like_an_account_to_rename_disable_or_delete_it),
     ("offers Qwen and Antigravity again once he deleted them", offers_qwen_and_antigravity_again_once_he_deleted_them),
-    ("moves the timer next to Ready when thinking ends", moves_the_timer_next_to_ready_when_thinking_ends),
+    ("moves progress and the timer next to Ready when thinking ends", moves_progress_and_the_timer_next_to_ready_when_thinking_ends),
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("lets the click that brings the window forward act on the side panel only", lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only),

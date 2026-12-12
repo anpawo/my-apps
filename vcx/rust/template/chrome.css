@@ -56,9 +56,11 @@ body #find { right: calc(var(--side-width) + 24px); }
 /* Swift `statusBar.separator`. */
 #chips .sep[hidden] { display: none; }
 #chips .sep { color: rgb(0 0 0 / .25); font: 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; }
-#chips .pill { position: relative; padding: 5px 6px; border: 0; border-radius: 5px; box-shadow: 0 2px 6px rgb(0 0 0 / .22);
+#chips .pill, #status-progress { position: relative; padding: 5px 6px; border: 0; border-radius: 5px; box-shadow: 0 2px 6px rgb(0 0 0 / .22);
   font: 500 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; max-width: 100%; white-space: nowrap; }
-#chips .pill > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+#chips .pill > span, #status-progress > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+#status .glide { min-width: 0; margin-block: -2.5px; }
+#status + #status-progress { display: block; width: fit-content; margin-bottom: 8px; }
 /* A debate's models, one line each, the pills of a column starting together. */
 #chips [data-group] { display: grid; grid-template-columns: minmax(0, auto) auto auto; max-width: 100%; }
 #chips .cell { display: flex; align-items: center; min-width: 0; }
@@ -78,22 +80,22 @@ body #find { right: calc(var(--side-width) + 24px); }
   border: 1.5px solid rgb(0 0 0 / .15); border-top-color: rgb(0 0 0 / .55); border-radius: 50%; animation: spin 800ms linear infinite; }
 @keyframes spin { to { rotate: 1turn; } }
 /* Swift `UpdateChip` and `ProgressChip`: the accent on a tenth of it, a 2.5 pt line under the words. */
-#chips .glide { --fill: color-mix(in srgb, var(--accent) 10%, white); color: var(--accent); }
-#chips .glide b { font-weight: 700; }
-#chips .glide .dim { opacity: .5; }
+footer .glide { --fill: color-mix(in srgb, var(--accent) 10%, white); color: var(--accent); }
+footer .glide b { font-weight: 700; }
+footer .glide .dim { opacity: .5; }
 
 /* ---- Effect: progress bar. Copy from here ---- */
-#chips .glide { --primary: var(--accent); }
+footer .glide { --primary: var(--accent); }
 .pg { position: relative; height: 8px; width: 100%; overflow: hidden; border-radius: 999px; background: color-mix(in oklab, var(--primary) 20%, transparent); }
 .pg-bar { height: 100%; width: 100%; background: var(--primary); transform: translateX(calc(var(--value, 0) * 1% - 100%));
   transition: transform var(--dur, 150ms) cubic-bezier(0.4, 0, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) { .pg-bar { transition-duration: 1ms; } }
 /* ---- End of effect ---- */
 /* Swift `GlideBar`: no track, the line as long as the work done, its gradient across it, gliding a second between reads. */
-#chips .glide .pg { position: absolute; left: 0; bottom: 0; height: 2.5px; border-radius: 0; background: none; }
-#chips .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; background: linear-gradient(to right, rgb(237 59 130), rgb(140 77 255));
+footer .glide .pg { position: absolute; left: 0; bottom: 0; height: 2.5px; border-radius: 0; background: none; }
+footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; background: linear-gradient(to right, rgb(237 59 130), rgb(140 77 255));
   transition: width 1s linear; }
-@media (prefers-reduced-motion: reduce) { #chips .glide .pg-bar { transition-duration: 1ms; } }
+@media (prefers-reduced-motion: reduce) { footer .glide .pg-bar { transition-duration: 1ms; } }
 /* The update's whole sentence over the bar while the pointer is on its chip. */
 #update-words { position: fixed; z-index: 55; max-width: 540px; margin: 0; padding: 8px 10px; border-radius: 8px; background: #fff; color: var(--accent);
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .22); font: 500 11px/1.4 ui-monospace, "SF Mono", Menlo, monospace;

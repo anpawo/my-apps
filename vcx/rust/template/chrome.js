@@ -16,8 +16,8 @@
   const TITLE_MIN_PX = 12;
   // Qwen and agy report no plan usage, so the bar shows no Usage chip for them.
   const UNMETERED = ['qwen', 'agy'];
-  // Swift `statusBar`: the update and progress chips come in from the left, the pull request from the right.
-  const CHIP_SIDES = { update: -1, progress: -1, pullRequest: 1, agents: 1 };
+  // Swift `statusBar`: the update comes in from the left, the pull request from the right.
+  const CHIP_SIDES = { update: -1, pullRequest: 1, agents: 1 };
   const AGENT_LABELS = { claude: 'Claude', codex: 'GPT', agy: 'Agy', qwen: 'Qwen' };
   const CHIP_SLIDE_MS = 280;
   // Swift `HoverPress`: a press pulls a button's edges in by this much, never under this scale.
@@ -547,9 +547,19 @@
     return seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
   }
 
-  function readyTimer() {
-    const detail = state.progress?.detail || '';
-    return activity(state.meta) === 'Ready' && /^(?:[\d.]+ (?:s|min|h) left|any moment)$/.test(detail) ? detail : '';
+  function drawProgress(ready, timer) {
+    const current = $('status-progress');
+    if (!state.progress) return current?.remove();
+    const { label, detail, fraction } = state.progress;
+    const chip = current || newChip({ kind: 'progress', glide: true });
+    chip.id = 'status-progress';
+    chip.dataset.chip = 'progress';
+    drawGlide(chip, cut(label), timer ? '' : detail, fraction || 0);
+    const anchor = ready ? $('status-elapsed') : $('status');
+    if (anchor.nextElementSibling !== chip) {
+      anchor.after(chip);
+      slide(chip, 0, true);
+    }
   }
 
   function drawStatus() {
@@ -568,8 +578,11 @@
     shown.status = word;
     const running = meta.busy ? doing() : '';
     $('status-doing').textContent = running ? `· ${running}` : '';
-    const time = meta.busy ? elapsed() : readyTimer();
+    const ready = word === 'Ready', detail = state.progress?.detail || '';
+    const timer = ready && /^(?:[\d.]+ (?:s|min|h) left|any moment)$/.test(detail) ? detail : '';
+    const time = meta.busy ? elapsed() : timer;
     $('status-elapsed').textContent = time ? `· ${time}` : '';
+    drawProgress(ready, timer);
     const actions = meta.busy ? actionCount() : 0;
     $('status-actions').textContent = actions ? `· ${actions} ${actions === 1 ? 'action' : 'actions'}` : '';
     const requests = meta.requests || [];
@@ -645,7 +658,6 @@
   function chips() {
     const meta = state.meta, list = [];
     if (state.update) list.push({ kind: 'update', glide: true, label: 'updating', text: cutWords(state.update.words || ''), fraction: state.update.fraction || 0 });
-    if (state.progress) list.push({ kind: 'progress', glide: true, label: cut(state.progress.label || ''), text: readyTimer() ? '' : state.progress.detail || '', fraction: state.progress.fraction || 0 });
     list.push({ kind: 'directory', text: directoryLabel(meta), color: COLORS.directory });
     const model = { kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta) };
     const tokens = contextChip(meta), usage = showsUsage(meta) ? usageChip(meta) : null, others = [...debateModels()];
@@ -697,15 +709,19 @@
     return node;
   }
 
+  function drawGlide(node, label, text, fraction) {
+    node.firstElementChild.replaceChildren(make('b', '', label));
+    if (text) node.firstElementChild.append(make('span', 'dim', ' · '), text);
+    progress(node.querySelector('.pg'), Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 10);
+  }
+
   // Each chip stays the same node while its kind is in the bar, so a new word swaps in as the status pill does.
   function drawChip(spec) {
     const known = shown.chips.get(spec.kind);
     const node = known ? known.node : newChip(spec);
     node.dataset.chip = spec.kind;
     if (spec.glide) {
-      node.firstElementChild.replaceChildren(make('b', '', spec.label));
-      if (spec.text) node.firstElementChild.append(make('span', 'dim', ' · '), spec.text);
-      progress(node.querySelector('.pg'), Math.round(Math.min(1, Math.max(0, spec.fraction)) * 1000) / 10);
+      drawGlide(node, spec.label, spec.text, spec.fraction);
     } else {
       node.style.setProperty('--tint', spec.color);
       node.classList.toggle('loading', !!spec.loading);
@@ -804,7 +820,7 @@
     if (!barObserver) (barObserver = new ResizeObserver(() => bar.clientWidth !== barWidth && packBar())).observe(bar);
   }
 
-  // Swift `statusBar`: a "|" between chips, after the update and progress chips, before the others.
+  // Swift `statusBar`: a "|" between chips, after the update, before the others.
   function barNodes(list, models) {
     return list.flatMap(spec => {
       const chip = spec.rows ? models.node : drawChip(spec);
@@ -821,8 +837,7 @@
     return node.animate(entering ? [away, here] : [here, away], { duration: CHIP_SLIDE_MS, easing: 'ease-out', fill: entering ? 'none' : 'forwards' });
   }
 
-  // Once drawn, an update, progress or pull request chip coming or going slides, and the chips beside it glide to their
-  // new place (Swift's bar animates those three); a chip that goes leaves its place at once and fades over it.
+  // A chip that goes leaves its place at once and fades over it as the others glide to their new places.
   function drawBar() {
     const bar = $('chips'), list = chips(), kinds = new Set(list.flatMap(spec => [spec, ...(spec.rows || []).flat()]).map(spec => spec.kind)), before = shown.kinds;
     const placed = new Map([...bar.children].map(node => [node, { left: node.offsetLeft, top: node.offsetTop }]));
