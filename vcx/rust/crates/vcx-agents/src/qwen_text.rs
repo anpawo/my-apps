@@ -1,6 +1,6 @@
 //! What Qwen's turn loop decides from text alone, as the `qwen…` functions of `Agents.swift` do.
 
-use crate::Object;
+use crate::{Object, notes};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -11,8 +11,6 @@ pub const WINDOW: usize = 32768;
 pub const TOOL_OUTPUT_LIMIT: usize = 8000;
 /// What the transcript shows of a command's output.
 pub const SHOWN_OUTPUT_LIMIT: usize = 32768;
-/// `ErrorsRecall`'s note appended to a prompt; the project is picked from the words before it.
-const RECALL_MARKER: &str = "VCX note, not part of the request:";
 
 /// Head and tail of a long output; `dropped` counts what the reader already left out of the middle.
 pub fn tool_output(text: &str, dropped: usize, limit: usize) -> String {
@@ -76,8 +74,9 @@ pub fn history(messages: &[Object], limit: usize) -> Vec<Object> {
     std::iter::once(&messages[0]).chain(before).chain(after).cloned().collect()
 }
 
+/// The request without VCX's notes: the project is picked from its words.
 pub fn strip_recall(text: &str) -> &str {
-    text.find(RECALL_MARKER).map_or(text, |at| text[..at].trim())
+    text.find(notes::MARKER).map_or(text, |at| text[..at].trim())
 }
 
 /// Qwen reads no CLAUDE.md and the 8B model chains `cd x && …` into wrong folders, so VCX picks the one `~/self`

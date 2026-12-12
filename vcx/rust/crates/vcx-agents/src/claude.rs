@@ -6,7 +6,7 @@ use crate::connection::AgentConnection;
 use crate::process::{Launch, Line, Lines};
 use crate::rpc::{AgentError, Incoming};
 use crate::shape::{Effect, obj, object, text};
-use crate::{Object, codex};
+use crate::{Object, codex, notes};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -65,6 +65,8 @@ pub struct ClaudeConnection {
     resumed: Cell<bool>,
     /// Each relaunch (idle sleep, reconnect) retries Remote Control, but its failure is told once per session.
     remote_control_warned: Cell<bool>,
+    /// The running process took the prompt hook. A process kept across an update is asked again, which Claude accepts.
+    hooked: Cell<bool>,
     developer_instructions: RefCell<String>,
     pub history: RefCell<String>,
     first_event: Cell<u64>,
@@ -103,6 +105,7 @@ impl ClaudeConnection {
             closed: Cell::new(false),
             resumed: Cell::new(false),
             remote_control_warned: Cell::new(false),
+            hooked: Cell::new(false),
             developer_instructions: RefCell::default(),
             history: RefCell::default(),
             first_event: Cell::new(0),
@@ -258,6 +261,7 @@ impl ClaudeConnection {
         let launch = Launch { command: &arguments, cwd: Path::new(&cwd), environment: self.options.environment.as_deref(), log: self.options.log.as_deref() };
         let (process, lines) = Lines::spawn(launch).map_err(|error| failure(format!("Cannot start Claude: {error}")))?;
         self.emit("vcx/launch", json!({"arguments": arguments, "pid": process.pid}));
+        self.hooked.set(false);
         let generation = self.follow(process, lines);
         if self.options.command.is_none() {
             tokio::task::spawn_local(Rc::clone(self).remote_control(generation));
@@ -344,6 +348,23 @@ impl ClaudeConnection {
         self.process.borrow().as_ref().is_some_and(Lines::is_running)
     }
 
+    async fn initialize(&self) -> Result<Object, AgentError> {
+        let result = self.control_result(json!({"subtype": "initialize", "hooks": notes::hooks()}), CATALOG_TIMEOUT).await?;
+        self.hooked.set(true);
+        Ok(result)
+    }
+
+    /// Takes a prompt's notes out of it for the hook to hand over; a Claude that refuses the hook reads them in the prompt.
+    async fn take_notes(&self, content: &mut Vec<Value>) -> Option<(String, String)> {
+        let mut without = content.clone();
+        let taken = notes::take(&mut without)?;
+        if !self.hooked.get() && self.initialize().await.is_err() {
+            return None;
+        }
+        *content = without;
+        Some(taken)
+    }
+
     async fn catalog(self: &Rc<Self>) -> Result<Object, AgentError> {
         if let Some(metadata) = self.stream.borrow().metadata.clone() {
             return Ok(metadata);
@@ -351,7 +372,7 @@ impl ClaudeConnection {
         if !self.running() {
             self.launch(self.resumed.get())?;
         }
-        let mut result = self.control_result(json!({"subtype": "initialize"}), CATALOG_TIMEOUT).await?;
+        let mut result = self.initialize().await?;
         let models: Vec<Value> = result.get("models").and_then(Value::as_array).cloned().unwrap_or_default();
         let configured = configured_model(&[self.options.settings.clone().unwrap_or_default(), self.options.paths.config.join("settings.json")]);
         let resolved = start_model(&models, configured.as_deref());
@@ -493,7 +514,9 @@ impl ClaudeConnection {
                 let id = text(&params, "id").ok_or_else(|| failure("Missing message ID."))?.to_owned();
                 let result = self.control_result(json!({"subtype": "cancel_async_message", "message_uuid": id}), QUICK_CONTROL_TIMEOUT).await?;
                 if result.get("cancelled") == Some(&Value::Bool(true)) {
-                    self.stream.borrow_mut().pending_users.retain(|pending| *pending != id);
+                    let mut stream = self.stream.borrow_mut();
+                    stream.pending_users.retain(|pending| *pending != id);
+                    stream.notes.remove(&id);
                 }
                 Ok(Value::Object(result))
             }
@@ -509,7 +532,8 @@ impl ClaudeConnection {
             self.resumed.set(true);
         }
         let pieces = params.get("input").and_then(Value::as_array).cloned().unwrap_or_default();
-        let content = self.content(&pieces)?;
+        let mut content = self.content(&pieces)?;
+        let noted = self.take_notes(&mut content).await;
         let effort = params.get("effort").and_then(Value::as_str).map(str::to_owned);
         if let (false, Some(effort)) = (steering, &effort) {
             self.control_result(json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}}), CONTROL_TIMEOUT).await?;
@@ -519,6 +543,9 @@ impl ClaudeConnection {
         }
         let user = text(params, "clientUserMessageId").map_or_else(crate::shape::new_id, str::to_owned);
         let (line, effects) = self.stream.borrow_mut().prompt(&user, content, steering);
+        if let Some((prompt, note)) = noted {
+            self.stream.borrow_mut().notes.add(&user, &prompt, note);
+        }
         self.write(&line)?;
         if !steering {
             self.watch_first_event(line, effort, false);
@@ -580,6 +607,10 @@ impl ClaudeConnection {
     /// the steered ones too: they waited in the killed process's queue.
     async fn resend(self: &Rc<Self>, prompt: Object, effort: Option<String>) -> Result<(), AgentError> {
         self.launch(true)?;
+        self.stream.borrow_mut().notes.give_again();
+        if !self.stream.borrow().notes.is_empty() {
+            self.initialize().await?;
+        }
         if let Some(effort) = &effort {
             self.control_result(json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}}), CONTROL_TIMEOUT).await?;
         }

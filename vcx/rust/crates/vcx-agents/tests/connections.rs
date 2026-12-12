@@ -83,6 +83,58 @@ fn runs_the_recorded_claude_turn_through_the_claude_adapter() {
     });
 }
 
+/// A Claude that asks its prompt hook, if it took one, then answers with the prompt and the hook's answer as it got them.
+const HOOKED_CLAUDE: &str = r#"
+import json, sys
+say = lambda message: print(json.dumps(message), flush=True)
+accepts, hooks = sys.argv[1] == "accepts", None
+for line in sys.stdin:
+    sent = json.loads(line)
+    if sent["type"] == "control_request":
+        hooks = sent["request"].get("hooks") if accepts else None
+        outcome = {"subtype": "success", "response": {"models": []}} if accepts else {"subtype": "error", "error": "no hooks"}
+        say({"type": "control_response", "response": {"request_id": sent["request_id"], **outcome}})
+    elif sent["type"] == "user":
+        heard, texts = None, [piece["text"] for piece in sent["message"]["content"]]
+        if hooks:
+            say({"type": "control_request", "request_id": "hook-1", "request": {"subtype": "hook_callback", "callback_id": hooks["UserPromptSubmit"][0]["hookCallbackIds"][0], "input": {"prompt": "\n".join(texts)}}})
+            heard = json.loads(sys.stdin.readline())["response"]["response"]["hookSpecificOutput"]["additionalContext"]
+        text = " | ".join(["prompt", *texts, "hook", str(heard)])
+        say({"type": "assistant", "message": {"id": "answer", "role": "assistant", "content": [{"type": "text", "text": text}]}})
+        say({"type": "result", "subtype": "success", "result": text, "user_message_uuid": sent["uuid"], "queued_turn_count": 0})
+"#;
+const NOTE: &str = "VCX note, not part of the request: this answers the Next shown: Ship it?";
+
+/// What a Claude that `accepts` or refuses the hook got from a prompt with a note.
+fn claude_heard(hook: &str) -> String {
+    let command = ["/usr/bin/python3", "-I", "-c", HOOKED_CLAUDE, hook].map(str::to_owned).to_vec();
+    run(async {
+        let options = ClaudeOptions { command: Some(command), cwd: "/tmp".into(), mode: "ask".into(), environment: None, log: None, settings: None, paths: claude_paths(), profile: None };
+        let (claude, mut incoming) = ClaudeConnection::start(options).await.unwrap();
+        let connection = Connection::Claude(claude);
+        connection.request("thread/start", json!({"approvalPolicy": "on-request"}), TIMEOUT).await.unwrap();
+        let input = json!([{"type": "text", "text": "yes"}, {"type": "text", "text": NOTE}]);
+        connection.request("turn/start", json!({"input": input}), TIMEOUT).await.unwrap();
+        let (seen, _) = turn(&connection, &mut incoming).await;
+        connection.close();
+        format!("{seen:?}")
+    })
+}
+
+#[test]
+fn hands_claude_a_note_through_its_prompt_hook_and_leaves_the_prompt_as_typed() {
+    let heard = claude_heard("accepts");
+
+    assert!(heard.contains(&format!("prompt | yes | hook | {NOTE}")), "{heard}");
+}
+
+#[test]
+fn keeps_the_note_in_the_prompt_of_a_claude_that_refuses_the_hook() {
+    let heard = claude_heard("refuses");
+
+    assert!(heard.contains(&format!("prompt | yes | {NOTE} | hook | None")), "{heard}");
+}
+
 #[test]
 fn runs_an_agy_turn_through_the_agy_adapter_and_answers_its_permission() {
     run(async {

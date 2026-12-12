@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
+pub use vcx_agents::notes::MARKER;
 
-/// Starts the note a prompt carries; a conversation read back from its provider shows the prompt without it.
-pub const MARKER: &str = "VCX note, not part of the request:";
 const GATEGUARD: &str = ".local/bin/claude-hooks";
 /// It answers in about 10 ms; a prompt never waits longer than this for its rules.
 const GATEGUARD_TIMEOUT: Duration = Duration::from_secs(2);

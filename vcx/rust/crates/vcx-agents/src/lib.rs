@@ -12,6 +12,7 @@ pub mod connection;
 pub mod directory;
 pub mod http;
 pub mod identity;
+pub mod notes;
 pub mod process;
 pub mod qwen;
 pub mod qwen_openai;

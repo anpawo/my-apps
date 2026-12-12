@@ -251,8 +251,12 @@ fn reattach(worker: &RealWorker, id: &str, existing_only: bool) -> Held {
 
 /// Sends `text` and follows the turn to its answer, accepting whatever the agent asks; gives the asked methods.
 fn turn(held: &mut Held, text: &str) -> Vec<String> {
+    turn_of(held, prompt(text))
+}
+
+fn turn_of(held: &mut Held, sent: Value) -> Vec<String> {
     let before = assistant_rows(held.replica.state().unwrap());
-    held.lease.perform(&held.peer.client, "send", prompt(text)).expect("the worker takes the prompt");
+    held.lease.perform(&held.peer.client, "send", sent).expect("the worker takes the prompt");
     let mut asked = Vec::new();
     let mut answered: Vec<Value> = Vec::new();
     let unanswered = |state: &SessionState, answered: &[Value]| permissions(state).into_iter().find(|permission| !answered.contains(&permission["rpcID"]));
@@ -533,4 +537,36 @@ fn a_live_update_between_two_builds_keeps_an_idle_claude_and_codex_answering() {
     assert_eq!(worker.agents(), agents, "the same agent processes answered after the update");
     assert!(answers.iter().all(|answer| answer.contains("pong")), "{answers:?}");
     assert!(!worker.socket.with_extension("sock.swap.json").exists(), "the manifest is removed once adopted");
+}
+
+/// The Claude here was started by the older build: its hook is asked for after the update, at the first note.
+#[test]
+#[ignore = "real agent: VCX_REAL_AGENTS=1, spends his quota"]
+fn a_real_claude_kept_across_an_update_reads_the_next_he_answers_outside_his_prompt() {
+    const REPLY: &str = "yes, reply with only the codeword of the question I answer";
+    if !enabled() {
+        return;
+    }
+    let worker = RealWorker::start("next-hook", &old_build(), "claude", "bypass");
+    let mut held = open(&worker);
+    turn(&mut held, PONG);
+    let (agents, before, id) = (worker.agents(), hello(&worker).unwrap(), held.id().to_owned());
+    drop(held);
+    worker.replace_binary(&this_build());
+    updated(&worker, &before);
+    let mut held = reattach(&worker, &id, true);
+
+    turn_of(&mut held, json!({"text": REPLY, "images": [], "next": "Should I ship the build whose codeword is HERON?"}));
+
+    let state = held.replica.state().unwrap();
+    assert!(last_answer(&held).contains("heron"), "{}", describe(state));
+    assert_eq!(worker.agents(), agents, "the same Claude answered");
+    let thread = meta(state, "threadID").as_str().unwrap().trim_start_matches("claude:").to_owned();
+    let saved = vcx_agents::claude::transcript(&vcx_config::homes::home_directory().join(".claude"), worker.work.to_str().unwrap(), &thread);
+    let lines: Vec<Value> = fs::read_to_string(&saved).unwrap().lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+    let prompts: Vec<&Value> = lines.iter().filter(|line| line["type"] == "user" && line.to_string().contains(REPLY)).map(|line| &line["message"]["content"]).collect();
+    eprintln!("saved prompt: {prompts:?}");
+    assert_eq!(prompts.len(), 1, "{prompts:?}");
+    assert!(!prompts[0].to_string().contains("VCX note"), "{prompts:?}");
+    assert!(lines.iter().any(|line| line["attachment"]["type"] == "hook_additional_context" && line.to_string().contains("HERON")));
 }
