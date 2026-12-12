@@ -526,8 +526,8 @@
     return turn.speaker.charAt(0).toUpperCase() + turn.speaker.slice(1) + (turn.model ? ` ${turn.model}` : '');
   }
 
-  function turnBubble(speaker, name, right, body) {
-    const turn = make('div', right ? 'turn-bubble right' : 'turn-bubble');
+  function turnBubble(speaker, name, body) {
+    const turn = make('div', 'turn-bubble');
     turn.dataset.speaker = speaker;
     if (SPEAKER_COLORS[speaker]) turn.style.setProperty('--speaker', SPEAKER_COLORS[speaker]);
     turn.append(make('span', 'speaker', name), body);
@@ -537,19 +537,19 @@
   function debateItem(item) {
     const debate = make('div', 'debate');
     const turns = item.turns || [];
-    turns.forEach((turn, index) => {
+    for (const turn of turns) {
       const prose = make('div', 'prose');
       prose.innerHTML = turn.html;
       linkSessions(prose);
-      debate.append(turnBubble(turn.speaker, speakerName(turn), index === 0, prose));
-    });
+      debate.append(turnBubble(turn.speaker, speakerName(turn), prose));
+    }
     if (!turns.length) {
       const asked = (item.command || item.title || '').includes('ask-qwen') ? 'Qwen' : 'Codex';
       const text = item.status === 'inProgress' ? `Asking ${asked}…` : item.failed ? `The round failed: ${item.title}` : item.title;
       const waiting = make('p', 'waiting');
       if (item.status === 'inProgress') waiting.append(make('span', 'spinner'));
       waiting.append(text);
-      debate.append(turnBubble('claude', meta.modelLabel || 'Claude', true, waiting));
+      debate.append(turnBubble('claude', meta.modelLabel || 'Claude', waiting));
     }
     return debate;
   }

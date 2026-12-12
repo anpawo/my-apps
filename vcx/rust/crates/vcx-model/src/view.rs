@@ -168,7 +168,8 @@ fn item_view(row_kind: &str, data: &Object) -> Value {
             }
         }
         ("debate", _) => {
-            let turns = item::debate_turns(&item::output(data));
+            let round = text(data, "text").filter(|_| kind == item::DEBATE_ROUND).map_or_else(|| item::output(data), str::to_owned);
+            let turns = item::debate_turns(&round);
             view.insert("turns".into(), Value::Array(turns.into_iter().map(|turn| json!({"speaker": turn.speaker, "model": turn.model, "html": markdown::to_html(&turn.text)})).collect()));
             tool_view(data, kind, &mut view);
         }
@@ -392,6 +393,20 @@ mod tests {
         assert_eq!(view["rows"][0]["items"][0]["turns"][0], json!({"speaker": "claude", "model": "", "html": "<p><strong>mine</strong></p>\n"}));
         assert_eq!(view["rows"][0]["items"][0]["turns"][1]["model"], "gpt-6.2");
         assert_eq!(view["meta"]["modelLabel"], "Fable 5.2");
+    }
+
+    #[test]
+    fn draws_a_round_longer_than_a_tool_output_whole() {
+        let answer = "word ".repeat(8_000);
+        let round = format!("<<debate claude>>\nmine\n<<debate codex gpt-6.3-astra>>\n{answer}");
+        let snapshot = json!({"rows": [{"id": "R1", "kind": "debate", "items": [{"id": "d1", "type": "debateRound", "text": round}]}]});
+
+        let view = full(&SessionState::from_snapshot(snapshot.as_object().unwrap()));
+
+        let row = &view["rows"][0];
+        let turns = &row["items"][0]["turns"];
+        assert_eq!((&row["kind"], &turns[0]["html"], &turns[1]["model"]), (&json!("debate"), &json!("<p>mine</p>\n"), &json!("gpt-6.3-astra")));
+        assert_eq!(turns[1]["html"], json!(format!("<p>{}</p>\n", answer.trim())));
     }
 
     #[test]
