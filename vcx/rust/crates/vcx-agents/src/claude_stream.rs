@@ -4,7 +4,7 @@
 
 use crate::Object;
 use crate::directory::shell_directory;
-use crate::hooks::Fed;
+use crate::hooks::{CallHooks, Fed};
 use crate::notes::Notes;
 use crate::shape::{Effect, int, new_id, now, number, obj, object, pretty, suffix, text};
 use serde_json::{Value, json};
@@ -88,6 +88,7 @@ pub struct ClaudeStream {
     pub paths: ClaudePaths,
     tools: HashMap<String, Object>,
     controls: HashMap<String, Object>,
+    call_hooks: CallHooks,
     blocks: BTreeMap<i64, (String, String)>,
     message_id: String,
     /// The newest text of the message being streamed, as (item, whether its whole text has arrived).
@@ -128,6 +129,7 @@ impl ClaudeStream {
             paths,
             tools: HashMap::new(),
             controls: HashMap::new(),
+            call_hooks: CallHooks::default(),
             blocks: BTreeMap::new(),
             message_id: String::new(),
             said: None,
@@ -252,6 +254,11 @@ impl ClaudeStream {
 
     pub fn receive(&mut self, message: &Object) -> Vec<Effect> {
         let mut out = Vec::new();
+        if ["assistant", "user"].contains(&text(message, "type").unwrap_or_default()) {
+            for hook in self.call_hooks.calls(message) {
+                self.hook_fed(Some(hook), &mut out);
+            }
+        }
         if message.get("parent_tool_use_id").is_some_and(Value::is_string) {
             return out;
         }
@@ -344,8 +351,12 @@ impl ClaudeStream {
             }
         }
         // A hook's systemMessage is meant for Marius; stream-json carries it only inside that hook's stdout.
+        if subtype == "hook_started" {
+            self.call_hooks.started(message);
+        }
         if subtype == "hook_response" {
-            self.hook_fed(Fed::claude(message), out);
+            let fed = self.call_hooks.answered(message);
+            self.hook_fed(fed, out);
         }
         if subtype == "hook_response" && text(message, "hook_event").is_some_and(|event| ANNOUNCED_HOOKS.contains(&event)) {
             let reply = text(message, "stdout").and_then(|stdout| serde_json::from_str::<Value>(stdout.trim()).ok());
