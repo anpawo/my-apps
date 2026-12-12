@@ -3,7 +3,7 @@
 //! no channel serves (a mail, a ticket) is only copied. The ticks used for a person are kept, so the next draft to them
 //! starts with the same ones.
 //!
-//! The page posts `draftState {}`, `draftResolve {id, to, via, chat}` and `draftSend {id, key, person, text, title, to,
+//! The page posts `draftState {}`, `draftResolve {id, to, via, chat}` and `draftSend {id, key, originalKey, person, text, title, to,
 //! via, chat, watch, close, session, cwd}`; it hears back `draftState {ticks, sent}`, `draftResolved {id, ok, sendable,
 //! error, chat, title, network}` and `draftSent {id, key, ok, error, at, chat, network, watched, watchError}`. The
 //! chat is resolved when the block appears; Send then posts to that exact chat id.
@@ -160,7 +160,7 @@ fn send(message: &Value, state: &Path) -> Value {
     let watched = watch && watch_error.is_none();
     // The fence's own watch= and close= do not become his ticks for that person.
     let person = if auto { "" } else { message["person"].as_str().unwrap_or_default() };
-    remember(state, person, message, &key, json!({"at": at, "chat": found.title, "network": found.network, "watched": watched}));
+    remember(state, person, message, &key, json!({"at": at, "chat": found.title, "network": found.network, "watched": watched, "watchError": watch_error}));
     json!({"type": "draftSent", "id": id, "key": key, "ok": true, "at": at, "chat": found.title, "network": found.network, "watched": watched, "watchError": watch_error})
 }
 
@@ -234,6 +234,9 @@ fn remember(state: &Path, person: &str, message: &Value, key: &Value, sent: Valu
     }
     if let Some(key) = key.as_str().filter(|key| !key.is_empty()) {
         store["sent"][key] = sent;
+        if let Some(original) = message["originalKey"].as_str() {
+            store["sent"][key]["originalKey"] = json!(original);
+        }
         prune(&mut store["sent"]);
     }
     save(state, &store);
@@ -303,13 +306,14 @@ mod tests {
     #[test]
     fn remembers_the_ticks_of_the_last_send_to_a_person() {
         let folder = std::env::temp_dir().join(format!("vcx-outbox-{}", now_ms()));
-        let message = json!({"watch": true, "close": false});
+        let message = json!({"watch": true, "close": false, "originalKey": "before"});
 
         remember(&folder, "teams:mat", &message, &json!("k1"), json!({"at": 1}));
         let state = read_state(&folder);
 
         assert_eq!(state["ticks"]["teams:mat"], json!({"watch": true, "close": false}));
         assert_eq!(state["sent"]["k1"]["at"], 1);
+        assert_eq!(state["sent"]["k1"]["originalKey"], "before");
         let _ = fs::remove_dir_all(folder);
     }
 

@@ -47,9 +47,15 @@
   const keyOf = title => title.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'draft';
   const latest = doc => doc.versions[doc.versions.length - 1] ?? '';
   const sentKey = (doc, text) => `${doc.key}\n${text}`;
+  // The transcript keeps the agent's original text after a send with edits.
+  function rememberSent(key, receipt) {
+    sent[key] = receipt;
+    if (receipt.originalKey) sent[receipt.originalKey] = { ...receipt, edited: key.slice(key.indexOf('\n') + 1) };
+  }
   const personOf = block => `${(block.via || '').toLowerCase()}:${(block.chat || block.to || '').toLowerCase()}`;
   // What a lookup depends on: a mail's subject, box and thread too.
   const lookupOf = block => [personOf(block), block.from, block.subject, block.reply].join('\n');
+  const originalKey = block => JSON.stringify([lookupOf(block), block.doc.key, block.original]);
 
   function make(tag, className, text) {
     const node = document.createElement(tag);
@@ -106,23 +112,24 @@
     chip.innerHTML = `${NETS[net] || ''}<span class="name"></span>`;
     chip.hidden = !to && !chat;
     const mention = make('span', 'draft-mention');
+    mention.setAttribute('role', 'status');
     const send = make('button', 'draft-send');
     send.type = 'button';
     send.innerHTML = `<span class="app">${SEND}</span><span class="send-label">Send</span>`;
     send.addEventListener('click', () => sendDraft(block));
     caption.querySelector('.language').after(chip, mention, make('span', 'draft-space'));
     copy.append(make('span', 'copy-label', 'Copy'));
-    copy.before(tick('watch', 'Watch'), tick('close', 'Close'));
+    const closeButton = button('Close', () => { closing = true; closeWhenIdle(); }, 'draft-close');
+    closeButton.title = 'Close this window when the agent is idle';
+    copy.before(tick('watch', 'Watch'), tick('close', 'Close'), closeButton);
     copy.after(send);
     const conflict = make('div', 'draft-conflict');
     conflict.append(make('span', '', 'The agent wrote a new version while you edited yours.'), button('See theirs', () => { forget(block.doc); refreshAll(); }),
       button('Keep mine', () => { block.doc.kept = latest(block.doc); block.doc.told = null; refreshAll(); }, 'primary'));
     figure.querySelector('pre').before(conflict);
-    const foot = make('div', 'draft-foot');
-    figure.append(foot);
     code.spellcheck = true;
     code.addEventListener('input', () => edited(block));
-    Object.assign(block, { send, chip, mention, conflict, foot });
+    Object.assign(block, { send, chip, mention, conflict, closeButton });
     return block;
   }
 
@@ -147,15 +154,16 @@
     const doc = block.doc;
     const older = latest(doc) !== block.original;
     const state = older ? 'agent' : stateOf(doc);
-    const text = older ? block.original : current(doc);
-    const left = sent[sentKey(doc, text)] || (older ? null : sent[sentKey(doc, latest(doc))]);
+    const body = older ? block.original : current(doc);
+    const left = sent[originalKey(block)] || sent[sentKey(doc, body)] || (older ? null : sent[sentKey(doc, latest(doc))]);
+    const text = left?.edited ?? body;
     const busy = sending.has(block);
     const editable = !older && !left && !busy;
     // Set only on a change: WebKit drops the caret when the attribute is written again.
     const mode = editable ? 'plaintext-only' : 'false';
     if (block.code.contentEditable !== mode) block.code.contentEditable = mode;
     block.code.setAttribute('role', 'textbox');
-    block.code.setAttribute('aria-label', older ? 'Previous version of the draft' : 'Draft text, editable');
+    block.code.setAttribute('aria-label', older ? 'Previous version of the draft' : left ? 'Sent message' : busy ? 'Sending message' : 'Draft text, editable');
     if (document.activeElement !== block.code && block.code.innerText.replace(/\n$/, '') !== text) block.code.textContent = text;
     const figure = block.figure;
     figure.classList.toggle('older', older);
@@ -163,17 +171,20 @@
     const found = resolved.get(lookupOf(block));
     const sendable = Boolean(block.to || block.chat) && found?.sendable !== false;
     block.chip.querySelector('.name').textContent = found?.ok ? found.title : (block.to || block.chat);
-    // Only what went wrong is said: a failed send, or a watch the checker refused.
-    const failure = failures.get(block) || left?.watchError || '';
-    block.mention.textContent = failure;
-    block.mention.classList.toggle('failed', Boolean(failure));
+    const failure = failures.get(block) || (sendable && found?.error);
+    const status = left ? `Sent ${time(left.at)}` : sendable && !busy && (stateIn || failure) ? 'Not sent' : '';
+    const error = left ? left.watchError : failure;
+    block.mention.textContent = error ? `${status} · ${error.replace(/^Not sent: /, '')}` : status;
+    block.mention.classList.toggle('failed', Boolean(error));
+    block.closeButton.hidden = older || !left;
     block.conflict.hidden = older || Boolean(left) || state !== 'conflict';
-    const shown = ticksOf(block);
+    const shown = left ? { watch: left.watched } : busy && block.sentAuto ? autoTicks(block) : ticksOf(block);
     for (const name of ['watch', 'close']) {
       const node = figure.querySelector(`.draft-tick.${name}`);
       node.classList.toggle('on', Boolean(shown[name]));
       node.setAttribute('aria-pressed', String(Boolean(shown[name])));
-      node.hidden = older || Boolean(left) || !sendable;
+      node.hidden = older || (left ? name === 'close' : !sendable);
+      node.disabled = Boolean(left);
     }
     block.send.hidden = older || Boolean(left) || !sendable;
     block.send.disabled = busy || state === 'conflict' || !found?.ok;
@@ -202,7 +213,7 @@
     if (!stateIn) return;
     for (const figure of document.querySelectorAll('#rows figure.code.draft')) {
       const block = blocks.get(figure);
-      if (!block?.auto || block.autoTried || latest(block.doc) !== block.original || sent[sentKey(block.doc, block.original)]) continue;
+      if (!block?.auto || block.autoTried || latest(block.doc) !== block.original || sent[sentKey(block.doc, block.original)] || sent[originalKey(block)]) continue;
       if (!resolved.get(lookupOf(block))?.ok) continue;
       block.autoTried = true;
       sendDraft(block, true);
@@ -219,9 +230,10 @@
     sending.add(block);
     failures.delete(block);
     block.sendKey = sentKey(doc, text);
+    block.originalKey = text === block.original ? undefined : originalKey(block);
     refresh(block);
     post({ type: 'draftSend', id: block.sendKey, key: block.sendKey, person: personOf(block), text, title: block.title, to: block.to, via: block.via, chat: found.chat, subject: block.subject, from: block.from, reply: block.reply,
-      watch: Boolean(shown.watch), close: Boolean(shown.close), auto, session: meta.threadID || '', cwd: meta.cwd || '' });
+      originalKey: block.originalKey, watch: Boolean(shown.watch), close: Boolean(shown.close), auto, session: meta.threadID || '', cwd: meta.cwd || '' });
   }
 
   function arrived(message) {
@@ -232,7 +244,7 @@
       if (block) failures.set(block, message.error || 'Not sent.');
       return refreshAll();
     }
-    sent[message.key] = { at: message.at, chat: message.chat, network: message.network, watched: message.watched, watchError: message.watchError };
+    rememberSent(message.key, { originalKey: block?.originalKey, at: message.at, chat: message.chat, network: message.network, watched: message.watched, watchError: message.watchError });
     if (block) {
       const shown = block.sentAuto ? autoTicks(block) : ticksOf(block);
       if (!block.sentAuto) ticks[person] = { watch: Boolean(shown.watch), close: Boolean(shown.close) };
@@ -302,7 +314,7 @@
     else if (message.meta) meta = { ...meta, ...message.meta };
     if (message.type === 'draftState') {
       ticks = message.ticks || {};
-      sent = { ...(message.sent || {}), ...sent };
+      for (const [key, receipt] of Object.entries(message.sent || {})) if (!sent[key]) rememberSent(key, receipt);
       stateIn = true;
       refreshAll();
       sendAuto();
