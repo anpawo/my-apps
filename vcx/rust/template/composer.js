@@ -582,12 +582,6 @@
     return choices.filter(choice => !argument || choice.name.toLowerCase().includes(argument) || choice.insert.toLowerCase().includes(query));
   }
 
-  // Swift's `modelName`: "claude-opus-5-5" reads "Opus 5.5".
-  function modelName(id) {
-    return id.replace(/^(claude[- ]|codex[- ])/i, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-/g, ' ')
-      .replace(/\S+/g, word => word[0].toUpperCase() + word.slice(1).toLowerCase());
-  }
-
   function modelOptions(argument, option) {
     const args = argument.split(' ');
     const efforts = model => (meta.modelEfforts || {})[model] || [];
@@ -600,8 +594,8 @@
       // Claude lists its newest models only as aliases ("opus" runs claude-opus-5-5), so the row names what the alias runs.
       const aliases = meta.modelAliases || {};
       const resolved = id => (aliases[id] && aliases[id] !== id ? aliases[id] : '');
-      const matches = id => !model || id.toLowerCase().includes(model) || (resolved(id) && (resolved(id).toLowerCase().includes(model) || modelName(resolved(id)).toLowerCase().includes(model)));
-      return (meta.models || []).filter(matches).map(id => option(`${chosen} ${id}${efforts(id).length ? ' ' : ''}`, resolved(id) || 'Choose model', resolved(id) ? `${id} · ${modelName(resolved(id))}` : id, id === meta.model || aliases[id] === meta.model));
+      const matches = id => !model || id.toLowerCase().includes(model) || (resolved(id) && (resolved(id).toLowerCase().includes(model) || window.vcxModels.name(resolved(id)).toLowerCase().includes(model)));
+      return (meta.models || []).filter(matches).map(id => option(`${chosen} ${id}${efforts(id).length ? ' ' : ''}`, resolved(id) || 'Choose model', resolved(id) ? `${id} · ${window.vcxModels.name(resolved(id))}` : id, id === meta.model || aliases[id] === meta.model));
     }
     return efforts(model).filter(name => !effort || name.includes(effort)).map(name => option(`${chosen} ${model} ${name}`, 'Reasoning effort', name, model === meta.model && name === meta.effort));
   }

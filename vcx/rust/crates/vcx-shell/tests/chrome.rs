@@ -527,7 +527,7 @@ fn leaves_a_question_to_the_question_card(page: &Page) -> Result<(), String> {
 }
 
 fn badges_the_models_of_a_debate_and_lists_them(page: &Page) -> Result<(), String> {
-    let output = "<<debate claude>>\nmine\n<<debate codex gpt-6.2>>\ntheirs\n<<debate qwen>>\nlocal";
+    let output = "<<debate claude>>\nmine\n<<debate codex gpt-6.3-astra>>\ntheirs\n<<debate qwen>>\nlocal";
     let snapshot = json!({"model": "claude-fable-5-2", "providerLabel": "Claude", "ready": true,
         "rows": [{"id": "R1", "kind": "activity", "items": [{"id": "d1", "type": "commandExecution", "command": "ask-codex.sh brief", "aggregatedOutput": output, "exitCode": 0}]}]});
     page.show(&snapshot)?;
@@ -538,7 +538,17 @@ fn badges_the_models_of_a_debate_and_lists_them(page: &Page) -> Result<(), Strin
     let shown = page.dump()?["popover"].clone();
     same(&shown["kind"], json!("models"), "the popover")?;
     let lines: Vec<&str> = shown["text"].as_str().unwrap_or_default().lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    same(&json!(lines), json!(["MODELS IN THIS CONVERSATION", "Fable 5.2", "this session", "Codex gpt-6.2", "Qwen"]), "the list")
+    same(&json!(lines), json!(["MODELS IN THIS CONVERSATION", "Fable 5.2", "this session", "Astra 6.3", "Qwen"]), "the list")
+}
+
+fn names_every_models_id_by_one_rule(page: &Page) -> Result<(), String> {
+    page.show(&json!({"model": "claude-fable-5-2", "providerLabel": "Claude", "ready": true, "rows": []}))?;
+
+    let names = page.eval("['claude-opus-5-5', 'fable-5-2', 'claude-sonnet-5', 'claude-haiku-4-5', 'Codex gpt-6.2-sol', 'gpt-6.2 sol', 'gpt-6.2', 'gemini-3.8-flash-high', 'Astra 6.3', 'Codex'].map(window.vcxModels.name)")?;
+    let speakers = page.eval("[['codex', 'gpt-6.3-astra'], ['agy', 'gemini-3.8-flash-high'], ['gemini', 'web'], ['meta', 'AI web'], ['qwen', '']].map(([speaker, model]) => window.vcxModels.speaker({ speaker, model }, {}))")?;
+
+    same(&names, json!(["Opus 5.5", "Fable 5.2", "Sonnet 5", "Haiku 4.5", "Sol 6.2", "Sol 6.2", "GPT 6.2", "Gemini 3.8 Flash High", "Astra 6.3", "Codex"]), "the names")?;
+    same(&speakers, json!(["Astra 6.3", "Gemini 3.8 Flash High", "Gemini web", "Meta AI web", "Qwen"]), "the speakers")
 }
 
 fn picker_snapshot() -> Value {
@@ -1731,7 +1741,7 @@ fn a_message_sent_under_a_next_band_carries_that_next(page: &Page) -> Result<(),
     same(&send(page, "also this")?["next"], Value::Null, "nothing once a message already answered it")
 }
 
-const TESTS: [(&str, Test); 91] = [
+const TESTS: [(&str, Test); 92] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("a message sent under a next band carries that next", a_message_sent_under_a_next_band_carries_that_next),
@@ -1766,6 +1776,7 @@ const TESTS: [(&str, Test); 91] = [
     ("cannot allow an empty file change", cannot_allow_an_empty_file_change),
     ("leaves a question to the question card", leaves_a_question_to_the_question_card),
     ("badges the models of a debate and lists them", badges_the_models_of_a_debate_and_lists_them),
+    ("names every model's id by one rule", names_every_models_id_by_one_rule),
     ("opens a model picker from the model chip with the one in use marked", opens_a_model_picker_from_the_model_chip_with_the_one_in_use_marked),
     ("lists each kind's newest model only and keeps an older one in use", lists_each_kinds_newest_model_only_and_keeps_an_older_one_in_use),
     ("changes the model with a click keeping an effort it has", changes_the_model_with_a_click_keeping_an_effort_it_has),

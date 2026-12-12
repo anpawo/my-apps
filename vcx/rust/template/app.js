@@ -173,8 +173,6 @@
   const PHOTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>';
   const CLOCK_MS = 1000;
   const SECONDS_PER_MINUTE = 60;
-  // The Swift `debateColor`: each model keeps its colour in every round.
-  const SPEAKER_COLORS = { claude: '199, 97, 56', codex: '10, 122, 102', qwen: '51, 97, 209', agy: '133, 77, 199', gemini: '209, 64, 128' };
   const data = new Map();
   // The row each node was drawn from: a node is drawn again only when its row changed.
   const drawnFrom = new Map();
@@ -521,17 +519,13 @@
     if (blockRows) place(details, [details.firstElementChild, ...blockRows.map(nodeOf)]);
   }
 
-  function speakerName(turn) {
-    if (turn.speaker === 'claude') return meta.modelLabel || 'Claude';
-    return turn.speaker.charAt(0).toUpperCase() + turn.speaker.slice(1) + (turn.model ? ` ${turn.model}` : '');
-  }
-
-  function turnBubble(speaker, name, body) {
-    const turn = make('div', 'turn-bubble');
-    turn.dataset.speaker = speaker;
-    if (SPEAKER_COLORS[speaker]) turn.style.setProperty('--speaker', SPEAKER_COLORS[speaker]);
-    turn.append(make('span', 'speaker', name), body);
-    return turn;
+  function turnBubble(turn, body) {
+    const bubble = make('div', 'turn-bubble');
+    const color = window.vcxModels.COLORS[turn.speaker];
+    bubble.dataset.speaker = turn.speaker;
+    if (color) bubble.style.setProperty('--speaker', color);
+    bubble.append(make('span', 'speaker', window.vcxModels.speaker(turn, meta)), body);
+    return bubble;
   }
 
   function debateItem(item) {
@@ -541,15 +535,15 @@
       const prose = make('div', 'prose');
       prose.innerHTML = turn.html;
       linkSessions(prose);
-      debate.append(turnBubble(turn.speaker, speakerName(turn), prose));
+      debate.append(turnBubble(turn, prose));
     }
     if (!turns.length) {
-      const asked = (item.command || item.title || '').includes('ask-qwen') ? 'Qwen' : 'Codex';
+      const asked = window.vcxModels.asked(item.command || item.title || '');
       const text = item.status === 'inProgress' ? `Asking ${asked}…` : item.failed ? `The round failed: ${item.title}` : item.title;
       const waiting = make('p', 'waiting');
       if (item.status === 'inProgress') waiting.append(make('span', 'spinner'));
       waiting.append(text);
-      debate.append(turnBubble('claude', meta.modelLabel || 'Claude', waiting));
+      debate.append(turnBubble({ speaker: 'claude' }, waiting));
     }
     return debate;
   }

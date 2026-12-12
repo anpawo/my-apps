@@ -18,7 +18,6 @@ const PAGE_META_KEYS: [&str; 45] = [
     "defaultEffort", "recent", "usage", "usageLoading", "repositoryStatus", "repositoryChanges", "repositoryDirectory", "pullRequest", "pullRequestURL",
     "changing", "recordID", "threadID", "hooks", "skills", "builtinCommands", "mcp", "instructions", "recalledRules", "recalledRuleSections",
 ];
-const MODEL_PREFIXES: [&str; 4] = ["claude-", "claude ", "codex-", "codex "];
 /// The sender of a message whose agent is not named.
 const ANY_AGENT: &str = "agent";
 
@@ -86,35 +85,13 @@ fn meta(state: &SessionState) -> Value {
     Value::Object(view)
 }
 
-/// The model's name as the status bar and the debates show it, ported from `Session.modelLabel`.
+/// The model this session runs, an alias by the id it stands for: the page names it (`template/models.js`).
 fn model_label(meta: &Object) -> String {
     let model = text(meta, "model").unwrap_or_default();
     if model.is_empty() || (meta.get("ready") != Some(&Value::Bool(true)) && model == "Codex") {
         return "Not connected".into();
     }
-    model_name(meta.get("modelAliases").and_then(|aliases| aliases.get(model)).and_then(Value::as_str).unwrap_or(model))
-}
-
-/// The Swift `modelName`: `claude-opus-5-5` reads "Opus 5.5".
-fn model_name(id: &str) -> String {
-    let lowered = id.to_ascii_lowercase();
-    let bare = MODEL_PREFIXES.iter().find(|prefix| lowered.starts_with(*prefix)).map_or(id, |prefix| &id[prefix.len()..]);
-    let numbered = version(bare).unwrap_or_else(|| bare.to_owned());
-    numbered.replace('-', " ").split(' ').map(capitalized).collect::<Vec<_>>().join(" ")
-}
-
-/// `-(\d+)-(\d+)$` read as " $1.$2".
-fn version(id: &str) -> Option<String> {
-    let (rest, minor) = id.rsplit_once('-')?;
-    let (head, major) = rest.rsplit_once('-')?;
-    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    (digits(major) && digits(minor)).then(|| format!("{head} {major}.{minor}"))
-}
-
-/// Foundation's `capitalized` on one word: its first letter upper case, the rest lower case.
-fn capitalized(word: &str) -> String {
-    let mut letters = word.chars();
-    letters.next().map(|first| first.to_uppercase().chain(letters.flat_map(char::to_lowercase)).collect()).unwrap_or_default()
+    meta.get("modelAliases").and_then(|aliases| aliases.get(model)).and_then(Value::as_str).unwrap_or(model).to_owned()
 }
 
 fn row_view(state: &SessionState, row: &Row) -> Value {
@@ -314,7 +291,7 @@ mod tests {
         let view = full(&state());
 
         assert_eq!(view["contract"], CONTRACT_VERSION);
-        assert_eq!(view["meta"], json!({"model": "fable", "busy": true, "modelLabel": "Fable", "requests": []}));
+        assert_eq!(view["meta"], json!({"model": "fable", "busy": true, "modelLabel": "fable", "requests": []}));
         assert_eq!(view["rows"][0]["items"][0]["text"], "show this");
         assert_eq!(view["rows"][0]["items"][0]["images"], json!(["/tmp/a.png"]));
         assert_eq!(view["rows"][1]["items"][0]["title"], "ls");
@@ -383,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn draws_a_debate_command_as_turns_and_names_the_model_as_the_status_bar_does() {
+    fn draws_a_debate_command_as_turns_and_hands_the_page_each_model() {
         let output = "<<debate claude>>\n**mine**\n<<debate codex gpt-6.2>>\ntheirs";
         let snapshot = json!({"model": "claude-fable-5-2", "ready": true, "rows": [{"id": "R1", "kind": "activity", "items": [{"id": "d1", "type": "commandExecution", "command": "ask-codex.sh brief", "aggregatedOutput": output, "exitCode": 0}]}]});
 
@@ -392,7 +369,7 @@ mod tests {
         assert_eq!(view["rows"][0]["kind"], "debate");
         assert_eq!(view["rows"][0]["items"][0]["turns"][0], json!({"speaker": "claude", "model": "", "html": "<p><strong>mine</strong></p>\n"}));
         assert_eq!(view["rows"][0]["items"][0]["turns"][1]["model"], "gpt-6.2");
-        assert_eq!(view["meta"]["modelLabel"], "Fable 5.2");
+        assert_eq!(view["meta"]["modelLabel"], "claude-fable-5-2");
     }
 
     #[test]
@@ -441,13 +418,6 @@ mod tests {
 
         assert_eq!(view["meta"]["requests"][0]["questions"][0]["question"], "Which?");
         assert!(view["meta"].get("permissions").is_none(), "the raw request stays in the core");
-    }
-
-    #[test]
-    fn names_a_model_as_the_swift_status_bar_does() {
-        let names = ["claude-opus-5-5", "fable-5-2", "Codex gpt-6.2-sol", "claude-sonnet-5"].map(model_name);
-
-        assert_eq!(names, ["Opus 5.5", "Fable 5.2", "Gpt 6.2 Sol", "Sonnet 5"]);
     }
 
     #[test]
