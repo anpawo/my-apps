@@ -59,6 +59,16 @@ body #find { right: calc(var(--side-width) + 24px); }
 #chips .pill { position: relative; padding: 5px 6px; border: 0; border-radius: 5px; box-shadow: 0 2px 6px rgb(0 0 0 / .22);
   font: 500 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; max-width: 100%; white-space: nowrap; }
 #chips .pill > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* A debate's models, one line each, the pills of a column starting together. */
+#chips [data-group] { display: grid; grid-template-columns: minmax(0, auto) auto auto; max-width: 100%; }
+#chips .cell { display: flex; align-items: center; min-width: 0; }
+/* A margin, not the grid's gap: a line that opens grows it from nothing. */
+#chips .cell:nth-child(n + 4) { margin-top: 6px; }
+#chips .cell .pill { flex: 0 1 auto; min-width: 0; }
+#chips .rule { flex: 1 0 auto; width: 14px; height: 1px; margin: 0 6px; background: rgb(0 0 0 / .25); }
+/* The other pills stay on the first line's height. */
+#chips:has([data-group]) { align-items: flex-start; }
+#chips:has([data-group]) .sep { line-height: 23px; }
 #chips .pill:not(.glide) { --fill: color-mix(in srgb, var(--tint) 8%, white) !important; color: var(--tint); }
 #chips button.pill { cursor: pointer; transition: background-color var(--dur, 300ms) ease-out, scale 80ms ease-out; }
 #chips button.pill:focus-visible { outline: 2px solid #4c90f0; outline-offset: 1px; }
@@ -145,8 +155,6 @@ body #find { right: calc(var(--side-width) + 24px); }
 #popover.pop[hidden] { display: none; }
 @keyframes pop-in { from { opacity: 0; scale: .95; translate: 0 8px; } }
 #popover .heading { margin: 4px 0 0; padding: 0; color: rgb(28 33 39 / .5); font-size: 10px; font-weight: 700; letter-spacing: .08em; background: none; }
-#popover .model { display: flex; align-items: center; gap: 7px; color: var(--tint); font: 500 11.5px ui-monospace, "SF Mono", Menlo, monospace; }
-#popover .swatch { width: 7px; height: 7px; border-radius: 50%; background: var(--tint); }
 #popover .own { color: rgb(0 0 0 / .4); font-size: 10.5px; }
 #popover .loading { margin: 0; color: rgb(28 33 39 / .5); }
 #popover .link { justify-self: start; padding: 0; border: 0; background: none; color: #2d72d2; font: inherit; cursor: pointer; }

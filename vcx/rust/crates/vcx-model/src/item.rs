@@ -10,43 +10,67 @@ const MAX_OUTPUT_CHARS: usize = 16_384;
 const FILE_INPUT_KEYS: [&str; 2] = ["file_path", "notebook_path"];
 const SUMMARY_INPUT_KEYS: [&str; 5] = ["description", "pattern", "url", "query", "skill"];
 
-/// The scripts that run a round between models from a session; their output holds each turn after a `<<debate <speaker> [model]>>` line.
+/// The scripts that run a round between models from a session; their output holds each turn after a
+/// `<<debate <speaker> [model] [effort=<level>] [tokens=<count>]>>` line.
 pub const DEBATE_SCRIPTS: [&str; 7] = ["ask-codex.sh", "ask-qwen.sh", "ask-agy.sh", "ask-gemini.sh", "ask-grok.sh", "ask-muse.sh", "ask-meta.sh"];
 /// The item of a round its script handed to VCX whole, in `text`: a command's output can be cut, redirected or read late.
 pub const DEBATE_ROUND: &str = "debateRound";
 const DEBATE_HEAD: &str = "<<debate ";
 const DEBATE_TAIL: &str = ">>";
+const DEBATE_EFFORT: &str = "effort=";
+const DEBATE_TOKENS: &str = "tokens=";
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct DebateTurn {
     pub speaker: String,
     pub model: String,
+    /// How hard the model thought and the tokens it held, when its script could read them.
+    pub effort: Option<String>,
+    pub tokens: Option<u64>,
     pub text: String,
+}
+
+impl DebateTurn {
+    fn headed(words: &str) -> Self {
+        let mut turn = DebateTurn::default();
+        let (speaker, facts) = words.split_once(' ').unwrap_or((words, ""));
+        turn.speaker = if speaker.is_empty() { "agent".to_owned() } else { speaker.to_lowercase() };
+        let mut model = Vec::new();
+        for word in facts.split_whitespace() {
+            if let Some(effort) = word.strip_prefix(DEBATE_EFFORT) {
+                turn.effort = Some(effort.to_owned()).filter(|effort| !effort.is_empty());
+            } else if let Some(tokens) = word.strip_prefix(DEBATE_TOKENS) {
+                turn.tokens = tokens.parse().ok();
+            } else {
+                model.push(word);
+            }
+        }
+        turn.model = model.join(" ");
+        turn
+    }
 }
 
 pub fn debate_turns(output: &str) -> Vec<DebateTurn> {
     let mut turns = Vec::new();
-    let mut head: Option<(String, String)> = None;
+    let mut head: Option<DebateTurn> = None;
     let mut lines: Vec<&str> = Vec::new();
-    let mut close = |head: &Option<(String, String)>, lines: &mut Vec<&str>| {
-        if let Some((speaker, model)) = head {
-            turns.push(DebateTurn { speaker: speaker.clone(), model: model.clone(), text: lines.join("\n").trim().to_owned() });
+    let mut close = |head: &mut Option<DebateTurn>, lines: &mut Vec<&str>| {
+        if let Some(turn) = head.take() {
+            turns.push(DebateTurn { text: lines.join("\n").trim().to_owned(), ..turn });
         }
         lines.clear();
     };
     for line in output.split('\n') {
         match line.strip_prefix(DEBATE_HEAD).and_then(|rest| rest.strip_suffix(DEBATE_TAIL)) {
             Some(words) => {
-                close(&head, &mut lines);
-                let (speaker, model) = words.split_once(' ').unwrap_or((words, ""));
-                let speaker = if speaker.is_empty() { "agent".to_owned() } else { speaker.to_lowercase() };
-                head = Some((speaker, model.to_owned()));
+                close(&mut head, &mut lines);
+                head = Some(DebateTurn::headed(words));
             }
             None if head.is_some() => lines.push(line),
             None => {}
         }
     }
-    close(&head, &mut lines);
+    close(&mut head, &mut lines);
     turns
 }
 
@@ -437,8 +461,18 @@ mod tests {
         let turns = debate_turns(output);
 
         assert_eq!(turns, vec![
-            DebateTurn { speaker: "claude".into(), model: String::new(), text: "my point".into() },
-            DebateTurn { speaker: "codex".into(), model: "gpt-6.2 sol".into(), text: "its answer".into() },
+            DebateTurn { speaker: "claude".into(), text: "my point".into(), ..DebateTurn::default() },
+            DebateTurn { speaker: "codex".into(), model: "gpt-6.2 sol".into(), text: "its answer".into(), ..DebateTurn::default() },
+        ]);
+    }
+
+    #[test]
+    fn reads_a_turns_effort_and_tokens_apart_from_its_model() {
+        let turns = debate_turns("<<debate codex gpt-6.2 sol effort=high tokens=115435>>\nyes\n<<debate agy Gemini 3.8 tokens=null>>\nno");
+
+        assert_eq!(turns, vec![
+            DebateTurn { speaker: "codex".into(), model: "gpt-6.2 sol".into(), effort: Some("high".into()), tokens: Some(115_435), text: "yes".into() },
+            DebateTurn { speaker: "agy".into(), model: "Gemini 3.8".into(), text: "no".into(), ..DebateTurn::default() },
         ]);
     }
 

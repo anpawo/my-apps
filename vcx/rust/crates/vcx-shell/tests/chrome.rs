@@ -526,19 +526,38 @@ fn leaves_a_question_to_the_question_card(page: &Page) -> Result<(), String> {
     same(&json!([&dump["permission"], &dump["note"]]), json!([null, null]), "the chrome for a question")
 }
 
-fn badges_the_models_of_a_debate_and_lists_them(page: &Page) -> Result<(), String> {
-    let output = "<<debate claude>>\nmine\n<<debate codex gpt-6.3-astra>>\ntheirs\n<<debate qwen>>\nlocal";
+fn rows_each_model_of_a_debate_with_its_effort_tokens_and_usage(page: &Page) -> Result<(), String> {
+    let output = "<<debate claude>>\nmine\n<<debate codex gpt-6.3-astra effort=low tokens=20000>>\nfirst\n<<debate codex gpt-6.3-astra effort=high tokens=115435>>\ntheirs\n<<debate muse web>>\nsite\n<<debate qwen>>\nlocal";
     let snapshot = json!({"model": "claude-fable-5-2", "providerLabel": "Claude", "ready": true,
         "rows": [{"id": "R1", "kind": "activity", "items": [{"id": "d1", "type": "commandExecution", "command": "ask-codex.sh brief", "aggregatedOutput": output, "exitCode": 0}]}]});
     page.show(&snapshot)?;
-    same(chip(&page.dump()?, "models"), json!("3 models"), "the badge")?;
+    page.wait_post("quota")?;
 
-    page.open_popover("models", "models")?;
+    page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work", "fiveHour": "12%", "week": "40%"}, {"agent": "Codex · Work", "fiveHour": "–", "week": "9% - reset Thu 18h00"},
+        {"agent": "Meta AI web", "fiveHour": "–", "week": "0/25 today - reset 00h00"}, {"agent": "Muse web", "fiveHour": "–", "week": "1/25 today - reset 00h00"}]}))?;
+    page.wait("Codex's usage", |page| page.dump().is_ok_and(|dump| *chip(&dump, "usage:Astra 6.3") == json!("9% wk")))?;
 
-    let shown = page.dump()?["popover"].clone();
-    same(&shown["kind"], json!("models"), "the popover")?;
-    let lines: Vec<&str> = shown["text"].as_str().unwrap_or_default().lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    same(&json!(lines), json!(["MODELS IN THIS CONVERSATION", "Fable 5.2", "this session", "Astra 6.3", "Qwen"]), "the list")
+    let rows = page.eval("(cells => Array.from({ length: cells.length / 3 }, (_, row) => cells.slice(row * 3, row * 3 + 3)))([...document.querySelectorAll('#chips [data-group] .pill')].map(pill => pill.textContent))")?;
+    same(&rows, json!([["Fable 5.2", "0 tokens", "– wk"], ["Astra 6.3 - high", "115K tokens", "9% wk"], ["Muse web", "– tokens", "1/25 today"], ["Qwen", "– tokens", "– wk"]]), "a row per model")?;
+    let lefts = page.eval("new Set([...document.querySelectorAll('#chips [data-group] .pill')].map(pill => Math.round(pill.getBoundingClientRect().left))).size")?;
+    same(&lefts, json!(3), "the columns the pills start on")?;
+    page.settle()?;
+    let cut = page.eval("[...document.querySelectorAll('#chips [data-group] .pill > span')].filter(word => word.scrollWidth > word.clientWidth).map(word => word.textContent)")?;
+    same(&cut, json!([]), "the words cut while the bar has room")?;
+    let bar = page.eval("[...document.querySelectorAll('#chips > :not([hidden])')].sort((a, b) => a.style.order - b.style.order).map(node => node.dataset.chip || node.dataset.group || node.textContent).slice(0, 3)")?;
+    same(&bar, json!(["directory", "|", "models"]), "the bar around the rows")?;
+    same(&page.eval("document.querySelector('[data-chip=\"usage:Astra 6.3\"]').title")?, json!("reset Thu 18h00"), "when its week resets")?;
+    same(&json!(page.posted("quota").len()), json!(1), "the quota asked once for a round")
+}
+
+fn opens_the_pickers_from_the_first_row_of_a_debate(page: &Page) -> Result<(), String> {
+    let mut snapshot = picker_snapshot();
+    snapshot["rows"] = json!([{"id": "R1", "kind": "debate", "items": [{"id": "d1", "type": "debateRound", "text": "<<debate claude>>\nmine\n<<debate qwen>>\nlocal"}]}]);
+    page.show(&snapshot)?;
+
+    page.open_popover("model", "model")?;
+
+    page.open_popover("tokens", "quota")
 }
 
 fn names_every_models_id_by_one_rule(page: &Page) -> Result<(), String> {
@@ -1741,7 +1760,7 @@ fn a_message_sent_under_a_next_band_carries_that_next(page: &Page) -> Result<(),
     same(&send(page, "also this")?["next"], Value::Null, "nothing once a message already answered it")
 }
 
-const TESTS: [(&str, Test); 92] = [
+const TESTS: [(&str, Test); 93] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("a message sent under a next band carries that next", a_message_sent_under_a_next_band_carries_that_next),
@@ -1775,7 +1794,8 @@ const TESTS: [(&str, Test); 92] = [
     ("declines and cancels through the answer action", declines_and_cancels_through_the_answer_action),
     ("cannot allow an empty file change", cannot_allow_an_empty_file_change),
     ("leaves a question to the question card", leaves_a_question_to_the_question_card),
-    ("badges the models of a debate and lists them", badges_the_models_of_a_debate_and_lists_them),
+    ("rows each model of a debate with its effort, tokens and usage", rows_each_model_of_a_debate_with_its_effort_tokens_and_usage),
+    ("opens the pickers from the first row of a debate", opens_the_pickers_from_the_first_row_of_a_debate),
     ("names every model's id by one rule", names_every_models_id_by_one_rule),
     ("opens a model picker from the model chip with the one in use marked", opens_a_model_picker_from_the_model_chip_with_the_one_in_use_marked),
     ("lists each kind's newest model only and keeps an older one in use", lists_each_kinds_newest_model_only_and_keeps_an_older_one_in_use),
