@@ -240,9 +240,10 @@ details > summary::-webkit-details-marker { display: none; }
 .work > .row:last-child { margin-bottom: 14px; }
 .work > .row[data-kind="activity"] { display: flex; flex-direction: column; gap: 10px; }
 
-/* How many hooks fed the agent for a question: a word on the left under it, close to it, what each said once opened. */
-.hooks { margin-top: -6px; }
-.hooks > summary { width: fit-content; color: rgb(0 0 0 / 0.45); font-size: 11px; line-height: 14px; transition: color 120ms ease-out; }
+/* How many hooks fed the agent for a question: a word under its bubble, on the right as it is, what each said once
+   opened, no wider than a bubble. */
+.hooks { margin: -6px 0 0 56px; }
+.hooks > summary { width: fit-content; margin: 0 6px 0 auto; color: rgb(0 0 0 / 0.45); font-size: 11px; line-height: 14px; transition: color 120ms ease-out; }
 .hooks > summary:hover, .hooks.opened > summary { color: rgb(0 0 0 / 0.7); }
 .hooks > .row { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 
