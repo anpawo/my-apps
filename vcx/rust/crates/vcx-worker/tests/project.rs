@@ -174,7 +174,8 @@ fn a_project_the_first_answer_names_moves_the_session_there_and_the_next_prompt_
     let (next, last) = (holding("now fix it"), holding("and again"));
     assert_eq!(started, json!("/"));
     assert_eq!((&next["cwd"], &last["cwd"]), (&json!(text(&atlas)), &json!(text(&atlas))));
-    assert!(next["input"].as_str().unwrap().starts_with(&format!("This chat's project folder is {}{CD_THERE}", text(&atlas))), "{next}");
+    let note = format!("VCX note, not part of the request: This chat's project folder is {}{CD_THERE}", text(&atlas));
+    assert!(next["input"].as_str().unwrap().ends_with(&note), "{next}");
     assert!(!last["input"].as_str().unwrap().contains(CD_THERE));
     assert_eq!(no_project(held.replica.state().unwrap()), 0);
 }

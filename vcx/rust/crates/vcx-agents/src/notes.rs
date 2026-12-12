@@ -1,5 +1,5 @@
-//! The notes VCX adds to a prompt (the Next it answers). Claude asks for them through a `UserPromptSubmit` hook, so its
-//! agent reads them while his message, on his phone too, holds only what he typed.
+//! The notes VCX adds to a prompt (the Next it answers, its project's folder). Claude asks for them through a
+//! `UserPromptSubmit` hook, so its agent reads them while his message, on his phone too, holds only what he typed.
 
 use serde_json::{Value, json};
 
@@ -97,6 +97,17 @@ mod tests {
 
         assert_eq!(taken, Some(("yes".to_owned(), NOTE.to_owned())));
         assert_eq!(content, [piece("yes"), image]);
+    }
+
+    #[test]
+    fn hands_over_every_note_of_a_prompt_together() {
+        let folder = format!("{MARKER} This chat's project folder is /tmp/atlas: cd there before working on it.");
+        let mut content = vec![piece("yes"), piece(&folder), piece(NOTE)];
+
+        let taken = take(&mut content);
+
+        assert_eq!(taken, Some(("yes".to_owned(), format!("{folder}\n{NOTE}"))));
+        assert_eq!(content, [piece("yes")]);
     }
 
     #[test]

@@ -1397,7 +1397,7 @@ impl Session {
             content.insert(0, json!({"type": "text", "text": self.injected_context}));
         }
         if let Some(project) = &self.project_note {
-            content.insert(0, json!({"type": "text", "text": format!("This chat's project folder is {project}: cd there before working on it.")}));
+            content.push(json!({"type": "text", "text": recall::project_note(project)}));
         }
         let mut params = json!({"threadId": self.thread_id.clone().unwrap_or_default(), "input": content, "clientUserMessageId": id});
         if was_busy {

@@ -65,6 +65,11 @@ pub fn next_note(next: &str) -> String {
     format!("{MARKER} this answers the Next shown: \"{next}\"")
 }
 
+/// Goes after his words, as every note: what reads a prompt stops at the first marker.
+pub fn project_note(project: &str) -> String {
+    format!("{MARKER} This chat's project folder is {project}: cd there before working on it.")
+}
+
 pub fn lines(text: &str) -> Vec<String> {
     let Some(at) = text.find(MARKER) else { return Vec::new() };
     text[at + MARKER.len()..].split('\n').filter_map(|line| line.strip_prefix(RULE_PREFIX)).map(str::to_owned).collect()
