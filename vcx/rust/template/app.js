@@ -189,6 +189,7 @@
   // The sections in reading order, the index of each, and those drawn.
   let sectionList = [];
   const sectionIndex = new Map();
+  const turnRows = new Set();
   const live = new Set();
   // Rows drawn while a message is applied fade in; rows drawn again as the reader scrolls back do not.
   let entering = false;
@@ -694,8 +695,7 @@
   // The Swift `sectionParts`: the last assistant message answers, earlier ones are notes, tool activity folds into one block.
   function parts(sectionRows) {
     const part = {
-      trail: [], debates: [], notes: [], last: null, sent: [], notices: [], answered: [], replied: new Set(),
-      workedAfter: false
+      trail: [], debates: [], notes: [], last: null, sent: [], notices: [], answered: [], replied: new Set()
     };
     for (const row of sectionRows) {
       switch (row.kind) {
@@ -703,7 +703,6 @@
           if (row.items.length && row.items.every(item => item.sessionTasks && !item.html)) continue;
           if (part.last) part.notes.push(part.last);
           part.last = row;
-          part.workedAfter = false;
           continue;
         case 'linked': continue;
         case 'peer': part.sent.push(row); continue;
@@ -715,7 +714,6 @@
         case 'debate': part.debates.push(row); break;
         default: part.trail.push(row);
       }
-      part.workedAfter = true;
     }
     return part;
   }
@@ -919,15 +917,13 @@
     }
   }
 
-  // A thought (a note, or a last message work follows) stays out of the chat: the status bar shows its first line.
+  // A message can become a thought when the next tool starts. Only a confirmed answer can stream in the chat.
   // Of the answers to one question, only the newest is shown, with those he replied to through a question card
   // (03/12: "I must no longer see the old answers between my last question and the current result").
-  function spokenRows(part, working) {
-    // A last message that tool work or thinking follows is not the answer yet: "Checking those now." then a command.
-    // `thought` says so before the command has a row, while its input is still being written.
-    const workedAfter = working && (part.workedAfter || part.last?.items.some(item => item.thought));
+  function spokenRows(part) {
     const said = (part.last ? [...part.notes, part.last] : part.notes)
-      .filter(row => ended(row) || (row === part.last && !workedAfter));
+      .filter(row => ended(row) || (row === part.last && !row.items.some(item => item.thought) &&
+        (!turnRows.has(row) || row.items.some(item => item.finalAnswer))));
     return said.filter((row, at) => at === said.length - 1 || part.replied.has(row));
   }
 
@@ -958,7 +954,7 @@
       children.push(question);
     }
     const answers = part.debates.map(nodeOf);
-    const spoken = spokenRows(part, working);
+    const spoken = spokenRows(part);
     const spokenNodes = spoken.map(nodeOf);
     spoken.forEach((row, at) => {
       const node = spokenNodes[at];
@@ -1006,9 +1002,9 @@
     return text;
   }
 
-  function guess(section, at) {
+  function guess(section) {
     const part = parts(section.rows);
-    const shown = [...part.debates, ...part.notices, ...part.answered, ...spokenRows(part, busyAt(at))];
+    const shown = [...part.debates, ...part.notices, ...part.answered, ...spokenRows(part)];
     let lines = 0;
     if (section.question) {
       const text = section.question.items.map(item => item.content ? questionText(item) : item.text || '').join('');
@@ -1125,6 +1121,15 @@
   }
 
   function arrange() {
+    // Newest first for the status line. A message sent mid-turn opens a section but keeps the same turn.
+    turnRows.clear();
+    if (meta.busy) {
+      for (let at = ids.length - 1; at >= 0; at--) {
+        const row = data.get(ids[at]);
+        if (!row || ended(row)) break;
+        turnRows.add(row);
+      }
+    }
     sectionList = sections();
     sectionIndex.clear();
     const kept = new Set();
@@ -1135,7 +1140,7 @@
       // A question with no answer yet sits close above the next one, as Swift's.
       node.classList.toggle('unanswered', section.rows.length === 0 && index !== sectionList.length - 1);
       if (live.has(section.id)) fill(index, kept);
-      else hold(node, node.measured ?? guess(section, index));
+      else hold(node, node.measured ?? guess(section));
       return node;
     });
     for (const id of [...live]) if (!sectionIndex.has(id)) live.delete(id);
@@ -1210,13 +1215,13 @@
   // What find.js searches, in reading order: a drawn section's own nodes, else the text of its question and of its
   // answer as they would be drawn.
   function findable() {
-    return sectionList.flatMap((section, at) => {
+    return sectionList.flatMap(section => {
       if (live.has(section.id)) return [{ element: sectionNodes.get(section.id) }];
       const found = [];
       const question = section.question;
       if (question && question.kind === 'user') for (const item of question.items) found.push({ row: question.id, text: questionText(item) });
       const part = parts(section.rows);
-      if (part.last && spokenRows(part, busyAt(at)).includes(part.last)) {
+      if (part.last && spokenRows(part).includes(part.last)) {
         for (const item of part.last.items) if (item.type === 'agentMessage') found.push({ row: part.last.id, text: answerText(item) });
       }
       return found;
@@ -1690,7 +1695,7 @@
   // In whole pixels, as the transcript scrolls: a fraction landed it a pixel above its bubble.
   const toRise = () => drift ? Math.floor(endTop()) - transcript.scrollTop : 0;
 
-  window.vcx = { receive, restyle, post, previewLast, toggleDetails, findable, reveal, nextTask, toRise };
+  window.vcx = { receive, restyle, post, previewLast, toggleDetails, findable, reveal, nextTask, toRise, turnRows };
   // Read by the app before a live update, which turns details back on in the new page.
   Object.defineProperty(window.vcx, 'details', { get: () => detailsOn });
   post({ type: 'ready', contract: CONTRACT });

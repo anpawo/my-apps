@@ -107,6 +107,13 @@ fn assistant(id: &str, text: &str, ended: bool) -> Value {
     json!({"id": id, "kind": "assistant", "items": [{"id": format!("{id}a"), "type": "agentMessage", "text": text, "provider": "Claude", "endedTurn": ended}]})
 }
 
+fn final_answer(id: &str, text: &str, ended: bool) -> Value {
+    let mut row = assistant(id, text, ended);
+    row["items"][0]["provider"] = json!("Codex");
+    row["items"][0]["phase"] = json!("final_answer");
+    row
+}
+
 impl Page {
     fn open(event_loop: &EventLoop<()>) -> Page {
         let window = WindowBuilder::new().with_title("VCX transcript test").with_inner_size(WINDOW_SIZE).with_visible(false).build(event_loop).unwrap();
@@ -371,11 +378,33 @@ fn keeps_an_answered_question_in_the_chat_where_he_answered_it(page: &Page) -> R
     check(drawn["order"] == json!(["user", "counts", "assistant", "answered", "answered", "assistant"]) && drawn["folded"] == 0, format!("his answers stand between the agent's, outside the actions: {drawn}"))
 }
 
+fn shows_the_first_chunk_beside_thinking_before_any_tool_starts(page: &Page) -> Result<(), String> {
+    let prompt = user("R1", "go");
+    let mut note = assistant("R2", "Checking", false);
+    let placement = "[document.getElementById('status-doing').textContent, document.querySelectorAll('.row[data-kind=assistant]').length]";
+
+    page.show(json!({"busy": true, "rows": [prompt, note]}))?;
+    let first = page.eval(placement)?;
+    page.show(json!({"busy": true, "rows": [prompt, note, user("R3", "also this")]}))?;
+    let steered = page.eval(placement)?;
+    note["items"][0]["phase"] = json!("commentary");
+    page.show(json!({"busy": false, "rows": [prompt, note, user("R3", "also this"), assistant("R4", "Done.", true)]}))?;
+    let finished = page.eval(placement)?;
+    page.show(json!({"busy": false, "rows": [prompt, assistant("R2", "Checking done.", true)]}))?;
+    let done = page.eval(placement)?;
+
+    check(first == json!(["· Checking", 0]), format!("thought and chat row count on the first chunk: {first}"))?;
+    check(steered == first, format!("the same thought after a mid-turn message: {steered}"))?;
+    check(finished == json!(["", 1]), format!("only the answer after a mid-turn message: {finished}"))?;
+    check(done == json!(["", 1]), format!("the unmarked answer once the turn ends: {done}"))
+}
+
 fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands(page: &Page) -> Result<(), String> {
-    let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "go"), assistant("R2", "Reading the code.", false), assistant("R3", "⟶ It works.\n\nDetails.\n\n✓ Done: shipped.\n\n⟶ Next: ship it?", !busy)]});
+    let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "go"), assistant("R2", "Reading the code.", false), final_answer("R3", "⟶ It works.\n\nDetails.\n\n✓ Done: shipped.\n\n⟶ Next: ship it?", !busy)]});
     let bands = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(row => ({id: row.dataset.row, label: row.parentElement.querySelector('.counts > .label')?.textContent, bands: [...row.querySelectorAll('.prose > p')].map(p => getComputedStyle(p).backgroundColor)}))";
     page.show(rows(true))?;
     let working = page.eval(bands)?;
+    let thought = page.eval("document.getElementById('status-doing').textContent")?;
     page.show(rows(false))?;
     let done = page.eval(bands)?;
     let command = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "status": "inProgress"}]);
@@ -387,8 +416,9 @@ fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_ba
 
     let clear = "rgba(0, 0, 0, 0)";
     let (green, orange, blue) = ("color(srgb 0.239216 0.819608 0.34902 / 0.12)", "color(srgb 1 0.619608 0.14902 / 0.12)", "color(srgb 0.270588 0.619608 1 / 0.12)");
-    let answer = json!([{"id": "R3", "label": "Claude", "bands": [green, clear, orange, blue]}]);
+    let answer = json!([{"id": "R3", "label": "Codex", "bands": [green, clear, orange, blue]}]);
     check(working == answer, format!("only the answer being written is in the chat, naming its provider: {working}"))?;
+    check(thought == "", format!("the final answer clears the thought: {thought}"))?;
     check(done == answer, format!("only the finished answer is in the chat: {done}"))?;
     check(checking == json!([]), format!("a last message that work follows stays out of the chat: {checking}"))?;
     check(calling == json!([]), format!("a thought whose tool call is still being written stays out of the chat: {calling}"))
@@ -523,7 +553,7 @@ fn times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_esc
 
 fn holds_the_actions_back_until_the_turn_ends_then_joins_them_to_the_name(page: &Page) -> Result<(), String> {
     let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
-    let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", !busy)]});
+    let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, final_answer("R3", "Found it.", !busy)]});
     let order = "[...document.querySelector('.turn').children].map(node => node.dataset.kind || node.className.split(' ')[0])";
 
     let line = "(() => { const line = document.querySelector('.counts'), name = line.querySelector('.label').getBoundingClientRect(), word = line.querySelector('.count')?.getBoundingClientRect(); return {reads: [...line.querySelectorAll('.provider, .count')].map(part => part.textContent), shown: [...document.querySelectorAll('.label')].filter(label => label.offsetHeight).length, name: [Math.round(name.left), Math.round(name.top)], beside: word ? word.left >= name.right && Math.abs(word.top - name.top) < 2 : null}; })()";
@@ -536,8 +566,8 @@ fn holds_the_actions_back_until_the_turn_ends_then_joins_them_to_the_name(page: 
 
     check(running == json!(["user", "counts", "assistant"]), format!("while the turn runs the section reads {running}"))?;
     check(ended == json!(["user", "counts", "assistant"]), format!("once it ends the section reads {ended}"))?;
-    check(alone["reads"] == json!(["Claude"]) && alone["shown"] == 1, format!("while the turn runs the line is {alone}"))?;
-    check(joined["reads"] == json!(["Claude", "1 action"]) && joined["shown"] == 1 && joined["beside"] == true, format!("once it ends the line is {joined}"))?;
+    check(alone["reads"] == json!(["Codex"]) && alone["shown"] == 1, format!("while the turn runs the line is {alone}"))?;
+    check(joined["reads"] == json!(["Codex", "1 action"]) && joined["shown"] == 1 && joined["beside"] == true, format!("once it ends the line is {joined}"))?;
     check(joined["name"] == alone["name"], format!("the name moved from {alone} to {joined}"))
 }
 
@@ -1107,7 +1137,8 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 43] = [
+const TESTS: [(&str, Test); 44] = [
+    ("shows_the_first_chunk_beside_thinking_before_any_tool_starts", shows_the_first_chunk_beside_thinking_before_any_tool_starts),
     ("keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open", keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),

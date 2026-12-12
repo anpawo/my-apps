@@ -129,8 +129,10 @@ fn item_view(row_kind: &str, data: &Object) -> Value {
             if let Some(seconds) = data.get("turnSeconds").filter(|seconds| seconds.is_number()) {
                 view.insert("turnSeconds".into(), seconds.clone());
             }
-            if data.get("thought") == Some(&Value::Bool(true)) {
+            if data.get("thought") == Some(&Value::Bool(true)) || text(data, "phase") == Some("commentary") {
                 view.insert("thought".into(), Value::Bool(true));
+            } else if text(data, "phase") == Some("final_answer") {
+                view.insert("finalAnswer".into(), Value::Bool(true));
             }
         }
         (_, "userMessage") => user_view(data, &mut view),
