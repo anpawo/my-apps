@@ -177,8 +177,6 @@ pub struct Session {
     pub opening_prompt: bool,
     /// The prompt of the running turn, guidance included, sent again to a fallback account.
     pub pending_input: Option<(String, Vec<String>)>,
-    /// The Next that prompt answers, sent again with it.
-    pub answered_next: Option<String>,
     /// The recent conversation a newly connected agent gets before its first prompt.
     pub injected_context: String,
     /// Retries sent on their own since the last turn that went well.
@@ -639,7 +637,7 @@ impl Session {
         self.set_item(id, item);
     }
 
-    /// A prompt comes back with the notes the worker added (recalled ERRORS lines, the Next it answers): the notes go,
+    /// A prompt comes back with the notes the worker added (recalled ERRORS lines, its project's folder): the notes go,
     /// the ERRORS lines stay on the item.
     fn strip_recalled(&mut self, data: &mut Object) {
         let Some(Value::Array(content)) = data.get("content").filter(|_| text(data, "type") == Some("userMessage")) else { return };

@@ -59,12 +59,6 @@ pub fn note(handed: &str) -> String {
     format!("{MARKER} past mistakes from Marius's ERRORS files that may apply to it.\n{handed}")
 }
 
-/// The Next block on screen when he sent his message, which a bare "yes" answers.
-pub fn next_note(next: &str) -> String {
-    let next = next.split_whitespace().collect::<Vec<_>>().join(" ");
-    format!("{MARKER} this answers the Next shown: \"{next}\"")
-}
-
 /// Goes after his words, as every note: what reads a prompt stops at the first marker.
 pub fn project_note(project: &str) -> String {
     format!("{MARKER} This chat's project folder is {project}: cd there before working on it.")

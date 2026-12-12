@@ -1142,12 +1142,11 @@ impl SessionBackend {
     }
 
     async fn send(self: Rc<Self>, text: &str, images: &[String], draft: Option<Vec<Value>>, generation: Option<i64>, retry: bool) -> Result<Object, String> {
-        self.send_as(text, images, draft, generation, retry, None, None).await
+        self.send_as(text, images, draft, generation, retry, None).await
     }
 
-    /// `send`, for a skill also with its piece, its prompt showing the skill as it was typed; `next` is the Next block
-    /// on screen when he sent it.
-    async fn send_as(self: Rc<Self>, text: &str, images: &[String], draft: Option<Vec<Value>>, generation: Option<i64>, retry: bool, skill: Option<Skill>, next: Option<&str>) -> Result<Object, String> {
+    /// `send`, for a skill also with its piece, its prompt showing the skill as it was typed.
+    async fn send_as(self: Rc<Self>, text: &str, images: &[String], draft: Option<Vec<Value>>, generation: Option<i64>, retry: bool, skill: Option<Skill>) -> Result<Object, String> {
         let prepared = if retry { Prepared::Ready } else { self.prepare_turn().await };
         if matches!(prepared, Prepared::Refused) {
             self.schedule();
@@ -1179,13 +1178,6 @@ impl SessionBackend {
                 self.schedule();
                 return Ok(Object::new());
             }
-        }
-        let next = if retry { self.session.borrow().answered_next.clone() } else { next.map(str::to_owned) };
-        if let (Some(next), Some(input)) = (&next, outgoing.params["input"].as_array_mut()) {
-            input.push(json!({"type": "text", "text": recall::next_note(next)}));
-        }
-        if !outgoing.was_busy {
-            self.session.borrow_mut().answered_next = next;
         }
         let note = self.recall(text, retry).await;
         let recalled = note.as_deref().map(recall::lines).unwrap_or_default();
@@ -1283,10 +1275,9 @@ impl SessionBackend {
                 }
                 let draft = params.get("draft").and_then(Value::as_array).cloned();
                 let generation = params.get("generation").and_then(Value::as_i64);
-                let next = params.get("next").and_then(Value::as_str).filter(|next| !next.trim().is_empty());
                 match skill {
-                    Some(skill) => Rc::clone(&self).send_as(&skill.text.clone(), &images, draft, generation, false, Some(skill), next).await?,
-                    None => Rc::clone(&self).send_as(text, &images, draft, generation, false, None, next).await?,
+                    Some(skill) => Rc::clone(&self).send_as(&skill.text.clone(), &images, draft, generation, false, Some(skill)).await?,
+                    None => Rc::clone(&self).send_as(text, &images, draft, generation, false, None).await?,
                 }
             }
             "linkedReport" => {

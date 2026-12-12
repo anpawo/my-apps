@@ -33,8 +33,11 @@
   const RUN_AT_ONCE = ['/model ', '/provider ', '/perms ', '/resume '];
   // Swift runs `/attach <image path>` in the window: the picture becomes a chip in the draft, never a message.
   const ATTACH_COMMAND = /^\/attach(?:\s+([\s\S]*))?$/;
+  // `/r <answer>` is a message, not a command: the next task shown in the chat, quoted, then his answer.
+  const REPLY_COMMAND = /^\/r(?:\s+([\s\S]*))?$/i;
   // The commands VCX itself runs, from `Commands.swift` (`appCommands`): name, what it does, takes an argument.
   const APP_COMMANDS = [
+    ['r', 'Answer the next task, quoted above your answer', true],
     ['model', 'Choose provider, model, and reasoning effort', true], ['codex', 'Switch to Codex and its newest model', false],
     ['fable', 'Switch to Claude Fable', false], ['opus', 'Switch to Claude Opus', false],
     ['account', 'Use, enable, disable, or rename a subscription account', true], ['perms', 'Choose bypass / YOLO or ask for approval', true],
@@ -368,7 +371,7 @@
 
   // The session cannot take a message, a command aside (Swift's `.disabled` on send).
   function blocked() {
-    return !input.value.startsWith('/') && (!meta.ready || Boolean(meta.changing));
+    return (!input.value.startsWith('/') || REPLY_COMMAND.test(input.value)) && (!meta.ready || Boolean(meta.changing));
   }
 
   function dimSend() {
@@ -528,6 +531,7 @@
 
   // Swift's `commandOptions`: exact names first, then names that start with the query, then names and details that hold it.
   function commandOptions(query) {
+    if (/^\/r\s/i.test(query)) return replyOptions(query);
     const space = query.indexOf(' ');
     if (space >= 0) return argumentOptions(query.slice(0, space).replace('/vcx:', '/'), query.slice(space + 1).toLowerCase(), query.toLowerCase());
     const lower = query.toLowerCase();
@@ -546,6 +550,13 @@
       .map(command => [rank(command), command])
       .sort((a, b) => a[0] - b[0])
       .map(([, command]) => command);
+  }
+
+  // One row that shows what `/r` answers while he writes; Return on it sends the message as typed.
+  function replyOptions(query) {
+    const task = window.vcx?.nextTask?.();
+    const row = task ? { name: task.text, detail: task.label } : { name: 'No next task to answer', detail: 'The last answer leaves none open' };
+    return [{ ...row, source: '', insert: query, whole: true }];
   }
 
   function argumentOptions(verb, argument, query) {
@@ -650,7 +661,7 @@
     const transcript = $('transcript');
     if (transcript) panel.style.setProperty('--list-max', `${Math.max(PALETTE_LIST_MIN_PX, Math.min(PALETTE_LIST_MAX_PX, transcript.clientHeight - PALETTE_LIST_MARGIN_PX))}px`);
     list.replaceChildren(...palette.options.flatMap((option, index) => {
-      const row = make('div', `palette-option${option.detail ? '' : ' bare'}${index === palette.selected ? ' selected' : ''}`);
+      const row = make('div', `palette-option${option.detail ? '' : ' bare'}${option.whole ? ' whole' : ''}${index === palette.selected ? ' selected' : ''}`);
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(index === palette.selected));
       const text = make('div', 'palette-option-text');
@@ -706,9 +717,19 @@
     choose(highlighted);
   }
 
+  function quoted(task, answer) {
+    return `> ${task.label}\n> ${task.text}\n\n${answer}`;
+  }
+
   function submit() {
-    const { text, images } = message();
-    if (!text && images.length === 0) return;
+    const { text: typed, images } = message();
+    if (!typed && images.length === 0) return;
+    const reply = typed.match(REPLY_COMMAND);
+    const task = reply && window.vcx?.nextTask?.();
+    // With no answer yet, or no task to quote, it waits in the composer, where its row says what it answers.
+    if (reply && !reply[1]) return setText('/r ');
+    if (reply && !task) return updatePalette();
+    const text = reply ? quoted(task, reply[1]) : typed;
     const attaching = images.length === 0 && text.match(ATTACH_COMMAND);
     if (attaching) {
       post({ type: 'attachPath', path: attaching[1] || '' });
@@ -722,8 +743,7 @@
       if (blocked()) return post({ type: 'send', text, images, draft: pieces(), generation });
       const edited = window.vcxCodeEdits?.attach(text) ?? text;
       const sending = window.vcxDrafts?.attach(edited) ?? edited;
-      const next = window.vcx?.shownNext?.();
-      post({ type: 'send', text: sending, images, draft: pieces(), generation, ...(next && !text.startsWith('/') ? { next } : {}) });
+      post({ type: 'send', text: sending, images, draft: pieces(), generation });
       prepareFlight(sending, images);
     }
     // Before the composer shrinks: the transcript notes where it stands.
@@ -737,7 +757,7 @@
     closePalette();
     // The empty composer shrinks at once, so the bubble's place is measured with the composer at its final size.
     refresh(true);
-    if (text.startsWith('/')) putBackDraft();
+    if (typed.startsWith('/')) putBackDraft();
     document.dispatchEvent(new CustomEvent('vcx:sent'));
   }
 

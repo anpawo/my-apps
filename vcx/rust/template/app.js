@@ -155,6 +155,7 @@
 
   // A question taller than this many lines shows only its first until a click opens it.
   const FOLDED_QUESTION_LINES = 15.5;
+  const NEXT_TASK = 'Next task';
   // Below this many characters on so few lines, a question cannot be that tall: it is not measured.
   const SHORT_QUESTION_CHARACTERS = 600;
   const QUESTION_GLIDE_MS = 300;
@@ -331,17 +332,17 @@
     image.src = crop.toDataURL();
   }
 
-  // An answer keeps its own ending; one that asks nothing is followed by its open task's question, marked as the task's.
+  // An answer keeps its own ending; one that asks nothing is followed by its next task's question, marked as the task's.
   function answerHtml(item) {
     const task = item.endedTurn && window.vcxSessionSteps?.task(item.id);
     if (!task || /<p class="answer (next|waiting)">/.test(item.html)) return item.html;
     const band = make('p', 'answer task');
-    band.append(make('span', 'task-label', task.question ? `Open task: ${task.title}` : 'Open task'), task.question || task.title);
+    band.append(make('span', 'task-label', task.question ? `${NEXT_TASK}: ${task.title}` : NEXT_TASK), task.question || task.title);
     return item.html + band.outerHTML;
   }
 
-  // The Next band under the last answer, which a message sent now answers: the worker tells the agent which one.
-  function shownNext() {
+  // The next task under the last answer, as its band says it: what `/r` quotes above his reply.
+  function nextTask() {
     for (let index = ids.length - 1; index >= 0; index--) {
       const row = data.get(ids[index]);
       if (!row || row.kind === 'user') return null;
@@ -351,8 +352,10 @@
       const box = document.createElement('template');
       box.innerHTML = answerHtml(item);
       const band = [...box.content.querySelectorAll('p.answer.next, p.answer.task')].pop();
-      band?.querySelector('.task-label')?.remove();
-      return band?.textContent.trim() || null;
+      if (!band) return null;
+      const label = band.querySelector('.task-label');
+      label?.remove();
+      return { label: label?.textContent || NEXT_TASK, text: band.textContent.trim().replace(/\s+/g, ' ') };
     }
     return null;
   }
@@ -1665,7 +1668,7 @@
   // In whole pixels, as the transcript scrolls: a fraction landed it a pixel above its bubble.
   const toRise = () => drift ? Math.floor(endTop()) - transcript.scrollTop : 0;
 
-  window.vcx = { receive, restyle, post, previewLast, toggleDetails, findable, reveal, shownNext, toRise };
+  window.vcx = { receive, restyle, post, previewLast, toggleDetails, findable, reveal, nextTask, toRise };
   // Read by the app before a live update, which turns details back on in the new page.
   Object.defineProperty(window.vcx, 'details', { get: () => detailsOn });
   post({ type: 'ready', contract: CONTRACT });

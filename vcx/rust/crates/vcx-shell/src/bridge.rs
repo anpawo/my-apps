@@ -38,8 +38,7 @@ const TERMINAL_ENTRYPOINT: &str = "cli";
 pub enum FromPage {
     Ready { contract: u64 },
     /// The draft and its generation let the worker drop the saved draft this message came from.
-    /// `next`: the Next block on screen when he sent it, which his message may answer.
-    Send { text: String, images: Vec<String>, draft: Option<Value>, generation: Option<i64>, next: Option<String> },
+    Send { text: String, images: Vec<String>, draft: Option<Value>, generation: Option<i64> },
     /// The worker takes an Escape stop before any output as taking the prompt back into the composer.
     Stop { source: Option<String> },
     Rendered { serial: u64 },
@@ -95,7 +94,7 @@ pub fn parse(body: &str) -> Option<FromPage> {
                 Some(images) => images.as_array()?.iter().map(|image| image.as_str().map(str::to_owned)).collect::<Option<_>>()?,
             };
             let draft = message.get("draft").filter(|draft| draft.is_array()).cloned();
-            Some(FromPage::Send { text: text("text")?, images, draft, generation: message.get("generation").and_then(Value::as_i64), next: text("next").filter(|next| !next.trim().is_empty()) })
+            Some(FromPage::Send { text: text("text")?, images, draft, generation: message.get("generation").and_then(Value::as_i64) })
         }
         "stop" => Some(FromPage::Stop { source: text("source") }),
         "rendered" => Some(FromPage::Rendered { serial: number("serial")? }),
@@ -320,7 +319,7 @@ mod tests {
 
         let expected = [
             FromPage::Ready { contract: 1 },
-            FromPage::Send { text: "hi".into(), images: Vec::new(), draft: None, generation: None, next: None },
+            FromPage::Send { text: "hi".into(), images: Vec::new(), draft: None, generation: None },
             FromPage::Stop { source: None },
             FromPage::Stop { source: Some("Escape".into()) },
             FromPage::Rendered { serial: 7 },
@@ -344,7 +343,7 @@ mod tests {
     #[test]
     fn reads_the_composer_and_chrome_messages() {
         let bodies = [
-            r#"{"type":"send","text":"hi","images":["/tmp/a.png"],"draft":[],"generation":4,"next":"Ship it?"}"#, r#"{"type":"sendNow"}"#, r#"{"type":"command","text":"/model claude opus high"}"#,
+            r#"{"type":"send","text":"hi","images":["/tmp/a.png"],"draft":[],"generation":4}"#, r#"{"type":"sendNow"}"#, r#"{"type":"command","text":"/model claude opus high"}"#,
             r#"{"type":"title","text":"Fix the bar"}"#, r#"{"type":"focus","id":"A1","scroll":120}"#, r#"{"type":"focusPeer","pid":42,"startedAt":1700000000000}"#, r#"{"type":"quota"}"#, r#"{"type":"refresh","what":"usage"}"#, r#"{"type":"chooseDirectory"}"#, r#"{"type":"settings"}"#,
             r#"{"type":"shortcut","id":"find","keys":"cmd+j"}"#,
             r#"{"type":"chartOpen","session":"native:R1","cwd":"/tmp"}"#,
@@ -353,7 +352,7 @@ mod tests {
         let parsed: Vec<FromPage> = bodies.iter().filter_map(|body| parse(body)).collect();
 
         let expected = [
-            FromPage::Send { text: "hi".into(), images: vec!["/tmp/a.png".into()], draft: Some(json!([])), generation: Some(4), next: Some("Ship it?".into()) },
+            FromPage::Send { text: "hi".into(), images: vec!["/tmp/a.png".into()], draft: Some(json!([])), generation: Some(4) },
             FromPage::Composer(json!({"type": "sendNow"})),
             FromPage::Command { text: "/model claude opus high".into() },
             FromPage::Title { text: "Fix the bar".into() },

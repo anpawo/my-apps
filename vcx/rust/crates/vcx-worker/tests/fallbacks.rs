@@ -68,21 +68,6 @@ fn moves_a_usage_limited_turn_to_the_next_account_with_the_conversation() {
 }
 
 #[test]
-fn sends_the_next_he_answered_again_to_the_fallback_account() {
-    let accounts = json!({"accounts": [{"id": "codex-a", "name": "A", "provider": "codex"}, {"id": "codex-b", "name": "B", "provider": "codex"}]});
-    let worker = codex("usage-limit-next", accounts);
-    let mut held = held(&worker);
-
-    let answer = json!({"text": "yes fixture:limit fixture:echo", "images": [], "next": "Ship it?"});
-    held.lease.perform(&held.peer.client, "send", answer).expect("the worker takes the message");
-    held.follow(|state| meta(state, "account")["id"] == "codex-b" && answered(state));
-
-    let state = held.replica.state().unwrap();
-    let answers: Vec<&str> = state.items.values().filter(|item| item["type"] == "agentMessage").filter_map(|item| item["text"].as_str()).collect();
-    assert!(answers.iter().any(|text| text.contains("this answers the Next shown: \\\"Ship it?\\\"")), "{answers:?}");
-}
-
-#[test]
 fn retries_a_rate_limited_turn_on_the_same_account() {
     let worker = codex("rate-limit", json!({}));
     let mut held = held(&worker);

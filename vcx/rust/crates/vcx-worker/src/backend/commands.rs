@@ -15,7 +15,7 @@ use vcx_config::{Provider, Settings, SettingsFile};
 /// What a command answers: nothing, or the composer's menu to open (`/model `).
 type Reply = Option<String>;
 
-const FRONTEND_COMMANDS: [&str; 7] = ["/window", "/settings", "/login", "/attach", "/preview", "/quit", "/exit"];
+const FRONTEND_COMMANDS: [&str; 8] = ["/r", "/window", "/settings", "/login", "/attach", "/preview", "/quit", "/exit"];
 
 const MODEL_SHORTCUTS: [(&str, &str); 3] = [("/codex", "codex"), ("/fable", "claude fable"), ("/opus", "claude opus")];
 const MODE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -27,7 +27,8 @@ const NOT_REPORTED: &str = "Not reported";
 /// What Swift shows for a folder outside any repository, until the worker reads repositories.
 const HELP_KEYS: &str = "\nType / to search. ↑/↓ select. Tab completes. Return completes the highlighted command; the next Return runs it. Escape dismisses the popup. Shift+Return adds a line. /vcx:<command> explicitly selects vcx commands.";
 
-const APP_COMMANDS: [(&str, &str); 38] = [
+const APP_COMMANDS: [(&str, &str); 39] = [
+    ("r", "Answer the next task, quoted above your answer"),
     ("model", "Choose provider, model, and reasoning effort"),
     ("account", "Use, enable, disable, or rename a subscription account"),
     ("perms", "Choose bypass / YOLO or ask for approval"),
@@ -200,7 +201,7 @@ impl SessionBackend {
     /// answers a menu to open or nothing, its error shown as a notice.
     pub(super) async fn command(self: Rc<Self>, text: &str) -> Result<Object, String> {
         if let Some(skill) = self.skill(text) {
-            return self.send_as(&skill.text.clone(), &[], None, None, false, Some(skill), None).await;
+            return self.send_as(&skill.text.clone(), &[], None, None, false, Some(skill)).await;
         }
         let token = text.split_whitespace().next().unwrap_or_default().to_lowercase();
         let verb = format!("/{}", token.rsplit(':').next().unwrap_or_default().trim_matches('/'));
