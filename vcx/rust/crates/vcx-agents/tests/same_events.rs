@@ -7,6 +7,7 @@ use common::*;
 use serde_json::json;
 use vcx_agents::agy_stream::AgyStream;
 use vcx_agents::claude_stream::ClaudeStream;
+use vcx_agents::hooks::Fed;
 use vcx_agents::shape::Effect;
 use vcx_agents::{Event, Inbound, Kind, Object, TurnStatus, codex};
 
@@ -162,6 +163,20 @@ fn shows_a_hook_system_message_as_a_warning() {
         _ => None,
     }).collect();
     assert_eq!(shown, ["ERRORS.md outgrew its room"]);
+}
+
+#[test]
+fn reports_what_a_tool_hook_gave_claude_without_showing_its_message_as_a_warning() {
+    let mut stream = ClaudeStream::new(PROJECT, "ask", claude_paths());
+    let stdout = json!({"systemMessage": "for him", "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "use grep -r"}}).to_string();
+    let line = json!({"type": "system", "subtype": "hook_response", "hook_event": "PreToolUse", "hook_name": "PreToolUse:Bash", "exit_code": 0, "outcome": "success", "stdout": stdout});
+
+    let kinds: Vec<Kind> = events(stream.receive(line.as_object().unwrap())).into_iter().filter_map(|message| match message {
+        Inbound::Event(event) => Some(event.kind),
+        _ => None,
+    }).collect();
+
+    assert_eq!(kinds, [Kind::HookFed { hook: Fed { event: "PreToolUse".into(), tool: Some("Bash".into()), text: "use grep -r".into() } }]);
 }
 
 #[test]

@@ -1,6 +1,8 @@
 //! `codex app-server`: JSON-RPC 2.0 over stdio, one message per line. Shapes follow the schema codex-cli 0.172.0
 //! generates (`codex app-server generate-json-schema --experimental`); every event keeps the message it came from.
 
+use crate::hooks::Fed;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 pub type Object = Map<String, Value>;
@@ -54,6 +56,7 @@ pub enum Kind {
     TokenUsage { total: Option<i64>, last: Option<i64>, window: Option<i64> },
     RateLimits { limits: Object },
     RequestResolved { request_id: Value },
+    HookFed { hook: Fed },
     /// Any other notification; the raw message still says what it was.
     Other,
 }
@@ -166,6 +169,8 @@ fn kind(method: &str, message: &Object) -> Kind {
         }
         "account/rateLimits/updated" => Kind::RateLimits { limits: params.get("rateLimits").and_then(Value::as_object).cloned().unwrap_or_default() },
         "serverRequest/resolved" => params.get("requestId").cloned().map_or(Kind::Other, |request_id| Kind::RequestResolved { request_id }),
+        "hook/completed" => Fed::codex(params).map_or(Kind::Other, |hook| Kind::HookFed { hook }),
+        "vcx/hook" => params.get("hook").and_then(|hook| Fed::deserialize(hook).ok()).map_or(Kind::Other, |hook| Kind::HookFed { hook }),
         warning if WARNINGS.contains(&warning) => Kind::Warning {
             message: text(params, "message").or_else(|| text(params, "summary")).unwrap_or("Codex reported a configuration warning.").to_owned(),
         },

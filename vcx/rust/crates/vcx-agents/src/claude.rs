@@ -235,7 +235,7 @@ impl ClaudeConnection {
         }
         let stream = self.stream.borrow();
         let id = stream.session_id().to_owned();
-        let mut arguments: Vec<String> = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--permission-mode"]
+        let mut arguments: Vec<String> = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--include-hook-events", "--permission-prompt-tool", "stdio", "--permission-mode"]
             .map(str::to_owned).into();
         arguments.push(if stream.mode == "bypass" { "bypassPermissions" } else { "default" }.into());
         arguments.push("--allow-dangerously-skip-permissions".into());

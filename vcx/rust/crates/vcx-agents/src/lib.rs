@@ -10,6 +10,7 @@ pub mod claude_usage;
 pub mod codex;
 pub mod connection;
 pub mod directory;
+pub mod hooks;
 pub mod http;
 pub mod identity;
 pub mod notes;

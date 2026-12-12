@@ -768,6 +768,44 @@
     return block;
   }
 
+  const HOOK_MOMENTS = {
+    SessionStart: 'Session start', UserPromptSubmit: 'With your message', PreToolUse: 'Before', PostToolUse: 'After', Stop: 'End of turn'
+  };
+  // The fold's rows, made once per version of the question: the same object again leaves what is open in it alone.
+  const hookRows = new WeakMap();
+
+  function hookRow(section, hooks) {
+    let row = hookRows.get(section.question);
+    if (!row) {
+      const items = hooks.map((hook, at) => {
+        const moment = HOOK_MOMENTS[hook.event] || hook.event;
+        const when = hook.event.endsWith('ToolUse') ? `${moment} ${hook.tool || 'a tool'}` : moment;
+        return { id: `hook:${section.id}:${at}`, type: 'hook', title: `${when} · ${hook.text.split('\n', 1)[0]}`, output: hook.text };
+      });
+      row = { id: `hooks:${section.id}`, kind: 'activity', items };
+      hookRows.set(section.question, row);
+    }
+    return row;
+  }
+
+  // The hooks that gave the agent some text for this question: a small count under it, what each one said once opened.
+  function hooksBlock(section) {
+    const hooks = section.question ? section.question.items.flatMap(item => item.hooks || []) : [];
+    if (!hooks.length) return null;
+    const key = `hooks:${section.id}`;
+    let block = sectionNodes.get(key);
+    if (!block) {
+      block = fold(key, 'hooks', make('span', 'count'));
+      sectionNodes.set(key, block);
+    }
+    const count = block.querySelector('.count');
+    const words = counted(hooks.length, 'hook', 'hooks');
+    if (count.textContent !== words) count.textContent = words;
+    workRows.set(block, [hookRow(section, hooks)]);
+    if (block.open) openBody(block);
+    return block;
+  }
+
   // WebKit replays the pointer's last move after every scroll: a hover that comes with no move of its own is the
   // transcript sliding under a pointer at rest, as when it follows a streaming answer, not the reader pointing.
   let pointer = null;
@@ -882,6 +920,11 @@
       question.classList.toggle('heading', true);
       children.push(question);
     }
+    const hooks = hooksBlock(section);
+    if (hooks) {
+      kept.add(`hooks:${section.id}`);
+      children.push(hooks);
+    }
     // While the turn runs, the status line holds its thought and count; the block comes above the answer once it ends.
     if (part.trail.length && !working) {
       kept.add(`work:${section.id}`);
@@ -969,6 +1012,7 @@
     node.measured = height;
     node.replaceChildren();
     hold(node, height);
+    sectionNodes.delete(`hooks:${id}`);
     sectionNodes.delete(`work:${id}`);
     sectionNodes.delete(`sent:${id}`);
     live.delete(id);

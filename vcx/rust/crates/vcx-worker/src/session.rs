@@ -11,6 +11,7 @@ use crate::{draft, fleet, project, question, recall};
 use crate::{repository, usage};
 use vcx_agents::directory::shell_directory;
 use vcx_agents::claude_stream::usage_limit;
+use vcx_agents::hooks::Fed;
 use vcx_agents::qwen_text::strip_recall;
 use vcx_agents::{Event, Kind, Stream, TurnStatus};
 use vcx_config::provider::{ContextWindow, Provider, Subagents};
@@ -234,6 +235,8 @@ pub struct Session {
     group: Option<String>,
     deltas: Vec<(String, String)>,
     turn_prompt: Option<String>,
+    /// What hooks gave the agent before a prompt was there to show it under (a session starting).
+    pending_hooks: Vec<Fed>,
     /// The prompt Shift+Return stopped the turn for, answered once the turn ends.
     sending_now: Option<String>,
     dirty_items: BTreeSet<String>,
@@ -671,6 +674,32 @@ impl Session {
         }
     }
 
+    /// A hook gave the agent some text: it is shown under the prompt it came with, or the next one between turns.
+    fn hook_fed(&mut self, hook: &Fed) {
+        let hook = Fed { text: hook.text.chars().take(MAX_OUTPUT_CHARS).collect(), ..hook.clone() };
+        // An agent restarted between two prompts runs its session hooks again.
+        if self.pending_hooks.contains(&hook) {
+            return;
+        }
+        self.pending_hooks.push(hook);
+        if self.busy {
+            self.place_hooks();
+        }
+    }
+
+    /// The hooks waiting for a prompt go under the last one the agent has read.
+    fn place_hooks(&mut self) {
+        if self.pending_hooks.is_empty() {
+            return;
+        }
+        let read = self.rows.iter().rev().find(|row| row.kind == "user" && !self.queued(row)).and_then(|row| row.items.first()).cloned();
+        let Some((id, mut item)) = read.and_then(|id| Some((id.clone(), self.items.get(&id)?.clone()))) else { return };
+        let mut hooks = item.get("hooks").and_then(Value::as_array).cloned().unwrap_or_default();
+        hooks.extend(std::mem::take(&mut self.pending_hooks).into_iter().map(|hook| json!(hook)));
+        item.insert("hooks".into(), Value::Array(hooks));
+        self.set_item(&id, item);
+    }
+
     /// Claude's catalog: its commands, skills and MCP servers, and the permission mode it runs in.
     pub fn claude_catalog(&mut self, catalog: &Value) {
         if let Some(mode) = self.capabilities.claude_catalog(catalog) {
@@ -715,7 +744,7 @@ impl Session {
         }
         let (Some(id), Some(kind)) = (text(&data, "id").map(str::to_owned), text(&data, "type").map(str::to_owned)) else { return };
         if let Some(existing) = self.items.get(&id) {
-            for key in ["sentAt", "endedTurn", "turnSeconds", "recalled"] {
+            for key in ["sentAt", "endedTurn", "turnSeconds", "recalled", "hooks"] {
                 if let Some(value) = existing.get(key).filter(|_| !source.contains_key(key)) {
                     data.insert(key.into(), value.clone());
                 }
@@ -880,6 +909,9 @@ impl Session {
                 }
                 self.flush();
                 self.show(&data);
+                if text(&data, "type") == Some("userMessage") {
+                    self.place_hooks();
+                }
                 if !started {
                     self.show_rounds();
                     let id = text(item, "id").unwrap_or_default().to_owned();
@@ -955,6 +987,7 @@ impl Session {
                 }
             }
             Kind::RequestResolved { request_id } => self.permissions.retain(|permission| permission.rpc_id.to_string() != request_id.to_string()),
+            Kind::HookFed { hook } => self.hook_fed(hook),
             Kind::RateLimits { limits } => effects.extend(self.rate_limits(limits)),
             Kind::Other if method == "vcx/error" => {
                 self.clear_retry_notice();
@@ -1380,6 +1413,7 @@ impl Session {
         self.busy = true;
         self.needs_attention = false;
         self.status = if was_busy { "Sending guidance…" } else { "Working…" }.into();
+        self.place_hooks();
         let params = self.turn_params(&id, content.clone(), was_busy);
         Some(Outgoing { id, method: if was_busy { "turn/steer" } else { "turn/start" }, params, was_busy, saved_draft, content })
     }
@@ -2215,5 +2249,27 @@ mod tests {
         session.model_changed(json!({"model": "old"}).as_object().unwrap(), "next", None);
 
         assert_eq!((session.model.as_str(), session.default_effort.as_deref(), session.effective_effort().as_deref()), ("next", Some("medium"), Some("medium")));
+    }
+
+    fn hook_text(session: &Session, id: &str) -> Vec<String> {
+        session.item(id).and_then(|item| item.get("hooks")).and_then(Value::as_array).into_iter().flatten().filter_map(|hook| hook["text"].as_str()).map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn shows_each_hook_under_the_prompt_it_came_with_and_keeps_it_in_the_record() {
+        let hook = |text: &str| event(json!({"method": "vcx/hook", "params": {"hook": {"event": "PreToolUse", "tool": "Bash", "text": text}}}));
+        let mut session = opened();
+
+        session.event(&hook("session rules"));
+        session.event(&hook("session rules"));
+        let first = session.begin_send("look", &[], None, None, false).unwrap().id;
+        session.event(&hook("tool rules"));
+        session.event(&event(json!({"method": "turn/completed", "params": {"turn": {"id": "t", "status": "completed"}}})));
+        let second = session.begin_send("again", &[], None, None, false).unwrap().id;
+
+        assert_eq!(hook_text(&session, &first), ["session rules", "tool rules"]);
+        assert!(hook_text(&session, &second).is_empty());
+        let saved = session.record(Choices::default());
+        assert_eq!(saved["rows"][0]["items"][0]["hooks"].as_array().map(Vec::len), Some(2));
     }
 }
