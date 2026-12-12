@@ -4,6 +4,7 @@
 
 use crate::Object;
 use crate::directory::shell_directory;
+use crate::notes::Notes;
 use crate::shape::{Effect, int, new_id, now, number, obj, object, pretty, suffix, text};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -12,6 +13,8 @@ use std::time::{Duration, Instant};
 
 /// A tool result is kept to its last 16 KB, as the Swift adapter keeps it.
 const TOOL_OUTPUT_CHARS: usize = 16_384;
+/// Claude running a hook `initialize` registered (`notes::hooks`).
+const HOOK_CALLBACK: &str = "hook_callback";
 const FIVE_HOURS_MINUTES: i64 = 300;
 const SEVEN_DAYS_MINUTES: i64 = 10_080;
 /// System lines Claude Code shows as a notice: a safeguard stop, a model fallback, a prompt a hook dropped.
@@ -75,6 +78,8 @@ pub struct ClaudeStream {
     queued_users: HashSet<String>,
     pub resent: HashMap<String, String>,
     pub steered: HashMap<String, Object>,
+    /// Empty between turns, so a freeze leaves none behind.
+    pub notes: Notes,
     pub metadata: Option<Object>,
     pub served_model: Option<String>,
     pub paths: ClaudePaths,
@@ -114,6 +119,7 @@ impl ClaudeStream {
             queued_users: HashSet::new(),
             resent: HashMap::new(),
             steered: HashMap::new(),
+            notes: Notes::default(),
             metadata: None,
             served_model: None,
             paths,
@@ -151,6 +157,7 @@ impl ClaudeStream {
         self.pending_users.clear();
         self.queued_users.clear();
         self.steered.clear();
+        self.notes.clear();
         self.turn.clone()
     }
 
@@ -249,7 +256,9 @@ impl ClaudeStream {
         let subtype = text(message, "subtype").unwrap_or_default();
         // The echo of a prompt is no answer: a resumed claude sends it for a prompt it will not run.
         let echo = kind == "user" && message.get("isReplay") == Some(&Value::Bool(true));
-        if !echo && (["stream_event", "assistant", "result", "user", "control_request"].contains(&kind) || (kind == "system" && subtype == "api_retry")) {
+        // Nor is the hook it runs before it asks the API anything.
+        let hook = message.get("request").is_some_and(|request| request["subtype"] == HOOK_CALLBACK);
+        if !echo && !hook && (["stream_event", "assistant", "result", "user", "control_request"].contains(&kind) || (kind == "system" && subtype == "api_retry")) {
             out.push(Effect::Answered);
         }
         if kind == "system" && subtype == "api_retry" {
@@ -355,6 +364,12 @@ impl ClaudeStream {
 
     fn control_request(&mut self, message: &Object, out: &mut Vec<Effect>) {
         let (Some(id), Some(request)) = (text(message, "request_id"), message.get("request").and_then(Value::as_object)) else { return };
+        if text(request, "subtype") == Some(HOOK_CALLBACK) {
+            let prompt = request.get("input").and_then(|input| input["prompt"].as_str()).unwrap_or_default();
+            let answer = self.notes.answer(prompt);
+            out.push(Effect::Write(object(json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": answer}}))));
+            return;
+        }
         if text(request, "subtype") != Some("can_use_tool") {
             out.push(Effect::Write(object(json!({"type": "control_response", "response": {"subtype": "error", "request_id": id, "error": "Unsupported control request"}}))));
             return;
@@ -609,6 +624,7 @@ impl ClaudeStream {
         if !self.pending_users.is_empty() || queued.unwrap_or(0) > 0 {
             return;
         }
+        self.notes.clear();
         out.push(Effect::TurnEnded);
         let mut turn = object(json!({"id": self.turn, "status": if self.stopped { "interrupted" } else { "completed" }}));
         if failed {
