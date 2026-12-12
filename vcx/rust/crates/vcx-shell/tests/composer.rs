@@ -381,6 +381,41 @@ fn glides_the_sent_message_from_the_composer_into_the_transcript(page: &Page) ->
     check(past.as_f64().is_some_and(|past| past <= 1.0), format!("the transcript scrolled {past} px past its rows while the bubble flew"))
 }
 
+/// The lines of the sent text as they stand on screen, and where the row above the message ends.
+const SENT_TEXT: &str = r#"(() => {
+  const box = document.querySelector('.flight-box');
+  const range = document.createRange();
+  range.selectNodeContents(box.querySelector('.flight-typed') || box.querySelector('.message'));
+  const tops = [...range.getClientRects()].filter(line => line.width).map(line => Math.round(line.top));
+  return { held: Boolean(box.querySelector('.flight-typed')), lines: [...new Set(tops)], above: Math.round(document.querySelector('[data-row=a0]').getBoundingClientRect().bottom) };
+})()"#;
+
+fn takes_off_with_the_lines_he_typed_and_the_chat_where_it_was(page: &Page) -> Result<(), String> {
+    let answer = json!({"id": "a0", "kind": "assistant", "items": [{"id": "a0-item", "type": "agentMessage", "html": "<p>A point.</p>".repeat(60)}]});
+    // The second wraps in the composer; the short one's bubble has a fraction of a pixel in its width.
+    let long = "a message long enough to wrap ".repeat(12);
+    for (row, text) in [("u1", "short message"), ("u2", long.trim()), ("u3", "one\ntwo\nthree")] {
+        page.deliver(full(json!({"ready": true}), json!([user_row("u0", "Before", json!([])), answer])))?;
+        page.eval(&format!("(document.execCommand('insertText', false, {}), null)", json!(text)))?;
+        page.value(text)?;
+        let before = page.eval("Math.round(document.querySelector('[data-row=a0]').getBoundingClientRect().bottom)")?;
+
+        page.press(Key::Return, NONE)?;
+        page.next("send")?;
+        let held = page.eval(SENT_TEXT)?;
+        page.deliver(json!({"type": "patch", "rows": [user_row(row, text, json!([]))]}))?;
+        let flying = page.eval(SENT_TEXT)?;
+
+        check(held["held"] == true && flying["held"] == false, format!("{row}: not read before and after takeoff: {held}, {flying}"))?;
+        check(held["lines"] == flying["lines"], format!("{row}: the text's lines moved at takeoff: {held} then {flying}"))?;
+        check(held["above"] == before && flying["above"] == before, format!("{row}: the chat jumped from {before}: {held} then {flying}"))?;
+        page.wait("the flight to land", |page| page.eval("document.querySelector('.flight-box') === null").ok() == Some(json!(true)))?;
+        let rest = page.eval("(() => { const t = document.getElementById('transcript'); return [document.getElementById('rows').style.marginBottom, t.scrollHeight - t.clientHeight - t.scrollTop]; })()")?;
+        check(rest[0] == "" && rest[1].as_f64().is_some_and(|left| left <= 1.0), format!("{row}: the chat did not settle at its end: {rest}"))?;
+    }
+    Ok(())
+}
+
 fn sends_with_a_real_click_and_keeps_the_caret_in_the_composer(page: &Page) -> Result<(), String> {
     page.keys("clicked")?;
     page.value("clicked")?;
@@ -1358,7 +1393,7 @@ fn keeps_only_copy_on_a_draft_no_channel_sends(page: &Page) -> Result<(), String
     check(shown["ticks"] == json!([]) && shown["copy"] == "Copy" && shown["editable"] == true && shown["mention"] == "", format!("{shown}"))
 }
 
-const TESTS: [(&str, Test); 67] = [
+const TESTS: [(&str, Test); 68] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1366,6 +1401,7 @@ const TESTS: [(&str, Test); 67] = [
     ("breaks the line on the keys he gave the new line shortcut", breaks_the_line_on_the_keys_he_gave_the_new_line_shortcut),
     ("glides the sent message from the composer into the transcript", glides_the_sent_message_from_the_composer_into_the_transcript),
     ("keeps the sent text where it was typed until its row comes", keeps_the_sent_text_where_it_was_typed_until_its_row_comes),
+    ("takes off with the lines he typed and the chat where it was", takes_off_with_the_lines_he_typed_and_the_chat_where_it_was),
     ("sends with a real click and keeps the caret in the composer", sends_with_a_real_click_and_keeps_the_caret_in_the_composer),
     ("answers an open question card instead of sending", answers_an_open_question_card_instead_of_sending),
     ("sends nothing with a click while the session is not ready", sends_nothing_with_a_click_while_the_session_is_not_ready),

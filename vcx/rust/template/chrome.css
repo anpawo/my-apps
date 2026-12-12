@@ -26,7 +26,8 @@ body #find { right: calc(var(--side-width) + 24px); }
 /* ---- End of effect ---- */
 
 /* The status line: the status pill, then what runs and for how long, in the bar's grey. */
-#status { gap: 6px; }
+/* One height idle or busy: the chat above would step up 4 px as a turn starts. */
+#status { gap: 6px; line-height: 18px; }
 /* Swift `ActivityDot`: 6 pt in a 12 pt slot, green when ready, orange with background work, the accent while busy,
    drifting 3 pt each way when anything runs; faded when not connected. */
 #status #dot { display: block; flex: none; width: 6px; height: 6px; margin: 0 5px 0 3px; border-radius: 50%; background: rgb(26 115 46); transition: none; animation: none; }

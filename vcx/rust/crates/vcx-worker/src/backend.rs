@@ -1090,6 +1090,11 @@ impl SessionBackend {
         }
         self.save_checkpoint_noticing();
         self.save_if_changed();
+        self.hand_out();
+    }
+
+    /// Sends the page what changed, with nothing saved first.
+    fn hand_out(&self) {
         let patch = self.session.borrow_mut().take_patch();
         let on_change = self.on_change.borrow().clone();
         if let (Some(patch), Some(on_change)) = (patch, on_change) {
@@ -1150,8 +1155,10 @@ impl SessionBackend {
         }
         let routing = self.routing(text, images, retry);
         let outgoing = self.session.borrow_mut().begin_send(text, images, draft, generation, retry);
-        // The page holds the sent text over the composer until this row comes: it goes out at once, not with the next gathering.
-        self.publish();
+        // The page holds the sent text over the composer until this row comes: it goes out at once, and is saved with the
+        // next gathering, as the disk would keep the page waiting.
+        self.hand_out();
+        self.schedule();
         let Some(mut outgoing) = outgoing else { return Ok(Object::new()) };
         if let Prepared::Switch(next) = &prepared {
             if let Err(error) = self.switch_for_turn(next, &mut outgoing).await {
