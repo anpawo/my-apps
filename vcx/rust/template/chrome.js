@@ -523,35 +523,21 @@
     return block ? block.textContent.trim().split('\n')[0].trim() : '';
   }
 
-  // This turn's rows, newest first: back to the answer that ended the one before. A message he sends mid-turn does not
-  // start a turn, so the thought and the count stay through it (09/12).
-  function turnRows() {
-    const found = [];
-    for (const id of [...state.order].reverse()) {
-      const row = state.rows.get(id);
-      if (!row || row.items.some(item => item.endedTurn)) break;
-      found.push(row);
-    }
-    return found;
-  }
-
-  // The first line of this turn's newest thought (a message more work followed, kept out of the chat), shown until a
-  // newer one or the answer replaces it; never a step's title (09/12: "display the thought, not the actions ran").
   function doing() {
-    let after = false;
-    for (const row of turnRows()) {
-      if (row.kind === 'assistant' && (after || row.items.some(item => item.thought))) {
-        const line = firstLine(row.items.map(item => item.html || '').join(''));
-        if (line) return line;
-      }
-      after = true;
+    for (const row of window.vcx.turnRows) {
+      if (row.kind !== 'assistant') continue;
+      if (row.items.some(item => item.finalAnswer)) return '';
+      const line = firstLine(row.items.map(item => item.html || '').join(''));
+      if (line) return line;
     }
     return '';
   }
 
   // The actions this turn has run so far, as its work block counts them.
   function actionCount() {
-    return turnRows().filter(row => row.kind === 'activity').reduce((sum, row) => sum + row.items.length, 0);
+    let count = 0;
+    for (const row of window.vcx.turnRows) if (row.kind === 'activity') count += row.items.length;
+    return count;
   }
 
   function elapsed() {
