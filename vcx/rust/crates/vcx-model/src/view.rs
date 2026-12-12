@@ -147,7 +147,16 @@ fn item_view(row_kind: &str, data: &Object) -> Value {
         ("debate", _) => {
             let round = text(data, "text").filter(|_| kind == item::DEBATE_ROUND).map_or_else(|| item::output(data), str::to_owned);
             let turns = item::debate_turns(&round);
-            view.insert("turns".into(), Value::Array(turns.into_iter().map(|turn| json!({"speaker": turn.speaker, "model": turn.model, "html": markdown::to_html(&turn.text)})).collect()));
+            view.insert("turns".into(), Value::Array(turns.into_iter().map(|turn| {
+                let mut shown = json!({"speaker": turn.speaker, "model": turn.model, "html": markdown::to_html(&turn.text)});
+                if let Some(effort) = turn.effort {
+                    shown["effort"] = json!(effort);
+                }
+                if let Some(tokens) = turn.tokens {
+                    shown["tokens"] = json!(tokens);
+                }
+                shown
+            }).collect()));
             tool_view(data, kind, &mut view);
         }
         _ => tool_view(data, kind, &mut view),

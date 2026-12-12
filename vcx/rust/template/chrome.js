@@ -87,10 +87,15 @@
   // Swift `SettingsPopup`'s own figure: the conversation a new turn is handed.
   const RECENT_KB = 48;
   const MS_PER_SECOND = 1000;
+  // Where a quota line's week names its reset, told by the pill's tooltip: `32% - reset Thu 18h00`.
+  const QUOTA_RESET = / - (reset .+)$/;
+  // A web line counts the day's prompts instead: `1/25 today - reset 00h00`.
+  const WEB_USED = /^(\d+)\/(\d+)/;
+  const NO_FIGURE = '–';
   // The used share that starts a quota line's week (`32% - reset Thu 18h00`); a dash or a problem has none.
   const WEEK_USED = /^(\d+)%/;
   // The status bar's pills the Session tab tells, under the names the sheet gives them.
-  const PILL_NAMES = { model: 'Model', directory: 'Directory', mode: 'Mode', models: 'Debate', agents: 'Agents', tokens: 'Context', usage: 'Usage', repo: 'Repository', pullRequest: 'Pull request' };
+  const PILL_NAMES = { model: 'Model', directory: 'Directory', mode: 'Mode', agents: 'Agents', tokens: 'Context', usage: 'Usage', repo: 'Repository', pullRequest: 'Pull request' };
   // A block's height easing from what it tells to what he can change, as the settings box's panes do.
   const BLOCK_SWAP_MS = 200;
   const ASK_POP_MS = 100;
@@ -107,7 +112,7 @@
   // keys just pressed were refused.
   const keysPanel = { picked: null, editing: null, said: '' };
   let keyAt = -Infinity, forwardOnly = false;
-  const shown = { chips: new Map(), separators: new Map(), kinds: null, tasks: '', taskPlaces: '', title: '', status: '', request: '' };
+  const shown = { chips: new Map(), separators: new Map(), kinds: null, rounds: 0, tasks: '', taskPlaces: '', title: '', status: '', request: '' };
   let popover = null;
   // The provider whose models the model picker lists; the session switches only once one of them is picked.
   let previewed = null;
@@ -593,17 +598,40 @@
     }
   }
 
-  // Each model that spoke in this conversation's debates, this session's own first; null when there was none.
-  function debateModels() {
-    const others = state.order.map(id => state.rows.get(id)).filter(row => row && row.kind === 'debate')
+  // The turns the other models took in this conversation's debates.
+  function debateTurns() {
+    return state.order.map(id => state.rows.get(id)).filter(row => row && row.kind === 'debate')
       .flatMap(row => row.items.flatMap(item => item.turns || [])).filter(turn => turn.speaker !== 'claude');
-    if (!others.length) return null;
-    const models = [{ name: window.vcxModels.own(state.meta), speaker: provider(state.meta) }];
-    for (const turn of others) {
+  }
+
+  // Each other model that spoke in this conversation's debates, by name, at its last turn.
+  function debateModels() {
+    const own = window.vcxModels.own(state.meta), models = new Map();
+    for (const turn of debateTurns()) {
       const name = window.vcxModels.speaker(turn, state.meta);
-      if (!models.some(model => model.name === name)) models.push({ name, speaker: turn.speaker });
+      if (name !== own) models.set(name, turn);
     }
     return models;
+  }
+
+  // Another model's pills, as the session's own: its name and effort, its tokens, its week.
+  function debateRow(name, turn) {
+    const week = window.vcxModels.quota(turn, state.meta, state.quota || [])?.week || '';
+    const percent = week.match(WEEK_USED), prompts = week.match(WEB_USED);
+    const used = percent ? Number(percent[1]) : prompts && prompts[1] / prompts[2] * 100;
+    const said = week.replace(QUOTA_RESET, '');
+    return [
+      { kind: `model:${name}`, text: name + (turn.effort ? ` - ${turn.effort}` : ''), color: debateColor(turn.speaker) },
+      { kind: `tokens:${name}`, text: `${turn.tokens ? COMPACT_TOKENS.format(turn.tokens) : NO_FIGURE} tokens`, color: COLORS.tokens },
+      { kind: `usage:${name}`, text: percent ? `${said} wk` : said || `${NO_FIGURE} wk`, title: week.match(QUOTA_RESET)?.[1], color: week ? usageHue(used) : COLORS.plain },
+    ];
+  }
+
+  // The quota is read when a window shows a debate and at each new round, whose prompt it then counts.
+  function askDebateQuota() {
+    const rounds = debateTurns().length;
+    if (rounds > shown.rounds) post({ type: 'quota' });
+    shown.rounds = rounds;
   }
 
   function debateColor(speaker) {
@@ -620,23 +648,24 @@
     return words.length > LONGEST_CHIP_WORDS ? `${words.slice(0, LONGEST_CHIP_WORDS - 1).split(' ').slice(0, -1).join(' ')}…` : words;
   }
 
-  // The bar's chips as plain data, in the Swift bar's order.
+  // The bar's chips as plain data, in the Swift bar's order; after a debate, the model's, its tokens and its usage are
+  // the first of the rows `models` holds, one per model.
   function chips() {
     const meta = state.meta, list = [];
     if (state.update) list.push({ kind: 'update', glide: true, label: 'updating', text: cutWords(state.update.words || ''), fraction: state.update.fraction || 0 });
     if (state.progress) list.push({ kind: 'progress', glide: true, label: cut(state.progress.label || ''), text: state.progress.detail || '', fraction: state.progress.fraction || 0 });
     list.push({ kind: 'directory', text: directoryLabel(meta), color: COLORS.directory });
-    list.push({ kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta) });
+    const model = { kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta) };
+    const tokens = contextChip(meta), usage = showsUsage(meta) ? usageChip(meta) : null, others = [...debateModels()];
+    if (others.length) list.push({ kind: 'models', rows: [[model, tokens, usage || { kind: 'usage', text: `${NO_FIGURE} wk`, color: COLORS.plain }], ...others.map(([name, turn]) => debateRow(name, turn))] });
+    else list.push(model);
     if (meta.activeMode && meta.activeMode !== 'bypass') list.push({ kind: 'mode', text: 'ask', color: COLORS.mode });
-    const models = debateModels();
-    if (models) list.push({ kind: 'models', text: `${models.length} models`, color: debateColor('codex') });
     const counts = state.agentCounts || {};
     if (Object.values(counts).reduce((total, count) => total + count, 0) > 1) {
       const text = Object.entries(AGENT_LABELS).filter(([id]) => counts[id]).map(([id, label]) => `${counts[id]} ${label}`).join(', ');
       if (text) list.push({ kind: 'agents', text, color: debateColor('codex') });
     }
-    list.push(contextChip(meta));
-    if (showsUsage(meta)) list.push(usageChip(meta));
+    if (!others.length) list.push(tokens, ...(usage ? [usage] : []));
     if (meta.branch) list.push({ kind: 'repo', text: repositoryLabel(meta), color: repositoryColor(meta) });
     if (meta.pullRequest) list.push({ kind: 'pullRequest', text: meta.pullRequest, color: COLORS.pullRequest });
     return list;
@@ -646,7 +675,6 @@
     directory: () => post({ type: 'chooseDirectory' }),
     model: () => toggle('model'),
     mode: () => statusCommand('/perms '),
-    models: () => toggle('models'),
     tokens: () => openQuota(false),
     usage: () => openQuota(true),
     repo: () => post({ type: 'command', text: '/repo' }),
@@ -709,6 +737,37 @@
     return shown.separators.get(kind);
   }
 
+  // One line per model, its pills joined by a rule that ends where the next column starts; a new line opens its height
+  // as it fades in, so the message box glides up instead of jumping.
+  function drawModels(spec) {
+    const known = shown.chips.get(spec.kind), node = known ? known.node : make('div');
+    node.dataset.group = spec.kind;
+    const cells = spec.rows.flatMap(row => row.map((chip, index) => {
+      const pill = drawChip(chip);
+      pill.style.order = pill.style.marginRight = '';
+      if (pill.parentElement?.classList.contains('cell')) return pill.parentElement;
+      const cell = make('div', 'cell');
+      cell.append(pill);
+      if (index < row.length - 1) cell.append(make('i', 'rule'));
+      return cell;
+    }));
+    const entering = shown.kinds ? cells.filter(cell => !node.contains(cell)) : [];
+    if (cells.length !== node.children.length || cells.some((cell, index) => node.children[index] !== cell)) node.replaceChildren(...cells);
+    shown.chips.set(spec.kind, { node });
+    return { node, entering };
+  }
+
+  function openRows(cells) {
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const closed = still ? { opacity: 0 } : { opacity: 0, height: 0, marginTop: 0, overflow: 'clip' };
+    for (const cell of cells) {
+      // The session's own pills were in the bar already: only the other models' lines open.
+      if (!cell.firstElementChild.dataset.chip.includes(':')) continue;
+      const open = still ? { opacity: 1 } : { opacity: 1, height: `${cell.offsetHeight}px`, marginTop: getComputedStyle(cell).marginTop, overflow: 'clip' };
+      cell.animate([closed, open], { duration: CHIP_SLIDE_MS, easing: 'ease-out' });
+    }
+  }
+
   let barObserver = null, barWidth = 0;
 
   // A chip's width once its word swap ends: `setPill` animates the width from the old word's.
@@ -725,7 +784,7 @@
     const room = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const gap = parseFloat(style.columnGap) || 0;
     const live = [...bar.children].filter(node => !node.dataset.ghost);
-    const chips = live.filter(node => node.dataset.chip), seps = live.filter(node => node.classList.contains('sep'));
+    const chips = live.filter(node => !node.classList.contains('sep')), seps = live.filter(node => node.classList.contains('sep'));
     for (const node of live) Object.assign(node.style, { order: '', marginRight: '' });
     for (const sep of seps) sep.hidden = false;
     const sepWidth = seps.length ? seps[0].getBoundingClientRect().width : 0;
@@ -741,7 +800,7 @@
     for (const row of rows) {
       row.chips.forEach((chip, index) => {
         const before = row.chips[index - 1];
-        const sep = before && shown.separators.get(CHIP_SIDES[before.dataset.chip] < 0 ? before.dataset.chip : chip.dataset.chip);
+        const sep = before && shown.separators.get(CHIP_SIDES[before.dataset.chip] < 0 ? before.dataset.chip : chip.dataset.chip || chip.dataset.group);
         if (sep) sep.style.order = order++, shownSeps.add(sep);
         chip.style.order = order++;
       });
@@ -753,9 +812,9 @@
   }
 
   // Swift `statusBar`: a "|" between chips, after the update and progress chips, before the others.
-  function barNodes(list) {
+  function barNodes(list, models) {
     return list.flatMap(spec => {
-      const chip = drawChip(spec);
+      const chip = spec.rows ? models.node : drawChip(spec);
       if (spec.kind === 'directory') return [chip];
       return CHIP_SIDES[spec.kind] < 0 ? [chip, separator(spec.kind)] : [separator(spec.kind), chip];
     });
@@ -772,7 +831,7 @@
   // Once drawn, an update, progress or pull request chip coming or going slides, and the chips beside it glide to their
   // new place (Swift's bar animates those three); a chip that goes leaves its place at once and fades over it.
   function drawBar() {
-    const bar = $('chips'), list = chips(), kinds = new Set(list.map(spec => spec.kind)), before = shown.kinds;
+    const bar = $('chips'), list = chips(), kinds = new Set(list.flatMap(spec => [spec, ...(spec.rows || []).flat()]).map(spec => spec.kind)), before = shown.kinds;
     const placed = new Map([...bar.children].map(node => [node, { left: node.offsetLeft, top: node.offsetTop }]));
     const leaving = [];
     for (const [kind, known] of [...shown.chips]) {
@@ -788,11 +847,13 @@
       node.dataset.ghost = '1';
       Object.assign(node.style, { position: 'absolute', left: `${at.left}px`, top: `${at.top}px`, margin: '0', pointerEvents: 'none' });
     }
-    const nodes = barNodes(list);
+    const grouped = list.find(spec => spec.rows), models = grouped && drawModels(grouped);
+    const nodes = barNodes(list, models);
     const wanted = [...nodes, ...[...bar.children].filter(node => node.dataset.ghost)];
     // app.js still draws its own chips into the bar on each state; they are replaced until it stops.
     if (wanted.length !== bar.children.length || wanted.some((node, index) => bar.children[index] !== node)) bar.replaceChildren(...wanted);
     packBar();
+    if (models) openRows(models.entering);
     for (const [node, side] of leaving) slide(node, side, false).finished.then(() => node.remove(), () => {});
     const moved = before && (leaving.length > 0 || list.some(spec => CHIP_SIDES[spec.kind] && !before.has(spec.kind)));
     shown.kinds = kinds;
@@ -890,18 +951,6 @@
     return make('p', 'heading', text);
   }
 
-  // Swift `DebateModelList`: each model beside its debate color, this session's own first.
-  function modelsPanel() {
-    const models = debateModels() || [];
-    return [heading('MODELS IN THIS CONVERSATION'), ...models.map((model, index) => {
-      const line = make('div', 'model');
-      line.style.setProperty('--tint', debateColor(model.speaker));
-      line.append(make('i', 'swatch'), make('span', 'name', model.name));
-      if (index === 0) line.append(make('span', 'own', 'this session'));
-      return line;
-    })];
-  }
-
   // Swift `QuotaOverview`: the quota of the account this window runs on, then the deep skill's web prompts (no account).
   function quotaPanel() {
     const own = state.quotaAccount;
@@ -980,8 +1029,8 @@
     return panel;
   }
 
-  const PANELS = { model: modelPanel, models: modelsPanel, quota: quotaPanel };
-  const ANCHORS = { model: 'model', models: 'models', quota: 'tokens' };
+  const PANELS = { model: modelPanel, quota: quotaPanel };
+  const ANCHORS = { model: 'model', quota: 'tokens' };
 
   // The single pick's list, opened above its chip: the status bar sits at the window's foot.
   function drawPopover() {
@@ -1406,7 +1455,7 @@
   // The window's status bar, pill for pill, in the sheet's rows, the running model first. It only tells: each one is
   // changed from its pill.
   function sessionSettings() {
-    const shown = chips().filter(chip => PILL_NAMES[chip.kind]).sort((a, b) => (b.kind === 'model') - (a.kind === 'model'));
+    const shown = chips().flatMap(chip => chip.rows ? chip.rows[0] : [chip]).filter(chip => PILL_NAMES[chip.kind]).sort((a, b) => (b.kind === 'model') - (a.kind === 'model'));
     return [part('This window', shown.map(chip => fact(PILL_NAMES[chip.kind], chip.text)))];
   }
 
@@ -1921,6 +1970,7 @@
   function draw() {
     tick();
     drawStatus();
+    askDebateQuota();
     drawBar();
     drawPermission();
     drawTasks();

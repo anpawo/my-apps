@@ -8,6 +8,8 @@
   const MAKERS = ['claude', 'codex', 'gpt'];
   const ACRONYMS = ['gpt'];
   const NOT_CONNECTED = 'Not connected';
+  // How the quota's lines (vcx-app's quota.rs) start for a speaker; a website's line is called as the speaker itself.
+  const QUOTA_AGENTS = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
 
   const capitalized = word => ACRONYMS.includes(word.toLowerCase()) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
 
@@ -30,10 +32,16 @@
     return /\d/.test(turn.model) ? name(turn.model) : [capitalized(turn.speaker), turn.model].filter(Boolean).join(' ');
   }
 
+  // The quota line a debate's turn counts against, among those that could be read; none for a local model.
+  function quota(turn, meta, lines) {
+    const agent = QUOTA_AGENTS[turn.speaker], website = speaker(turn, meta);
+    return lines.find(line => /^\d/.test(line.week) && (agent ? line.agent === agent || line.agent.startsWith(`${agent} · `) : line.agent === website));
+  }
+
   // The model a round still running asks, read from its script ("ask-qwen.sh").
   function asked(command) {
     return capitalized(/ask-([a-z]+)\.sh/.exec(command)?.[1] || 'codex');
   }
 
-  window.vcxModels = { COLORS, name, own, speaker, asked };
+  window.vcxModels = { COLORS, name, own, speaker, quota, asked };
 })();
