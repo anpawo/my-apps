@@ -748,7 +748,8 @@
     const sent = blockRows.filter(row => row.kind === 'peer').length;
     let block = sectionNodes.get(key);
     if (!block) {
-      block = fold(key, `work ${className}`, make('span', 'chevron'), make('span', 'count'));
+      const arrow = className === 'sent' ? [make('span', 'chevron')] : [];
+      block = fold(key, `work ${className}`, ...arrow, make('span', 'count'));
       block.dataset.work = key;
       block.addEventListener('pointerenter', () => { pointedWork = block; });
       block.addEventListener('pointerleave', () => { if (pointedWork === block) pointedWork = null; });

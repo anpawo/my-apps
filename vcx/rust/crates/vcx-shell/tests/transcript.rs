@@ -513,16 +513,16 @@ fn holds_the_actions_block_back_until_the_turn_ends(page: &Page) -> Result<(), S
     check(ended == json!(["user", "work", "assistant"]), format!("once it ends the section reads {ended}"))
 }
 
-fn previews_actions_only_over_the_chevron_with_command(page: &Page) -> Result<(), String> {
+fn previews_actions_only_over_their_word_with_command(page: &Page) -> Result<(), String> {
     let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
     page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", true)]}))?;
 
     let previews = page.eval(r#"(() => {
-      const block = document.querySelector('.work'), header = block.firstElementChild, arrow = header.firstElementChild;
+      const block = document.querySelector('.work'), header = block.firstElementChild, word = header.firstElementChild;
       const open = () => block.classList.contains('opened');
       const enter = (node, metaKey) => node.dispatchEvent(new PointerEvent('pointerenter', {metaKey}));
       window.__leaveActions = () => {
-        arrow.dispatchEvent(new PointerEvent('pointerleave'));
+        word.dispatchEvent(new PointerEvent('pointerleave'));
         header.dispatchEvent(new PointerEvent('pointerleave'));
         block.dispatchEvent(new PointerEvent('pointerleave'));
       };
@@ -531,16 +531,16 @@ fn previews_actions_only_over_the_chevron_with_command(page: &Page) -> Result<()
       command();
       const overBar = open();
       window.__leaveActions();
-      enter(arrow, false);
+      enter(word, false);
       const plain = open();
       window.__leaveActions();
       command();
       const away = open();
-      enter(arrow, true);
+      enter(word, true);
       const commandFirst = open();
       window.__leaveActions();
       const afterLeave = open();
-      enter(arrow, false);
+      enter(word, false);
       command();
       return {overBar, plain, away, commandFirst, afterLeave, hoverFirst: open()};
     })()"#)?;
@@ -920,7 +920,7 @@ fn keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer(p
     page.show(json!({"rows": [user("R1", "first"), assistant("R2", &long, true), user("R3", "second"), {"id": "R4", "kind": "activity", "items": actions}, assistant("R5", "Starting.", false)]}))?;
     // A hidden window gets no mouse moves: the page is handed the events WebKit makes up at a resting pointer after
     // each scroll, an enter when the header sweeps across it and a leave when the block has gone past it.
-    page.eval(&format!("(() => {{ {FINISH_MOTION}; const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight; t.dispatchEvent(new Event('scroll')); const title = document.querySelector('.work .chevron'), box = title.getBoundingClientRect(); const at = {{clientX: box.x + 5, clientY: box.y - {POINTER_ABOVE_BLOCK_PX}, metaKey: true}}; window.__opened = false; new MutationObserver(() => {{ if (document.querySelector('.work.opened')) window.__opened = true; }}).observe(document.getElementById('rows'), {{subtree: true, attributes: true, attributeFilter: ['class']}}); document.dispatchEvent(new PointerEvent('pointermove', at)); window.__replay = before => {{ const block = document.querySelector('.work'), now = title.getBoundingClientRect(); if (now.top <= at.clientY && before.bottom >= at.clientY) title.dispatchEvent(new PointerEvent('pointerenter', at)); if (block.getBoundingClientRect().bottom < at.clientY && block.dataset.hovered === 'true') block.dispatchEvent(new PointerEvent('pointerleave', at)); }}; return 0; }})()"))?;
+    page.eval(&format!("(() => {{ {FINISH_MOTION}; const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight; t.dispatchEvent(new Event('scroll')); const title = document.querySelector('.work .count'), box = title.getBoundingClientRect(); const at = {{clientX: box.x + 5, clientY: box.y - {POINTER_ABOVE_BLOCK_PX}, metaKey: true}}; window.__opened = false; new MutationObserver(() => {{ if (document.querySelector('.work.opened')) window.__opened = true; }}).observe(document.getElementById('rows'), {{subtree: true, attributes: true, attributeFilter: ['class']}}); document.dispatchEvent(new PointerEvent('pointermove', at)); window.__replay = before => {{ const block = document.querySelector('.work'), now = title.getBoundingClientRect(); if (now.top <= at.clientY && before.bottom >= at.clientY) title.dispatchEvent(new PointerEvent('pointerenter', at)); if (block.getBoundingClientRect().bottom < at.clientY && block.dataset.hovered === 'true') block.dispatchEvent(new PointerEvent('pointerleave', at)); }}; return 0; }})()"))?;
 
     let mut text = String::from("Starting.");
     for step in 0..STREAM_STEPS {
@@ -929,7 +929,7 @@ fn keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer(p
         }
         let row = full(json!({"rows": [assistant("R5", &text, false)]}))["rows"][0].clone();
         let patch = json!({"type": "patch", "serial": step + 2, "rows": [row]});
-        page.eval("(window.__before = document.querySelector('.work .chevron').getBoundingClientRect().toJSON(), 0)")?;
+        page.eval("(window.__before = document.querySelector('.work .count').getBoundingClientRect().toJSON(), 0)")?;
         page.webview.evaluate_script(&bridge::deliver(&patch)).map_err(|error| error.to_string())?;
         page.until("the streamed line", "document.querySelector('[data-row=R5]').textContent", |drawn| drawn.as_str().is_some_and(|drawn| drawn.contains(&format!("Streamed line {step}."))))?;
         page.eval(&format!("(() => {{ window.__replay(window.__before); {FINISH_MOTION}; document.getElementById('transcript').dispatchEvent(new Event('scroll')); return 0; }})()"))?;
@@ -1100,7 +1100,7 @@ const TESTS: [(&str, Test); 42] = [
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
     ("times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape", times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape),
     ("holds_the_actions_block_back_until_the_turn_ends", holds_the_actions_block_back_until_the_turn_ends),
-    ("previews_actions_only_over_the_chevron_with_command", previews_actions_only_over_the_chevron_with_command),
+    ("previews_actions_only_over_their_word_with_command", previews_actions_only_over_their_word_with_command),
     ("draws_a_notice_with_its_log_and_messages_between_sessions", draws_a_notice_with_its_log_and_messages_between_sessions),
     ("asks_for_the_window_of_the_session_a_message_came_from", asks_for_the_window_of_the_session_a_message_came_from),
     ("finds_in_questions_and_answers_ignoring_case_and_accents", finds_in_questions_and_answers_ignoring_case_and_accents),
