@@ -259,7 +259,8 @@ impl Page {
         CAUGHT.with(|caught| caught.borrow_mut().clear());
         self.posts.lock().unwrap().clear();
         self.webview.load_url(template::HOME).map_err(|error| error.to_string())?;
-        self.wait("the page to report ready", |page| !page.posted("ready").is_empty())?;
+        // The previous page can flush a pending draft on pagehide during this reload.
+        self.next("ready")?;
         self.deliver(full(json!({"ready": true}), json!([])))?;
         input::focus(&self.webview)?;
         self.eval("document.getElementById('input').focus()").map(drop)
@@ -1280,6 +1281,8 @@ const DRAFT: &str = r#"(() => [...document.querySelectorAll('#rows figure.draft'
   text: figure.querySelector('pre code').textContent,
   editable: figure.querySelector('pre code').isContentEditable,
   mention: figure.querySelector('.draft-mention').textContent,
+  close: figure.querySelector('.draft-close').getClientRects().length > 0,
+  watchLocked: figure.querySelector('.draft-tick.watch').disabled,
   sendTitle: figure.querySelector('.draft-send').title,
   copy: figure.querySelector('button.copy').textContent,
   ticks: [...figure.querySelectorAll('.draft-tick')].filter(tick => !tick.hidden).map(tick => tick.textContent + (tick.classList.contains('on') ? ' on' : ' off')),
@@ -1313,7 +1316,30 @@ fn sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent(p
     let closed = page.next("command")?;
     check(closed["text"] == "/quit", format!("posted {closed}"))?;
     let shown = &page.eval(DRAFT)?[0];
-    check(shown["classes"] == json!([]) && shown["mention"] == "" && shown["send"] == false && shown["editable"] == false, format!("{shown}"))
+    check(shown["mention"].as_str().is_some_and(|text| text.starts_with("Sent ")) && shown["ticks"] == json!(["Watch off"]) && shown["send"] == false && shown["editable"] == false, format!("{shown}"))
+}
+
+fn restores_a_sent_draft_with_watch_and_close_without_resending(page: &Page) -> Result<(), String> {
+    page.show(&DRAFT_REPLY.replace("data-via", r#"data-send="now" data-via"#), "figure.draft")?;
+    page.next("draftState")?;
+    let looked = page.next("draftResolve")?;
+    page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": true, "chat": "!mat:s14", "title": "Matt Sample"}))?;
+
+    page.deliver(json!({"type": "draftState", "sent": {"ping-mat\nsalut mat": {"at": 1, "watched": true}}}))?;
+
+    let shown = &page.eval(DRAFT)?[0];
+    check(shown["mention"].as_str().is_some_and(|text| text.starts_with("Sent ")) && shown["close"] == true && shown["send"] == false, format!("{shown}"))?;
+    check(shown["ticks"] == json!(["Watch on"]) && shown["watchLocked"] == true, format!("{shown}"))?;
+    let flush = page.eval(r#"(() => {
+        const card = document.querySelector('#rows figure.draft');
+        const body = card.querySelector('pre').getBoundingClientRect();
+        return body.width === card.clientWidth && body.top === card.querySelector('figcaption').getBoundingClientRect().bottom
+            && body.bottom === card.getBoundingClientRect().bottom - card.clientTop;
+    })()"#)?;
+    check(flush == true, "extra space around the message")?;
+    check(page.quiet("draftSend"), "the restored message was sent again")?;
+    page.click("#rows .draft-close")?;
+    check(page.next("command")?["text"] == "/quit", "Close did not close the window")
 }
 
 fn keeps_send_off_while_the_name_fits_two_people(page: &Page) -> Result<(), String> {
@@ -1324,7 +1350,7 @@ fn keeps_send_off_while_the_name_fits_two_people(page: &Page) -> Result<(), Stri
 
     page.wait("the refusal", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["sendTitle"].as_str().is_some_and(|title| title.contains("fits 2 chats"))))?;
     let shown = &page.eval(DRAFT)?[0];
-    check(looked["to"] == "Mat" && looked["via"] == "teams" && shown["enabled"] == false && shown["mention"] == "", format!("asked {looked}, shown {shown}"))
+    check(looked["to"] == "Mat" && looked["via"] == "teams" && shown["enabled"] == false && shown["mention"] == "Not sent · Mat on teams fits 2 chats (Mathilda Sample, Matt Sample)", format!("asked {looked}, shown {shown}"))
 }
 
 fn sends_a_mail_draft_with_its_subject_and_box_under_the_gmail_icon(page: &Page) -> Result<(), String> {
@@ -1352,11 +1378,18 @@ fn sends_a_draft_marked_send_now_without_a_click_with_its_own_ticks(page: &Page)
     page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": true, "sendable": true, "chat": "!mat:s14", "title": "Matt Sample", "network": "teams"}))?;
 
     let sent = page.next("draftSend")?;
-    check(sent["auto"] == true && sent["chat"] == "!mat:s14" && sent["watch"] == false && sent["close"] == true && sent["text"] == "salut mat", format!("posted {sent}"))
+    check(sent["auto"] == true && sent["chat"] == "!mat:s14" && sent["watch"] == false && sent["close"] == true && sent["text"] == "salut mat", format!("posted {sent}"))?;
+    page.deliver(json!({"type": "draftSent", "id": sent["id"], "ok": false, "error": "Not sent: offline"}))?;
+    let shown = &page.eval(DRAFT)?[0];
+    check(shown["mention"] == "Not sent · offline" && shown["enabled"] == true && shown["close"] == false && page.quiet("command"), format!("{shown}"))
 }
 
 fn edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once(page: &Page) -> Result<(), String> {
     page.show(DRAFT_REPLY, "figure.draft")?;
+    page.next("draftState")?;
+    let looked = page.next("draftResolve")?;
+    page.deliver(json!({"type": "draftState", "sent": {}}))?;
+    page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": true, "chat": "!mat:s14", "title": "Matt Sample"}))?;
     page.wait("the editable draft", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["editable"] == true))?;
     page.eval("(() => { const code = document.querySelector('#rows figure.draft pre code'); code.focus(); getSelection().selectAllChildren(code); getSelection().collapseToEnd(); })()")?;
 
@@ -1364,11 +1397,17 @@ fn edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once(page: &Pag
 
     page.wait("the typed words", |page| page.eval(DRAFT).ok().is_some_and(|drafts| drafts[0]["text"] == "salut mat demain"))?;
     let shown = &page.eval(DRAFT)?[0];
-    check(shown["classes"] == json!(["edited"]) && shown["text"] == "salut mat demain" && shown["mention"] == "", format!("{shown}"))?;
+    check(shown["classes"] == json!(["edited"]) && shown["text"] == "salut mat demain" && shown["mention"] == "Not sent", format!("{shown}"))?;
     let first = page.eval("vcxDrafts.attach('next')")?;
     check(first.as_str().is_some_and(|text| text.contains("<draft-edits>") && text.contains("<draft title=\"Ping Mat\">\nsalut mat demain\n</draft>") && text.ends_with("\n\nnext")), format!("{first}"))?;
     let second = page.eval("vcxDrafts.attach('again')")?;
-    check(second == "again", format!("the edit went out twice: {second}"))
+    check(second == "again", format!("the edit went out twice: {second}"))?;
+
+    page.click("#rows .draft-send")?;
+    let sent = page.next("draftSend")?;
+    page.deliver(json!({"type": "draftSent", "id": sent["id"], "key": sent["key"], "ok": true, "at": 1, "watched": true}))?;
+    let shown = &page.eval(DRAFT)?[0];
+    check(shown["text"] == "salut mat demain" && shown["close"] == true && shown["send"] == false, format!("{shown}"))
 }
 
 fn hides_an_older_version_of_the_same_draft(page: &Page) -> Result<(), String> {
@@ -1393,7 +1432,7 @@ fn keeps_only_copy_on_a_draft_no_channel_sends(page: &Page) -> Result<(), String
     check(shown["ticks"] == json!([]) && shown["copy"] == "Copy" && shown["editable"] == true && shown["mention"] == "", format!("{shown}"))
 }
 
-const TESTS: [(&str, Test); 68] = [
+const TESTS: [(&str, Test); 69] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1456,6 +1495,7 @@ const TESTS: [(&str, Test); 68] = [
     ("splits resume rows with no detail by a hairline", splits_resume_rows_with_no_detail_by_a_hairline),
     ("names what a model alias runs in the model palette", names_what_a_model_alias_runs_in_the_model_palette),
     ("sends a draft with the ticks last used for that person and closes once sent", sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent),
+    ("restores a sent draft with Watch and Close without resending", restores_a_sent_draft_with_watch_and_close_without_resending),
     ("edits a draft in place and hands the edit to the next message once", edits_a_draft_in_place_and_hands_the_edit_to_the_next_message_once),
     ("hides an older version of the same draft", hides_an_older_version_of_the_same_draft),
     ("keeps only Copy on a draft no channel sends", keeps_only_copy_on_a_draft_no_channel_sends),

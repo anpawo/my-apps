@@ -1,5 +1,5 @@
 /* A draft for a person (draft.js), in Eliot's layout: who it goes to on the left of the header, Watch, Close, Copy and
-   Send on the right, the text in its own box, an empty band under it. An edited draft's borders turn amber; an older
+   Send on the right, the text directly below. An edited draft's border turns amber; an older
    version is gone. */
 figure.code.draft { --button-blue: rgb(45 114 210); background: rgb(255 255 255 / .45); border-color: rgb(0 0 0 / .08); transition: border-color 200ms ease-out, opacity 200ms ease-out; }
 figure.code.draft.edited { border-color: rgb(255 159 10 / .7); }
@@ -18,7 +18,8 @@ figure.code.draft .language { display: none; }
 .draft-tick, figure.code.draft button.copy.b, .draft-send { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 28px; border-radius: 7px; white-space: nowrap;
   font: 600 12.5px var(--text-font); cursor: pointer; transition: background-color 150ms ease-out, border-color 150ms ease-out, opacity 150ms ease-out, scale 120ms ease-out; }
 .draft-tick { padding: 0 9px 0 7px; border: 1px solid rgb(0 0 0 / .1); background: rgb(255 255 255 / .7); font-weight: 500; color: var(--ink); }
-.draft-tick:hover { background: #fff; }
+.draft-tick:hover:not(:disabled) { background: #fff; }
+.draft-tick:disabled { cursor: default; }
 .draft-tick .box { display: grid; place-items: center; width: 14px; height: 14px; border: 1.5px solid rgb(0 0 0 / .3); border-radius: 4px; transition: background-color 150ms ease-out, border-color 150ms ease-out; }
 .draft-tick svg { width: 10px; height: 10px; fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity 150ms ease-out; }
 .draft-tick.on .box { background: var(--button-blue); border-color: var(--button-blue); }
@@ -37,13 +38,9 @@ figure.code.draft button.copy .done { width: 14px; height: 14px; stroke-width: 2
 .draft-send .app { display: grid; place-items: center; width: 14px; height: 14px; }
 .draft-send .paper { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* The text keeps the code block's font, in its own box as Eliot's. */
-figure.code.draft pre { margin: 12px 12px 0; padding: 12px 14px; border: 1px solid rgb(0 0 0 / .12); border-radius: 8px; background: rgb(255 255 255 / .75); }
-figure.code.draft.edited pre { border-color: rgb(160 110 20 / .55); }
+figure.code.draft pre { padding: 12px; background: rgb(255 255 255 / .75); }
 figure.code.draft pre code[contenteditable=plaintext-only] { display: block; outline: none; cursor: text; caret-color: var(--accent); }
-figure.code.draft pre:has(code:focus) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
-.draft-foot { height: 12px; }
-.draft-foot[hidden] { display: none; }
+figure.code.draft pre:has(code:focus) { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 
 .draft-conflict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 12px 0; padding: 7px 10px; border-radius: 8px;
   background: rgb(255 159 10 / .12); border: 1px solid rgb(255 159 10 / .45); font-size: 12.5px; }
@@ -51,6 +48,7 @@ figure.code.draft pre:has(code:focus) { box-shadow: 0 0 0 3px color-mix(in srgb,
 .draft-conflict[hidden] { display: none; }
 .draft-button { height: 24px; padding: 0 10px; border: 1px solid rgb(0 0 0 / .12); border-radius: 6px; background: #fff; font: 600 12px var(--text-font); color: var(--ink); cursor: pointer; }
 .draft-button.primary { background: var(--attention); border-color: var(--attention); color: #fff; }
+.draft-button.draft-close { height: 28px; border-radius: 7px; }
 
 @media (prefers-reduced-motion: reduce) {
   figure.code.draft, .draft-tick, .draft-tick .box, .draft-tick svg, .draft-send, figure.code.draft button.copy.b { transition-duration: 1ms; }
