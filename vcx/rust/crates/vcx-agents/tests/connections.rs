@@ -103,7 +103,7 @@ for line in sys.stdin:
         say({"type": "assistant", "message": {"id": "answer", "role": "assistant", "content": [{"type": "text", "text": text}]}})
         say({"type": "result", "subtype": "success", "result": text, "user_message_uuid": sent["uuid"], "queued_turn_count": 0})
 "#;
-const NOTE: &str = "VCX note, not part of the request: this answers the Next shown: Ship it?";
+const NOTE: &str = "VCX note, not part of the request: This chat's project folder is /tmp/atlas: cd there before working on it.";
 
 /// What a Claude that `accepts` or refuses the hook got from a prompt with a note.
 fn claude_heard(hook: &str) -> String {

@@ -1644,7 +1644,7 @@ fn keeps_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page) -> 
 
     same(&page.eval(done)?, json!(["Everything is finished."]), "the answer's own completion line while a task is open")?;
     same(&page.eval(next)?, json!([]), "no Next band the answer did not write")?;
-    same(&page.eval(task_bands)?, json!(["Open taskFinish the check"]), "the open task's band, labelled as a task")?;
+    same(&page.eval(task_bands)?, json!(["Next taskFinish the check"]), "the next task's band, labelled as a task")?;
     same(&page.eval(count)?, json!("1"), "only the open task is counted")?;
     same(&page.eval(tasks)?, json!(["todo", "done"]), "open tasks appear first")?;
     same(&page.eval("getComputedStyle(document.getElementById('session-steps-list')).scrollbarWidth")?, json!("none"), "the tasks scrollbar is hidden")?;
@@ -1730,40 +1730,50 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     same(&page.eval(bands)?, json!([
         ["answer waiting: the job's token counts."],
         [],
-        ["answer done: Everything is finished.", "answer task: Open task: File the ReelI file the Reel and its analysis in reels/ai.md so it shows up in the next search?"]
+        ["answer done: Everything is finished.", "answer task: Next task: File the ReelI file the Reel and its analysis in reels/ai.md so it shows up in the next search?"]
     ]), "the waiting answer keeps its ending alone and the Done answer keeps its ending, then the task's question")
 }
 
-fn a_message_sent_under_a_next_band_carries_that_next(page: &Page) -> Result<(), String> {
+fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), String> {
     let task = "```session-tasks\n[{\"id\":\"keep\",\"title\":\"Keep text\",\"status\":\"todo\",\"next\":\"Should I store the typed text?\"}]\n```";
     let answer = |text: &str| json!({"id": "answer", "kind": "assistant", "items": [{"id": "reply", "type": "agentMessage", "endedTurn": true, "text": text}]});
-    let send = |page: &Page, text: &str| -> Result<Value, String> {
+    let submit = |page: &Page, text: &str| -> Result<(), String> {
         page.type_into("#input", text)?;
-        page.eval("document.getElementById('input').form.requestSubmit()")?;
-        page.wait_post("send")
+        page.eval("document.getElementById('input').form.requestSubmit()").map(drop)
     };
+    let sent = |page: &Page, text: &str| -> Result<Value, String> {
+        submit(page, text)?;
+        Ok(page.wait_post("send")?["text"].clone())
+    };
+    let row = "[...document.querySelectorAll('#palette.open .palette-option')].map(row => [...row.querySelectorAll('.palette-option-text > *')].map(node => node.textContent))";
 
     page.show(&json!({"ready": true, "rows": [answer("Built.\n\n⟶ Next: Ship it to the store?")]}))?;
-    same(&send(page, "yes")?["next"], json!("Ship it to the store?"), "the answer's own Next")?;
+    page.type_into("#input", "/r yes")?;
+    same(&page.eval(row)?, json!([["Ship it to the store?", "Next task"]]), "what he answers, shown while he writes")?;
+    same(&sent(page, "/r yes,\nboth")?, json!("> Next task\n> Ship it to the store?\n\nyes,\nboth"), "the answer's own Next")?;
 
     page.reload()?;
     page.show(&json!({"ready": true, "rows": [answer(&format!("Built.\n\n{task}\n\n✓ Done: Built."))]}))?;
-    same(&send(page, "yes")?["next"], json!("Should I store the typed text?"), "the open task's question under a Done answer")?;
+    same(&sent(page, "/r yes")?, json!("> Next task: Keep text\n> Should I store the typed text?\n\nyes"), "the next task under a Done answer")?;
+
+    page.reload()?;
+    page.show(&json!({"ready": true, "rows": [answer("Built.\n\n⟶ Next: Ship it?")]}))?;
+    submit(page, "/r")?;
+    same(&composer_value(page)?, json!("/r "), "no answer yet: the command waits for it")?;
+    same(&sent(page, "yes")?, json!("yes"), "a plain message goes as typed")?;
 
     page.reload()?;
     page.show(&json!({"ready": true, "rows": [answer("Built.\n\n⟶ Waiting: the build.")]}))?;
-    same(&send(page, "and now?")?["next"], Value::Null, "nothing under a Waiting band")?;
-
-    page.reload()?;
-    page.show(&json!({"ready": true, "rows": [answer("Built.\n\n⟶ Next: Ship it?"),
-        {"id": "asked", "kind": "user", "items": [{"id": "sent", "type": "userMessage", "content": [{"type": "text", "text": "yes"}]}]}]}))?;
-    same(&send(page, "also this")?["next"], Value::Null, "nothing once a message already answered it")
+    submit(page, "/r yes")?;
+    same(&page.eval(row)?, json!([["No next task to answer", "The last answer leaves none open"]]), "nothing to quote under a Waiting band")?;
+    same(&composer_value(page)?, json!("/r yes"), "his words stay in the composer")?;
+    same(&json!(page.posted("send")), json!([]), "nothing is sent")
 }
 
 const TESTS: [(&str, Test); 93] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
-    ("a message sent under a next band carries that next", a_message_sent_under_a_next_band_carries_that_next),
+    ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),

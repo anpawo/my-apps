@@ -97,7 +97,7 @@
     }));
   }
 
-  // The first open task when answer `id` came, which its band shows under that answer.
+  // The next task, the first one open when answer `id` came, which its band shows under that answer.
   function task(id) {
     const open = nextByAnswer.get(id);
     return open && { title: open.title, question: open.next || null };
