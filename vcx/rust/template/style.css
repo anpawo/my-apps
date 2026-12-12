@@ -159,7 +159,7 @@ body { display: flex; flex-direction: column; }
 
 .label { margin: 0 0 12px; color: rgb(0 0 0 / 0.6); font-size: 11px; font-weight: 500; }
 .label svg { width: 11px; height: 11px; margin-right: 7px; vertical-align: -1px; fill: var(--accent); }
-.row[data-kind="assistant"]:not(.lead) .label { display: none; }
+.row[data-kind="assistant"]:not(.lead) .label, .row.named > .answer-item:first-child > .label { display: none; }
 .prose { overflow-wrap: anywhere; }
 .prose > :first-child { margin-top: 0; }
 .prose > :last-child { margin-bottom: 0; }
@@ -239,11 +239,16 @@ details > summary::-webkit-details-marker { display: none; }
 .work.sent > .row { margin: 0 14px 10px; }
 .work.sent > .row:last-child { margin-bottom: 14px; }
 
-/* One small line under a question: its actions on the left, the hooks that fed the agent on the right under his bubble.
-   What each holds opens below the line, the hooks' no wider than a bubble. */
+/* One small line under a question: who answers and its actions on the left, the hooks that fed the agent on the right
+   under his bubble. What each holds opens below the line, the hooks' no wider than a bubble. */
 .counts { position: relative; min-height: 14px; margin-top: -6px; }
+.counts .label { margin: 0; line-height: 14px; }
+.counts .label + .count::before { content: "·"; margin: 0 5px; }
+.counts .count.enter { animation: fade var(--enter) ease-out; }
 .counts > details { display: flow-root; }
 .counts > details > summary { width: fit-content; margin-left: 6px; color: rgb(0 0 0 / 0.45); font-size: 11px; line-height: 14px; transition: color 120ms ease-out; }
+/* The name starts where the answer does. */
+.counts > .work > summary:has(> .label) { display: flex; margin-left: 0; }
 /* Out of its fold's flow, the hooks' word stays on the line while the actions open above what the hooks said. */
 .counts > .hooks > summary { position: absolute; top: 0; right: 6px; }
 .counts > details > summary:hover, .counts > .opened > summary { color: rgb(0 0 0 / 0.7); }
