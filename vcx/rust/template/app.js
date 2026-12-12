@@ -46,6 +46,8 @@
   // Whether the transcript follows its end: true until the reader scrolls away from it, whatever the page measures in
   // a window that is hidden or covered and draws no frames, where nothing re-pins between two patches.
   let atEnd = true;
+  // A sent message's way to the new end: where the view stands meanwhile, on the clock of the message's flight.
+  let drift = null;
   let readerAt = -Infinity, held = false, unpinnedUntil = 0;
   const reader = () => held || performance.now() - readerAt < READER_SCROLL_MS;
   // A transcript that shrank under the reader (a fold closed, a thread redrawn shorter) clamps its scroll without
@@ -1194,7 +1196,10 @@
     if (window.vcxFind) vcxFind.refresh();
     if (window.vcxQuestions) vcxQuestions.receive(message, meta);
     settle();
-    if (pinned) transcript.scrollTop = endTop();
+    if (pinned) {
+      if (drift && data.size > before) glideToEnd();
+      toEnd();
+    }
     if (!atEnd) reachedEnd();
     const latest = $('latest');
     if (latest.hidden !== atEnd) latest.hidden = atEnd;
@@ -1505,8 +1510,14 @@
     $('latest').hidden = atEnd;
     liftPinned();
   }, { passive: true });
-  transcript.addEventListener('wheel', () => { readerAt = performance.now(); }, { passive: true });
-  transcript.addEventListener('pointerdown', () => { held = true; });
+  transcript.addEventListener('wheel', () => {
+    readerAt = performance.now();
+    endDrift();
+  }, { passive: true });
+  transcript.addEventListener('pointerdown', () => {
+    held = true;
+    endDrift();
+  });
   document.addEventListener('pointerup', () => {
     if (held) readerAt = performance.now();
     held = false;
@@ -1536,14 +1547,46 @@
   // As the Swift window did: a sent message brings the transcript to its end and keeps it there until the message's row
   // is drawn, and while the reader is at the end it stays there as the transcript shrinks (the composer growing as he
   // types) or its rows grow after they are drawn (streamed text, pictures): no Back to latest for either.
+  // The chat holds still from Return until the row is drawn, then glides up to the new end as the message flies.
+  document.addEventListener('vcx:sending', () => {
+    endDrift();
+    if (atEnd && !reducedMotion.matches) drift = { top: transcript.scrollTop, stop: null, timer: 0 };
+  });
   document.addEventListener('vcx:sent', () => {
     sent = true;
     atEnd = true;
-    transcript.scrollTop = endTop();
+    toEnd();
+    if (drift) drift.timer = setTimeout(glideToEnd, composer.FLIGHT_HOLD_MS);
   });
+
+  // The end, or the drift's place on the way to it: past the end (the composer just shrank) the rows get room below.
+  function toEnd() {
+    if (!drift) return void (transcript.scrollTop = endTop());
+    const past = Math.max(0, Math.ceil(drift.top - endTop()));
+    list.style.marginBottom = past ? `${past}px` : '';
+    transcript.scrollTop = drift.top;
+  }
+
+  function glideToEnd() {
+    if (!drift || drift.stop) return;
+    clearTimeout(drift.timer);
+    drift.stop = composer.ride(share => {
+      drift.top += (endTop() - drift.top) * share;
+      toEnd();
+    }, endDrift);
+  }
+
+  function endDrift() {
+    if (!drift) return;
+    clearTimeout(drift.timer);
+    drift.stop?.();
+    drift = null;
+    list.style.marginBottom = '';
+    if (atEnd) toEnd();
+  }
   const follow = new ResizeObserver(() => {
     slideNow();
-    if (atEnd) transcript.scrollTop = endTop();
+    if (atEnd) toEnd();
     else if (reachedEnd()) $('latest').hidden = true;
   });
   follow.observe(transcript);
@@ -1561,7 +1604,11 @@
     return true;
   }
 
-  window.vcx = { receive, restyle, post, previewLast, toggleDetails, findable, reveal, shownNext };
+  // How far the rows still have to rise: a sent message flies to where its bubble will stand, not to where it is.
+  // In whole pixels, as the transcript scrolls: a fraction landed it a pixel above its bubble.
+  const toRise = () => drift ? Math.floor(endTop()) - transcript.scrollTop : 0;
+
+  window.vcx = { receive, restyle, post, previewLast, toggleDetails, findable, reveal, shownNext, toRise };
   // Read by the app before a live update, which turns details back on in the new page.
   Object.defineProperty(window.vcx, 'details', { get: () => detailsOn });
   post({ type: 'ready', contract: CONTRACT });

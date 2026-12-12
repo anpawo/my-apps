@@ -9,7 +9,8 @@ footer { position: relative; border-top: 1px solid rgb(0 0 0 / .1); }
   border: 1px solid var(--box-edge); border-radius: 12px; background: var(--box-fill); box-shadow: var(--lift); }
 /* The text and the marks under it share one cell: the marks layer draws a command's tint and chip behind the letters. */
 #composer > .field { position: relative; display: flex; flex: 1; align-self: flex-end; min-width: 0; }
-#input, #composer .marks { box-sizing: border-box; margin: 0; padding: 4px 5px; border: 0; font: 14px/20px var(--text-font); letter-spacing: 0;
+/* The sent bubble's own lines (22 px): the text keeps its place and its breaks as it leaves for the chat. */
+#input, #composer .marks { box-sizing: border-box; margin: 0; padding: 3px 5px; border: 0; font: 14px/22px var(--text-font); letter-spacing: 0;
   white-space: pre-wrap; overflow-wrap: break-word; tab-size: 8; }
 #input { flex: 1; min-width: 0; resize: none; overflow: hidden; background: none; color: #000; caret-color: #000; outline: none;
   transition: height var(--grow, 200ms) ease-out; }
