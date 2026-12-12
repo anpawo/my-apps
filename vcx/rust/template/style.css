@@ -317,8 +317,8 @@ details > summary::-webkit-details-marker { display: none; }
 #find .find:has(input:focus-visible) { box-shadow: none; }
 #find .find .ico { width: 11px; height: 11px; stroke-width: 3; color: rgb(0 0 0 / .45); }
 #find .find input::placeholder { color: rgb(0 0 0 / .35); }
-#find .find input { width: 200px; flex: none; padding: 0 0 0 8px; color: var(--ink); font: 400 12px/16px ui-monospace, "SF Mono", Menlo, monospace; }
-#find-count { color: rgb(0 0 0 / .5); font: 400 11px/16px ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#find .find input { width: 200px; flex: none; padding: 0 0 0 8px; color: var(--ink); font: 400 12px/16px var(--text-font); }
+#find-count { color: rgb(0 0 0 / .5); font: 400 11px/16px var(--text-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #find-count:empty { display: none; }
 :where(#find) .b.icon { width: 18px; height: 18px; border: 0; border-radius: 5px; color: rgb(0 0 0 / .6); transition: background-color 120ms ease-out; }
 :where(#find) .b.icon svg { width: 11px; height: 11px; stroke-width: 2.6; }
