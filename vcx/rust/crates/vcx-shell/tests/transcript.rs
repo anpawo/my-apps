@@ -65,8 +65,10 @@ const STREAM_STEP_LINES: usize = 3;
 const STREAM_STEPS: usize = 12;
 /// The resting pointer sits this far above the work block's header when the answer starts streaming.
 const POINTER_ABOVE_BLOCK_PX: f64 = 60.0;
-/// Longer than the 80 ms a long question waits before it shuts once the pointer has left it.
-const POINTER_GONE: Duration = Duration::from_millis(250);
+/// How far the reader has scrolled past the top of an open message when it pins.
+const SCROLLED_UNDER_PX: i64 = 80;
+/// The most that stands between a message and the answer under it.
+const ROW_GAP_CAP_PX: i64 = 40;
 
 struct Page {
     webview: WebView,
@@ -94,6 +96,11 @@ fn full(snapshot: Value) -> Value {
 
 fn user(id: &str, text: &str) -> Value {
     json!({"id": id, "kind": "user", "items": [{"id": format!("{id}u"), "type": "userMessage", "content": [{"type": "text", "text": text}]}]})
+}
+
+fn long_peer_message() -> String {
+    let lines = (1..=40).map(|line| format!("line {line} of the brief")).collect::<Vec<_>>().join("\n");
+    format!("claude from [Rust app]: \"{lines}\"")
 }
 
 fn assistant(id: &str, text: &str, ended: bool) -> Value {
@@ -656,21 +663,42 @@ fn steps_with_the_find_arrows_and_closes_with_its_button(page: &Page) -> Result<
     page.until("the bar to close", "[document.getElementById('find').hidden, document.activeElement.id]", |state| *state == json!([true, "input"])).map(drop)
 }
 
-fn opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves(page: &Page) -> Result<(), String> {
-    let question = (1..=40).map(|line| format!("line {line} of the question")).collect::<Vec<_>>().join("\n");
-    page.show(json!({"rows": [user("R1", &question), assistant("R2", "Read.", true)]}))?;
-    page.until("the question to fold", "document.querySelectorAll('.bubble.long').length", |count| *count == 1)?;
-    let open = "document.querySelector('.bubble.long').classList.contains('open')";
+fn opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow(page: &Page) -> Result<(), String> {
+    page.show(json!({"rows": [user("R1", &long_peer_message()), assistant("R2", "Read.", true)]}))?;
+    page.until("the message to fold", "document.querySelectorAll('.bubble.from-agent.long').length", |count| *count == 1)?;
+    let state = "(() => { const bubble = document.querySelector('.bubble.long'); return {open: bubble.classList.contains('open'), buttons: bubble.querySelectorAll('button').length, height: bubble.offsetHeight}; })()";
 
-    page.eval("document.querySelector('.bubble.long .message').dispatchEvent(new PointerEvent('pointerover', {bubbles: true}))")?;
-    let crossed = page.eval(open)?;
-    page.eval("document.querySelector('.bubble.long .unfold').dispatchEvent(new PointerEvent('pointerover', {bubbles: true}))")?;
-    let pointed = page.eval(open)?;
-    page.eval("document.querySelector('.bubble.long').dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: document.getElementById('transcript')}))")?;
+    let folded = page.eval(state)?;
+    page.click(".bubble.long")?;
+    page.eval(FINISH_MOTION)?;
+    let opened = page.eval(state)?;
+    page.click(".bubble.long")?;
+    page.eval(FINISH_MOTION)?;
+    let shut = page.eval(state)?;
 
-    check(crossed == false, "the question opened as the pointer crossed its text")?;
-    check(pointed == true, "the arrow left the question shut")?;
-    page.until("the question to shut", open, |shown| *shown == false).map(drop)
+    check(folded["open"] == false && folded["buttons"] == 0, format!("the long message is first {folded}"))?;
+    check(opened["open"] == true && opened["height"].as_i64() > folded["height"].as_i64(), format!("a click left the message {opened}"))?;
+    check(shut == folded, format!("a second click left the message {shut}, first {folded}"))
+}
+
+fn leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned(page: &Page) -> Result<(), String> {
+    let long = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("Paragraph {line} of a long answer.")).collect::<Vec<_>>().join("\n\n");
+    page.show(json!({"rows": [user("R1", &long_peer_message()), assistant("R2", &long, true)]}))?;
+    page.until("the message to fold", "document.querySelectorAll('.bubble.long').length", |count| *count == 1)?;
+    page.eval("(() => { const t = document.getElementById('transcript'); t.dispatchEvent(new WheelEvent('wheel', {deltaY: -1})); t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); return 0; })()")?;
+    page.until("the message to stand in its place", "Boolean(document.querySelector('[data-row=R1].stuck'))", |stuck| *stuck == false)?;
+    page.click(".bubble.long")?;
+    page.eval(FINISH_MOTION)?;
+    page.eval(&format!("(() => {{ const t = document.getElementById('transcript'); t.dispatchEvent(new WheelEvent('wheel', {{deltaY: 1}})); t.scrollTop += document.querySelector('.turn').getBoundingClientRect().top - t.getBoundingClientRect().top + {SCROLLED_UNDER_PX}; t.dispatchEvent(new Event('scroll')); return 0; }})()"))?;
+    page.until("the open message to pin", "Boolean(document.querySelector('[data-row=R1].stuck .bubble.open'))", |stuck| *stuck == true)?;
+
+    let at = page.eval("(() => { const box = document.querySelector('.bubble.long').getBoundingClientRect(); return {x: box.x + box.width / 2, y: box.y + box.height / 2}; })()")?;
+    input::click_with(&page.webview, at["x"].as_f64().unwrap_or_default(), at["y"].as_f64().unwrap_or_default(), NONE, 1)?;
+    page.until("a click to shut the message", "document.querySelector('.bubble.long').classList.contains('open')", |open| *open == false)?;
+    page.eval(FINISH_MOTION)?;
+
+    let gap = "(() => { const [message, answer] = ['R1', 'R2'].map(id => document.querySelector(`[data-row=${id}]`)); return Math.round(answer.getBoundingClientRect().top - message.querySelector('.bubble').getBoundingClientRect().bottom); })()";
+    page.until("the answer to come up right under the shut message", gap, |gap| gap.as_i64().is_some_and(|gap| (0..=ROW_GAP_CAP_PX).contains(&gap))).map(drop)
 }
 
 fn hands_each_link_to_the_core_which_opens_only_what_is_safe(page: &Page) -> Result<(), String> {
@@ -851,7 +879,7 @@ fn shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks(page: &
     page.show(json!({"rows": [user("R1", "first"), assistant("R2", "short", true), user("R3", &second), assistant("R4", &long, true)]}))?;
     page.eval(&format!("(() => {{ {FINISH_MOTION}; const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight; t.dispatchEvent(new WheelEvent('wheel', {{deltaY: -1}})); t.scrollTop = t.scrollHeight - t.clientHeight * 3; t.dispatchEvent(new Event('scroll')); return 0; }})()"))?;
     page.until("the question to pin", "Boolean(document.querySelector('[data-row=R3].stuck'))", |stuck| *stuck == true)?;
-    let state = "(() => { const bubble = document.querySelector('[data-row=R3] .bubble'), message = bubble.querySelector('.message'), box = bubble.getBoundingClientRect(); return {open: bubble.classList.contains('open'), lines: Math.round(message.clientHeight / parseFloat(getComputedStyle(message).lineHeight)), arrow: getComputedStyle(bubble.querySelector('.unfold')).display, x: box.x + box.width / 2, y: box.y + box.height / 2}; })()";
+    let state = "(() => { const bubble = document.querySelector('[data-row=R3] .bubble'), message = bubble.querySelector('.message'), box = bubble.getBoundingClientRect(); return {open: bubble.classList.contains('open'), lines: Math.round(message.clientHeight / parseFloat(getComputedStyle(message).lineHeight)), x: box.x + box.width / 2, y: box.y + box.height / 2}; })()";
     let pinned = page.eval(state)?;
     let click = |at: &Value| input::click_with(&page.webview, at["x"].as_f64().unwrap_or_default(), at["y"].as_f64().unwrap_or_default(), NONE, 1);
 
@@ -859,20 +887,12 @@ fn shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks(page: &
     page.until("a click to open the question", state, |now| now["open"] == true)?;
     page.eval(FINISH_MOTION)?;
     let opened = page.eval(state)?;
-    page.eval("document.querySelector('[data-row=R3] .bubble').dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: document.getElementById('transcript')}))")?;
-    let leave = Instant::now() + POINTER_GONE;
-    while Instant::now() < leave {
-        spin();
-    }
-    let kept = page.eval(state)?;
     click(&page.eval(state)?)?;
     page.until("a second click to shut the question", state, |now| now["open"] == false)?;
     page.eval(FINISH_MOTION)?;
     let shut = page.eval(state)?;
 
     check(pinned["lines"] == 1, format!("the pinned question shows {} lines", pinned["lines"]))?;
-    check(pinned["arrow"] == "none", format!("the pinned question shows its arrow: {}", pinned["arrow"]))?;
-    check(kept["open"] == true, "the opened pinned question shut as the pointer left it")?;
     check(opened["lines"].as_i64().is_some_and(|lines| lines > 1), format!("the opened question shows {} lines", opened["lines"]))?;
     check(shut["lines"] == 1, format!("the shut question shows {} lines", shut["lines"]))
 }
@@ -1042,12 +1062,13 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 40] = [
+const TESTS: [(&str, Test); 41] = [
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
     ("steps_with_the_find_arrows_and_closes_with_its_button", steps_with_the_find_arrows_and_closes_with_its_button),
-    ("opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves", opens_a_long_question_only_from_its_arrow_and_shuts_it_once_the_pointer_leaves),
+    ("opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow", opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow),
+    ("leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned", leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned),
     ("shows_no_tooltip_anywhere_in_the_conversation", shows_no_tooltip_anywhere_in_the_conversation),
     ("shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it", shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it),
     ("shows_a_pasted_picture_served_by_the_core_and_previews_it", shows_a_pasted_picture_served_by_the_core_and_previews_it),

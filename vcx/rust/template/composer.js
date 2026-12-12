@@ -1154,7 +1154,7 @@
   function flightContent(bubble, first, inset) {
     const content = make('div');
     Object.assign(content.style, { position: 'absolute', left: `${inset.x}px`, width: `${inset.text}px`, [first.tall ? 'bottom' : 'top']: `${inset.y}px` });
-    for (const child of bubble.children) if (!child.matches('button')) content.append(child.cloneNode(true));
+    for (const child of bubble.children) content.append(child.cloneNode(true));
     return content;
   }
 

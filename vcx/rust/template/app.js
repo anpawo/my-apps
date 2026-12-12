@@ -153,13 +153,11 @@
     };
   }
 
-  // A question taller than this many lines shows only its first, behind its arrow, as the Swift bubble does.
+  // A question taller than this many lines shows only its first until a click opens it.
   const FOLDED_QUESTION_LINES = 15.5;
   // Below this many characters on so few lines, a question cannot be that tall: it is not measured.
   const SHORT_QUESTION_CHARACTERS = 600;
-  // The bubble opens in 0.3 s; it shuts 80 ms after the pointer leaves, once the pointer is surely gone.
   const QUESTION_GLIDE_MS = 300;
-  const QUESTION_CLOSE_MS = 80;
   // Open and taller than this share of the transcript, the question scrolls inside its bubble.
   const QUESTION_CAP = 0.6;
   // A pinned question slides off the top, or back on, in 0.2 s as the next question comes into view or leaves it.
@@ -168,7 +166,6 @@
   const OPAQUE_ALPHA = 230;
   const THUMBNAIL_PX = 360;
   const HOVER_PREVIEW_GAP_PX = 8;
-  const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
   const SPARKLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10z"/></svg>';
   const PHOTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>';
   const CLOCK_MS = 1000;
@@ -196,11 +193,6 @@
   let entering = false;
   // While a message is applied with the view held at the end, the window is the transcript's end.
   let pinning = false;
-
-  const unfoldButton = make('button', 'unfold');
-  unfoldButton.type = 'button';
-  unfoldButton.innerHTML = CHEVRON;
-  unfoldButton.setAttribute('aria-label', 'Show the whole message');
 
   function needsQuestionMeasurement(text) {
     if (text.length > SHORT_QUESTION_CHARACTERS) return true;
@@ -246,7 +238,6 @@
     }
     bubble.append(message);
     if (needsQuestionMeasurement(parts.map(part => typeof part === 'string' ? part : part.title).join(''))) bubble.dataset.measure = 'true';
-    bubble.append(unfoldButton.cloneNode(true));
     const column = make('div', 'question');
     column.append(bubble);
     if (item.queued) column.append(queuedHint());
@@ -1247,19 +1238,51 @@
 
   // Changes the question's height on one clock with its text, as Swift's `.smooth(duration: 0.3)`.
   function openQuestion(bubble, open) {
-    clearTimeout(bubble.closing);
     if (bubble.classList.contains('open') === open) return;
     const message = bubble.querySelector('.message');
     const from = message.getBoundingClientRect().height;
     message.style.maxHeight = `${transcript.clientHeight * QUESTION_CAP}px`;
+    const row = bubble.closest('.row.heading.stuck');
+    if (open && !row) growDown();
     bubble.classList.toggle('open', open);
+    if (!open && row && bubble.classList.contains('long')) shrinkPinnedRow(row);
     if (reducedMotion.matches) return;
     const to = message.getBoundingClientRect().height;
     message.animate({ height: [`${from}px`, `${to}px`] }, { duration: QUESTION_GLIDE_MS, easing: GLIDE_EASING });
   }
 
-  // A pinned question whose first line holds all of it has nothing to open.
-  function togglePinned(bubble) {
+  // A long question opened in its place, then pinned, still holds its open height: shut, it would leave a hole that
+  // tall under its first line. Its row shrinks with it, and what follows comes up to it without sliding beneath it.
+  function shrinkPinnedRow(row) {
+    const section = row.parentElement;
+    const from = row.offsetHeight;
+    row.style.removeProperty('height');
+    const to = row.offsetHeight;
+    row.style.height = `${Math.min(from, to)}px`;
+    if (to >= from) return;
+
+    const above = () => transcript.getBoundingClientRect().top - section.getBoundingClientRect().top;
+    const start = above();
+    const end = Math.max(0, start - (from - to));
+    const clicked = readerAt;
+    const follow = () => {
+      if (!row.isConnected || readerAt !== clicked) return;
+      const share = (from - row.getBoundingClientRect().height) / (from - to);
+      transcript.scrollTop += start + (end - start) * share - above();
+    };
+    if (reducedMotion.matches) return follow();
+    const motion = row.animate({ height: [`${from}px`, `${to}px`] }, { duration: QUESTION_GLIDE_MS, easing: GLIDE_EASING });
+    const frame = () => {
+      if (motion.playState !== 'running') return;
+      follow();
+      requestAnimationFrame(frame);
+    };
+    frame();
+    motion.finished.then(follow, () => {});
+  }
+
+  // A question whose first line holds all of it has nothing to open.
+  function toggleQuestion(bubble) {
     const open = bubble.classList.contains('open');
     const message = bubble.querySelector('.message');
     if (!open && message.scrollHeight <= message.clientHeight + 1) return;
@@ -1324,10 +1347,10 @@
   }
 
   function unlift(row) {
-    const bubble = row.querySelector('.bubble.open');
-    if (bubble) openQuestion(bubble, false);
     row.classList.remove('stuck');
     row.style.removeProperty('height');
+    const bubble = row.querySelector('.bubble.open');
+    if (bubble) openQuestion(bubble, false);
   }
 
   function copyCode(button) {
@@ -1460,7 +1483,7 @@
     const copy = head && head.querySelector('button.copy');
     const picture = event.target.closest('button.picture[data-src]');
     const shown = event.target.closest('.prose img[src^="vcx://image/"]');
-    const pinned = event.target.closest('.row.heading.stuck .bubble');
+    const question = event.target.closest('.row.heading.stuck .bubble, .bubble.long');
     if (link) {
       event.preventDefault();
       const id = link.dataset.sessionId;
@@ -1472,10 +1495,10 @@
       preview(picture.dataset.src);
     } else if (shown) {
       preview(shown.getAttribute('src'));
-    } else if (pinned && event.target.closest('.paste-attachment > summary') && !pinned.classList.contains('open')) {
-      togglePinned(pinned);
-    } else if (pinned && !event.target.closest('.paste-attachment') && !String(getSelection())) {
-      togglePinned(pinned);
+    } else if (question && event.target.closest('.paste-attachment > summary') && !question.classList.contains('open')) {
+      toggleQuestion(question);
+    } else if (question && !event.target.closest('.paste-attachment') && !String(getSelection())) {
+      toggleQuestion(question);
     } else if (event.target.closest('#preview')) {
       closePreview();
     } else if (event.target.closest('#latest')) {
@@ -1523,20 +1546,6 @@
   document.addEventListener('vcx:reading', () => {
     atEnd = false;
     readerAt = performance.now();
-  });
-  // Only the arrow opens a long question: the pointer crossing it to read the answer leaves it shut. It shuts once the
-  // pointer has left the bubble for good.
-  list.addEventListener('pointerover', event => {
-    const bubble = event.target.closest('.bubble.long');
-    if (!bubble) return;
-    clearTimeout(bubble.closing);
-    if (event.target.closest('.unfold')) openQuestion(bubble, true);
-  });
-  list.addEventListener('pointerout', event => {
-    const bubble = event.target.closest('.bubble.long.open');
-    if (!bubble || bubble.contains(event.relatedTarget) || bubble.closest('.stuck')) return;
-    clearTimeout(bubble.closing);
-    bubble.closing = setTimeout(() => openQuestion(bubble, false), QUESTION_CLOSE_MS);
   });
   // As the Swift window did: a sent message brings the transcript to its end and keeps it there until the message's row
   // is drawn, and while the reader is at the end it stays there as the transcript shrinks (the composer growing as he
