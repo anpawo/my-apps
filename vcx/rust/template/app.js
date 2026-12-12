@@ -360,6 +360,15 @@
     return null;
   }
 
+  const providerName = item => item.provider || meta.providerLabel || 'Assistant';
+
+  function nameLabel(name) {
+    const label = make('p', 'label');
+    label.innerHTML = SPARKLE;
+    label.append(make('span', 'provider', name));
+    return label;
+  }
+
   // A streamed answer is redrawn in place: its unchanged blocks stay, so a chart frame in it is not loaded again.
   function answerItem(item) {
     let kept = drawing?.firstElementChild;
@@ -367,15 +376,12 @@
       kept = kept.nextElementSibling;
     }
     const block = kept || make('div', 'answer-item');
-    const label = item.provider || meta.providerLabel || 'Assistant';
+    const label = providerName(item);
     if (!kept) {
       block.dataset.item = item.id;
       const prose = make('div', 'prose');
       prose.dataset.find = item.id;
-      const head = make('p', 'label');
-      head.innerHTML = SPARKLE;
-      head.append(make('span', 'provider', label));
-      block.append(head, prose);
+      block.append(nameLabel(label), prose);
     } else if (block.firstChild.lastChild.textContent !== label) {
       block.firstChild.lastChild.textContent = label;
     }
@@ -752,7 +758,7 @@
     let block = sectionNodes.get(key);
     if (!block) {
       const arrow = className === 'sent' ? [make('span', 'chevron')] : [];
-      block = fold(key, `work ${className}`, ...arrow, make('span', 'count'));
+      block = fold(key, `work ${className}`, ...arrow, make('span', entering ? 'count enter' : 'count'));
       block.dataset.work = key;
       block.addEventListener('pointerenter', () => { pointedWork = block; });
       block.addEventListener('pointerleave', () => { if (pointedWork === block) pointedWork = null; });
@@ -810,18 +816,29 @@
     return block;
   }
 
-  // While the turn runs, the status line holds its thought and count; the actions come under the question once it ends.
-  function countsLine(section, part, working, kept) {
+  // The line between a question and its answer: who answers (`named`, the answer right under it), then its actions, and
+  // the hooks on the right. While the turn runs, the status line holds its thought and count: the actions come once it
+  // ends, beside the name.
+  function countsLine(section, part, working, kept, named) {
+    const keep = (key, create) => {
+      kept.add(key);
+      if (!sectionNodes.has(key)) sectionNodes.set(key, create());
+      return sectionNodes.get(key);
+    };
     const actions = part.trail.length && !working ? workBlock(`work:${section.id}`, part.trail, 'trail', turnSeconds(section.rows)) : null;
     const hooks = hooksBlock(section);
     if (actions) kept.add(`work:${section.id}`);
     if (hooks) kept.add(`hooks:${section.id}`);
-    const blocks = [actions, hooks].filter(Boolean);
+    let name = null;
+    if (named) {
+      const provider = providerName(named.items[0]);
+      name = keep(`name:${section.id}`, () => nameLabel(provider));
+      if (name.lastChild.textContent !== provider) name.lastChild.textContent = provider;
+    }
+    if (actions) place(actions.firstElementChild, [name, actions.querySelector('.count')].filter(Boolean));
+    const blocks = [actions || name, hooks].filter(Boolean);
     if (!blocks.length) return null;
-    const key = `counts:${section.id}`;
-    kept.add(key);
-    if (!sectionNodes.has(key)) sectionNodes.set(key, make('div', 'counts'));
-    const line = sectionNodes.get(key);
+    const line = keep(`counts:${section.id}`, () => make('div', 'counts'));
     place(line, blocks);
     return line;
   }
@@ -940,9 +957,7 @@
       question.classList.toggle('heading', true);
       children.push(question);
     }
-    const counts = countsLine(section, part, working, kept);
-    if (counts) children.push(counts);
-    children.push(...part.debates.map(nodeOf));
+    const answers = part.debates.map(nodeOf);
     const spoken = spokenRows(part, working);
     const spokenNodes = spoken.map(nodeOf);
     spoken.forEach((row, at) => {
@@ -954,14 +969,20 @@
     });
     // His answers to the agent's questions stand between the answers, where he gave them.
     for (const row of section.rows) {
-      if (row.kind === 'answered') children.push(nodeOf(row));
-      else if (row.kind === 'linked' && row.items.some(item => item.html)) children.push(nodeOf(row));
-      else if (spoken.includes(row)) children.push(spokenNodes[spoken.indexOf(row)]);
+      if (row.kind === 'answered') answers.push(nodeOf(row));
+      else if (row.kind === 'linked' && row.items.some(item => item.html)) answers.push(nodeOf(row));
+      else if (spoken.includes(row)) answers.push(spokenNodes[spoken.indexOf(row)]);
       else if (row.kind === 'assistant' && ended(row) && spoken.length) {
         const node = leavingNode(row);
-        if (node) children.push(node);
+        if (node) answers.push(node);
       }
     }
+    // An older answer still shrinking away does not part the name from the answer that replaces it.
+    const named = spoken.length > 0 && answers.find(node => !leaving.has(node)) === spokenNodes[0];
+    if (spoken.length) spokenNodes[0].classList.toggle('named', named);
+    const counts = countsLine(section, part, working, kept, named ? spoken[0] : null);
+    if (counts) children.push(counts);
+    children.push(...answers);
     if (part.sent.length) {
       kept.add(`sent:${section.id}`);
       children.push(workBlock(`sent:${section.id}`, part.sent, 'sent'));
@@ -1025,6 +1046,7 @@
     node.replaceChildren();
     hold(node, height);
     sectionNodes.delete(`counts:${id}`);
+    sectionNodes.delete(`name:${id}`);
     sectionNodes.delete(`hooks:${id}`);
     sectionNodes.delete(`work:${id}`);
     sectionNodes.delete(`sent:${id}`);

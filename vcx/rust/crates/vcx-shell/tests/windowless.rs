@@ -91,7 +91,7 @@ fn draws_a_saved_session_in_a_window_that_is_never_shown() {
     // Tool activity folds into one closed block that shows its count, as the Swift WorkBlock: shut, its actions
     // are not drawn.
     assert_eq!(kinds(&report), ["user", "assistant", "notice", "user"]);
-    assert!(report["html"].as_str().unwrap().contains(r#"<span class="count">3 actions</span>"#));
+    assert!(report["html"].as_str().unwrap().contains(r#">3 actions</span>"#));
     assert_eq!(report["status"], "Ready");
     assert_eq!(report["chips"][0], "~/projects/vcx", "the folder chip comes first");
     let html = report["html"].as_str().unwrap();
@@ -116,7 +116,7 @@ fn draws_a_turn_of_a_swift_worker_from_prompt_to_answer() {
 
     assert_eq!(kinds(&report), ["user", "assistant"], "{:#}", report["rows"]);
     assert_eq!(report["rows"][0]["text"].as_str().unwrap().trim(), "hello from the shell");
-    assert!(report["html"].as_str().unwrap().contains(r#"<span class="count">1 action</span>"#), "the fixture's one action is counted on its shut block");
+    assert!(report["html"].as_str().unwrap().contains(r#">1 action</span>"#), "the fixture's one action is counted on its shut block");
     assert!(report["rows"][1]["text"].as_str().unwrap().contains("Fixture answer"));
     assert!(report["html"].as_str().unwrap().contains("<strong>bold</strong>"));
     assert_eq!(report["notice"], Value::Null);

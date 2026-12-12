@@ -364,16 +364,16 @@ fn keeps_an_answered_question_in_the_chat_where_he_answered_it(page: &Page) -> R
     let rows = json!([user("R1", "pick one"), assistant("R2", "Asking.", true), {"id": "R3", "kind": "answered", "items": [kept]}, {"id": "R4", "kind": "answered", "items": [dropped]}, assistant("R5", "Done.", true)]);
     page.show(json!({"rows": rows}))?;
 
-    let drawn = page.eval("({cards: [...document.querySelectorAll('.asked')].map(card => [...card.querySelectorAll('p')].map(line => line.textContent)), dismissed: [...document.querySelectorAll('.asked')].map(card => card.classList.contains('dismissed')), order: [...document.querySelector('.turn').children].map(row => row.dataset.kind), folded: document.querySelectorAll('.work').length})")?;
+    let drawn = page.eval("({cards: [...document.querySelectorAll('.asked')].map(card => [...card.querySelectorAll('p')].map(line => line.textContent)), dismissed: [...document.querySelectorAll('.asked')].map(card => card.classList.contains('dismissed')), order: [...document.querySelector('.turn').children].map(row => row.dataset.kind || row.className), folded: document.querySelectorAll('.work').length})")?;
 
     check(drawn["cards"] == json!([["Your answer · Button", "Which style?", "Shared"], ["Question dismissed", "Go?"]]), format!("the answered questions read {drawn}"))?;
     check(drawn["dismissed"] == json!([false, true]), format!("only the cancelled question is marked dismissed: {drawn}"))?;
-    check(drawn["order"] == json!(["user", "assistant", "answered", "answered", "assistant"]) && drawn["folded"] == 0, format!("his answers stand between the agent's, outside the actions: {drawn}"))
+    check(drawn["order"] == json!(["user", "counts", "assistant", "answered", "answered", "assistant"]) && drawn["folded"] == 0, format!("his answers stand between the agent's, outside the actions: {drawn}"))
 }
 
 fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands(page: &Page) -> Result<(), String> {
     let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "go"), assistant("R2", "Reading the code.", false), assistant("R3", "⟶ It works.\n\nDetails.\n\n✓ Done: shipped.\n\n⟶ Next: ship it?", !busy)]});
-    let bands = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(row => ({id: row.dataset.row, label: getComputedStyle(row.querySelector('.label')).display, bands: [...row.querySelectorAll('.prose > p')].map(p => getComputedStyle(p).backgroundColor)}))";
+    let bands = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(row => ({id: row.dataset.row, label: row.parentElement.querySelector('.counts > .label')?.textContent, bands: [...row.querySelectorAll('.prose > p')].map(p => getComputedStyle(p).backgroundColor)}))";
     page.show(rows(true))?;
     let working = page.eval(bands)?;
     page.show(rows(false))?;
@@ -387,7 +387,7 @@ fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_ba
 
     let clear = "rgba(0, 0, 0, 0)";
     let (green, orange, blue) = ("color(srgb 0.239216 0.819608 0.34902 / 0.12)", "color(srgb 1 0.619608 0.14902 / 0.12)", "color(srgb 0.270588 0.619608 1 / 0.12)");
-    let answer = json!([{"id": "R3", "label": "block", "bands": [green, clear, orange, blue]}]);
+    let answer = json!([{"id": "R3", "label": "Claude", "bands": [green, clear, orange, blue]}]);
     check(working == answer, format!("only the answer being written is in the chat, naming its provider: {working}"))?;
     check(done == answer, format!("only the finished answer is in the chat: {done}"))?;
     check(checking == json!([]), format!("a last message that work follows stays out of the chat: {checking}"))?;
@@ -442,7 +442,7 @@ fn folds_a_sections_actions_into_one_block_with_each_actions_detail(page: &Page)
     let running = json!([{"id": "t3", "type": "reasoning", "description": "Thinking", "status": "inProgress", "stepStartedAt": now - 5.0}]);
     page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Looking.", false), {"id": "R4", "kind": "activity", "items": running}, assistant("R5", "Found it.", true)]}))?;
 
-    let block = page.eval("({count: document.querySelectorAll('.work').length, title: document.querySelector('.work > summary').innerText.trim(), open: document.querySelector('.work').open})")?;
+    let block = page.eval("({count: document.querySelectorAll('.work').length, title: document.querySelector('.work .count').innerText.trim(), open: document.querySelector('.work').open})")?;
     page.click(".work > summary")?;
     // The block glides open: in a window that draws no frames, the test ends its motion.
     page.eval(FINISH_MOTION)?;
@@ -480,7 +480,7 @@ fn keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open(page: &Page
     asked["items"][0]["hooks"] = json!([{"event": "UserPromptSubmit", "tool": null, "text": "Reply format"}]);
     let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
     page.show(json!({"rows": [asked, {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", true)]}))?;
-    let line = "(() => { const at = path => document.querySelector(path).getBoundingClientRect(), turn = at('.turn'), actions = at('.work .count'), hooks = at('.hooks .count'); return {left: Math.round(actions.left - turn.left), right: Math.round(turn.right - hooks.right), apart: Math.round(actions.top - hooks.top), under: Math.round(actions.top - at('.bubble').bottom)}; })()";
+    let line = "(() => { const at = path => document.querySelector(path).getBoundingClientRect(), turn = at('.turn'), name = at('.counts .label'), actions = at('.work .count'), hooks = at('.hooks .count'); return {left: Math.round(name.left - turn.left), right: Math.round(turn.right - hooks.right), apart: Math.round(actions.top - hooks.top), under: Math.round(actions.top - at('.bubble').bottom)}; })()";
 
     page.eval(FINISH_MOTION)?;
     let shut = page.eval(line)?;
@@ -492,7 +492,7 @@ fn keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open(page: &Page
     let both_open = page.eval(line)?;
     let stacked = page.eval("document.querySelector('.work .action').getBoundingClientRect().bottom < document.querySelector('.hooks .action').getBoundingClientRect().top")?;
 
-    check(shut["left"] == 6 && shut["right"] == 6 && shut["apart"] == 0, format!("the line stands at {shut}"))?;
+    check(shut["left"] == 0 && shut["right"] == 6 && shut["apart"] == 0, format!("the line stands at {shut}"))?;
     check(hooks_open == shut && both_open == shut, format!("opening moved the line from {shut} to {hooks_open} then {both_open}"))?;
     check(stacked == true, "the opened actions stand above the opened hooks")
 }
@@ -504,7 +504,7 @@ fn times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_esc
     page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, answer.clone()]}))?;
     let top = "document.querySelector('.work').getBoundingClientRect().top";
 
-    let title = page.eval("document.querySelector('.work > summary').innerText.trim()")?;
+    let title = page.eval("document.querySelector('.work .count').innerText.trim()")?;
     let before = page.eval(top)?;
     page.click(".work > summary")?;
     page.eval(FINISH_MOTION)?;
@@ -521,18 +521,24 @@ fn times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_esc
     check(escaped == false, "Escape over the open block shuts it")
 }
 
-fn holds_the_actions_block_back_until_the_turn_ends(page: &Page) -> Result<(), String> {
+fn holds_the_actions_back_until_the_turn_ends_then_joins_them_to_the_name(page: &Page) -> Result<(), String> {
     let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
     let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", !busy)]});
     let order = "[...document.querySelector('.turn').children].map(node => node.dataset.kind || node.className.split(' ')[0])";
 
+    let line = "(() => { const line = document.querySelector('.counts'), name = line.querySelector('.label').getBoundingClientRect(), word = line.querySelector('.count')?.getBoundingClientRect(); return {reads: [...line.querySelectorAll('.provider, .count')].map(part => part.textContent), shown: [...document.querySelectorAll('.label')].filter(label => label.offsetHeight).length, name: [Math.round(name.left), Math.round(name.top)], beside: word ? word.left >= name.right && Math.abs(word.top - name.top) < 2 : null}; })()";
     page.show(rows(true))?;
-    let running = page.eval(order)?;
+    page.eval(FINISH_MOTION)?;
+    let (running, alone) = (page.eval(order)?, page.eval(line)?);
     page.show(rows(false))?;
-    let ended = page.eval(order)?;
+    page.eval(FINISH_MOTION)?;
+    let (ended, joined) = (page.eval(order)?, page.eval(line)?);
 
-    check(running == json!(["user", "assistant"]), format!("while the turn runs the section reads {running}"))?;
-    check(ended == json!(["user", "counts", "assistant"]), format!("once it ends the section reads {ended}"))
+    check(running == json!(["user", "counts", "assistant"]), format!("while the turn runs the section reads {running}"))?;
+    check(ended == json!(["user", "counts", "assistant"]), format!("once it ends the section reads {ended}"))?;
+    check(alone["reads"] == json!(["Claude"]) && alone["shown"] == 1, format!("while the turn runs the line is {alone}"))?;
+    check(joined["reads"] == json!(["Claude", "1 action"]) && joined["shown"] == 1 && joined["beside"] == true, format!("once it ends the line is {joined}"))?;
+    check(joined["name"] == alone["name"], format!("the name moved from {alone} to {joined}"))
 }
 
 fn previews_actions_only_over_their_word_with_command(page: &Page) -> Result<(), String> {
@@ -540,7 +546,7 @@ fn previews_actions_only_over_their_word_with_command(page: &Page) -> Result<(),
     page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", true)]}))?;
 
     let previews = page.eval(r#"(() => {
-      const block = document.querySelector('.work'), header = block.firstElementChild, word = header.firstElementChild;
+      const block = document.querySelector('.work'), header = block.firstElementChild, word = header.querySelector('.count');
       const open = () => block.classList.contains('opened');
       const enter = (node, metaKey) => node.dispatchEvent(new PointerEvent('pointerenter', {metaKey}));
       window.__leaveActions = () => {
@@ -1020,7 +1026,7 @@ fn streams_into_a_thread_of_five_thousand_rows_touching_only_its_row(page: &Page
     page.show(json!({"rows": rows}))?;
     let last = format!("A{}", LONG_THREAD_SECTIONS - 1);
 
-    let touched = page.eval(&format!("(() => {{ const watch = new MutationObserver(() => {{}}); watch.observe(document.getElementById('rows'), {{subtree: true, childList: true, attributes: true, characterData: true}}); vcx.receive({{type: 'patch', serial: 2, rows: [{{id: '{last}', kind: 'assistant', items: [{{id: '{last}a', type: 'agentMessage', html: '<p>streamed</p>', endedTurn: true}}]}}]}}); const own = document.querySelector('[data-row={last}]'); const outside = watch.takeRecords().filter(record => !own.contains(record.target)).map(record => record.target.className || record.target.nodeName); watch.disconnect(); return outside.slice(0, 5); }})()"))?;
+    let touched = page.eval(&format!("(() => {{ const watch = new MutationObserver(() => {{}}); watch.observe(document.getElementById('rows'), {{subtree: true, childList: true, attributes: true, characterData: true}}); vcx.receive({{type: 'patch', serial: 2, rows: [{{id: '{last}', kind: 'assistant', items: [{{id: '{last}a', type: 'agentMessage', provider: 'Claude', html: '<p>streamed</p>', endedTurn: true}}]}}]}}); const own = document.querySelector('[data-row={last}]'); const outside = watch.takeRecords().filter(record => !own.contains(record.target)).map(record => record.target.className || record.target.nodeName); watch.disconnect(); return outside.slice(0, 5); }})()"))?;
     let drawn = page.eval(&format!("({{rows: document.querySelectorAll('#rows .row').length, text: document.querySelector('[data-row={last}] .prose').textContent}})"))?;
 
     check(drawn["rows"].as_u64().is_some_and(|rows| rows > 0 && rows < DRAWN_ROWS_CAP) && drawn["text"] == "streamed", format!("the thread reads {drawn}: only the sections near the view are drawn"))?;
@@ -1122,7 +1128,7 @@ const TESTS: [(&str, Test); 43] = [
     ("draws_a_debate_round_with_each_model_in_its_colour", draws_a_debate_round_with_each_model_in_its_colour),
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
     ("times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape", times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape),
-    ("holds_the_actions_block_back_until_the_turn_ends", holds_the_actions_block_back_until_the_turn_ends),
+    ("holds_the_actions_back_until_the_turn_ends_then_joins_them_to_the_name", holds_the_actions_back_until_the_turn_ends_then_joins_them_to_the_name),
     ("previews_actions_only_over_their_word_with_command", previews_actions_only_over_their_word_with_command),
     ("draws_a_notice_with_its_log_and_messages_between_sessions", draws_a_notice_with_its_log_and_messages_between_sessions),
     ("asks_for_the_window_of_the_session_a_message_came_from", asks_for_the_window_of_the_session_a_message_came_from),
