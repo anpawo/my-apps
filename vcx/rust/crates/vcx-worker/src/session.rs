@@ -745,7 +745,7 @@ impl Session {
         if unread < self.rows.len() {
             self.group = (unread > 0 && self.rows[unread - 1].kind == "activity").then(|| self.rows[unread - 1].id.clone());
         }
-        let debate = kind == "commandExecution" && DEBATE_SCRIPTS.iter().any(|script| text(&data, "command").unwrap_or_default().contains(script));
+        let debate = kind == item::DEBATE_ROUND || kind == "commandExecution" && DEBATE_SCRIPTS.iter().any(|script| text(&data, "command").unwrap_or_default().contains(script));
         if OWN_ROW_ITEMS.contains(&kind.as_str()) || debate {
             self.group = None;
             let row_kind = match kind.as_str() {
@@ -766,6 +766,14 @@ impl Session {
         }
         if self.busy && !failed {
             self.status = format!("Working: {}", title.chars().take(STATUS_TITLE_CHARS).collect::<String>());
+        }
+    }
+
+    /// The rounds its agent ran with other models since the last event, each a row of its own whatever became of the
+    /// command's output.
+    fn show_rounds(&mut self) {
+        for round in fleet::take_rounds(&self.fleet_context_file) {
+            self.show(json!({"id": new_id(), "type": item::DEBATE_ROUND, "text": round}).as_object().expect("an object literal"));
         }
     }
 
@@ -874,6 +882,7 @@ impl Session {
                 self.flush();
                 self.show(&data);
                 if !started {
+                    self.show_rounds();
                     let id = text(item, "id").unwrap_or_default().to_owned();
                     self.deltas.retain(|(item, _)| *item != id);
                     self.note_edits(item);
@@ -900,6 +909,7 @@ impl Session {
                 }
             }
             Kind::TurnCompleted { status, error, .. } => {
+                self.show_rounds();
                 let interrupted = *status == TurnStatus::Interrupted;
                 let restarting = std::mem::take(&mut self.retry_stopped) && interrupted;
                 self.retry_attempt = None;
@@ -1622,6 +1632,25 @@ mod tests {
         assert_eq!(session.item("a").unwrap()["text"], "Done");
         assert_eq!(session.item("a").unwrap()["endedTurn"], true);
         assert_eq!((session.busy, session.status.as_str()), (false, "Ready"));
+    }
+
+    #[test]
+    fn shows_a_round_with_another_model_whole_when_its_command_hid_the_output() {
+        let mut session = opened();
+        session.fleet_context_file = crate::fleet::create();
+        let round = "<<debate claude>>\nmine\n<<debate codex gpt-6.3-astra>>\ntheirs\n";
+        session.begin_send("ask codex", &[], None, None, false).unwrap();
+        let command = json!({"id": "c1", "type": "commandExecution", "command": "ask-codex.sh $PWD 2 > /dev/null; cat codex-2.md"});
+        session.event(&event(json!({"method": "item/started", "params": {"threadId": "T", "item": command}})));
+        std::fs::write(std::path::Path::new(&session.fleet_context_file).with_file_name("10-a.round"), round).unwrap();
+
+        session.event(&event(json!({"method": "item/completed", "params": {"threadId": "T", "item": {"id": "c1", "type": "commandExecution", "command": command["command"], "aggregatedOutput": "theirs", "status": "completed"}}})));
+        session.event(&event(json!({"method": "item/completed", "params": {"threadId": "T", "item": {"id": "c2", "type": "commandExecution", "command": "ls", "status": "completed"}}})));
+        crate::fleet::remove(&session.fleet_context_file);
+
+        assert_eq!(kinds(&session), ["user", "debate", "debate", "activity"]);
+        let shown = session.item(&session.rows()[2].items[0]).unwrap();
+        assert_eq!((&shown["type"], &shown["text"]), (&json!("debateRound"), &json!(round)));
     }
 
     #[test]

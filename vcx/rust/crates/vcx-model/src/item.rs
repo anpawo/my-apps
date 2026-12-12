@@ -12,6 +12,8 @@ const SUMMARY_INPUT_KEYS: [&str; 5] = ["description", "pattern", "url", "query",
 
 /// The scripts that run a round between models from a session; their output holds each turn after a `<<debate <speaker> [model]>>` line.
 const DEBATE_SCRIPTS: [&str; 7] = ["ask-codex.sh", "ask-qwen.sh", "ask-agy.sh", "ask-gemini.sh", "ask-grok.sh", "ask-muse.sh", "ask-meta.sh"];
+/// The item of a round its script handed to VCX whole, in `text`: a command's output can be cut, redirected or read late.
+pub const DEBATE_ROUND: &str = "debateRound";
 const DEBATE_HEAD: &str = "<<debate ";
 const DEBATE_TAIL: &str = ">>";
 
