@@ -868,11 +868,11 @@ fn shows_what_the_agent_waits_on_in_the_status_bar_and_hides_it_once_the_file_go
     run.start(&["--cwd", folder.to_str().unwrap(), "wait for something"]);
     let report = run.wait_for(|report| windows(report).len() == 1 && windows(report)[0]["progressFile"].is_string() && drew_turns(&windows(report)[0], 1));
     let (id, file) = (windows(&report)[0]["sessionId"].as_str().unwrap().to_owned(), PathBuf::from(windows(&report)[0]["progressFile"].as_str().unwrap()));
-    let chip = || -> String { serde_json::from_str(run.ask(&json!({"evaluate": {"to": id, "script": PROGRESS_CHIP}})).unwrap()["result"].as_str().unwrap()).unwrap() };
+    let read = |script: &str| -> String { serde_json::from_str(run.ask(&json!({"evaluate": {"to": id, "script": script}})).unwrap()["result"].as_str().unwrap()).unwrap() };
     let until = |done: &dyn Fn(&str) -> bool| {
         let deadline = Instant::now() + WAIT;
         loop {
-            let shown = chip();
+            let shown = read(PROGRESS_CHIP);
             if done(&shown) {
                 return shown;
             }
@@ -885,11 +885,15 @@ fn shows_what_the_agent_waits_on_in_the_status_bar_and_hides_it_once_the_file_go
 
     fs::write(&file, format!("Fetching weights\t{now}\t600\n")).unwrap();
     let shown = until(&|shown| shown.contains("Fetching weights"));
+    let timer = "document.querySelector('#status-pill + #status-elapsed').textContent";
+    let remaining = read(timer);
     fs::remove_file(&file).unwrap();
     let hidden = until(&|shown| shown.is_empty());
 
-    assert!(shown.contains("min left"), "{shown}");
+    assert_eq!(shown, "Fetching weights");
+    assert!(remaining.ends_with(" min left"), "{remaining}");
     assert_eq!(hidden, "");
+    assert_eq!(read(timer), "");
 }
 
 /// The status bar's updating chip, read in the page; empty while none shows.
