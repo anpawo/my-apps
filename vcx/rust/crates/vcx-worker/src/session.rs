@@ -24,7 +24,6 @@ pub use records::Choices;
 /// Tool output kept in the session; the complete output stays in the provider's history.
 const MAX_OUTPUT_CHARS: usize = 16_384;
 const STATUS_TITLE_CHARS: usize = 100;
-const DEBATE_SCRIPTS: [&str; 7] = ["ask-codex.sh", "ask-qwen.sh", "ask-agy.sh", "ask-gemini.sh", "ask-grok.sh", "ask-muse.sh", "ask-meta.sh"];
 const ASKED_REQUESTS: [&str; 3] = ["item/tool/requestUserInput", "item/commandExecution/requestApproval", "item/fileChange/requestApproval"];
 const OWN_ROW_ITEMS: [&str; 3] = ["agentMessage", "plan", "userMessage"];
 const HIDDEN_ITEMS: [&str; 2] = ["hookPrompt", "contextCompaction"];
@@ -745,7 +744,7 @@ impl Session {
         if unread < self.rows.len() {
             self.group = (unread > 0 && self.rows[unread - 1].kind == "activity").then(|| self.rows[unread - 1].id.clone());
         }
-        let debate = kind == item::DEBATE_ROUND || kind == "commandExecution" && DEBATE_SCRIPTS.iter().any(|script| text(&data, "command").unwrap_or_default().contains(script));
+        let debate = kind == item::DEBATE_ROUND || kind == "commandExecution" && item::DEBATE_SCRIPTS.iter().any(|script| text(&data, "command").unwrap_or_default().contains(script));
         if OWN_ROW_ITEMS.contains(&kind.as_str()) || debate {
             self.group = None;
             let row_kind = match kind.as_str() {

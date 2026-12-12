@@ -413,16 +413,16 @@ fn shows_only_the_newest_of_the_answers_he_did_not_reply_to(page: &Page) -> Resu
 }
 
 fn draws_a_debate_round_with_each_model_in_its_colour(page: &Page) -> Result<(), String> {
-    let output = "<<debate claude>>\nmy point\n<<debate codex gpt-6.2>>\nits answer";
+    let output = "<<debate claude>>\nmy point\n<<debate codex gpt-6.3-astra>>\nits answer";
     let item = json!({"id": "d1", "type": "commandExecution", "command": "~/bin/ask-codex.sh brief.md", "aggregatedOutput": output, "exitCode": 0, "status": "completed"});
     page.show(json!({"model": "claude-fable-5-2", "ready": true, "rows": [user("R1", "debate it"), {"id": "R2", "kind": "activity", "items": [item]}, assistant("R3", "Settled.", true)]}))?;
 
-    let turns = page.eval("[...document.querySelectorAll('.debate .turn-bubble')].map(turn => ({name: turn.querySelector('.speaker').textContent, left: turn.getBoundingClientRect().left === turn.parentElement.getBoundingClientRect().left, color: getComputedStyle(turn.querySelector('.speaker')).color, fill: getComputedStyle(turn).backgroundColor, text: turn.querySelector('.prose').innerText.trim()}))")?;
+    let turns = page.eval("[...document.querySelectorAll('.debate .turn-bubble')].map(turn => ({name: turn.querySelector('.speaker').textContent, left: turn.getBoundingClientRect().left === turn.parentElement.getBoundingClientRect().left, color: getComputedStyle(turn.querySelector('.speaker')).color, behind: getComputedStyle(turn.querySelector('.speaker')).backgroundColor, fill: getComputedStyle(turn).backgroundColor, text: turn.querySelector('.prose').innerText.trim()}))")?;
     let folded = page.eval("document.querySelectorAll('.work').length")?;
 
     check(turns.as_array().map(Vec::len) == Some(2), format!("the round shows {turns}"))?;
     check(turns[0]["name"] == "Fable 5.2" && turns[0]["left"] == true && turns[0]["text"] == "my point", format!("this session's turn is {}", turns[0]))?;
-    check(turns[1]["name"] == "Codex gpt-6.2" && turns[1]["left"] == true && turns[1]["color"] == "rgb(10, 122, 102)" && turns[1]["fill"] == "rgba(10, 122, 102, 0.07)", format!("Codex's turn is {}", turns[1]))?;
+    check(turns[1]["name"] == "Astra 6.3" && turns[1]["left"] == true && turns[1]["color"] == "rgb(10, 122, 102)" && turns[1]["behind"] == "rgba(0, 0, 0, 0)" && turns[1]["fill"] == "rgba(10, 122, 102, 0.07)", format!("Codex's turn is {}", turns[1]))?;
     check(folded == 0, "a debate stays out of the folded work")
 }
 

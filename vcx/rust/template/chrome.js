@@ -32,7 +32,6 @@
     directory: 'rgb(71 92 179)', model: 'rgb(173 46 115)', mode: 'rgb(191 38 38)', tokens: 'rgb(33 99 171)',
     pullRequest: 'rgb(107 64 179)', ready: 'rgb(26 115 46)', uncommitted: 'rgb(173 46 97)', unpushed: 'rgb(140 92 20)', plain: 'rgb(0 0 0 / 0.6)',
   };
-  const DEBATE_COLORS = { claude: 'rgb(199 97 56)', codex: 'rgb(10 122 102)', qwen: 'rgb(51 97 209)', agy: 'rgb(133 77 199)', gemini: 'rgb(209 64 128)' };
   // Fleet's session tints (Swift `SessionState.tint`); fresh has no hue there, grey on this white panel.
   const TASK_COLORS = { working: 'rgb(255 89 82)', ready: 'rgb(61 209 89)', waiting: 'rgb(69 158 255)', failed: 'rgb(255 158 38)', pending: 'rgb(179 122 255)',
     fresh: 'rgb(150 150 150)', detached: 'rgb(150 150 150)' };
@@ -430,17 +429,6 @@
     return panel;
   }
 
-  // Swift `Session.modelName`; run again on a name already shown, it leaves it as it is.
-  function modelName(id) {
-    const words = id.replace(/^(claude[- ]|codex[- ])/i, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replaceAll('-', ' ');
-    return words.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ');
-  }
-
-  function modelLabel(meta) {
-    const label = meta.modelLabel || '';
-    return !label || label === 'Not connected' ? 'Not connected' : modelName(label);
-  }
-
   // Antigravity's commands name it agy, as the composer's `provider`.
   function provider(meta) {
     const label = meta.provider || (meta.providerLabel || '').toLowerCase();
@@ -459,7 +447,7 @@
   function modelStatus(meta) {
     if (modelLoading(meta)) return 'Loading…';
     const effort = effectiveEffort(meta);
-    return modelLabel(meta) + (effort ? ` - ${effort}` : '');
+    return window.vcxModels.own(meta) + (effort ? ` - ${effort}` : '');
   }
 
   // Swift `Session.directoryLabel`: the repository's name, else the folder under ~/self as outer/last, else ~-relative.
@@ -610,12 +598,17 @@
     const others = state.order.map(id => state.rows.get(id)).filter(row => row && row.kind === 'debate')
       .flatMap(row => row.items.flatMap(item => item.turns || [])).filter(turn => turn.speaker !== 'claude');
     if (!others.length) return null;
-    const names = [modelLabel(state.meta)];
+    const models = [{ name: window.vcxModels.own(state.meta), speaker: provider(state.meta) }];
     for (const turn of others) {
-      const name = turn.speaker.charAt(0).toUpperCase() + turn.speaker.slice(1) + (turn.model ? ` ${turn.model}` : '');
-      if (!names.includes(name)) names.push(name);
+      const name = window.vcxModels.speaker(turn, state.meta);
+      if (!models.some(model => model.name === name)) models.push({ name, speaker: turn.speaker });
     }
-    return names;
+    return models;
+  }
+
+  function debateColor(speaker) {
+    const color = window.vcxModels.COLORS[speaker];
+    return color ? `rgb(${color})` : COLORS.plain;
   }
 
   function cut(words) {
@@ -636,11 +629,11 @@
     list.push({ kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta) });
     if (meta.activeMode && meta.activeMode !== 'bypass') list.push({ kind: 'mode', text: 'ask', color: COLORS.mode });
     const models = debateModels();
-    if (models) list.push({ kind: 'models', text: `${models.length} models`, color: DEBATE_COLORS.codex });
+    if (models) list.push({ kind: 'models', text: `${models.length} models`, color: debateColor('codex') });
     const counts = state.agentCounts || {};
     if (Object.values(counts).reduce((total, count) => total + count, 0) > 1) {
       const text = Object.entries(AGENT_LABELS).filter(([id]) => counts[id]).map(([id, label]) => `${counts[id]} ${label}`).join(', ');
-      if (text) list.push({ kind: 'agents', text, color: DEBATE_COLORS.codex });
+      if (text) list.push({ kind: 'agents', text, color: debateColor('codex') });
     }
     list.push(contextChip(meta));
     if (showsUsage(meta)) list.push(usageChip(meta));
@@ -901,10 +894,9 @@
   function modelsPanel() {
     const models = debateModels() || [];
     return [heading('MODELS IN THIS CONVERSATION'), ...models.map((model, index) => {
-      const speaker = index === 0 ? provider(state.meta) : model.split(' ')[0].toLowerCase();
       const line = make('div', 'model');
-      line.style.setProperty('--tint', DEBATE_COLORS[speaker] || COLORS.plain);
-      line.append(make('i', 'swatch'), make('span', 'name', model));
+      line.style.setProperty('--tint', debateColor(model.speaker));
+      line.append(make('i', 'swatch'), make('span', 'name', model.name));
       if (index === 0) line.append(make('span', 'own', 'this session'));
       return line;
     })];
@@ -976,7 +968,7 @@
       const resolved = offer.resolved(id);
       const row = choice('', id === offer.inUse, () => command(offer.pick(id)));
       row.classList.add('model-row');
-      row.append(make('span', 'name', resolved ? modelName(resolved) : id));
+      row.append(make('span', 'name', resolved ? window.vcxModels.name(resolved) : id));
       if (resolved) row.append(make('span', 'own', id));
       panel.push(row);
     }
@@ -1528,7 +1520,7 @@
     const signIn = SIGN_IN_PROVIDERS.includes(account.provider);
     return { ...account, provider: capitalized(account.provider), side: weekUsage(account.id), used: account.id === known.accountId, told: [
       signIn && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
-      account.model && fact('Default model', modelName(account.model)),
+      account.model && fact('Default model', window.vcxModels.name(account.model)),
     ].filter(Boolean), settings: [defaultModel(account)] };
   }
 
@@ -1538,9 +1530,9 @@
     const models = set && !offer.models.includes(set) ? [...offer.models, set] : offer.models;
     if (!models.length) return entry('Default model', { value: set, placeholder: 'Provider default' }, typed => typed !== set && `/account model ${account.id} ${typed || 'default'}`);
     // The provider's own default as its catalog names it now (Claude's `default` alias, Codex's `isDefault`, Antigravity's first model).
-    const own = offer.own && modelName(offer.resolved(offer.own) || offer.own);
+    const own = offer.own && window.vcxModels.name(offer.resolved(offer.own) || offer.own);
     return options('Default model', [[own ? `Default: ${own}` : 'Default', !set, `/account model ${account.id} default`],
-      ...models.map(id => [modelName(offer.resolved(id) || id), id === set, `/account model ${account.id} ${id}`])]);
+      ...models.map(id => [window.vcxModels.name(offer.resolved(id) || id), id === set, `/account model ${account.id} ${id}`])]);
   }
 
   // A subscription like Claude's or Codex's, on the login agy itself keeps; none once he deleted it.
@@ -1548,7 +1540,7 @@
     const own = kept(known, 'agy');
     if (own.removed) return [];
     const model = { id: 'agy', provider: 'agy', model: own.model };
-    return [{ id: 'agy', name: own.name || BUILT_IN.agy, provider: BUILT_IN.agy, enabled: own.enabled !== false, side: weekUsage('agy'), told: [fact('Account', (known.agy || {}).signedIn || 'Not signed in'), own.model && fact('Default model', modelName(own.model))].filter(Boolean), settings: [defaultModel(model)] }];
+    return [{ id: 'agy', name: own.name || BUILT_IN.agy, provider: BUILT_IN.agy, enabled: own.enabled !== false, side: weekUsage('agy'), told: [fact('Account', (known.agy || {}).signedIn || 'Not signed in'), own.model && fact('Default model', window.vcxModels.name(own.model))].filter(Boolean), settings: [defaultModel(model)] }];
   }
 
   function accountSettings() {
