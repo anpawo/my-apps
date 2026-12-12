@@ -239,13 +239,17 @@ details > summary::-webkit-details-marker { display: none; }
 .work.sent > .row { margin: 0 14px 10px; }
 .work.sent > .row:last-child { margin-bottom: 14px; }
 
-/* How many hooks fed the agent for a question, and how many actions it took: a word each under its bubble, on the
-   right as it is, what they hold once opened, no wider than a bubble. */
-:is(.hooks, .work.trail) { margin: -6px 0 0 56px; }
-:is(.hooks, .work.trail) > summary { width: fit-content; margin: 0 6px 0 auto; color: rgb(0 0 0 / 0.45); font-size: 11px; line-height: 14px; transition: color 120ms ease-out; }
-:is(.hooks, .work.trail) > summary:hover, :is(.hooks, .work.trail).opened > summary { color: rgb(0 0 0 / 0.7); }
-:is(.hooks, .work.trail) > .row { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-:is(.hooks, .work.trail) > .row + .row { margin-top: 6px; }
+/* One small line under a question: its actions on the left, the hooks that fed the agent on the right under his bubble.
+   What each holds opens below the line, the hooks' no wider than a bubble. */
+.counts { position: relative; min-height: 14px; margin-top: -6px; }
+.counts > details { display: flow-root; }
+.counts > details > summary { width: fit-content; margin-left: 6px; color: rgb(0 0 0 / 0.45); font-size: 11px; line-height: 14px; transition: color 120ms ease-out; }
+/* Out of its fold's flow, the hooks' word stays on the line while the actions open above what the hooks said. */
+.counts > .hooks > summary { position: absolute; top: 0; right: 6px; }
+.counts > details > summary:hover, .counts > .opened > summary { color: rgb(0 0 0 / 0.7); }
+.counts > details > .row { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.counts > details > .row + .row { margin-top: 6px; }
+.counts > .hooks > .row { margin-left: 56px; }
 
 .action { border-radius: 8px; background: rgb(0 0 0 / 0.035); color: rgb(0 0 0 / 0.65); font-size: 12px; overflow: hidden; }
 .action > summary { display: flex; align-items: center; gap: 8px; padding: 9px 12px; }

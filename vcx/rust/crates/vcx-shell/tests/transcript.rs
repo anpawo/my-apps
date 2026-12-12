@@ -455,7 +455,7 @@ fn folds_a_sections_actions_into_one_block_with_each_actions_detail(page: &Page)
     check(action[0]["open"] == true && action[0]["title"] == "List files" && action[0]["clock"] == "1:15" && action[0]["detail"] == json!(["ls -la", "a\nb\nExit: 0"]), format!("the first action is {}", action[0]))?;
     check(action[1]["failed"] == true && action[1]["title"] == "false", format!("the failed action is {}", action[1]))?;
     check(action[2]["clock"].as_str().is_some_and(|clock| clock.starts_with("0:0")) && ticked.as_str().is_some_and(|clock| clock.starts_with("0:")), format!("the running step shows {} then {ticked}", action[2]["clock"]))?;
-    check(order == json!(["user", "work", "assistant"]), format!("the section reads {order}, its note out of the chat"))
+    check(order == json!(["user", "counts", "assistant"]), format!("the section reads {order}, its note out of the chat"))
 }
 
 fn counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said(page: &Page) -> Result<(), String> {
@@ -473,6 +473,28 @@ fn counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said(page
     check(shut["blocks"] == 1 && shut["text"] == "2 hooks" && shut["drawn"] == 0, format!("the shut line is {shut}"))?;
     check(shut["inside"].as_f64().is_some_and(|gap| (gap - 6.0).abs() < 0.5) && shut["under"].as_f64().is_some_and(|gap| (0.0..12.0).contains(&gap)), format!("the line stands at {shut}"))?;
     check(open == json!({"titles": ["With your message · Reply format", "Before Bash · use grep -r"], "said": "Reply format\nshort"}), format!("opened, it shows {open}"))
+}
+
+fn keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open(page: &Page) -> Result<(), String> {
+    let mut asked = user("R1", "look");
+    asked["items"][0]["hooks"] = json!([{"event": "UserPromptSubmit", "tool": null, "text": "Reply format"}]);
+    let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
+    page.show(json!({"rows": [asked, {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", true)]}))?;
+    let line = "(() => { const at = path => document.querySelector(path).getBoundingClientRect(), turn = at('.turn'), actions = at('.work .count'), hooks = at('.hooks .count'); return {left: Math.round(actions.left - turn.left), right: Math.round(turn.right - hooks.right), apart: Math.round(actions.top - hooks.top), under: Math.round(actions.top - at('.bubble').bottom)}; })()";
+
+    page.eval(FINISH_MOTION)?;
+    let shut = page.eval(line)?;
+    page.click(".hooks > summary")?;
+    page.eval(FINISH_MOTION)?;
+    let hooks_open = page.eval(line)?;
+    page.click(".work > summary")?;
+    page.eval(FINISH_MOTION)?;
+    let both_open = page.eval(line)?;
+    let stacked = page.eval("document.querySelector('.work .action').getBoundingClientRect().bottom < document.querySelector('.hooks .action').getBoundingClientRect().top")?;
+
+    check(shut["left"] == 6 && shut["right"] == 6 && shut["apart"] == 0, format!("the line stands at {shut}"))?;
+    check(hooks_open == shut && both_open == shut, format!("opening moved the line from {shut} to {hooks_open} then {both_open}"))?;
+    check(stacked == true, "the opened actions stand above the opened hooks")
 }
 
 fn times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape(page: &Page) -> Result<(), String> {
@@ -510,7 +532,7 @@ fn holds_the_actions_block_back_until_the_turn_ends(page: &Page) -> Result<(), S
     let ended = page.eval(order)?;
 
     check(running == json!(["user", "assistant"]), format!("while the turn runs the section reads {running}"))?;
-    check(ended == json!(["user", "work", "assistant"]), format!("once it ends the section reads {ended}"))
+    check(ended == json!(["user", "counts", "assistant"]), format!("once it ends the section reads {ended}"))
 }
 
 fn previews_actions_only_over_their_word_with_command(page: &Page) -> Result<(), String> {
@@ -1079,7 +1101,8 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 42] = [
+const TESTS: [(&str, Test); 43] = [
+    ("keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open", keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),

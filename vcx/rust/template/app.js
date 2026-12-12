@@ -807,6 +807,22 @@
     return block;
   }
 
+  // While the turn runs, the status line holds its thought and count; the actions come under the question once it ends.
+  function countsLine(section, part, working, kept) {
+    const actions = part.trail.length && !working ? workBlock(`work:${section.id}`, part.trail, 'trail', turnSeconds(section.rows)) : null;
+    const hooks = hooksBlock(section);
+    if (actions) kept.add(`work:${section.id}`);
+    if (hooks) kept.add(`hooks:${section.id}`);
+    const blocks = [actions, hooks].filter(Boolean);
+    if (!blocks.length) return null;
+    const key = `counts:${section.id}`;
+    kept.add(key);
+    if (!sectionNodes.has(key)) sectionNodes.set(key, make('div', 'counts'));
+    const line = sectionNodes.get(key);
+    place(line, blocks);
+    return line;
+  }
+
   // WebKit replays the pointer's last move after every scroll: a hover that comes with no move of its own is the
   // transcript sliding under a pointer at rest, as when it follows a streaming answer, not the reader pointing.
   let pointer = null;
@@ -921,16 +937,8 @@
       question.classList.toggle('heading', true);
       children.push(question);
     }
-    const hooks = hooksBlock(section);
-    if (hooks) {
-      kept.add(`hooks:${section.id}`);
-      children.push(hooks);
-    }
-    // While the turn runs, the status line holds its thought and count; the block comes above the answer once it ends.
-    if (part.trail.length && !working) {
-      kept.add(`work:${section.id}`);
-      children.push(workBlock(`work:${section.id}`, part.trail, 'trail', turnSeconds(section.rows)));
-    }
+    const counts = countsLine(section, part, working, kept);
+    if (counts) children.push(counts);
     children.push(...part.debates.map(nodeOf));
     const spoken = spokenRows(part, working);
     const spokenNodes = spoken.map(nodeOf);
@@ -1013,6 +1021,7 @@
     node.measured = height;
     node.replaceChildren();
     hold(node, height);
+    sectionNodes.delete(`counts:${id}`);
     sectionNodes.delete(`hooks:${id}`);
     sectionNodes.delete(`work:${id}`);
     sectionNodes.delete(`sent:${id}`);
