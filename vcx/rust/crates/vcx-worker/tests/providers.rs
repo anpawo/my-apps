@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Ollama, answers, streams};
+use common::{Ollama, answers, gateguard, streams};
 use serde_json::{Value, json};
 use std::path::Path;
 use vcx_conformance::Target;
@@ -104,4 +104,24 @@ fn runs_a_qwen_turn_through_the_proxy_his_settings_name() {
 
     assert_ran(&held, "Qwen", "qwen");
     assert_eq!(ollama.requests(), 2, "one model step before the command, one after");
+}
+
+#[test]
+fn sends_qwen_the_rules_gateguard_hands_over_and_keeps_them_off_the_prompt() {
+    const RULE: &str = "Build one project at a time.";
+    let ollama = Ollama::serve(answers("qwen-turn.jsonl"));
+    let settings = json!({"qwenURL": "http://pc.fixture:11434/api/chat", "qwenProxy": format!("socks5h://{}", ollama.address)});
+    let worker = worker("qwen-rules", "qwen", &[], settings);
+    gateguard(&worker.directory.join(RUNTIME), RULE);
+    let mut held = Held::open(&target(&worker));
+
+    run_turn(&mut held);
+
+    assert!(ollama.bodies()[0].contains(RULE), "{}", ollama.bodies()[0]);
+    let state = held.replica.state().unwrap();
+    assert_eq!(meta(state, "recalledRules"), &json!([RULE]));
+    assert_eq!(meta(state, "recalledRuleSections"), &json!({RULE: "Builds"}));
+    let shown = state.rows.iter().find(|row| row.kind == "user").and_then(|row| state.items.get(&row.items[0])).unwrap();
+    assert_eq!(shown["content"], json!([{"type": "text", "text": PROMPT}]));
+    assert_eq!(shown["recalled"], json!([RULE]));
 }

@@ -1,10 +1,11 @@
-//! A fake Ollama behind a fake SOCKS5 proxy, for the tests that run Qwen.
+//! A fake Ollama behind a fake SOCKS5 proxy, for the tests that run Qwen, and a fake GateGuard.
 // Each test file compiles this module on its own and uses only part of it.
 #![allow(dead_code)]
 
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -16,6 +17,17 @@ const SOCKS_PORT: usize = 2;
 
 pub fn streams() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/streams").canonicalize().unwrap()
+}
+
+/// A GateGuard in the test's home that hands over `rule` for any prompt, under its "Builds" section.
+pub fn gateguard(home: &Path, rule: &str) {
+    let (program, errors) = (home.join(".local/bin/claude-hooks"), home.join(".claude/ERRORS.tools.md"));
+    for file in [&program, &errors] {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    }
+    std::fs::write(&errors, format!("## Builds\n- {rule}\n")).unwrap();
+    std::fs::write(&program, format!("#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' 'Section \"Builds\":' '- {rule}'\n")).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 /// The recording's answers, one per request: the lines Ollama sent after each one the client sent.
