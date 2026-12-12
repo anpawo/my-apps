@@ -68,7 +68,7 @@ pub struct Config {
     pub state_directory: PathBuf,
     /// The rate-limit waits are multiplied by this: 1, or a test's fraction.
     pub retry_scale: f64,
-    /// Where his `~/.claude/ERRORS*.md` are read for the lines recalled with each prompt: a test run's own folder.
+    /// His home, with GateGuard and the `~/.claude/ERRORS*.md` its rules come from: a test run's own folder.
     pub errors_home: PathBuf,
     /// The process's watch on the network, which every session of it hears.
     pub connectivity: Rc<Connectivity>,
@@ -1187,11 +1187,10 @@ impl SessionBackend {
         if !outgoing.was_busy {
             self.session.borrow_mut().answered_next = next;
         }
-        let recalled = self.recall(text);
-        if !recalled.is_empty() {
-            if let Some(input) = outgoing.params["input"].as_array_mut() {
-                input.push(json!({"type": "text", "text": recall::note(&recalled)}));
-            }
+        let note = self.recall(text, retry).await;
+        let recalled = note.as_deref().map(recall::lines).unwrap_or_default();
+        if let (Some(note), Some(input)) = (note, outgoing.params["input"].as_array_mut()) {
+            input.push(json!({"type": "text", "text": note}));
         }
         if self.recovery.borrow().is_none() {
             let consumed = generation.unwrap_or(self.session.borrow().draft_generation);
@@ -1217,10 +1216,19 @@ impl SessionBackend {
         Ok(Object::new())
     }
 
-    /// The Swift `ErrorsRecall`: his ERRORS lines that match the prompt, each sent once per conversation.
-    fn recall(&self, text: &str) -> Vec<String> {
-        let session = self.session.borrow();
-        recall::recall(text, Path::new(&session.cwd), &self.config.errors_home).into_iter().filter(|rule| !session.recalled_rules.contains(rule)).collect()
+    /// The note with his ERRORS rules for this prompt, for an agent whose own hooks do not hand them over.
+    async fn recall(&self, text: &str, retry: bool) -> Option<String> {
+        let (provider, cwd) = {
+            let session = self.session.borrow();
+            (session.provider, PathBuf::from(&session.cwd))
+        };
+        if provider.facts().features.gateguard {
+            return None;
+        }
+        // GateGuard counts a section as handed over even when the send then failed: a retry asks as a new session.
+        let asking = if retry { uuid::Uuid::new_v4().to_string() } else { self.id.clone() };
+        let handed = recall::recall(text, &asking, &cwd, &self.config.errors_home).await;
+        (!handed.is_empty()).then(|| recall::note(&handed))
     }
 
     async fn stop(self: Rc<Self>, source: &str) {

@@ -92,6 +92,8 @@ pub struct Features {
     pub slash_commands: bool,
     /// `vcx --resume last` opens the folder's last thread of it, from the pointer saved when it opened.
     pub resume_pointer: bool,
+    /// Its own hooks run GateGuard, which hands it his ERRORS rules; VCX sends them to one without.
+    pub gateguard: bool,
 }
 
 /// A terminal's own command list, as Commands.swift lists them.

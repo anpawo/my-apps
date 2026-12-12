@@ -25,6 +25,7 @@ pub(super) const FACTS: Facts = Facts {
         model_switch: false,
         slash_commands: false,
         resume_pointer: false,
+        gateguard: true,
     },
     skill_prefix: Some("/"),
     catalogs: &[],
