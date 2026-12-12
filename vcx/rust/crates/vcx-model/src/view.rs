@@ -203,6 +203,9 @@ fn user_view(data: &Object, view: &mut Object) {
     view.insert("queued".into(), Value::Bool(data.get("queued") == Some(&Value::Bool(true))));
     let images = pieces(data, "localImage", "path").map(Value::from).collect();
     view.insert("images".into(), Value::Array(images));
+    if let Some(hooks) = data.get("hooks") {
+        view.insert("hooks".into(), hooks.clone());
+    }
     if let Some(message) = agent_message(&joined) {
         view.insert("text".into(), Value::from(message.body));
         view.insert("from".into(), Value::String(format!("{}-{}", message.provider, message.name)));

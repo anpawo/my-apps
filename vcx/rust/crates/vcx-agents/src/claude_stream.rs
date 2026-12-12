@@ -4,6 +4,7 @@
 
 use crate::Object;
 use crate::directory::shell_directory;
+use crate::hooks::Fed;
 use crate::notes::Notes;
 use crate::shape::{Effect, int, new_id, now, number, obj, object, pretty, suffix, text};
 use serde_json::{Value, json};
@@ -15,6 +16,8 @@ use std::time::{Duration, Instant};
 const TOOL_OUTPUT_CHARS: usize = 16_384;
 /// Claude running a hook `initialize` registered (`notes::hooks`).
 const HOOK_CALLBACK: &str = "hook_callback";
+/// The events whose `systemMessage` is shown: those Claude reports without `--include-hook-events`.
+const ANNOUNCED_HOOKS: [&str; 2] = ["SessionStart", "Setup"];
 const FIVE_HOURS_MINUTES: i64 = 300;
 const SEVEN_DAYS_MINUTES: i64 = 10_080;
 /// System lines Claude Code shows as a notice: a safeguard stop, a model fallback, a prompt a hook dropped.
@@ -342,6 +345,9 @@ impl ClaudeStream {
         }
         // A hook's systemMessage is meant for Marius; stream-json carries it only inside that hook's stdout.
         if subtype == "hook_response" {
+            self.hook_fed(Fed::claude(message), out);
+        }
+        if subtype == "hook_response" && text(message, "hook_event").is_some_and(|event| ANNOUNCED_HOOKS.contains(&event)) {
             let reply = text(message, "stdout").and_then(|stdout| serde_json::from_str::<Value>(stdout.trim()).ok());
             if let Some(content) = reply.as_ref().and_then(|reply| reply.get("systemMessage")).and_then(Value::as_str).filter(|content| !content.is_empty()) {
                 out.push(self.event("warning", object(json!({"message": content}))));
@@ -362,11 +368,18 @@ impl ClaudeStream {
         }
     }
 
+    fn hook_fed(&self, hook: Option<Fed>, out: &mut Vec<Effect>) {
+        if let Some(hook) = hook {
+            out.push(self.event("vcx/hook", object(json!({"hook": hook}))));
+        }
+    }
+
     fn control_request(&mut self, message: &Object, out: &mut Vec<Effect>) {
         let (Some(id), Some(request)) = (text(message, "request_id"), message.get("request").and_then(Value::as_object)) else { return };
         if text(request, "subtype") == Some(HOOK_CALLBACK) {
             let prompt = request.get("input").and_then(|input| input["prompt"].as_str()).unwrap_or_default();
             let answer = self.notes.answer(prompt);
+            self.hook_fed(Fed::claude_reply("UserPromptSubmit", None, &answer), out);
             out.push(Effect::Write(object(json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": answer}}))));
             return;
         }

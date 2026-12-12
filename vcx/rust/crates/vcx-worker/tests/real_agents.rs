@@ -353,6 +353,42 @@ fn a_real_codex_turn_answers_through_the_worker() {
 
 /// A file outside the session's folder: in `ask` mode Claude asks for the shell command, Codex's sandbox refuses the
 /// write and the agent asks to run it outside.
+/// His own hooks run here: at least one speaks at each of these moments.
+fn shows_the_hooks_that_fed_the_agent_under_the_prompt(provider: &str) {
+    let worker = RealWorker::start(&format!("{provider}-hooks"), &this_build(), provider, "bypass");
+    let mut held = open(&worker);
+
+    turn_of(&mut held, json!({"text": "Run this shell command once, then answer done: grep -rn hook /tmp/none.txt", "images": [], "next": "Should I run the grep?"}));
+
+    let state = held.replica.state().unwrap();
+    let hooks: Vec<(String, String, String)> = items_of(state, "userMessage").flat_map(|item| item.get("hooks").and_then(Value::as_array).cloned().unwrap_or_default())
+        .map(|hook| (hook["event"].as_str().unwrap().to_owned(), hook["tool"].to_string(), short(hook["text"].as_str().unwrap()))).collect();
+    eprintln!("{} hooks", hooks.len());
+    for hook in &hooks {
+        eprintln!("{hook:?}");
+    }
+    for event in ["SessionStart", "UserPromptSubmit", "PreToolUse"] {
+        assert!(hooks.iter().any(|hook| hook.0 == event), "no {event} in {hooks:?}");
+    }
+    assert!(hooks.iter().filter(|hook| hook.2.contains("VCX note")).count() <= 1, "the note is told once: {hooks:?}");
+}
+
+#[test]
+#[ignore = "real agent: VCX_REAL_AGENTS=1, spends his quota"]
+fn a_real_claude_shows_the_hooks_that_fed_it_under_the_prompt() {
+    if enabled() {
+        shows_the_hooks_that_fed_the_agent_under_the_prompt("claude");
+    }
+}
+
+#[test]
+#[ignore = "real agent: VCX_REAL_AGENTS=1, spends his quota"]
+fn a_real_codex_shows_the_hooks_that_fed_it_under_the_prompt() {
+    if enabled() {
+        shows_the_hooks_that_fed_the_agent_under_the_prompt("codex");
+    }
+}
+
 fn asks_before_a_command_and_runs_it_once_accepted(provider: &str) {
     let worker = RealWorker::start(&format!("{provider}-ask"), &this_build(), provider, "ask");
     let written = worker.root.join("asked.txt");

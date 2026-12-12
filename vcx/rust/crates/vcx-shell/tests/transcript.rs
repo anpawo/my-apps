@@ -458,6 +458,23 @@ fn folds_a_sections_actions_into_one_block_with_each_actions_detail(page: &Page)
     check(order == json!(["user", "work", "assistant"]), format!("the section reads {order}, its note out of the chat"))
 }
 
+fn counts_the_hooks_of_a_question_on_the_left_under_it_and_opens_what_each_said(page: &Page) -> Result<(), String> {
+    let mut asked = user("R1", "look");
+    asked["items"][0]["hooks"] = json!([{"event": "UserPromptSubmit", "tool": null, "text": "Reply format\nshort"}, {"event": "PreToolUse", "tool": "Bash", "text": "use grep -r"}]);
+    page.show(json!({"rows": [asked, assistant("R2", "Found it.", true), user("R3", "thanks"), assistant("R4", "Welcome.", true)]}))?;
+
+    let shut = page.eval("(() => { const box = document.querySelector('.hooks'), bubble = document.querySelector('.bubble').getBoundingClientRect(), word = box.querySelector('.count').getBoundingClientRect(); return {blocks: document.querySelectorAll('.hooks').length, text: box.innerText.trim(), left: word.left - box.closest('.turn').getBoundingClientRect().left, under: word.top - bubble.bottom, drawn: box.querySelectorAll('.action').length}; })()")?;
+    page.click(".hooks > summary")?;
+    page.eval(FINISH_MOTION)?;
+    page.click(".hooks .action > summary")?;
+    page.eval(FINISH_MOTION)?;
+    let open = page.eval("({titles: [...document.querySelectorAll('.hooks .title')].map(title => title.textContent), said: document.querySelector('.hooks .action pre').textContent})")?;
+
+    check(shut["blocks"] == 1 && shut["text"] == "2 hooks" && shut["drawn"] == 0, format!("the shut line is {shut}"))?;
+    check(shut["left"] == 0 && shut["under"].as_f64().is_some_and(|gap| (0.0..12.0).contains(&gap)), format!("the line stands at {shut}"))?;
+    check(open == json!({"titles": ["With your message · Reply format", "Before Bash · use grep -r"], "said": "Reply format\nshort"}), format!("opened, it shows {open}"))
+}
+
 fn times_the_prompt_beside_its_actions_opens_them_downward_and_shuts_them_on_escape(page: &Page) -> Result<(), String> {
     let items: Vec<Value> = (1..=40).map(|n| json!({"id": format!("t{n}"), "type": "commandExecution", "command": format!("echo {n}"), "exitCode": 0, "status": "completed"})).collect();
     let mut answer = assistant("R3", "Found it.", true);
@@ -1062,7 +1079,8 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 41] = [
+const TESTS: [(&str, Test); 42] = [
+    ("counts_the_hooks_of_a_question_on_the_left_under_it_and_opens_what_each_said", counts_the_hooks_of_a_question_on_the_left_under_it_and_opens_what_each_said),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
