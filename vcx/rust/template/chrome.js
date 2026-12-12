@@ -547,6 +547,11 @@
     return seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
   }
 
+  function readyTimer() {
+    const detail = state.progress?.detail || '';
+    return activity(state.meta) === 'Ready' && /^(?:[\d.]+ (?:s|min|h) left|any moment)$/.test(detail) ? detail : '';
+  }
+
   function drawStatus() {
     const meta = state.meta;
     const pending = !meta.busy && !meta.needsAttention && meta.backgroundTasks > 0;
@@ -563,7 +568,8 @@
     shown.status = word;
     const running = meta.busy ? doing() : '';
     $('status-doing').textContent = running ? `· ${running}` : '';
-    $('status-elapsed').textContent = meta.busy ? `· ${elapsed()}` : '';
+    const time = meta.busy ? elapsed() : readyTimer();
+    $('status-elapsed').textContent = time ? `· ${time}` : '';
     const actions = meta.busy ? actionCount() : 0;
     $('status-actions').textContent = actions ? `· ${actions} ${actions === 1 ? 'action' : 'actions'}` : '';
     const requests = meta.requests || [];
@@ -639,7 +645,7 @@
   function chips() {
     const meta = state.meta, list = [];
     if (state.update) list.push({ kind: 'update', glide: true, label: 'updating', text: cutWords(state.update.words || ''), fraction: state.update.fraction || 0 });
-    if (state.progress) list.push({ kind: 'progress', glide: true, label: cut(state.progress.label || ''), text: state.progress.detail || '', fraction: state.progress.fraction || 0 });
+    if (state.progress) list.push({ kind: 'progress', glide: true, label: cut(state.progress.label || ''), text: readyTimer() ? '' : state.progress.detail || '', fraction: state.progress.fraction || 0 });
     list.push({ kind: 'directory', text: directoryLabel(meta), color: COLORS.directory });
     const model = { kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta) };
     const tokens = contextChip(meta), usage = showsUsage(meta) ? usageChip(meta) : null, others = [...debateModels()];
@@ -697,7 +703,8 @@
     const node = known ? known.node : newChip(spec);
     node.dataset.chip = spec.kind;
     if (spec.glide) {
-      node.firstElementChild.replaceChildren(make('b', '', spec.label), make('span', 'dim', ' · '), spec.text);
+      node.firstElementChild.replaceChildren(make('b', '', spec.label));
+      if (spec.text) node.firstElementChild.append(make('span', 'dim', ' · '), spec.text);
       progress(node.querySelector('.pg'), Math.round(Math.min(1, Math.max(0, spec.fraction)) * 1000) / 10);
     } else {
       node.style.setProperty('--tint', spec.color);

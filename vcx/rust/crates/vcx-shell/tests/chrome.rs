@@ -795,6 +795,20 @@ fn shows_the_whole_update_while_the_pointer_is_on_its_chip(page: &Page) -> Resul
     same(&left[0], json!(false), "the bubble once the pointer left")
 }
 
+fn moves_the_timer_next_to_ready_when_thinking_ends(page: &Page) -> Result<(), String> {
+    let mut state = page.show(&json!({"ready": true, "busy": true, "rows": []}))?;
+    page.deliver(json!({"type": "progress", "label": "Qwen4 checked-parser", "fraction": 0.35, "detail": "1.1 h left"}))?;
+    let busy = page.dump()?;
+
+    page.patch(&mut state, json!({"meta": {"busy": false, "status": "Ready"}}))?;
+    page.until("window.vcxChrome.dump().status", json!("Ready"))?;
+    let ready = page.dump()?;
+
+    same(chip(&busy, "progress"), json!("Qwen4 checked-parser · 1.1 h left"), "the timer while thinking")?;
+    same(&ready["elapsed"], json!("· 1.1 h left"), "the time beside Ready")?;
+    same(chip(&ready, "progress"), json!("Qwen4 checked-parser"), "the label without a trailing separator")
+}
+
 fn shows_the_progress_file_and_drops_it_when_done(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
 
@@ -1770,7 +1784,7 @@ fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), Stri
     same(&json!(page.posted("send")), json!([]), "nothing is sent")
 }
 
-const TESTS: [(&str, Test); 93] = [
+const TESTS: [(&str, Test); 94] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
@@ -1822,6 +1836,7 @@ const TESTS: [(&str, Test); 93] = [
     ("opens an account on a click to rename, disable or delete it", opens_an_account_on_a_click_to_rename_disable_or_delete_it),
     ("opens Antigravity like an account to rename, disable or delete it", opens_antigravity_like_an_account_to_rename_disable_or_delete_it),
     ("offers Qwen and Antigravity again once he deleted them", offers_qwen_and_antigravity_again_once_he_deleted_them),
+    ("moves the timer next to Ready when thinking ends", moves_the_timer_next_to_ready_when_thinking_ends),
     ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("lets the click that brings the window forward act on the side panel only", lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only),
