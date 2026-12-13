@@ -137,8 +137,8 @@ fn claude_lines(settings: &Settings, accounts: &[Account], home: &Path, state: &
                 lines.push(Line::new(&name, READING, "").of(&account.id));
                 continue;
             }
-            let usage = vcx_agents::claude_usage::read_usage(account.home.as_deref().map(Path::new), &home.join(".claude")).await;
-            lines.push(match (usage.and_then(|usage| vcx_agents::claude_usage::rate_limits(&usage)), shared) {
+            let usage = vcx_agents::claude::usage::read_usage(account.home.as_deref().map(Path::new), &home.join(".claude")).await;
+            lines.push(match (usage.and_then(|usage| vcx_agents::claude::usage::rate_limits(&usage)), shared) {
                 (Ok(rate), _) => {
                     vcx_config::usage::record(state, &account.id, &rate, now);
                     line(&name, &rate, now)

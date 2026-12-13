@@ -8,7 +8,7 @@ use std::process::Stdio;
 use tokio::sync::mpsc::UnboundedReceiver;
 use vcx_agents::agy::{AgyConnection, AgyOptions};
 use vcx_agents::claude::{ClaudeConnection, ClaudeOptions};
-use vcx_agents::claude_stream::ClaudePaths;
+use vcx_agents::claude::stream::ClaudePaths;
 use vcx_agents::qwen::{self, QwenConnection, QwenOptions};
 use vcx_agents::{Agent, AgentError, Connection, Incoming};
 use vcx_config::provider::{Token, withheld};

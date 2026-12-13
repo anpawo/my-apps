@@ -1,4 +1,5 @@
-//! `codex app-server`: JSON-RPC 2.0 over stdio, one message per line. Shapes follow the schema codex-cli 0.172.0
+//! The events a session reads, whichever provider runs it: Codex's own protocol, which the other adapters translate
+//! into. `codex app-server`: JSON-RPC 2.0 over stdio, one message per line. Shapes follow the schema codex-cli 0.172.0
 //! generates (`codex app-server generate-json-schema --experimental`); every event keeps the message it came from.
 
 use crate::hooks::Fed;
@@ -169,7 +170,7 @@ fn kind(method: &str, message: &Object) -> Kind {
         }
         "account/rateLimits/updated" => Kind::RateLimits { limits: params.get("rateLimits").and_then(Value::as_object).cloned().unwrap_or_default() },
         "serverRequest/resolved" => params.get("requestId").cloned().map_or(Kind::Other, |request_id| Kind::RequestResolved { request_id }),
-        "hook/completed" => Fed::codex(params).map_or(Kind::Other, |hook| Kind::HookFed { hook }),
+        "hook/completed" => Fed::completed(params).map_or(Kind::Other, |hook| Kind::HookFed { hook }),
         "vcx/hook" => params.get("hook").and_then(|hook| Fed::deserialize(hook).ok()).map_or(Kind::Other, |hook| Kind::HookFed { hook }),
         warning if WARNINGS.contains(&warning) => Kind::Warning {
             message: text(params, "message").or_else(|| text(params, "summary")).unwrap_or("Codex reported a configuration warning.").to_owned(),
@@ -180,4 +181,19 @@ fn kind(method: &str, message: &Object) -> Kind {
 
 fn text<'a>(object: &'a Object, key: &str) -> Option<&'a str> {
     object.get(key).and_then(Value::as_str)
+}
+
+/// A failed turn's error object holds the provider's own words ("not your usage limit"); only its codes are read.
+pub fn usage_limit(value: &Object) -> bool {
+    let error = value.get("error");
+    let code = error.and_then(|e| e.get("codexErrorInfo")).filter(|v| !v.is_null())
+        .or_else(|| value.get("codexErrorInfo"))
+        .or_else(|| error.filter(|e| !e.is_object()))
+        .or_else(|| value.get("subtype"));
+    let text = match code {
+        Some(Value::String(text)) => text.to_lowercase(),
+        Some(other) => other.to_string().to_lowercase(),
+        None => String::new(),
+    };
+    ["usagelimitexceeded", "usage_limit", "usage limit"].iter().any(|word| text.contains(word))
 }

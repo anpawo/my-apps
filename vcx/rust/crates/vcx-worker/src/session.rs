@@ -10,9 +10,9 @@ use crate::records::NativeSource;
 use crate::{draft, fleet, project, question, recall};
 use crate::{repository, usage};
 use vcx_agents::directory::shell_directory;
-use vcx_agents::claude_stream::usage_limit;
+use vcx_agents::protocol::usage_limit;
 use vcx_agents::hooks::Fed;
-use vcx_agents::qwen_text::strip_recall;
+use vcx_agents::notes::strip_recall;
 use vcx_agents::{Event, Kind, Stream, TurnStatus};
 use vcx_config::provider::{ContextWindow, Provider, Subagents};
 use vcx_model::item;
@@ -1587,10 +1587,10 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcx_agents::codex;
+    use vcx_agents::protocol;
 
     fn event(value: Value) -> Event {
-        match codex::parse(value.as_object().unwrap().clone()) {
+        match protocol::parse(value.as_object().unwrap().clone()) {
             vcx_agents::Inbound::Event(event) => event,
             other => panic!("not an event: {other:?}"),
         }

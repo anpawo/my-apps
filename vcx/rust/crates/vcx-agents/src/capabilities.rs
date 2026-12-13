@@ -2,15 +2,8 @@
 //! request switches tell them apart: the actions a session may offer, the models with their efforts, and the
 //! skills, hooks and MCP servers the agent reports.
 
-use crate::Connection;
-use crate::rpc::AgentError;
-use serde_json::{Value, json};
-use std::time::Duration;
+use serde_json::Value;
 pub use vcx_config::provider::{Features, Provider};
-
-const CATALOG_TIMEOUT: Duration = Duration::from_secs(15);
-const CLAUDE_CATALOG_TIMEOUT: Duration = Duration::from_secs(25);
-const MCP_PAGE: u64 = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
@@ -34,13 +27,13 @@ pub fn models(list: &Value) -> Vec<Model> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalog {
     pub skills: Vec<String>,
-    /// Built-in slash commands (Claude's), without the hidden ones.
+    /// Built-in slash commands, without the hidden ones.
     pub commands: Vec<String>,
     pub hooks: Vec<String>,
     pub mcp: Vec<String>,
-    /// Lines that say where agy and Qwen keep what VCX cannot list.
+    /// Lines that say where the agent keeps what VCX cannot list.
     pub notes: Vec<String>,
-    /// Claude's current permission mode as VCX names it (`bypass` or `ask`).
+    /// The current permission mode as VCX names it (`bypass` or `ask`).
     pub mode: Option<String>,
 }
 
@@ -90,66 +83,10 @@ pub fn hook_summary(hook: &Value, event: &str, matcher: Option<&str>, plugin: Op
     parts.join(" · ")
 }
 
-/// Claude's `vcx/catalog`: its skills (commands not built in), its visible built-ins, its MCP servers and mode.
-pub fn claude_catalog(catalog: &Value) -> Catalog {
-    let commands = catalog["commands"].as_array().cloned().unwrap_or_default();
-    let names = |builtin: bool| -> Vec<String> {
-        let mut names: Vec<String> = commands.iter().filter(|command| (command["builtin"] == true) == builtin).filter_map(|command| command["name"].as_str().map(str::to_owned)).filter(|name| !(builtin && name.starts_with('_'))).collect();
-        names.sort();
-        names
-    };
-    let mut mcp: Vec<String> = catalog["mcp_servers"].as_array().into_iter().flatten().filter_map(mcp_summary).collect();
-    mcp.sort();
-    let mode = catalog["current_permission_mode"].as_str().map(|mode| if mode == "bypassPermissions" { "bypass" } else { "ask" }.to_owned());
-    Catalog { skills: names(false), commands: names(true), mcp, mode, ..Catalog::default() }
-}
-
-/// What the agent reports it has loaded. Codex lists its own; Claude's comes from its catalog (its hooks are read from
-/// its settings files, not here); Antigravity configuration is read by the worker.
-pub async fn catalog(connection: &Connection, provider: Provider, thread: &str) -> Result<Catalog, AgentError> {
-    match provider {
-        Provider::Claude => Ok(claude_catalog(&connection.request("vcx/catalog", json!({}), CLAUDE_CATALOG_TIMEOUT).await?)),
-        Provider::Agy => Ok(Catalog::default()),
-        Provider::Qwen => Ok(Catalog {
-            hooks: vec!["Not supported by the Qwen adapter".into()],
-            skills: vec!["No native skill catalog".into()],
-            mcp: vec!["No MCP servers; run_command is built in".into()],
-            notes: vec!["Project instructions are read by Qwen when working".into()],
-            ..Catalog::default()
-        }),
-        Provider::Codex => {
-            let unavailable = |error: AgentError| vec![format!("Catalog unavailable: {}", error.message)];
-            let hooks = connection.request("hooks/list", json!({"threadId": thread}), CATALOG_TIMEOUT).await.map(|result| {
-                result["data"].as_array().into_iter().flatten().flat_map(|group| group["hooks"].as_array().cloned().unwrap_or_default())
-                    .map(|hook| hook_summary(&hook, hook["eventName"].as_str().unwrap_or("Hook"), None, None)).collect()
-            });
-            let mcp = mcp_servers(connection, thread).await;
-            Ok(Catalog { hooks: hooks.unwrap_or_else(unavailable), mcp: mcp.unwrap_or_else(unavailable), ..Catalog::default() })
-        }
-    }
-}
-
-async fn mcp_servers(connection: &Connection, thread: &str) -> Result<Vec<String>, AgentError> {
-    let (mut cursor, mut servers): (Option<String>, Vec<Value>) = (None, Vec::new());
-    loop {
-        let mut params = json!({"threadId": thread, "limit": MCP_PAGE, "detail": "toolsAndAuthOnly"});
-        if let Some(cursor) = &cursor {
-            params["cursor"] = cursor.clone().into();
-        }
-        let result = connection.request("mcpServerStatus/list", params, CATALOG_TIMEOUT).await?;
-        servers.extend(result["data"].as_array().cloned().unwrap_or_default());
-        cursor = result["nextCursor"].as_str().map(str::to_owned);
-        if cursor.is_none() {
-            let mut summaries: Vec<String> = servers.iter().filter_map(mcp_summary).collect();
-            summaries.sort();
-            return Ok(summaries);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn reads_models_and_their_efforts_from_a_model_list() {
@@ -171,16 +108,5 @@ mod tests {
 
         assert_eq!(hook_summary(&hook, "PreToolUse", Some("Bash"), None), "gateguard.py · PreToolUse · configured · Checks a tool call before it runs. · Matches: Bash");
         assert_eq!(mcp_summary(&server).unwrap(), "lightpanda · connected · Tools: click, goto");
-    }
-
-    #[test]
-    fn reads_claude_skills_builtins_and_mode_from_its_catalog() {
-        let catalog = json!({"commands": [{"name": "compact", "builtin": true}, {"name": "_hidden", "builtin": true}, {"name": "fixture-skill", "builtin": false}],
-            "mcp_servers": [{"name": "fixture-mcp", "status": "connected"}], "current_permission_mode": "bypassPermissions"});
-
-        let read = claude_catalog(&catalog);
-
-        assert_eq!((read.skills, read.commands), (vec!["fixture-skill".to_owned()], vec!["compact".to_owned()]));
-        assert_eq!((read.mcp, read.mode), (vec!["fixture-mcp · connected".to_owned()], Some("bypass".to_owned())));
     }
 }

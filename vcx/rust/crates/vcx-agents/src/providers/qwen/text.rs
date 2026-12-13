@@ -1,6 +1,6 @@
 //! What Qwen's turn loop decides from text alone, as the `qwen…` functions of `Agents.swift` do.
 
-use crate::{Object, notes};
+use crate::Object;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -72,11 +72,6 @@ pub fn history(messages: &[Object], limit: usize) -> Vec<Object> {
         }
     }
     std::iter::once(&messages[0]).chain(before).chain(after).cloned().collect()
-}
-
-/// The request without VCX's notes: the project is picked from its words.
-pub fn strip_recall(text: &str) -> &str {
-    text.find(notes::MARKER).map_or(text, |at| text[..at].trim())
 }
 
 /// Qwen reads no CLAUDE.md and the 8B model chains `cd x && …` into wrong folders, so VCX picks the one `~/self`
@@ -188,10 +183,5 @@ mod tests {
         assert_eq!(app, Some(format!("{}/self/my-apps", home.display())));
         assert_eq!((both, inside, word), (None, None, None));
         std::fs::remove_dir_all(home).unwrap();
-    }
-
-    #[test]
-    fn reads_the_request_before_the_recall_note() {
-        assert_eq!(strip_recall("fix fleet\n\nVCX note, not part of the request: past mistakes"), "fix fleet");
     }
 }

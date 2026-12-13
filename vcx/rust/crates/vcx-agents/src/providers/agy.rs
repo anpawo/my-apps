@@ -1,12 +1,16 @@
 //! `agy acp` answering the requests a session sends `codex app-server`, as `AgyConnection` in `Agy.swift` does.
 //! `AgyStream` reads its lines; this owns the process, the JSON-RPC calls and the running prompt.
 
-use crate::agy_stream::AgyStream;
-use crate::connection::AgentConnection;
+mod identity;
+pub mod stream;
+
+use self::stream::AgyStream;
+use crate::capabilities::Catalog;
+use crate::connection::{AgentConnection, SignedIn};
 use crate::process::{Launch, Line, Lines};
 use crate::rpc::{AgentError, Incoming};
 use crate::shape::{Effect, obj, object, text};
-use crate::{Object, codex};
+use crate::{Object, protocol};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -95,7 +99,7 @@ impl AgyConnection {
     fn apply(&self, effects: Vec<Effect>) {
         for effect in effects {
             match effect {
-                Effect::Event(message) => drop(self.events.send(Incoming::Message(codex::parse(message)))),
+                Effect::Event(message) => drop(self.events.send(Incoming::Message(protocol::parse(message)))),
                 Effect::Write(line) => drop(self.process.send(&line)),
                 Effect::Resolve { request_id, outcome } => {
                     if let Some(waiter) = self.pending.borrow_mut().remove(&request_id) {
@@ -108,7 +112,7 @@ impl AgyConnection {
     }
 
     fn notice(&self, method: &str, params: Value) {
-        let _ = self.events.send(Incoming::Message(codex::parse(object(json!({"method": method, "params": params})))));
+        let _ = self.events.send(Incoming::Message(protocol::parse(object(json!({"method": method, "params": params})))));
     }
 
     async fn read(self: Rc<Self>, lines: Reading) {
@@ -302,8 +306,10 @@ impl AgyConnection {
     }
 }
 
+pub type Connection = Rc<AgyConnection>;
+
 impl AgentConnection for Rc<AgyConnection> {
-    const KIND: &'static str = vcx_config::Provider::Agy.name();
+    const SIGNED_IN: Option<SignedIn> = Some(identity::signed_in);
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
         AgyConnection::request(self, method, params, timeout)
@@ -321,6 +327,11 @@ impl AgentConnection for Rc<AgyConnection> {
     /// agy hears a declined permission, whatever the session's error.
     fn reject(&self, id: &Value, _code: i64, _message: &str) -> Result<(), AgentError> {
         AgyConnection::reject(self, id)
+    }
+
+    /// Its configuration is read by the worker, from files.
+    async fn catalog(&self, _thread: &str) -> Result<Catalog, AgentError> {
+        Ok(Catalog::default())
     }
 
     fn freeze(&self) -> Option<Value> {
