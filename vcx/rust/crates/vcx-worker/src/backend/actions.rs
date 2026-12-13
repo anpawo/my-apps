@@ -69,11 +69,13 @@ impl SessionBackend {
                 Object::new()
             }
             "refreshUsage" => {
-                self.refresh_usage(params.get("force").and_then(Value::as_bool).unwrap_or(true)).await;
+                let force = params.get("force").and_then(Value::as_bool).unwrap_or(true);
+                let backend = Rc::clone(&self);
+                self.detach(async move { backend.refresh_usage(force).await });
                 Object::new()
             }
             "refreshRepository" => {
-                Rc::clone(&self).refresh_repository().await;
+                self.detach(Rc::clone(&self).refresh_repository());
                 Object::new()
             }
             "refreshCapabilities" => {

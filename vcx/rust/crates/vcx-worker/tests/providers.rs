@@ -3,20 +3,15 @@
 
 mod common;
 
-use common::{Ollama, answers, gateguard, streams};
+use common::{Ollama, answers, gateguard};
 use serde_json::{Value, json};
 use std::path::Path;
 use vcx_conformance::Target;
 use vcx_conformance::peer::{Held, answered, prompt};
 use vcx_model::SessionState;
-use vcx_testkit::{RUNTIME, RustWorker};
+use vcx_testkit::{RUNTIME, RustWorker, replay};
 
 const PROMPT: &str = "Run the shell command `echo vcx` once, then reply with the single word: done.";
-
-fn replay(name: &str) -> Vec<String> {
-    let streams = streams();
-    ["/usr/bin/python3", "-I"].into_iter().map(str::to_owned).chain([streams.join("replay.py"), streams.join(name)].map(|path| path.to_string_lossy().into_owned())).collect()
-}
 
 fn worker(name: &str, provider: &str, command: &[String], settings: Value) -> RustWorker {
     RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, provider, command, &settings)

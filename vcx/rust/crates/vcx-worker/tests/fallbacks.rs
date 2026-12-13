@@ -10,16 +10,15 @@ use std::path::{Path, PathBuf};
 use vcx_conformance::Target;
 use vcx_conformance::peer::{Held, answered, prompt, user_rows};
 use vcx_model::SessionState;
-use vcx_testkit::RustWorker;
+use vcx_testkit::{RustWorker, fake, replay};
 
 const QWEN_PROMPT: &str = "Run the shell command `echo vcx` once, then reply with the single word: done.";
 const HANDOFF: &str = "Context from this conversation";
-/// A Claude that, the first time, exits as Claude does on a conversation it cannot find, then replays a recorded turn.
-const FAILS_TO_RESUME_ONCE: &str = "import os, sys\nflag = sys.argv[1]\nif not os.path.exists(flag):\n    open(flag, 'w').close()\n    sys.stderr.write('No conversation found with session ID: fixture\\n')\n    sys.exit(1)\nos.execv('/usr/bin/python3', ['/usr/bin/python3', '-I'] + sys.argv[2:])\n";
+/// What Claude exits with on a conversation it cannot find.
+const CANNOT_RESUME: &str = "No conversation found with session ID: fixture";
 
 fn fixture() -> Vec<String> {
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap();
-    vec!["/usr/bin/python3".into(), agent.to_string_lossy().into_owned()]
+    fake(&["codex"])
 }
 
 fn codex(name: &str, settings: Value) -> RustWorker {
@@ -156,9 +155,8 @@ fn restarts_a_crashed_agent_once_and_names_its_last_error_from_its_log() {
 fn starts_a_new_claude_conversation_when_the_saved_one_cannot_be_resumed() {
     let flag = std::env::temp_dir().join(format!("vcx-resume-failed-{}", std::process::id()));
     let _ = std::fs::remove_file(&flag);
-    let streams = common::streams();
-    let command: Vec<String> = ["/usr/bin/python3", "-I", "-c", FAILS_TO_RESUME_ONCE].into_iter().map(str::to_owned)
-        .chain([flag.clone(), streams.join("replay.py"), streams.join("claude-turn.jsonl")].map(|path| path.to_string_lossy().into_owned())).collect();
+    let failing = fake(&["after-failing-once", flag.to_str().unwrap(), CANNOT_RESUME]);
+    let command: Vec<String> = failing.into_iter().chain(replay("claude-turn.jsonl")).collect();
     let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), "resume-failed", "claude", &command, &json!({}));
     let mut held = Held::open(&Target { socket: worker.socket.clone(), directory: worker.directory.clone(), pid: worker.pid() });
 

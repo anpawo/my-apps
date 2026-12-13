@@ -18,8 +18,8 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / 'build-rust.sh'
 TEMPLATE = HERE / 'template'
 LAUNCHER = HERE / 'launchers/vcx'
-FIXTURE = HERE / 'fixtures/fake_agent.py'
-WORKER_SCRIPTS = ('cleanup.py', 'trace_archive.py', 'conversation_archive.py',
+FIXTURE = HERE / 'target/debug/vcx-fixture'
+WORKER_SCRIPTS = ('trace_archive.py', 'conversation_archive.py',
                   *sorted(f'histories/{path.name}' for path in (HERE.parent / 'histories').glob('*.py')))
 HEADLESS_SCRIPTS = ('background.py', *sorted(f'headless/{path.name}' for path in (HERE.parent / 'headless').glob('*.py')))
 WAIT = 60
@@ -71,7 +71,7 @@ class Parts(unittest.TestCase):
             VCX_STATE_HOME=str(cls.root / 'worker-state'), VCX_RUNTIME_HOME=str(cls.root / 'worker-runtime'))
         first = cls.install(timed='--install, first on the scratch folder')
         assert first.returncode == 0, first.stdout + first.stderr
-        (cls.root / 'command.json').write_text(json.dumps(['/usr/bin/python3', str(FIXTURE)]))
+        (cls.root / 'command.json').write_text(json.dumps([str(FIXTURE), 'codex']))
         settings = {'worker': str(cls.worker), 'workerArguments': ['--runtime-test', '--runtime-fixture-command', str(cls.root / 'command.json')]}
         (cls.root / 'config/settings.json').write_text(json.dumps(settings))
         folder = cls.root / 'work/parts'

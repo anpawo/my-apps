@@ -14,8 +14,7 @@ use vcx_worker::providers::claude::mapped::GUIDANCE;
 const OPENED: &str = "fixture:opened";
 
 fn fixture() -> Vec<String> {
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap();
-    vec!["/usr/bin/python3".into(), agent.to_string_lossy().into_owned()]
+    vcx_testkit::fake(&["codex"])
 }
 
 fn codex(name: &str) -> RustWorker {

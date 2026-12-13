@@ -10,6 +10,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use vcx_agents::agy::{AgyConnection, AgyOptions};
 use vcx_agents::claude::{ClaudeConnection, ClaudeOptions};
 use vcx_agents::{Agent, Connection, Inbound, Incoming, Kind};
+use vcx_testkit::{fake, replay};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const PROMPT: &str = "Run the shell command `echo vcx` once, then reply with the single word: done.";
@@ -83,31 +84,11 @@ fn runs_the_recorded_claude_turn_through_the_claude_adapter() {
     });
 }
 
-/// A Claude that asks its prompt hook, if it took one, then answers with the prompt and the hook's answer as it got them.
-const HOOKED_CLAUDE: &str = r#"
-import json, sys
-say = lambda message: print(json.dumps(message), flush=True)
-accepts, hooks = sys.argv[1] == "accepts", None
-for line in sys.stdin:
-    sent = json.loads(line)
-    if sent["type"] == "control_request":
-        hooks = sent["request"].get("hooks") if accepts else None
-        outcome = {"subtype": "success", "response": {"models": []}} if accepts else {"subtype": "error", "error": "no hooks"}
-        say({"type": "control_response", "response": {"request_id": sent["request_id"], **outcome}})
-    elif sent["type"] == "user":
-        heard, texts = None, [piece["text"] for piece in sent["message"]["content"]]
-        if hooks:
-            say({"type": "control_request", "request_id": "hook-1", "request": {"subtype": "hook_callback", "callback_id": hooks["UserPromptSubmit"][0]["hookCallbackIds"][0], "input": {"prompt": "\n".join(texts)}}})
-            heard = json.loads(sys.stdin.readline())["response"]["response"]["hookSpecificOutput"]["additionalContext"]
-        text = " | ".join(["prompt", *texts, "hook", str(heard)])
-        say({"type": "assistant", "message": {"id": "answer", "role": "assistant", "content": [{"type": "text", "text": text}]}})
-        say({"type": "result", "subtype": "success", "result": text, "user_message_uuid": sent["uuid"], "queued_turn_count": 0})
-"#;
 const NOTE: &str = "VCX note, not part of the request: This chat's project folder is /tmp/atlas: cd there before working on it.";
 
 /// What a Claude that `accepts` or refuses the hook got from a prompt with a note.
 fn claude_heard(hook: &str) -> String {
-    let command = ["/usr/bin/python3", "-I", "-c", HOOKED_CLAUDE, hook].map(str::to_owned).to_vec();
+    let command = fake(&["hooked-claude", hook]);
     run(async {
         let options = ClaudeOptions { command: Some(command), cwd: "/tmp".into(), mode: "ask".into(), environment: None, log: None, settings: None, paths: claude_paths(), profile: None };
         let (claude, mut incoming) = ClaudeConnection::start(options).await.unwrap();

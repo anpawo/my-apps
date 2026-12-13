@@ -29,8 +29,7 @@ const PRIVATE_FILE: u32 = 0o600;
 
 /// A Codex worker whose one account keeps its home in the worker's folder, with native history turned on there.
 fn worker(name: &str) -> RustWorker {
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/records_agent.py").canonicalize().unwrap();
-    let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &["/usr/bin/python3".into(), agent.to_string_lossy().into_owned()], &json!({}));
+    let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &vcx_testkit::fake(&["records"]), &json!({}));
     let home = worker.directory.join("home/.codex");
     std::fs::create_dir_all(&home).unwrap();
     let accounts = json!({"accounts": [{"id": ACCOUNT, "name": "Fixture", "provider": "codex", "home": home}]});
