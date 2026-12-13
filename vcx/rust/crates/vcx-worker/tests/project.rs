@@ -36,9 +36,7 @@ fn start(name: &str) -> RustWorker {
 
 /// A worker whose home is its own `home` folder, so `~` and `~/self` are the test's.
 fn with_home(name: &str) -> RustWorker {
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap();
-    let command = vec!["/usr/bin/python3".to_owned(), agent.to_string_lossy().into_owned()];
-    RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &command, &json!({}))
+    RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &vcx_testkit::fake(&["codex"]), &json!({}))
 }
 
 fn open_in(worker: &RustWorker, cwd: &Path) -> Held {

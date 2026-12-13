@@ -10,13 +10,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 use vcx_cli::control;
 use vcx_proto::Client;
+use vcx_testkit::fake;
 
 /// The fixture agent whose conversations a test worker saves as records (see `NATIVE_HISTORY_FLAG`).
-const RECORDS_AGENT: &str = "../vcx-worker/tests/records_agent.py";
+const RECORDS_AGENT: &str = "records";
 /// A test worker keeps saved conversations only once its runtime home holds this flag.
 const NATIVE_HISTORY_FLAG: &str = "native-history";
 const PRIVATE_FOLDER: u32 = 0o700;
-const EXECUTABLE: u32 = 0o755;
 const WAIT: Duration = Duration::from_secs(40);
 /// Past the watchdog's 3 s, with room for its one-second checks.
 const FREEZE_SECONDS: f64 = 6.0;
@@ -46,9 +46,8 @@ impl Run {
             fs::create_dir_all(root.join(folder)).unwrap();
             fs::set_permissions(root.join(folder), fs::Permissions::from_mode(PRIVATE_FOLDER)).unwrap();
         }
-        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap();
         let command = root.join("command.json");
-        fs::write(&command, json!(["/usr/bin/python3", fixture]).to_string()).unwrap();
+        fs::write(&command, json!(fake(&["codex"])).to_string()).unwrap();
         let settings = json!({"worker": worker, "workerArguments": ["--runtime-test", "--runtime-fixture-command", command]});
         fs::write(root.join("config/settings.json"), settings.to_string()).unwrap();
         Self { root, app: None }
@@ -216,15 +215,13 @@ fn forwards_a_second_launch_to_the_running_app() {
 
 #[test]
 fn shows_the_first_prompt_while_the_agent_starts_and_keeps_follow_ups_after_it() {
-    const GATE_POLL_SECONDS: &str = "0.1";
     let mut run = Run::new("firstprompt");
     let folder = run.folder("opening");
     let gate = run.root.join("start-agent");
     let command = run.root.join("command.json");
     let fixture: Vec<String> = serde_json::from_slice(&fs::read(&command).unwrap()).unwrap();
-    let wait = r#"while [ ! -e "$1" ]; do sleep "$2"; done; shift 2; exec "$@""#;
-    let argv = ["/bin/sh", "-c", wait, "fixture", gate.to_str().unwrap(), GATE_POLL_SECONDS];
-    fs::write(&command, serde_json::to_string(&argv.into_iter().chain(fixture.iter().map(String::as_str)).collect::<Vec<_>>()).unwrap()).unwrap();
+    let gated: Vec<String> = fake(&["once-present", gate.to_str().unwrap()]).into_iter().chain(fixture).collect();
+    fs::write(&command, json!(gated).to_string()).unwrap();
 
     run.start(&[]);
     let opened = run.cli(&["--cwd", folder.to_str().unwrap(), "--", "first prompt"]);
@@ -294,8 +291,9 @@ fn moves_its_window_to_the_newly_installed_build_on_the_same_session_when_asked(
     let control = vcx_config::Homes::under(&run.root).control();
     let listening = fs::metadata(&control).unwrap().ino();
     let pid = run.app.as_ref().unwrap().id();
+    // A second launch in the same moment, at its most eager.
     let taken = run.root.join("probe.taken");
-    let mut probe = Command::new("/usr/bin/python3").args(["-c", LOCK_PROBE]).arg(vcx_config::Homes::under(&run.root).lock()).arg(&taken).spawn().unwrap();
+    let mut probe = Command::new(vcx_testkit::fixture()).arg("hold-lock").arg(vcx_config::Homes::under(&run.root).lock()).arg(&taken).spawn().unwrap();
     while !taken.exists() {
         thread::sleep(POLL);
     }
@@ -464,8 +462,7 @@ fn stays_on_its_build_with_every_window_when_the_new_build_cannot_start() {
     let listening = fs::metadata(&control).unwrap().ino();
     // Replaced as an install replaces it: a new file renamed over the old one.
     let broken = run.root.join("bin/broken");
-    fs::write(&broken, "#!/bin/sh\nexit 1\n").unwrap();
-    fs::set_permissions(&broken, fs::Permissions::from_mode(EXECUTABLE)).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/false", &broken).unwrap();
     fs::rename(&broken, &image).unwrap();
 
     // SAFETY: the pid is this run's own app, as build-rust.sh --install signals the installed one.
@@ -475,24 +472,6 @@ fn stays_on_its_build_with_every_window_when_the_new_build_cannot_start() {
     assert_eq!(windows(&report)[0]["page"]["notice"], json!("Automatic update paused: The new build does not start: exit status: 1."));
     assert_eq!(fs::metadata(&control).unwrap().ino(), listening, "the app left its build");
 }
-
-/// A second launch in the same moment, at its most eager: takes the state folder's lock whenever it is free and holds
-/// it long enough for the relaunched image to find it taken; writes how many times it got it.
-const LOCK_PROBE: &str = "import fcntl, sys, time
-lock, taken = open(sys.argv[1], 'a'), sys.argv[2]
-got = 0
-open(taken, 'w').write('0')
-while True:
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        time.sleep(0.0005)
-        continue
-    got += 1
-    open(taken, 'w').write(str(got))
-    time.sleep(0.05)
-    fcntl.flock(lock, fcntl.LOCK_UN)
-";
 
 #[test]
 fn keeps_its_window_through_a_live_update_of_the_rust_worker() {
@@ -585,16 +564,9 @@ fn starts_a_new_worker_for_a_saved_window_whose_worker_ended_too() {
 #[test]
 fn reopens_a_window_cold_from_the_state_folder_its_record_is_in() {
     let mut run = Run::new("state-folder");
-    let worker = vcx_testkit::built_worker();
-    // A test worker keeps its records in `<runtime home>/test-state`, the stateDirectory it reports: its runtime home
-    // is put where the state folder it is handed says, as a real worker keeps its records in that folder.
-    let wrapper = run.root.join("worker");
-    let place = "case \"$VCX_STATE_HOME\" in */test-state) VCX_RUNTIME_HOME=\"${VCX_STATE_HOME%/test-state}\" ;; *) VCX_RUNTIME_HOME=\"$VCX_STATE_HOME/runtime\" ;; esac";
-    fs::write(&wrapper, format!("#!/bin/bash\n{place}\nexport VCX_RUNTIME_HOME\nexec '{}' \"$@\"\n", worker.display())).unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(EXECUTABLE)).unwrap();
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join(RECORDS_AGENT).canonicalize().unwrap();
-    fs::write(run.root.join("command.json"), json!(["/usr/bin/python3", agent]).to_string()).unwrap();
-    let settings = json!({"worker": wrapper, "workerArguments": ["--runtime-test", "--runtime-fixture-command", run.root.join("command.json")]});
+    let worker = vcx_testkit::installed_fake("state-folder-worker", &run.root);
+    fs::write(run.root.join("command.json"), json!(fake(&[RECORDS_AGENT])).to_string()).unwrap();
+    let settings = json!({"worker": worker, "workerArguments": ["--runtime-test", "--runtime-fixture-command", run.root.join("command.json")]});
     fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
     let codex = run.root.join("state/worker/home/.codex");
     for folder in [&codex, &run.root.join("state/runtime"), &run.root.join("state/worker/runtime"), &run.root.join("shared")] {
@@ -1085,9 +1057,8 @@ fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
     run.start(&["--cwd", folder.to_str().unwrap(), "S14 sweep"]);
     let host = windows(&run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1)))[0]["sessionId"].as_str().unwrap().to_owned();
 
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/native_peer.py").canonicalize().unwrap();
     let command = run.root.join("claude.json");
-    fs::write(&command, json!(["/usr/bin/python3", fixture]).to_string()).unwrap();
+    fs::write(&command, json!(fake(&["claude"])).to_string()).unwrap();
     let settings = json!({"worker": worker, "workerArguments": ["--runtime-test", "--runtime-fixture-command", command, "--runtime-fixture-provider", "claude"]});
     fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
     let task = "```session-tasks\n[{\"id\":\"verified\",\"title\":\"Confirmed Claude work\",\"status\":\"done\"}]\n```";
@@ -1127,9 +1098,8 @@ fn prints_a_window_tasks_panel_in_its_order_todo_before_done() {
     let worker = vcx_testkit::built_worker();
     let mut run = Run::on("tasks", &worker);
     let folder = run.folder("project");
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/native_peer.py").canonicalize().unwrap();
     let command = run.root.join("claude.json");
-    fs::write(&command, json!(["/usr/bin/python3", fixture]).to_string()).unwrap();
+    fs::write(&command, json!(fake(&["claude"])).to_string()).unwrap();
     let settings = json!({"worker": worker, "workerArguments": ["--runtime-test", "--runtime-fixture-command", command, "--runtime-fixture-provider", "claude"]});
     fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
     let tasks = r#"[{"id":"built","title":"Build it","status":"done"},{"id":"ship","title":"Ship it","status":"todo","next":"Ship the build?"}]"#;
@@ -1320,13 +1290,7 @@ fn gives_a_page_reloaded_by_a_page_install_its_sessions_list_again() {
 
 #[test]
 fn holds_a_page_edit_while_the_agent_works_and_keeps_the_page_on_screen() {
-    let script = PathBuf::from(format!("/tmp/vcx-rust-{}-holdpage.py", std::process::id()));
-    fs::write(&script, REFUSING_WORKER).unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(EXECUTABLE)).unwrap();
-    let mut run = Run::on("holdpage", &script);
-    let mut settings: Value = serde_json::from_str(&fs::read_to_string(run.root.join("config/settings.json")).unwrap()).unwrap();
-    settings["workerArguments"] = json!([json!({"busy": true}).to_string()]);
-    fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
+    let mut run = refusing_worker("holdpage", json!({"busy": true}));
     let page = vcx_config::Homes::under(&run.root).page();
     copy_folder(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../template"), &page);
     let folder = run.folder("holdpage");
@@ -1340,7 +1304,6 @@ fn holds_a_page_edit_while_the_agent_works_and_keeps_the_page_on_screen() {
     thread::sleep(HELD_FOR);
     let reloaded = run.ask(&json!({"evaluate": {"to": id, "script": "String(window.reloadedByTest === true)"}})).unwrap();
     let still_due = windows(&run.report().unwrap())[0]["pageDue"].clone();
-    let _ = fs::remove_file(&script);
     assert!(reloaded["result"].as_str().unwrap().contains("false"), "{reloaded}");
     assert_eq!(still_due, json!(true));
 }
@@ -1359,53 +1322,24 @@ fn ends_its_sessions_and_clears_its_list_when_asked_to_quit() {
     assert!(!run.root.join("state/control.sock").exists());
 }
 
-/// A worker that holds its sessions in state `{state}` and refuses to close any, as one that cannot save the
-/// conversation does.
-const REFUSING_WORKER: &str = r#"#!/usr/bin/python3
-import json, os, socket, sys, threading
-path = sys.argv[sys.argv.index('--runtime-worker') + 1]
-server = socket.socket(socket.AF_UNIX)
-server.bind(path)
-os.chmod(path, 0o600)
-server.listen()
-def answer(request):
-    method, params = request.get('method'), request.get('params', {})
-    if method == 'hello':
-        return {'result': {'protocol': 1, 'build': 'refusing', 'pid': os.getpid()}}
-    if method == 'attach':
-        return {'result': {'sessionId': params['sessionId'], 'lease': 'L', 'revision': 1, 'state': {'cwd': params['cwd'], 'ready': True, **json.loads(sys.argv[-1])}}}
-    if method == 'perform' and params.get('action') == 'close':
-        return {'error': {'code': 'actionFailed', 'message': 'Could not save the current conversation.'}}
-    return {'result': {}}
-def serve(connection):
-    for line in connection.makefile():
-        request = json.loads(line)
-        connection.sendall((json.dumps({**answer(request), 'id': request['id']}) + '\n').encode())
-while True:
-    threading.Thread(target=serve, args=(server.accept()[0],), daemon=True).start()
-"#;
-
-fn refusing_worker(name: &str, state: Value) -> (Run, PathBuf) {
-    let script = PathBuf::from(format!("/tmp/vcx-rust-{}-{name}.py", std::process::id()));
-    fs::write(&script, REFUSING_WORKER).unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(EXECUTABLE)).unwrap();
-    let run = Run::on(name, &script);
-    let mut settings: Value = serde_json::from_str(&fs::read_to_string(run.root.join("config/settings.json")).unwrap()).unwrap();
-    settings["workerArguments"] = json!([state.to_string()]);
+/// The app on a worker that holds its sessions in `state` and refuses to close any.
+fn refusing_worker(name: &str, state: Value) -> Run {
+    let run = Run::new(name);
+    let settings = json!({"worker": vcx_testkit::installed_fake("refusing-worker", &run.root), "workerArguments": [state.to_string()]});
     fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
-    (run, script)
+    run
 }
 
-fn on_refusing_worker(name: &str, state: Value) -> (Run, PathBuf) {
-    let (mut run, script) = refusing_worker(name, state);
+fn on_refusing_worker(name: &str, state: Value) -> Run {
+    let mut run = refusing_worker(name, state);
     let folder = run.folder(name);
     run.start(&["--cwd", folder.to_str().unwrap()]);
-    (run, script)
+    run
 }
 
 #[test]
 fn keeps_the_caret_where_the_user_types_while_retrying_a_scroll_restore() {
-    let (mut run, worker) = refusing_worker("caret", json!({"draft": [{"type": "text", "text": "abc"}], "draftGeneration": 7}));
+    let mut run = refusing_worker("caret", json!({"draft": [{"type": "text", "text": "abc"}], "draftGeneration": 7}));
     let homes = vcx_config::Homes::under(&run.root);
     let id = "caret-test";
     let saved = json!([{"sessionId": id, "recordID": id, "cwd": run.folder("caret"), "socket": homes.runtime().join("caret.sock"),
@@ -1417,7 +1351,6 @@ fn keeps_the_caret_where_the_user_types_while_retrying_a_scroll_restore() {
     let page = |script: &str| run.ask(&json!({"evaluate": {"to": id, "script": script}})).and_then(|answer| answer["result"].as_str().map(str::to_owned));
     let caret = || page("document.getElementById('input').selectionStart");
     run.wait_for(|_| caret().as_deref() == Some("1"));
-    let _ = fs::remove_file(worker);
 
     let typed = page("(() => { const i = document.getElementById('input'); i.focus(); return document.execCommand('insertText', false, 'X'); })()");
     assert_eq!(typed.as_deref(), Some("true"));
@@ -1444,14 +1377,13 @@ fn closes_the_callers_own_window_once_its_turn_is_over() {
 
 #[test]
 fn keeps_the_callers_own_window_open_while_it_holds_a_draft_and_refuses_another_with_one() {
-    let (run, script) = on_refusing_worker("draft", json!({"threadID": "codex:T", "draft": [{"type": "text", "text": "unsent"}]}));
+    let run = on_refusing_worker("draft", json!({"threadID": "codex:T", "draft": [{"type": "text", "text": "unsent"}]}));
     let report = run.wait_for(|report| windows(report).len() == 1 && windows(report)[0]["threadId"] == "codex:T");
     let id = windows(&report)[0]["sessionId"].clone();
 
     let own = run.ask(&json!({"close": {"to": id, "threads": ["codex:T"]}})).unwrap();
     let drafted = run.ask(&json!({"close": {"to": id}})).unwrap();
 
-    let _ = fs::remove_file(&script);
     assert_eq!((own["closed"].as_bool(), own["closing"].as_bool()), (Some(false), Some(true)), "{own}");
     assert!(drafted["error"].as_str().unwrap().ends_with("stays open: the composer holds a draft."), "{drafted}");
     assert_eq!(windows(&run.report().unwrap()).len(), 1);
@@ -1459,36 +1391,33 @@ fn keeps_the_callers_own_window_open_while_it_holds_a_draft_and_refuses_another_
 
 #[test]
 fn refuses_to_close_a_window_whose_agent_waits_on_a_permission() {
-    let (run, script) = on_refusing_worker("permission", json!({"permissions": [{"id": "P"}]}));
+    let run = on_refusing_worker("permission", json!({"permissions": [{"id": "P"}]}));
     let report = run.wait_for(|report| windows(report).len() == 1);
 
     let asked = run.ask(&json!({"close": {"to": windows(&report)[0]["sessionId"]}})).unwrap();
 
-    let _ = fs::remove_file(&script);
     assert!(asked["error"].as_str().unwrap().ends_with("stays open: a decision is pending."), "{asked}");
 }
 
 #[test]
 fn closes_a_window_whose_connection_failed() {
-    let (run, script) = on_refusing_worker("failed", json!({"ready": false, "status": "Connection failed"}));
+    let run = on_refusing_worker("failed", json!({"ready": false, "status": "Connection failed"}));
     let report = run.wait_for(|report| windows(report).len() == 1);
 
     let asked = run.ask(&json!({"close": {"to": windows(&report)[0]["sessionId"]}})).unwrap();
 
-    let _ = fs::remove_file(&script);
     assert_eq!(asked["closed"], json!(true), "{asked}");
 }
 
 #[test]
 fn keeps_a_window_whose_worker_cannot_save_its_session_and_says_why() {
-    let (run, script) = on_refusing_worker("refusing", json!({}));
+    let run = on_refusing_worker("refusing", json!({}));
     let report = run.wait_for(|report| windows(report).len() == 1);
     let id = windows(&report)[0]["sessionId"].clone();
 
     let asked = run.ask(&json!({"close": {"to": id}}));
 
     let report = run.wait_for(|report| windows(report).len() == 1 && windows(report)[0]["page"]["notice"].as_str().is_some_and(|notice| notice.starts_with("Cannot close")));
-    let _ = fs::remove_file(&script);
     assert_eq!(asked.unwrap()["closed"], json!(true));
     assert_eq!(windows(&report)[0]["sessionId"], id);
     assert_eq!(windows(&report)[0]["page"]["notice"], json!("Cannot close before saving the draft: Could not save the current conversation."));

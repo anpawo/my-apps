@@ -9,19 +9,13 @@ use std::time::Duration;
 use vcx_conformance::Target;
 use vcx_conformance::peer::{Held, Peer, answered, prompt, request_for, user_rows};
 use vcx_model::SessionState;
-use vcx_testkit::RustWorker;
+use vcx_testkit::{RustWorker, fake};
 
 /// The worker's runtime folder, made before its session asks for it.
 const PRIVATE: u32 = 0o700;
 /// Several of the test worker's 100 ms network probes.
 const PROBES: Duration = Duration::from_millis(500);
 const DROPPED_KEEP_GOING: &str = "Keep going: the connection dropped.";
-/// Starts the fake agent unless the fail flag exists, counting each start in the attempts file.
-const FAILS_WHILE_FLAGGED: &str = "echo started >> \"$1\"; test -e \"$2\" && exit 1; shift 2; exec \"$@\"";
-
-fn agent() -> String {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap().to_string_lossy().into_owned()
-}
 
 fn codex(name: &str, command: &[String]) -> RustWorker {
     RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", command, &json!({}))
@@ -70,9 +64,8 @@ fn send(held: &mut Held, text: &str) {
 fn failing_agent(scratch: &Path) -> (Vec<String>, PathBuf, PathBuf) {
     std::fs::create_dir_all(scratch).unwrap();
     let (attempts, fail) = (scratch.join("attempts"), scratch.join("fail"));
-    let command = ["/bin/sh", "-c", FAILS_WHILE_FLAGGED, "sh"].into_iter().map(str::to_owned);
-    let paths = [&attempts, &fail].map(|path| path.to_string_lossy().into_owned());
-    (command.chain(paths).chain(["/usr/bin/python3".to_owned(), agent()]).collect(), attempts, fail)
+    let gate = fake(&["unless-present", fail.to_str().unwrap(), attempts.to_str().unwrap()]);
+    (gate.into_iter().chain(fake(&["codex"])).collect(), attempts, fail)
 }
 
 fn starts(attempts: &Path) -> usize {
@@ -85,7 +78,7 @@ fn scratch(name: &str) -> PathBuf {
 
 #[test]
 fn a_turn_the_network_killed_continues_once_the_network_is_back() {
-    let worker = codex("network-dropped", &["/usr/bin/python3".to_owned(), agent()]);
+    let worker = codex("network-dropped", &fake(&["codex"]));
     let mut held = open(&worker);
     held.follow(|state| meta(state, "ready") == &json!(true));
     let flag = offline(&worker);
@@ -103,7 +96,7 @@ fn a_turn_the_network_killed_continues_once_the_network_is_back() {
 
 #[test]
 fn a_crashed_agent_waits_for_the_network_then_reconnects_on_its_conversation() {
-    let worker = codex("network-crash", &["/usr/bin/python3".to_owned(), agent()]);
+    let worker = codex("network-crash", &fake(&["codex"]));
     let mut held = open(&worker);
     held.follow(|state| meta(state, "ready") == &json!(true));
     let flag = offline(&worker);
@@ -159,7 +152,7 @@ fn a_connection_that_fails_while_the_internet_answers_is_not_retried_in_a_loop()
 
 #[test]
 fn a_step_waiting_on_a_retry_sent_while_offline_restarts_once_the_network_is_back() {
-    let worker = codex("network-retry", &["/usr/bin/python3".to_owned(), agent()]);
+    let worker = codex("network-retry", &fake(&["codex"]));
     let mut held = open(&worker);
     held.follow(|state| meta(state, "ready") == &json!(true));
     let flag = offline(&worker);
