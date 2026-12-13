@@ -2,19 +2,17 @@
 //! so tests read what the user would see.
 
 use crate::parse::{Command, USAGE};
-use crate::{control, fleet};
+use crate::{chart, control, fleet};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command as Process, ExitCode};
+use std::process::ExitCode;
 use vcx_config::{Homes, Provider};
 
 pub const VERSION: &str = concat!("vcx-rust ", env!("CARGO_PKG_VERSION"), " (VCX Rust)");
 /// The control socket's version.
 pub const PROTOCOL: u32 = 1;
-const PYTHON: &str = "/usr/bin/python3";
-const USAGE_CODE: u8 = 2;
+pub const USAGE_CODE: u8 = 2;
 
 /// What a command reads besides its words.
 pub struct Context {
@@ -65,7 +63,7 @@ pub fn run(command: Command, context: &Context, stdin: &mut dyn Read, out: &mut 
         Command::UnlinkSession { id } => session_action(context, json!({"unlinkSession": {"id": id}}), out),
         // A run keeps the process to itself, its own stdin and output too.
         Command::Background(arguments) => return vcx_headless::run(&context.homes.worker(), &arguments),
-        Command::Chart(arguments) => chart(context, &arguments).and_then(|process| Err(exec(process))),
+        Command::Chart(arguments) => return chart::run(&context.homes.chart_pages(), &arguments, out, err),
         Command::App { .. } => {
             let _ = writeln!(err, "vcx-rust: the app opens windows itself.");
             return ExitCode::from(USAGE_CODE);
@@ -126,22 +124,6 @@ fn read_message(text: &str, stdin: &mut dyn Read) -> Result<String, String> {
         return Err("Empty message.".into());
     }
     Ok(text)
-}
-
-fn resource(name: &str) -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok()?;
-    Some(executable.parent()?.parent()?.join("Resources").join(name))
-}
-
-fn chart(context: &Context, arguments: &[String]) -> Result<Process, String> {
-    let script = resource("chart_csv.py").filter(|script| script.is_file()).ok_or("chart_csv.py is missing from this build.")?;
-    let mut process = Process::new(PYTHON);
-    process.arg(script).arg(context.homes.chart_pages()).args(arguments);
-    Ok(process)
-}
-
-fn exec(mut process: Process) -> String {
-    format!("Cannot run {PYTHON}: {}", process.exec())
 }
 
 fn tilde(path: &str, home: &Path) -> String {

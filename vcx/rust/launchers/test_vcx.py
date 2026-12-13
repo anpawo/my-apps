@@ -16,9 +16,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 LAUNCHER = HERE / 'vcx'
 BUILT = HERE.parent / 'target/debug'
-FIXTURE = HERE.parent / 'fixtures/fake_agent.py'
-# fake_agent.py behind UUID threads and rollout files, as the conversation archive takes them.
-RECORDS_AGENT = HERE.parent / 'crates/vcx-worker/tests/records_agent.py'
+FIXTURE = 'codex'
+# The same behind UUID threads and rollout files, as the conversation archive takes them.
+RECORDS_AGENT = 'records'
 NATIVE_HISTORY_FLAG = 'native-history'
 WAIT = 60
 POLL = 0.2
@@ -85,7 +85,7 @@ class Launcher(unittest.TestCase):
         return subprocess.run([str(launcher), *arguments], env=self.env, cwd=self.root, capture_output=True, text=True, timeout=SOCKET_WAIT)
 
     def agent(self, fixture):
-        (self.root / 'command.json').write_text(json.dumps(['/usr/bin/python3', str(fixture)]))
+        (self.root / 'command.json').write_text(json.dumps([str(BUILT / 'vcx-fixture'), fixture]))
         settings = {'workerArguments': ['--runtime-test', '--runtime-fixture-command', str(self.root / 'command.json')]}
         (self.root / 'config/settings.json').write_text(json.dumps(settings))
 

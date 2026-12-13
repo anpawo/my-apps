@@ -74,7 +74,7 @@ if (( ${#binaries[@]} )); then
         cp rust/target/release/vcx-worker "$app/Contents/MacOS/vcx-worker"
         sign "$app/Contents/MacOS/vcx-worker"
         # The worker runs these from ../Resources on each use, so a change to them alone needs no signal.
-        for script in cleanup.py trace_archive.py conversation_archive.py; do
+        for script in trace_archive.py conversation_archive.py; do
             cp "$script" "$app/Contents/Resources/$script"
         done
         python_package histories
@@ -83,7 +83,6 @@ if (( ${#binaries[@]} )); then
         cp rust/target/release/vcx-rust "$app/Contents/MacOS/vcx-rust"
         cp background.py "$app/Contents/Resources/background.py"
         python_package headless
-        cp chart_csv.py "$app/Contents/Resources/chart_csv.py"
         rm -rf "$app/Contents/Resources/template"
         ditto rust/template "$app/Contents/Resources/template"
         cp rust/VCX.icns "$app/Contents/Resources/VCX.icns"

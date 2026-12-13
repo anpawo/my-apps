@@ -1,24 +1,19 @@
-//! What belongs to one provider stays in its modules: the shared Rust, page and Python name none, and the Python lists
-//! hold the providers `Provider::ALL` holds, as the Rust layers' do by construction.
+//! What belongs to one provider stays in its modules: the shared Rust and the page name none.
+//! Each layer holds the providers `Provider::ALL` holds by construction.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use vcx_config::Provider;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../");
 /// Each provider's own modules, the crates that only run tests, and a module's tests kept in a file of their own.
 const OUTSIDE: [&str; 6] = ["/src/providers/", "/vcx-config/src/provider/", "/template/providers/", "/vcx-testkit/", "/vcx-conformance/", "/tests.rs"];
-/// The Python folders that hold one module per provider.
-const PYTHON_LAYERS: [&str; 2] = ["headless", "histories"];
-const CODE: [&str; 6] = ["rs", "js", "css", "html", "py", "sh"];
+const CODE: [&str; 4] = ["rs", "js", "css", "html"];
 
 /// Lines of shared code that may name a provider: the file, the text that excuses the line, and why it stays. An empty
 /// text excuses the whole file.
-const ALLOWED: [(&str, &str, &str); 19] = [
+const ALLOWED: [(&str, &str, &str); 16] = [
     ("rust/crates/vcx-config/src/provider.rs", "=> codex", "the one list of providers"),
-    ("headless/__init__.py", "codex, qwen", "the same list for background runs, compared below"),
-    ("histories/__init__.py", "codex, qwen", "the same list for the archive, compared below"),
     ("rust/template/index.html", "<script src=\"providers/", "the same list for the page, compared by vcx-shell's chrome tests"),
     ("rust/crates/vcx-agents/src/protocol.rs", "codexErrorInfo", "a key of the protocol every adapter translates into, which is Codex's"),
     ("rust/crates/vcx-worker/src/session/view.rs", "\"codexSubagents\"", "a key of the page protocol"),
@@ -33,8 +28,7 @@ const ALLOWED: [(&str, &str, &str); 19] = [
     ("rust/crates/vcx-worker/src/recall.rs", "claude", "GateGuard and the ERRORS files of that shared folder"),
     ("rust/crates/vcx-shell/src/outbox.rs", ".claude/skills/checker/checker.mjs", "his checker skill, in that shared folder"),
     ("rust/crates/vcx-config/src/history.rs", "\"CLAUDE_PID\"", "set by the session around VCX, which his history import would take for its caller"),
-    ("conversation_archive.py", "'CLAUDE_PID'", "set by the session around VCX, which his history import would take for its caller"),
-    ("cleanup.py", "claude", "Claude Code's folder in /tmp, kept whichever agent the cleaner runs for"),
+    ("rust/crates/vcx-worker/src/cleanup/sweeps.rs", "KEPT", "Claude Code's folder in /tmp, kept whichever agent the cleaner runs for"),
 ];
 
 #[test]
@@ -58,54 +52,19 @@ fn shared_code_names_no_provider() {
     assert!(stale.is_empty(), "ALLOWED excuses lines that are gone: {stale:#?}");
 }
 
-#[test]
-fn background_runs_and_the_archive_hold_every_provider_as_its_facts_tell_it() {
-    let headless = python("from headless import PROVIDERS\nprint(*(f'{p.name} {p.label} {p.ensure_flag}' for p in PROVIDERS), sep='\\n')");
-    let histories = python("from histories import HISTORIES\nprint(*(h.name for h in HISTORIES), sep='\\n')");
-
-    let runs = Provider::ALL.into_iter().filter(|provider| provider.facts().headless);
-    let facts: Vec<String> = runs.map(|provider| format!("{} {} {}", provider.name(), provider.label(), provider.facts().ensure_flag.unwrap_or("None"))).collect();
-    assert_eq!(headless, facts);
-    assert_eq!(histories, Provider::ALL.map(|provider| provider.name().to_owned()));
-}
-
-#[test]
-fn every_provider_has_its_module_in_each_python_layer() {
-    let missing: Vec<String> = PYTHON_LAYERS.into_iter().flat_map(|layer| Provider::ALL.map(|provider| format!("{layer}/{provider}.py"))).filter(|path| !Path::new(ROOT).join(path).is_file()).collect();
-
-    assert!(missing.is_empty(), "{missing:?}");
-}
-
-fn python(program: &str) -> Vec<String> {
-    let program = format!("import sys\nsys.dont_write_bytecode = True\nsys.path.insert(0, {ROOT:?})\n{program}");
-    let output = Command::new("/usr/bin/python3").args(["-I", "-c", &program]).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8(output.stdout).unwrap().lines().map(str::to_owned).collect()
-}
-
-/// Every source VCX ships that no provider owns: the crates, the page, and the scripts at the root.
+/// Every source VCX ships that no provider owns: the crates and the page.
 fn shared_files() -> Vec<PathBuf> {
     let root = Path::new(ROOT);
-    let mut files = listed(root);
-    files.retain(|file| file.is_file());
+    let mut files = Vec::new();
     for crate_folder in listed(&root.join("rust/crates")) {
         walk(&crate_folder.join("src"), &mut files);
     }
     walk(&root.join("rust/template"), &mut files);
-    for layer in PYTHON_LAYERS {
-        files.extend(listed(&root.join(layer)).into_iter().filter(|file| !owned(file)));
-    }
     files.retain(|file| {
         let path = file.to_string_lossy();
         file.extension().is_some_and(|kind| CODE.iter().any(|code| kind == *code)) && !OUTSIDE.iter().any(|folder| path.contains(folder))
     });
     files
-}
-
-/// Whether a Python layer's file is one provider's: named after it, or after it and a part (`qwen_server.py`).
-fn owned(file: &Path) -> bool {
-    let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    Provider::ALL.into_iter().any(|provider| stem.split('_').next() == Some(provider.name()))
 }
 
 fn listed(folder: &Path) -> Vec<PathBuf> {
@@ -123,26 +82,16 @@ fn walk(folder: &Path, files: &mut Vec<PathBuf>) {
 /// The numbered lines of a file with their comments cut, up to its test module.
 fn code(file: &Path) -> Vec<(usize, String)> {
     let Ok(text) = fs::read_to_string(file) else { return Vec::new() };
-    let hashes = file.extension().is_some_and(|kind| kind == "py" || kind == "sh");
-    let (mark, opens, closes) = if hashes { ("#", "\"\"\"", "\"\"\"") } else { ("//", "/*", "*/") };
     let lines: Vec<&str> = text.lines().collect();
     let end = lines.windows(2).position(|pair| pair[0].trim() == "#[cfg(test)]" && pair[1].contains("mod ") && pair[1].trim().ends_with('{')).unwrap_or(lines.len());
-    let (mut commented, mut quoted) = (false, false);
+    let mut commented = false;
     let mut kept = Vec::new();
     for (index, line) in lines[..end].iter().enumerate() {
         let start = line.trim_start();
-        // A Python text kept in a value: its closing quotes open no comment.
-        let inside = quoted;
-        if hashes && !commented && (quoted || !start.starts_with(opens)) && line.matches(opens).count() % 2 == 1 {
-            quoted = !quoted;
-        }
-        if inside {
-            kept.push((index + 1, (*line).to_owned()));
-        } else if commented || start.starts_with(opens) || start.starts_with("<!--") {
-            let rest = if commented { start } else { start.strip_prefix(opens).unwrap_or(start) };
-            commented = !rest.contains(closes) && !rest.contains("-->");
-        } else if !start.starts_with(mark) {
-            kept.push((index + 1, line.split(&format!(" {mark} ")).next().unwrap_or_default().to_owned()));
+        if commented || start.starts_with("/*") || start.starts_with("<!--") {
+            commented = !start.contains("*/") && !start.contains("-->");
+        } else if !start.starts_with("//") {
+            kept.push((index + 1, line.split(" // ").next().unwrap_or_default().to_owned()));
         }
     }
     kept

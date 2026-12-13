@@ -7,7 +7,7 @@ use self::shell::Shell;
 use super::{ensure, openai};
 use crate::Object;
 use crate::background::command::Call;
-use crate::background::{Background, Failure, Ready, Run, Task, Turn, object, truthy};
+use crate::background::{Background, Failure, Ready, Run, Task, Turn, truthy};
 use serde_json::{Value, json};
 use std::time::Duration;
 use vcx_config::{Json, Provider};
@@ -73,19 +73,19 @@ fn said(run: &Run, answer: &Object) -> Turn {
     let text = if text.contains("<think>") { "" } else { text };
     let shown = if text.is_empty() { "Qwen returned no final answer." } else { text };
     let session = Provider::Qwen.native_thread(run.record);
-    Turn::new(object([("is_error", text.is_empty().into()), ("result", shown.into()), ("session_id", session.into())]), run.activity.clone())
+    Turn::new(Json::from([("is_error", text.is_empty().into()), ("result", shown.into()), ("session_id", session.into())]), run.activity.clone())
 }
 
 /// The request as either API reads it. The schema keeps the order of its keys, which is the order the model answers in.
 fn body(run: &Run, messages: &[Object], commands: bool) -> Result<Json, Failure> {
     let model = crate::background::text(run.settings, "qwenModel").unwrap_or_default();
     let tools = commands.then(|| json!([shell::tool()]));
-    let schema = Task::given(&run.task.json_schema).map(Json::loads).transpose()?;
+    let schema = Task::given(&run.task.json_schema).map(Json::loads_text).transpose()?;
     if openai::is_openai(ensure::url(run.settings)) {
         let mut body = Json::from_value(&openai::body(model, messages, false, tools));
         if let Some(schema) = schema {
-            let named = object([("name", "answer".into()), ("schema", schema)]);
-            body.set("response_format", object([("type", "json_schema".into()), ("json_schema", named)]));
+            let named = Json::from([("name", "answer".into()), ("schema", schema)]);
+            body.set("response_format", Json::from([("type", "json_schema".into()), ("json_schema", named)]));
         }
         return Ok(body);
     }
@@ -110,7 +110,7 @@ fn ask(run: &Run, messages: &[Object], commands: bool) -> Result<Result<Object, 
         let reason = openai::error_message(&output.out).map_or_else(String::new, |error| format!(": {}", error.trim_end_matches('.')));
         return Ok(Err(format!("Qwen request failed ({}){reason}.", output.status)));
     }
-    let response = Json::loads_bytes(&output.out)?;
+    let response = Json::loads(&output.out)?;
     if let Some(error) = response.get("error").filter(|error| truthy(Some(error))) {
         let said = error.as_str().or_else(|| error.get("message").and_then(Json::as_str));
         return Ok(Err(said.map_or_else(|| error.dumps(), str::to_owned)));

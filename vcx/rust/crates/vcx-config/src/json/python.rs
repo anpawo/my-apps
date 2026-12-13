@@ -1,11 +1,11 @@
-//! JSON as Python's `json` reads and writes it, for the runs other programs read (`vcx -p`): the last of two equal
-//! keys wins, half a surrogate pair passes through, a number is written the way Python prints it, and an error says
-//! what `json.loads` says.
+//! JSON as Python's `json` reads and writes it, for the files and rows VCX's Python wrote and for the runs other
+//! programs read (`vcx -p`): the same text comes out of the same text in, and an error says what `json.loads` says.
 
 use super::{Json, Number, Style, Text, escape};
 use std::fmt::Write as _;
 
-const MAX_DEPTH: usize = 512;
+/// Python stops near its recursion limit of 1000.
+const MAX_DEPTH: usize = 900;
 const TOO_DEEP: &str = "maximum recursion depth exceeded while decoding a JSON object from a unicode string";
 const HIGH: std::ops::Range<u32> = 0xD800..0xDC00;
 const LOW: std::ops::Range<u32> = 0xDC00..0xE000;
@@ -14,13 +14,19 @@ const WORDS: [(&str, fn() -> Json); 6] = [
     ("null", || Json::Null),
     ("true", || Json::Bool(true)),
     ("false", || Json::Bool(false)),
-    ("NaN", || Json::Number(Number::Raw("NaN".into()))),
-    ("Infinity", || Json::Number(Number::Raw("Infinity".into()))),
-    ("-Infinity", || Json::Number(Number::Raw("-Infinity".into()))),
+    ("NaN", || Json::Number(Number::Float(f64::NAN))),
+    ("Infinity", || Json::Number(Number::Float(f64::INFINITY))),
+    ("-Infinity", || Json::Number(Number::Float(f64::NEG_INFINITY))),
 ];
 
 impl Json {
-    pub fn loads(text: &str) -> Result<Json, String> {
+    /// As `json.loads`: a key given twice keeps its first place and last value, a number its value only, `NaN` and
+    /// `Infinity` are numbers, and half of a surrogate pair is kept (it reads as U+FFFD and is written back as it was).
+    pub fn loads(bytes: &[u8]) -> Result<Json, String> {
+        Json::loads_text(decoded(bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes))?)
+    }
+
+    pub fn loads_text(text: &str) -> Result<Json, String> {
         let mut reader = Reader { text, at: 0 };
         if text.starts_with('\u{feff}') {
             return reader.fail("Unexpected UTF-8 BOM (decode using utf-8-sig)", 0);
@@ -31,12 +37,35 @@ impl Json {
         if reader.at == text.len() { Ok(value) } else { reader.fail("Extra data", reader.at) }
     }
 
-    pub fn loads_bytes(bytes: &[u8]) -> Result<Json, String> {
-        Json::loads(decoded(bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes))?)
-    }
-
+    /// As `json.dumps`: ASCII only.
     pub fn dumps(&self) -> String {
         self.write(Style::Python)
+    }
+
+    /// As `json.dumps(value, ensure_ascii=False)` encoded in UTF-8, which half of a surrogate pair cannot be.
+    pub fn dumps_unicode(&self) -> Result<String, String> {
+        if self.broken() { Err("The text holds half of a surrogate pair.".into()) } else { Ok(self.write(Style::PythonUnicode)) }
+    }
+
+    fn broken(&self) -> bool {
+        match self {
+            Json::String(text) => text.raw.is_some(),
+            Json::Array(items) => items.iter().any(Json::broken),
+            Json::Object(entries) => entries.iter().any(|(key, value)| key.raw.is_some() || value.broken()),
+            _ => false,
+        }
+    }
+
+    /// As Python's `bool(value)`.
+    pub fn truthy(&self) -> bool {
+        match self {
+            Json::Null => false,
+            Json::Bool(value) => *value,
+            Json::Number(number) => number.as_f64() != 0.0,
+            Json::String(text) => !text.value.is_empty(),
+            Json::Array(items) => !items.is_empty(),
+            Json::Object(entries) => !entries.is_empty(),
+        }
     }
 }
 
@@ -187,11 +216,7 @@ impl Reader<'_> {
         self.at = end;
         let text = &self.text[start..end];
         Ok(Json::Number(if end > whole {
-            match text.parse::<f64>() {
-                Ok(value) if value.is_finite() => Number::Float(value),
-                Ok(value) if value < 0.0 => Number::Raw("-Infinity".into()),
-                _ => Number::Raw("Infinity".into()),
-            }
+            Number::Float(text.parse().unwrap_or(f64::NAN))
         } else {
             text.parse().map_or_else(|_| Number::Raw(text.to_owned()), Number::Int)
         }))
@@ -289,7 +314,7 @@ mod tests {
     fn writes_what_it_reads_as_python_prints_it() {
         let read = ["{\"b\":1,\"a\":[1.50,1e3,-0,12345678901234567890],\"b\":\"x\\/y\\u00E9é\"}", "\"cut \\ud83d end \\ud83d\\ude80\"", " [NaN, -Infinity, 1E400, 1E-7] "];
 
-        let written = read.map(|text| Json::loads(text).unwrap().dumps());
+        let written = read.map(|text| Json::loads_text(text).unwrap().dumps());
 
         assert_eq!(written, ["{\"b\": \"x/y\\u00e9\\u00e9\", \"a\": [1.5, 1000.0, 0, 12345678901234567890]}", "\"cut \\ud83d end \\ud83d\\ude80\"", "[NaN, -Infinity, Infinity, 1e-07]"]);
     }
@@ -309,15 +334,73 @@ mod tests {
             ("\"a\tb\"", "Invalid control character at: line 1 column 3 (char 2)"),
         ];
 
-        let said = cases.map(|(text, _)| Json::loads(text).unwrap_err());
+        let said = cases.map(|(text, _)| Json::loads_text(text).unwrap_err());
 
         assert_eq!(said, cases.map(|(_, message)| message.to_owned()));
     }
 
     #[test]
     fn says_what_python_says_of_bytes_that_are_no_utf8() {
-        let said = [&b"ab\xff"[..], b"\xe9a", b"\xe2\x82"].map(|bytes| Json::loads_bytes(bytes).unwrap_err());
+        let said = [&b"ab\xff"[..], b"\xe9a", b"\xe2\x82"].map(|bytes| Json::loads(bytes).unwrap_err());
 
         assert_eq!(said, ["'utf-8' codec can't decode byte 0xff in position 2: invalid start byte", "'utf-8' codec can't decode byte 0xe9 in position 0: invalid continuation byte", "'utf-8' codec can't decode bytes in position 0-1: unexpected end of data"]);
+    }
+
+    fn rewritten(text: &str) -> String {
+        Json::loads(text.as_bytes()).unwrap().dumps()
+    }
+
+    #[test]
+    fn writes_what_python_writes_for_the_text_it_read() {
+        let cases = [
+            (r#"{"b":"x\/y é","a":[1,2.50,-0,1e+16,1E5,-0.0]}"#, r#"{"b": "x/y \u00e9", "a": [1, 2.5, 0, 1e+16, 100000.0, -0.0]}"#),
+            (r#"{"a":1,"b":2,"a":3}"#, r#"{"a": 3, "b": 2}"#),
+            ("[123456789012345678901234567890, 1e999, NaN, -Infinity]", "[123456789012345678901234567890, Infinity, NaN, -Infinity]"),
+            ("\"\u{7f}\u{1f680}\\u0041\"", r#""\u007f\ud83d\ude80A""#),
+        ];
+
+        for (read, written) in cases {
+            assert_eq!(rewritten(read), written);
+        }
+    }
+
+    #[test]
+    fn keeps_half_of_a_surrogate_pair_that_unicode_text_cannot_hold() {
+        let text = "\"é\\n\\ud83d x \\ude00\\ud83d\\ude80\"";
+
+        let read = Json::loads(text.as_bytes()).unwrap();
+
+        assert_eq!(read.dumps(), r#""\u00e9\n\ud83d x \ude00\ud83d\ude80""#);
+        assert_eq!(read.as_str(), Some("é\n\u{fffd} x \u{fffd}\u{1f680}"));
+        assert!(read.dumps_unicode().is_err());
+    }
+
+    #[test]
+    fn a_replacement_character_is_no_half_pair() {
+        let read = Json::loads("\"\u{fffd}\"".as_bytes()).unwrap();
+
+        assert_eq!((read.dumps(), read.dumps_unicode().unwrap()), (r#""\ufffd""#.to_owned(), "\"\u{fffd}\"".to_owned()));
+    }
+
+    #[test]
+    fn writes_unicode_text_with_only_the_escapes_it_needs() {
+        let read = Json::loads(r#"{"k":"\u00e9\u2028\u007f\u0001\"\\ \ud83d\ude80","n":1.0}"#.as_bytes()).unwrap();
+
+        assert_eq!(read.dumps_unicode().unwrap(), "{\"k\": \"é\u{2028}\u{7f}\\u0001\\\"\\\\ \u{1f680}\", \"n\": 1.0}");
+    }
+
+    #[test]
+    fn refuses_what_python_refuses() {
+        for text in ["", "{", "[1,]", "01", "{} x", "nan", "\"a\u{1}\"", "{'a':1}", "-", "1."] {
+            assert!(Json::loads(text.as_bytes()).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn reads_the_depth_python_reads_and_no_more() {
+        let nested = |depth: usize| "[".repeat(depth) + &"]".repeat(depth);
+
+        assert!(Json::loads(nested(MAX_DEPTH).as_bytes()).is_ok());
+        assert!(Json::loads(nested(MAX_DEPTH + 2).as_bytes()).is_err());
     }
 }

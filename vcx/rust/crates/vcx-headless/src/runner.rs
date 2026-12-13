@@ -12,7 +12,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use vcx_agents::background::guard::WEB_TOOLS;
-use vcx_agents::background::{Failure, Run, Task, Turn, command, content_text, events, fresh_id, object, preferences, read_json, resolved, text, truthy, worded};
+use vcx_agents::background::{Failure, Run, Task, Turn, command, content_text, events, fresh_id, preferences, read_json, resolved, text, truthy, worded};
 use vcx_config::homes::PRIVATE_FOLDER;
 use vcx_config::{Json, Provider, WorkerHomes, history, write_private};
 
@@ -60,7 +60,7 @@ impl Runner {
     pub fn open(options: Options, homes: WorkerHomes) -> Result<Self, Failure> {
         let cwd = resolved(Path::new(&options.task.cwd)).to_string_lossy().into_owned();
         let settings = preferences(&homes.settings);
-        let record = object([("cwd", cwd.as_str().into()), ("rows", Json::Array(Vec::new()))]);
+        let record = Json::from([("cwd", cwd.as_str().into()), ("rows", Json::Array(Vec::new()))]);
         let mut runner = Self { session: options.resume.clone(), options, homes, settings, id: new_id(), record, account: None, _lock: None };
         if let Some(id) = runner.saved_id(&cwd)? {
             runner.reopen(id, &cwd)?;
@@ -144,7 +144,7 @@ impl Runner {
             }
         }
         let said = if passed.is_empty() { "No enabled provider is available.".to_owned() } else { passed.join("; ") };
-        Ok(Told { result: object([("type", "result".into()), ("is_error", true.into()), ("result", said.into())]), events: Vec::new(), streamed: false })
+        Ok(Told { result: Json::from([("type", "result".into()), ("is_error", true.into()), ("result", said.into())]), events: Vec::new(), streamed: false })
     }
 
     /// Why this provider cannot keep the task's tools.
@@ -173,7 +173,7 @@ impl Runner {
         let mut asked = content.to_vec();
         if let Some(context) = self.handed_over(&earlier).filter(|_| !same) {
             let note = format!("Continue the work below. Check existing work first and do not repeat completed actions.\n{context}");
-            asked.insert(0, object([("type", "text".into()), ("text", note.into())]));
+            asked.insert(0, Json::from([("type", "text".into()), ("text", note.into())]));
         }
         let mut activity = Vec::new();
         let ended = command::in_turn(|| self.run(candidate, &asked, resume.as_deref(), earlier, &mut activity));
@@ -287,9 +287,9 @@ impl Runner {
     }
 
     fn note(&mut self, provider: Provider, content: &[Json], activity: Vec<Json>, said: &str) {
-        let row = |kind: &str, item: Json| object([("kind", kind.into()), ("items", Json::Array(vec![item]))]);
-        let asked = object([("id", fresh_id().into()), ("type", "userMessage".into()), ("content", Json::Array(content.to_vec())), ("sentAt", Json::number(accounts::now()).unwrap_or_default())]);
-        let answer = object([("id", fresh_id().into()), ("type", "agentMessage".into()), ("text", said.into()), ("provider", provider.label().into())]);
+        let row = |kind: &str, item: Json| Json::from([("kind", kind.into()), ("items", Json::Array(vec![item]))]);
+        let asked = Json::from([("id", fresh_id().into()), ("type", "userMessage".into()), ("content", Json::Array(content.to_vec())), ("sentAt", Json::number(accounts::now()).unwrap_or_default())]);
+        let answer = Json::from([("id", fresh_id().into()), ("type", "agentMessage".into()), ("text", said.into()), ("provider", provider.label().into())]);
         let mut rows = self.rows().to_vec();
         rows.push(row("user", asked));
         rows.extend(activity);
@@ -322,7 +322,7 @@ impl Runner {
         let answer = text(result, "result").unwrap_or_default().trim();
         let answer = answer.strip_prefix("```json").unwrap_or(answer);
         let answer = answer.strip_prefix("```").unwrap_or(answer);
-        match Json::loads(answer.strip_suffix("```").unwrap_or(answer)) {
+        match Json::loads_text(answer.strip_suffix("```").unwrap_or(answer)) {
             Ok(value) => result.set("structured_output", value),
             Err(_) => {
                 result.set("is_error", true.into());

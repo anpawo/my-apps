@@ -16,3 +16,6 @@ sha2 = "0.10"
 uuid.workspace = true
 vcx-config = { path = "../vcx-config" }
 tokio = { version = "1", features = ["rt", "process", "io-util", "net", "sync", "time", "macros"] }
+
+[dev-dependencies]
+vcx-testkit.workspace = true

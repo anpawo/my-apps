@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use crate::providers::background;
-use vcx_config::json::{Text, decoded};
+use vcx_config::json::decoded;
 use vcx_config::settings::default_accounts;
 use vcx_config::{Json, Provider, SettingsFile};
 
@@ -102,7 +102,7 @@ impl Task {
     pub fn custom_settings(&self) -> Result<Json, Failure> {
         match Self::given(&self.settings) {
             None => Ok(Json::default()),
-            Some(text) if text.trim_start().starts_with('{') => Json::loads(text).map_err(Failure::Failed),
+            Some(text) if text.trim_start().starts_with('{') => Json::loads_text(text).map_err(Failure::Failed),
             Some(path) => Ok(read_json(Path::new(path))),
         }
     }
@@ -111,8 +111,8 @@ impl Task {
 /// His shared settings in `folder`, over what a run takes without them.
 pub fn preferences(folder: &Path) -> Json {
     let accounts = default_accounts().into_iter().filter(|account| account.provider.facts().fallback);
-    let accounts = accounts.map(|account| object([("id", account.id.into()), ("provider", account.provider.name().into())])).collect();
-    let mut settings = object([("defaultProvider", "auto".into()), ("mode", "bypass".into()), ("limits", Json::default()), ("accounts", Json::Array(accounts))]);
+    let accounts = accounts.map(|account| Json::from([("id", account.id.into()), ("provider", account.provider.name().into())])).collect();
+    let mut settings = Json::from([("defaultProvider", "auto".into()), ("mode", "bypass".into()), ("limits", Json::default()), ("accounts", Json::Array(accounts))]);
     for (key, value) in Provider::ALL.into_iter().filter_map(background).flat_map(|provider| provider.settings) {
         settings.set(key, (*value).into());
     }
@@ -168,7 +168,7 @@ pub struct Turn {
 
 impl Turn {
     pub fn failed(text: impl Into<String>, rows: Vec<Json>) -> Self {
-        Self::new(object([("is_error", true.into()), ("result", text.into().into())]), rows)
+        Self::new(Json::from([("is_error", true.into()), ("result", text.into().into())]), rows)
     }
 
     pub fn new(result: Json, rows: Vec<Json>) -> Self {
@@ -221,21 +221,9 @@ pub fn worded(error: &io::Error) -> String {
     format!("[Errno {code}] {}", text.strip_suffix(&format!(" (os error {code})")).unwrap_or(&text))
 }
 
-/// An object with these entries in this order.
-pub fn object<const N: usize>(entries: [(&str, Json); N]) -> Json {
-    Json::Object(entries.into_iter().map(|(key, value)| (Text::new(key), value)).collect())
-}
-
 /// What Python's `if` makes of a value.
 pub fn truthy(value: Option<&Json>) -> bool {
-    match value {
-        None | Some(Json::Null) => false,
-        Some(Json::Bool(value)) => *value,
-        Some(Json::Number(number)) => number.as_f64() != 0.0,
-        Some(Json::String(text)) => !text.as_str().is_empty(),
-        Some(Json::Array(items)) => !items.is_empty(),
-        Some(object) => object.entries().next().is_some(),
-    }
+    value.is_some_and(Json::truthy)
 }
 
 pub fn text<'a>(value: &'a Json, key: &str) -> Option<&'a str> {
@@ -254,7 +242,7 @@ fn unix_lines(text: &str) -> String {
 
 /// A JSON file; an empty object when there is none or it cannot be read.
 pub fn read_json(path: &Path) -> Json {
-    read_text(path).ok().and_then(|text| Json::loads(&text).ok()).unwrap_or_default()
+    read_text(path).ok().and_then(|text| Json::loads_text(&text).ok()).unwrap_or_default()
 }
 
 /// `path` from the root with its links followed; what does not exist is kept as written, the case of the rest too.

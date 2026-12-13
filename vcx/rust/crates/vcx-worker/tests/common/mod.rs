@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 const SOCKS_GREETING: [u8; 3] = [5, 1, 0];
@@ -14,10 +14,6 @@ const SOCKS_CHOSEN: [u8; 2] = [5, 0];
 const SOCKS_CONNECTED: [u8; 10] = [5, 0, 0, 1, 0, 0, 0, 0, 0, 0];
 const SOCKS_HEAD: usize = 5;
 const SOCKS_PORT: usize = 2;
-
-pub fn streams() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/streams").canonicalize().unwrap()
-}
 
 /// A GateGuard in the test's home that hands over `rule` for any prompt, under its "Builds" section.
 pub fn gateguard(home: &Path, rule: &str) {
@@ -33,7 +29,7 @@ pub fn gateguard(home: &Path, rule: &str) {
 /// The recording's answers, one per request: the lines Ollama sent after each one the client sent.
 pub fn answers(name: &str) -> Vec<Vec<String>> {
     let mut answers: Vec<Vec<String>> = Vec::new();
-    for line in std::fs::read_to_string(streams().join(name)).unwrap().lines() {
+    for line in std::fs::read_to_string(vcx_testkit::streams().join(name)).unwrap().lines() {
         let record: Value = serde_json::from_str(line).unwrap();
         match record["dir"].as_str() {
             Some("send") => answers.push(Vec::new()),

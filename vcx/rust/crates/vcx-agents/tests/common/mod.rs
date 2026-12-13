@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use vcx_agents::claude::stream::ClaudePaths;
 use vcx_agents::shape::Effect;
 use vcx_agents::{Inbound, Kind, Object, Stream, protocol};
@@ -64,16 +64,6 @@ pub fn ends_like_every_provider(steps: &[String]) {
     assert_eq!(steps.first().map(String::as_str), Some("turn started"), "{steps:?}");
     let tail: Vec<&str> = steps[steps.len().saturating_sub(3)..].iter().map(String::as_str).collect();
     assert_eq!(tail, ["command: vcx (completed)", "message: done", "turn Completed"], "{steps:?}");
-}
-
-pub fn streams() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/streams").canonicalize().unwrap()
-}
-
-/// The replay agent playing `name`, as the command an adapter starts.
-pub fn replay(name: &str) -> Vec<String> {
-    let folder = streams();
-    ["python3".into(), "-I".into(), folder.join("replay.py").to_string_lossy().into_owned(), folder.join(name).to_string_lossy().into_owned()].into()
 }
 
 pub fn claude_paths() -> ClaudePaths {

@@ -3,7 +3,7 @@
 use super::REPEAT_STOP;
 use crate::Object;
 use crate::background::command::Call;
-use crate::background::{Failure, Run, Task, events, fresh_id, guard, object, read_json, text};
+use crate::background::{Failure, Run, Task, events, fresh_id, guard, read_json, text};
 use crate::shape::{self, suffix};
 use regex_lite::Regex;
 use serde_json::{Value, json};
@@ -53,7 +53,7 @@ impl Shell {
         if !self.enabled || call["function"]["name"] != TOOL || !runnable {
             return Err(Failure::Failed("Qwen requested a tool that this task does not allow.".into()));
         }
-        let asked = object([("tool_name", SHELL.into()), ("tool_input", object([("command", script.into())])), ("cwd", run.cwd.into())]);
+        let asked = Json::from([("tool_name", SHELL.into()), ("tool_input", Json::from([("command", script.into())])), ("cwd", run.cwd.into())]);
         if guard::denied(&asked, run.task.disallowed_tools.as_deref().unwrap_or_default()) {
             answer(messages, "The command is denied by this task. Do not retry it.");
             return Ok(false);
@@ -89,7 +89,7 @@ fn permitted(run: &Run, asked: &Json) -> Result<bool, Failure> {
             let command = ["/bin/sh", "-c", script].map(str::to_owned);
             let limit = hook.get("timeout").and_then(Json::as_f64).and_then(|seconds| Duration::try_from_secs_f64(seconds).ok()).unwrap_or(HOOK_STOP);
             let output = Call { input: Some(payload.as_bytes()), environment: Some(&run.environment), limit: Some(limit), ..Call::new(&command) }.run()?;
-            let decision = if output.out.trim_ascii().is_empty() { Json::default() } else { Json::loads_bytes(&output.out)? };
+            let decision = if output.out.trim_ascii().is_empty() { Json::default() } else { Json::loads(&output.out)? };
             let denied = decision.get("hookSpecificOutput").and_then(|said| text(said, "permissionDecision")) == Some("deny");
             permitted &= output.status == 0 && !denied;
         }

@@ -13,13 +13,14 @@ const MAX_DEPTH: usize = 128;
 const EXPONENT_FROM: f64 = 1e16;
 const EXPONENT_BELOW: f64 = 1e-4;
 
-/// How the file is written: compact with escaped slashes (`{"a":"x\/y"}`), or as `background.py` writes it
-/// (`{"a": "x/y"}`, ASCII only).
+/// How the file is written: compact with escaped slashes (`{"a":"x\/y"}`), as Python's `json.dumps` writes it
+/// (`{"a": "x/y"}`, ASCII only), or as it does with `ensure_ascii=False`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Style {
     #[default]
     Compact,
     Python,
+    PythonUnicode,
 }
 
 #[derive(Debug, Clone)]
@@ -129,6 +130,18 @@ impl From<i64> for Json {
     }
 }
 
+impl From<Vec<Json>> for Json {
+    fn from(items: Vec<Json>) -> Self {
+        Json::Array(items)
+    }
+}
+
+impl<const N: usize> From<[(&str, Json); N]> for Json {
+    fn from(entries: [(&str, Json); N]) -> Self {
+        Json::Object(entries.into_iter().map(|(key, value)| (Text::new(key), value)).collect())
+    }
+}
+
 impl Json {
     /// A finite number; JSON has no other.
     pub fn number(value: f64) -> Option<Json> {
@@ -223,7 +236,7 @@ impl Json {
     fn write_into(&self, out: &mut String, style: Style) {
         let (comma, colon) = match style {
             Style::Compact => (",", ":"),
-            Style::Python => (", ", ": "),
+            Style::Python | Style::PythonUnicode => (", ", ": "),
         };
         match self {
             Json::Null => out.push_str("null"),
@@ -293,6 +306,10 @@ impl Document {
 
 /// Python's `repr`, minus its `.0` in the compact style.
 pub fn format_float(value: f64, style: Style) -> String {
+    if !value.is_finite() {
+        // As Python writes it: only a file of Python's can hold one.
+        return if value.is_nan() { "NaN" } else if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
+    }
     let size = value.abs();
     if size >= EXPONENT_FROM || (size != 0.0 && size < EXPONENT_BELOW) {
         let text = format!("{value:e}");
@@ -302,7 +319,7 @@ pub fn format_float(value: f64, style: Style) -> String {
         return format!("{mantissa}e{sign}{:02}", exponent.abs());
     }
     let text = format!("{value}");
-    if style == Style::Python && !text.contains('.') { text + ".0" } else { text }
+    if style != Style::Compact && !text.contains('.') { text + ".0" } else { text }
 }
 
 fn write_text(out: &mut String, text: &Text, style: Style) {

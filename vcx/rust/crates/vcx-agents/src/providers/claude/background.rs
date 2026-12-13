@@ -2,7 +2,7 @@
 
 use super::subscription;
 use crate::background::command::{Call, Output};
-use crate::background::{Background, Environment, Failure, Run, Task, Turn, bypass, events, object, read_json, text, truthy};
+use crate::background::{Background, Environment, Failure, Run, Task, Turn, bypass, events, read_json, text, truthy};
 use std::time::Duration;
 use vcx_config::homes::home_directory;
 use vcx_config::{Json, Provider};
@@ -29,7 +29,7 @@ pub(super) const BACKGROUND: Background = Background {
 fn signed_in(environment: &Environment) -> Result<bool, Failure> {
     let command = subscription::STATUS.map(str::to_owned);
     let output = Call { environment: Some(environment), limit: Some(subscription::LIMIT), ..Call::new(&command) }.run()?;
-    Ok(output.status == 0 && subscription::holds(&Json::loads_bytes(&output.out)?.to_value()))
+    Ok(output.status == 0 && subscription::holds(&Json::loads(&output.out)?.to_value()))
 }
 
 fn limited_elsewhere(account: &str, windows: &Json, now: f64) -> bool {
@@ -44,8 +44,8 @@ fn run(run: &mut Run, content: &[Json], resume: Option<&str>) -> Result<Turn, Fa
     if let Some(session) = resume.filter(|_| !truthy(run.account.get("home"))) {
         restore(session)?;
     }
-    let message = object([("role", "user".into()), ("content", Json::Array(content.to_vec()))]);
-    let input = object([("type", "user".into()), ("message", message)]).dumps() + "\n";
+    let message = Json::from([("role", "user".into()), ("content", Json::Array(content.to_vec()))]);
+    let input = Json::from([("type", "user".into()), ("message", message)]).dumps() + "\n";
     let (command, environment) = (arguments(run, resume), run.environment.clone());
     let mut told = Vec::new();
     let output = Call { input: Some(input.as_bytes()), environment: Some(&environment), ..Call::new(&command) }.read(&mut |line| receive(run, &mut told, line))?;
@@ -118,7 +118,7 @@ fn outcome(run: &Run, output: &Output, told: Vec<Json>) -> Turn {
     let mut result = last.unwrap_or_else(|| {
         let said = String::from_utf8_lossy(&output.err).into_owned();
         let said = if said.is_empty() { format!("Claude exited without a result ({}).", output.status) } else { said };
-        object([("is_error", true.into()), ("result", said.into())])
+        Json::from([("is_error", true.into()), ("result", said.into())])
     });
     if output.status != 0 || result.get("is_error").is_none() {
         result.set("is_error", (output.status != 0).into());

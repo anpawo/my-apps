@@ -3,7 +3,7 @@
 //! history is on only inside each test worker's own folder: its state, Codex home, locks and archive.
 
 use serde_json::{Value, json};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -17,18 +17,19 @@ use vcx_worker::records::{RECORD_OPEN, canonical_archive_root, snapshot};
 const IDLE_ONLY: &str = "Stop the current response before changing session settings.";
 const ACCOUNT: &str = "codex-fixture";
 const ARCHIVE: &str = "conversations.sqlite";
+const ARCHIVE_LOCK: &str = ".archive.lock";
 const WAIT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(50);
 const CLIENT_VERSION: &str = "codex-cli 0.0.0-fixture";
-/// The archive script's `ADAPTER_REVISION`, under which a provider is certified.
+/// The archive's `ADAPTER_REVISION`, under which a provider is certified.
 const ADAPTER_REVISION: u64 = 1;
 const EXECUTABLE: u32 = 0o755;
 const SHARED_READ: u32 = 0o644;
+const PRIVATE_FILE: u32 = 0o600;
 
 /// A Codex worker whose one account keeps its home in the worker's folder, with native history turned on there.
 fn worker(name: &str) -> RustWorker {
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/records_agent.py").canonicalize().unwrap();
-    let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &["/usr/bin/python3".into(), agent.to_string_lossy().into_owned()], &json!({}));
+    let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &vcx_testkit::fake(&["records"]), &json!({}));
     let home = worker.directory.join("home/.codex");
     std::fs::create_dir_all(&home).unwrap();
     let accounts = json!({"accounts": [{"id": ACCOUNT, "name": "Fixture", "provider": "codex", "home": home}]});
@@ -162,13 +163,55 @@ fn closing_a_window_archives_its_record_which_the_next_window_lists() {
     assert!(state_folder(&worker).join(ARCHIVE).is_file());
 }
 
+/// The process of `worker` that runs an operation of the archive, once there is one.
+fn archiving(worker: i64) -> libc::pid_t {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let output = Command::new("/bin/ps").args(["-A", "-o", "pid=,ppid=,args="]).output().unwrap();
+        let listed = String::from_utf8_lossy(&output.stdout).into_owned();
+        let child = listed.lines().map(|line| line.split_whitespace().collect::<Vec<_>>()).find(|line| line[1] == worker.to_string() && line.last() == Some(&vcx_worker::apart::ARCHIVE));
+        if let Some(child) = child {
+            return child[0].parse().unwrap();
+        }
+        assert!(Instant::now() < deadline, "the worker never archived");
+        std::thread::sleep(POLL);
+    }
+}
+
+#[test]
+fn an_archive_under_way_outlives_an_update_signal_and_the_death_of_its_worker() {
+    let mut worker = worker("records-outlives");
+    let mut held = Held::open(&target(&worker));
+    let record = answered_record(&worker, &mut held, "archive me whatever happens");
+    let path = snapshot(&state_folder(&worker), worker.directory.to_str().unwrap(), &record);
+    let lock = std::fs::OpenOptions::new().write(true).create(true).truncate(false).mode(PRIVATE_FILE).open(state_folder(&worker).join(ARCHIVE_LOCK)).unwrap();
+    lock.lock().unwrap();
+    let closing = std::thread::spawn(move || held.lease.perform(&held.peer.client, "close", json!({})).is_ok());
+
+    let archiving = archiving(worker.pid());
+    unsafe { libc::kill(archiving, libc::SIGUSR1) };
+    worker.restart_after_kill();
+    let waited = path.exists();
+    drop(lock);
+
+    let deadline = Instant::now() + WAIT;
+    while path.exists() {
+        assert!(Instant::now() < deadline, "the record was never archived");
+        std::thread::sleep(POLL);
+    }
+    let mut next = Held::open(&target(&worker));
+    next.follow(listed(&record));
+    assert!(waited);
+    assert!(!closing.join().unwrap(), "its worker was gone before the answer");
+}
+
 #[test]
 fn closing_a_window_whose_archive_fails_still_closes_and_keeps_its_record() {
     let worker = worker("records-close-unarchived");
     let mut held = Held::open(&target(&worker));
     let record = answered_record(&worker, &mut held, "close me anyway");
     let path = snapshot(&state_folder(&worker), worker.directory.to_str().unwrap(), &record);
-    // The script refuses an archive file whose permissions are not its own.
+    // An archive file others may read is refused.
     let archive = state_folder(&worker).join(ARCHIVE);
     std::fs::write(&archive, "not an archive").unwrap();
     std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(SHARED_READ)).unwrap();
@@ -265,11 +308,10 @@ fn fork_says_so_when_codex_returns_no_forked_conversation() {
     held.follow(|state| notices(state).contains(&"Codex did not return a forked conversation.".to_owned()));
 }
 
-/// Runs one action of the archive script on the test worker's own state folder.
+/// Runs one action of the archive on the test worker's own state folder.
 fn archive_action(worker: &RustWorker, mut request: Value) -> Value {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conversation_archive.py");
     request["state"] = json!(state_folder(worker));
-    let mut child = Command::new("/usr/bin/python3").arg(script).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_vcx-worker")).arg(vcx_worker::apart::ARCHIVE).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     std::io::Write::write_all(&mut child.stdin.take().unwrap(), request.to_string().as_bytes()).unwrap();
     let answer: Value = serde_json::from_slice(&child.wait_with_output().unwrap().stdout).unwrap();
     assert_eq!(answer["ok"], json!(true), "{request}");

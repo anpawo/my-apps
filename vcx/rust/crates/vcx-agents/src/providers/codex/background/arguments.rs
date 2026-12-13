@@ -1,7 +1,7 @@
 //! How a task's options are said to `codex exec`.
 
 use crate::background::guard::{ALLOWED_FLAG, DENIED_FLAG, WEB_TOOLS, shell_line};
-use crate::background::{Failure, Run, Task, folders, object, read_text, text, truthy};
+use crate::background::{Failure, Run, Task, folders, read_text, text, truthy};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use std::path::Path;
@@ -86,8 +86,8 @@ pub(super) fn guarded_hooks(task: &Task) -> Result<Json, Failure> {
     let allowed = task.tools.as_deref().filter(|_| task.replacement_servers.is_none()).map(|names| (ALLOWED_FLAG, names));
     for (flag, names) in refused.into_iter().chain(allowed) {
         let binary = std::env::current_exe().map_err(|error| Failure::Failed(crate::background::worded(&error)))?;
-        let guard = object([("type", "command".into()), ("command", shell_line([&*binary.to_string_lossy(), flag, names]).into())]);
-        let mut groups = vec![object([("matcher", ".*".into()), ("hooks", Json::Array(vec![guard]))])];
+        let guard = Json::from([("type", "command".into()), ("command", shell_line([&*binary.to_string_lossy(), flag, names]).into())]);
+        let mut groups = vec![Json::from([("matcher", ".*".into()), ("hooks", Json::Array(vec![guard]))])];
         groups.extend(hooks.get(EVENT).and_then(Json::as_array).unwrap_or_default().iter().cloned());
         hooks.set(EVENT, Json::Array(groups));
     }
@@ -145,7 +145,7 @@ fn servers(task: &Task) -> Result<Vec<String>, Failure> {
         }
         let written = if config.trim_start().starts_with('{') { config.clone() } else { read_text(&Path::new(&task.cwd).join(config))? };
         let mut servers = Json::default();
-        for (name, server) in Json::loads(&written)?.get("mcpServers").into_iter().flat_map(Json::entries) {
+        for (name, server) in Json::loads_text(&written)?.get("mcpServers").into_iter().flat_map(Json::entries) {
             servers.set(name, server_entry(server, task.replacement_servers.is_some())?);
         }
         flags.extend(configured([format!("mcp_servers={}", toml(&servers))]));

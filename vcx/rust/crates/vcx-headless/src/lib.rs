@@ -14,7 +14,7 @@ use runner::Runner;
 use std::io::{BufRead, IsTerminal, Read};
 use std::process::ExitCode;
 use vcx_agents::background::guard::{self, ALLOWED_FLAG, DENIED_FLAG};
-use vcx_agents::background::{Background, Failure, Ready, command, object, preferences, text, truthy, worded};
+use vcx_agents::background::{Background, Failure, Ready, command, preferences, text, truthy, worded};
 use vcx_config::json::decoded;
 use vcx_config::{Json, Provider, WorkerHomes};
 
@@ -50,7 +50,7 @@ pub fn run(homes: &WorkerHomes, line: &[String]) -> ExitCode {
         Ok(status) => Ok(status),
         Err(Failure::Cancelled(status)) => Ok(status_code(status)),
         Err(failure) => {
-            let result = object([("type", "result".into()), ("is_error", true.into()), ("result", failure.to_string().into())]);
+            let result = Json::from([("type", "result".into()), ("is_error", true.into()), ("result", failure.to_string().into())]);
             output::event(&result).map(|()| FAILED)
         }
     };
@@ -92,7 +92,7 @@ fn answer(homes: &WorkerHomes, line: &[String]) -> Result<u8, Failure> {
 
 /// Answers a provider's hook: 2 and a reason on stderr refuse the tool.
 fn permission(flag: &str, names: &str) -> Result<u8, Failure> {
-    let payload = Json::loads(&input()?)?;
+    let payload = Json::loads_text(&input()?)?;
     let reason = if flag == DENIED_FLAG {
         guard::denied(&payload, names).then(|| "This tool invocation is denied by the task.".to_owned())
     } else {
@@ -146,7 +146,7 @@ fn turns(options: Options, homes: &WorkerHomes) -> Result<u8, Failure> {
 }
 
 fn said(prompt: &str) -> Json {
-    object([("type", "text".into()), ("text", prompt.into())])
+    Json::from([("type", "text".into()), ("text", prompt.into())])
 }
 
 /// One turn for each message of stdin, as it comes, until a signal.
@@ -155,7 +155,7 @@ fn messages(mut turn: impl FnMut(&[Json]) -> Result<u8, Failure>) -> Result<u8, 
     for line in std::io::stdin().lock().split(b'\n') {
         let mut line = line.map_err(|error| Failure::Failed(worded(&error)))?;
         line.push(b'\n');
-        let value = Json::loads(decoded(&line)?)?;
+        let value = Json::loads_text(decoded(&line)?)?;
         if !matches!(value, Json::Object(_)) {
             return Err(Failure::Failed("A line of the stream is not a message.".into()));
         }

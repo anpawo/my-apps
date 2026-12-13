@@ -92,10 +92,9 @@ pub fn shell_line<'a>(words: impl IntoIterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::background::object;
 
     fn shell(command: &str) -> Json {
-        object([("tool_name", "Bash".into()), ("tool_input", object([("command", command.into())]))])
+        Json::from([("tool_name", "Bash".into()), ("tool_input", Json::from([("command", command.into())]))])
     }
 
     #[test]
@@ -109,7 +108,7 @@ mod tests {
 
     #[test]
     fn a_whole_tool_is_refused_by_its_name() {
-        let edit = object([("tool_name", "Edit".into())]);
+        let edit = Json::from([("tool_name", "Edit".into())]);
 
         let verdicts = [denied(&edit, "Write,Edit"), denied(&edit, "Bash"), denied(&shell("ls"), "Bash"), denied(&shell("ls"), "Bash(*)"), denied(&edit, "")];
 
@@ -118,7 +117,7 @@ mod tests {
 
     #[test]
     fn only_the_tools_a_sealed_task_names_are_allowed() {
-        let tools = ["apply_patch", "web_search", "Bash"].map(|tool| object([("tool_name", tool.into())]));
+        let tools = ["apply_patch", "web_search", "Bash"].map(|tool| Json::from([("tool_name", tool.into())]));
 
         let refused: Vec<Option<&str>> = tools.iter().map(|payload| refused(payload, "Bash,WebSearch")).collect();
 

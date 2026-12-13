@@ -96,7 +96,7 @@ pub fn read(line: &[String]) -> Result<Options, Refusal> {
         task.replacement_servers = Some(servers).filter(|servers| !servers.is_empty());
     }
     if let Some(schema) = Task::given(&task.json_schema) {
-        Json::loads(schema).map_err(Failure::Failed)?;
+        Json::loads_text(schema).map_err(Failure::Failed)?;
     }
     if let Some(file) = given.last("--append-system-prompt-file").filter(|file| !file.is_empty()) {
         task.append_system_prompt.push('\n');

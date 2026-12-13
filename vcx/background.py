@@ -14,7 +14,6 @@ import uuid
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from conversation_archive import notify_history
 from headless import FIRST, PROVIDERS, named, tools
 from headless.tools import ProviderBusy, ProviderUnavailable, content_text, provider_event, read_json, tool_activity, tool_denied, write_json
 
@@ -23,6 +22,25 @@ LIMIT_PAUSE_SECONDS = 300
 ENSURE_BUSY = 3
 QUOTA = re.compile(r'usage.?limit|rate.?limit|weekly limit|hit your limit|out of credits|credit balance.*(?:low|exhaust)|insufficient.?quota', re.I)
 AUTH = re.compile(r'not logged in|authentication (?:failed|required)|unauthorized|invalid (?:api key|authentication)|refresh token.*(?:expired|invalid)|please (?:run.*login|log in|login)', re.I)
+
+
+def notify_history(path, record_id=None):
+    home = Path.home()
+    state = home / '.local/state'
+    script = home / 'self/my-setup/macos/dream/dream.py'
+    if not path.is_relative_to(state / 'vcx-rust/worker') or not script.is_file():
+        return
+    args = [str(path)] + ([record_id] if record_id else [])
+    environment = dict(os.environ)
+    environment.pop('CLAUDE_PID', None)
+    try:
+        logs = state / 'dream'
+        logs.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (logs / 'dream.log').open('a') as log:
+            subprocess.Popen(['/usr/bin/python3', '-u', '-I', str(script), 'sync-vcx', *args],
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=environment, start_new_session=True)
+    except OSError:
+        pass  # The scheduled history import retries after a missed notification.
 
 
 def preferences():
