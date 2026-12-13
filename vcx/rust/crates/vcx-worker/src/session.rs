@@ -4,8 +4,9 @@
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::os::unix::fs::DirBuilderExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use crate::capabilities::{self, Capabilities};
+use crate::providers;
 use crate::records::NativeSource;
 use crate::{draft, fleet, project, question, recall};
 use crate::{repository, usage};
@@ -31,8 +32,7 @@ const OWN_ROW_ITEMS: [&str; 3] = ["agentMessage", "plan", "userMessage"];
 const HIDDEN_ITEMS: [&str; 2] = ["hookPrompt", "contextCompaction"];
 const RECONNECTING: &str = "Reconnecting…";
 const WEBSOCKET_FALLBACK: &str = "Falling back from WebSockets to HTTPS transport";
-const AGENT_ERROR: &str = "Codex reported an error.";
-/// Claude reports a model's window only when a turn ends; remembering it shows the percentage from a new session's first message.
+/// Some agents report a model's window only when a turn ends; remembering it shows the percentage from a new session's first message.
 const CONTEXT_WINDOWS_FILE: &str = "claude-context-windows.json";
 /// A prompt the worker puts back into the draft must outrank the page's own count: the page counts one more after its
 /// send and one per edit it has not saved yet, and it ignores a draft that is not newer than its count.
@@ -138,7 +138,9 @@ pub struct Session {
     pub background_tasks: i64,
     /// Each of them as the agent names it: `{id, kind, description, startedAt, agent, step}`, for Fleet's card.
     pub background_list: Vec<Value>,
-    codex_subagents: HashSet<String>,
+    /// The subagents its turns' items tell of, frozen under the name an image before the provider modules reads.
+    #[serde(rename = "codex_subagents")]
+    item_subagents: HashSet<String>,
     pub active_actions: Vec<String>,
     pub context: String,
     pub usage: String,
@@ -263,11 +265,6 @@ fn text<'a>(object: &'a Object, key: &str) -> Option<&'a str> {
     object.get(key).and_then(Value::as_str)
 }
 
-/// The message of an agent's error, inside its `error` object or beside it.
-fn error_message(params: &Object) -> &str {
-    text(params.get("error").and_then(Value::as_object).unwrap_or(params), "message").unwrap_or(AGENT_ERROR)
-}
-
 /// `number` with thousands separators, as Swift's `formatted()` writes it.
 fn grouped(number: i64) -> String {
     let digits = number.unsigned_abs().to_string();
@@ -279,20 +276,6 @@ fn grouped(number: i64) -> String {
         out.push(digit);
     }
     out
-}
-
-/// The effort his Claude settings give `model`: its `modelSettings` entry over `effortLevel`, the folder closest to `cwd` last.
-fn configured_claude_effort(home: Option<&str>, cwd: &str, model: &str) -> Option<String> {
-    let base = home.map_or_else(|| vcx_config::homes::home_directory().join(".claude"), PathBuf::from);
-    let folders: Vec<&Path> = Path::new(cwd).ancestors().collect();
-    let files = std::iter::once(base.join("settings.json")).chain(folders.iter().rev().flat_map(|folder| [".claude/settings.json", ".claude/settings.local.json"].map(|name| folder.join(name))));
-    let (mut effort, mut model_effort) = (None, None);
-    for file in files {
-        let Some(Value::Object(settings)) = std::fs::read(file).ok().and_then(|data| serde_json::from_slice(&data).ok()) else { continue };
-        effort = text(&settings, "effortLevel").map(str::to_owned).or(effort);
-        model_effort = settings.get("modelSettings").and_then(|models| models.get(model)).and_then(|entry| entry.get("effortLevel")).and_then(Value::as_str).map(str::to_owned).or(model_effort);
-    }
-    model_effort.or(effort)
 }
 
 impl Session {
@@ -316,6 +299,12 @@ impl Session {
         }
     }
 
+    /// The message of an agent's error, inside its `error` object or beside it.
+    fn error_message(&self, params: &Object) -> String {
+        let told = text(params.get("error").and_then(Value::as_object).unwrap_or(params), "message");
+        told.map_or_else(|| format!("{} reported an error.", self.provider_label), str::to_owned)
+    }
+
     pub fn rows(&self) -> &[Row] {
         &self.rows
     }
@@ -330,7 +319,7 @@ impl Session {
             "cwd": self.cwd, "conversationDirectory": self.conversation_directory, "stateDirectory": self.state_directory,
             "model": self.model, "status": self.status, "ready": self.ready && !self.opening_prompt, "busy": self.busy, "needsAttention": self.needs_attention,
             "openingPrompt": self.opening_prompt,
-            "backgroundTasks": self.background_tasks, "backgroundList": self.background_list, "codexSubagents": self.codex_subagents.len(),
+            "backgroundTasks": self.background_tasks, "backgroundList": self.background_list, "codexSubagents": self.item_subagents.len(),
             "changing": self.changing, "activeActions": self.active_actions, "context": self.context,
             "usage": self.usage, "usageLoading": self.usage_loading, "tokens": self.tokens, "repository": self.repository, "branch": self.branch,
             "repositoryStatus": self.repository_status, "repositoryChanges": self.repository_changes, "pullRequest": self.pull_request, "pullRequestURL": self.pull_request_url, "hooks": self.capabilities.hooks,
@@ -512,7 +501,7 @@ impl Session {
             }
             "vcx/catalog" => {
                 self.catalog_models(params);
-                self.claude_catalog(&Value::Object(params.clone()));
+                self.agent_catalog(&Value::Object(params.clone()));
             }
             "vcx/backgroundTasks" => {
                 self.background_tasks = params.get("count").and_then(Value::as_i64).unwrap_or_default();
@@ -527,14 +516,13 @@ impl Session {
         if let Some(model) = text(params, "model") {
             self.model = model.to_owned();
         }
-        let remembered = self.provider.facts().context_window == ContextWindow::Remembered;
+        let remembered = matches!(self.provider.facts().context_window, ContextWindow::Remembered);
         if let Some(known) = self.remembered_window(&self.model).filter(|_| remembered) {
             self.context_limit = Some(known);
         }
         self.default_effort = match text(params, "reasoningEffort") {
             Some(effort) => Some(effort.to_owned()),
-            None if self.provider.facts().configured_effort => self.configured_effort(),
-            None => None,
+            None => self.configured_effort(),
         };
     }
 
@@ -603,7 +591,7 @@ impl Session {
         }
     }
 
-    /// Claude's catalog models: the menu's list, the model each alias resolves to and the efforts each one takes.
+    /// The models of that catalog: the menu's list, the model each alias resolves to and the efforts each one takes.
     fn catalog_models(&mut self, catalog: &Object) {
         let Some(entries) = catalog.get("models").and_then(Value::as_array) else { return };
         let entries: Vec<&Object> = entries.iter().filter_map(Value::as_object).collect();
@@ -700,9 +688,9 @@ impl Session {
         self.set_item(&id, item);
     }
 
-    /// Claude's catalog: its commands, skills and MCP servers, and the permission mode it runs in.
-    pub fn claude_catalog(&mut self, catalog: &Value) {
-        if let Some(mode) = self.capabilities.claude_catalog(catalog) {
+    /// The catalog the agent sends of itself: its commands, skills and MCP servers, and the permission mode it runs in.
+    fn agent_catalog(&mut self, catalog: &Value) {
+        if let Some(mode) = providers::of(self.provider).catalog(&mut self.capabilities, catalog) {
             self.active_mode = mode;
         }
     }
@@ -805,21 +793,21 @@ impl Session {
         }
     }
 
-    fn update_codex_subagents(&mut self, item: &Object) {
+    fn update_subagents(&mut self, item: &Object) {
         match text(item, "type") {
             Some("subAgentActivity") => {
                 let Some(id) = text(item, "agentThreadId") else { return };
                 match text(item, "kind") {
-                    Some("started") => { self.codex_subagents.insert(id.to_owned()); }
-                    Some("completed" | "interrupted") => { self.codex_subagents.remove(id); }
+                    Some("started") => { self.item_subagents.insert(id.to_owned()); }
+                    Some("completed" | "interrupted") => { self.item_subagents.remove(id); }
                     _ => {}
                 }
             }
             Some("collabAgentToolCall") => {
                 for (id, agent) in item.get("agentsStates").and_then(Value::as_object).into_iter().flatten() {
                     match agent["status"].as_str() {
-                        Some("pendingInit" | "running") => { self.codex_subagents.insert(id.clone()); }
-                        Some("completed" | "interrupted" | "errored" | "shutdown" | "notFound") => { self.codex_subagents.remove(id); }
+                        Some("pendingInit" | "running") => { self.item_subagents.insert(id.clone()); }
+                        Some("completed" | "interrupted" | "errored" | "shutdown" | "notFound") => { self.item_subagents.remove(id); }
                         _ => {}
                     }
                 }
@@ -894,7 +882,7 @@ impl Session {
             Kind::ItemStarted { item } | Kind::ItemCompleted { item } => {
                 let started = matches!(event.kind, Kind::ItemStarted { .. });
                 if self.provider.facts().subagents == Subagents::Items {
-                    self.update_codex_subagents(item);
+                    self.update_subagents(item);
                 }
                 let mut data = item.clone();
                 if let Some(id) = text(item, "id").filter(|_| !OWN_ROW_ITEMS.contains(&text(item, "type").unwrap_or_default())) {
@@ -972,7 +960,7 @@ impl Session {
             }
             Kind::Error { .. } => {
                 self.clear_retry_notice();
-                self.notice(error_message(params));
+                self.notice(&self.error_message(params));
             }
             Kind::Warning { message } if method == "warning" && message.starts_with(WEBSOCKET_FALLBACK) => self.retry_notice(message),
             Kind::Warning { message } => self.notice(message),
@@ -994,7 +982,7 @@ impl Session {
             Kind::RateLimits { limits } => effects.extend(self.rate_limits(limits)),
             Kind::Other if method == "vcx/error" => {
                 self.clear_retry_notice();
-                self.notice(error_message(params));
+                self.notice(&self.error_message(params));
             }
             Kind::Other if STATUS_EVENTS.contains(&method) => self.agent_status(method, params),
             Kind::Other if method == "vcx/disconnected" => effects.extend(self.agent_stopped(params)),
@@ -1241,7 +1229,7 @@ impl Session {
             self.lost(false);
             return vec![Effect::Crashed(params.clone())];
         }
-        let mut message = error_message(params).to_owned();
+        let mut message = self.error_message(params);
         if let Some(line) = text(params, "line") {
             message = format!("{message} Last error: {line}");
         }
@@ -1263,7 +1251,7 @@ impl Session {
         self.busy = false;
         self.background_tasks = 0;
         self.background_list.clear();
-        self.codex_subagents.clear();
+        self.item_subagents.clear();
         self.turn_id = None;
         self.interrupt = Interrupt::Waiting;
         self.status = if ended { "Ended" } else { "Disconnected" }.into();
@@ -1295,18 +1283,18 @@ impl Session {
         self.interrupt = Interrupt::Waiting;
         self.background_tasks = 0;
         self.background_list.clear();
-        self.codex_subagents.clear();
+        self.item_subagents.clear();
         self.planning = false;
         self.model = text(result, "model").unwrap_or(&self.provider_label).to_owned();
         self.archive_service = text(result, "modelProvider").unwrap_or_default().to_owned();
-        self.default_effort = text(result, "reasoningEffort").map(str::to_owned).or_else(|| if self.provider.facts().configured_effort { self.configured_effort() } else { None });
+        self.default_effort = text(result, "reasoningEffort").map(str::to_owned).or_else(|| self.configured_effort());
         if let Some(policy) = text(result, "approvalPolicy") {
             let full = result.get("sandbox").and_then(|sandbox| sandbox.get("type")).and_then(Value::as_str) == Some("dangerFullAccess");
             self.active_mode = if policy == "never" && full { "bypass" } else { "ask" }.into();
         }
         self.context.clear();
         self.context_used = None;
-        self.context_limit = if self.provider.facts().context_window == ContextWindow::Remembered { self.remembered_window(&self.model) } else { None };
+        self.context_limit = if matches!(self.provider.facts().context_window, ContextWindow::Remembered) { self.remembered_window(&self.model) } else { None };
         self.instruction_sources(result);
         for turn in history.iter().filter_map(Value::as_object) {
             self.group = None;
@@ -1573,14 +1561,14 @@ impl Session {
     pub fn model_changed(&mut self, result: &Object, model: &str, effort: Option<String>) {
         self.model = if self.provider.facts().features.model_switch { model } else { text(result, "model").unwrap_or(model) }.to_owned();
         self.default_effort = text(result, "reasoningEffort").map(str::to_owned).or_else(|| match self.provider.facts().configured_effort {
-            true => self.configured_effort(),
-            false => self.model_default_efforts.get(&self.model).and_then(Value::as_str).map(str::to_owned),
+            Some(_) => self.configured_effort(),
+            None => self.model_default_efforts.get(&self.model).and_then(Value::as_str).map(str::to_owned),
         });
         self.effort = effort;
     }
 
     fn configured_effort(&self) -> Option<String> {
-        configured_claude_effort(self.account.get("home").and_then(Value::as_str), &self.conversation_directory, &self.model)
+        self.provider.facts().configured_effort?(self.account.get("home").and_then(Value::as_str), &self.conversation_directory, &self.model)
     }
 }
 
@@ -1876,7 +1864,7 @@ mod tests {
         assert_eq!(throttled, [Effect::RateLimited]);
     }
 
-    fn scratch() -> PathBuf {
+    fn scratch() -> std::path::PathBuf {
         let folder = std::env::temp_dir().join(format!("vcx-session-{}", new_id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder

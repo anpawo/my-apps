@@ -1,7 +1,17 @@
 //! What Claude reports it has loaded (`vcx/catalog`); its hooks are read from its settings files, not here.
 
-use crate::capabilities::{Catalog, mcp_summary};
+use crate::capabilities::mcp_summary;
 use serde_json::Value;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Catalog {
+    pub skills: Vec<String>,
+    /// Built-in slash commands, without the hidden ones.
+    pub commands: Vec<String>,
+    pub mcp: Vec<String>,
+    /// The current permission mode as VCX names it (`bypass` or `ask`).
+    pub mode: Option<String>,
+}
 
 /// Claude's `vcx/catalog`: its skills (commands not built in), its visible built-ins, its MCP servers and mode.
 pub fn read(catalog: &Value) -> Catalog {
@@ -14,7 +24,7 @@ pub fn read(catalog: &Value) -> Catalog {
     let mut mcp: Vec<String> = catalog["mcp_servers"].as_array().into_iter().flatten().filter_map(mcp_summary).collect();
     mcp.sort();
     let mode = catalog["current_permission_mode"].as_str().map(|mode| if mode == "bypassPermissions" { "bypass" } else { "ask" }.to_owned());
-    Catalog { skills: names(false), commands: names(true), mcp, mode, ..Catalog::default() }
+    Catalog { skills: names(false), commands: names(true), mcp, mode }
 }
 
 #[cfg(test)]

@@ -28,7 +28,6 @@ const CLOSED: &str = "This runtime session is closed.";
 const REFRESH_FAILED: &str = "Could not refresh conversations or account details: ";
 const NATIVE_PREFIX: &str = "native:";
 const NO_POINTER: &str = "No saved conversation in this folder.";
-const CLAUDE_PROJECTS: &str = ".claude/projects";
 /// my-setup's chats.py deletes a closed session's Claude transcript once chats.sqlite holds it; a resume writes it back.
 const CHATS: &str = "self/my-setup/macos/dream/chats.py";
 
@@ -397,7 +396,7 @@ impl SessionBackend {
     }
 
     /// The Swift `connect(resume:)`: a saved record is restored; a native thread opens on the one profile of its
-    /// provider, `last` being the folder's Codex thread and a bare Claude session ID found among his projects.
+    /// provider, `last` being the folder's Codex thread and a bare session ID found among his transcripts.
     pub(super) async fn resume_named(self: &Rc<Self>, resume: &str) -> Result<(), String> {
         let settings = self.settings();
         *self.provider_choice.borrow_mut() = Some(self.config.provider.map_or_else(|| settings.default_provider(), |provider| provider.name().to_owned()));
@@ -410,24 +409,24 @@ impl SessionBackend {
             let pointer = records::read_object(&records::resume_pointer(&self.state_path(), &directory));
             id = pointer.as_ref().and_then(|pointer| text(pointer, "threadId")).ok_or(NO_POINTER)?.to_owned();
         }
-        // A bare Claude session ID (vcx --resume <id>) went to Codex, which answered "no rollout found".
+        // A bare id (vcx --resume <id>) of a provider that names its threads otherwise went to the default one, which
+        // answered "no rollout found".
         if !id.contains(':') {
-            self.restore_claude_transcript(&id).await;
+            self.restore_transcript(&id).await;
+            let home = vcx_config::homes::home_directory();
+            if let Some(owner) = Provider::ALL.into_iter().find(|provider| provider.facts().transcript.is_some_and(|has| has(&home, &id))) {
+                id = owner.native_thread(&id);
+            }
         }
-        let projects = vcx_config::homes::home_directory().join(CLAUDE_PROJECTS);
-        let claude = std::fs::read_dir(&projects).into_iter().flatten().flatten().any(|project| project.path().join(format!("{id}.jsonl")).is_file());
-        if !id.contains(':') && claude {
-            id = Provider::Claude.native_thread(&id);
-        }
-        // A native id of a provider that keeps no conversation is tried as Codex's.
+        // A native id of a provider that keeps no conversation is tried as the default one's.
         let provider = Some(Provider::of_thread(&id)).filter(|provider| provider.facts().features.resume).unwrap_or_default();
         let profiles: Vec<Account> = settings.candidates(Some(provider)).into_iter().filter(|account| account.provider == provider && account.enabled).collect();
         let [profile] = profiles.as_slice() else { return Err(AMBIGUOUS.into()) };
         self.activate_rows(profile, Some(id), None, false).await
     }
 
-    /// The Swift `restoreClaudeTranscript`, default Claude home only; a test worker never runs his chats.py.
-    pub(super) async fn restore_claude_transcript(&self, id: &str) {
+    /// The Swift `restoreClaudeTranscript`, for the transcripts chats.py prunes, in their default home only; a test worker never runs his chats.py.
+    pub(super) async fn restore_transcript(&self, id: &str) {
         if self.config.native.flag.is_some() {
             return;
         }

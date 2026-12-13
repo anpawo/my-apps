@@ -104,8 +104,7 @@ impl SessionBackend {
             return None;
         }
         let agent = match self.agent.borrow().as_ref() {
-            // Only Codex's lines need no memory of the turn they belong to.
-            Some(agent) if !agent.is_closed() && !matches!(agent, Connection::Codex(_)) && self.session.borrow().busy => return None,
+            Some(agent) if !agent.is_closed() && !agent.frozen_during_turn() && self.session.borrow().busy => return None,
             Some(agent) if !agent.is_closed() => agent.freeze()?,
             // An agent that left is not carried: the session goes on as it is here, disconnected.
             _ => Value::Null,

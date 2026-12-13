@@ -1,7 +1,6 @@
 //! One module per provider (`providers/<name>.rs`), each with its `Connection`. A provider of `each_provider!` without
 //! its module, or with a piece of `AgentConnection` missing, does not build.
 
-use crate::capabilities::Catalog;
 use crate::connection::{AgentConnection, SignedIn};
 use crate::rpc::{Agent, AgentError, Incoming};
 use serde_json::Value;
@@ -58,13 +57,13 @@ macro_rules! connections {
                 }
             }
 
-            pub async fn catalog(&self, thread: &str) -> Result<Catalog, AgentError> {
+            pub fn frozen_during_turn(&self) -> bool {
                 match self {
-                    $(Self::$variant(provider) => AgentConnection::catalog(provider, thread).await),+
+                    $(Self::$variant(_) => <$module::Connection as AgentConnection>::FROZEN_DURING_TURN),+
                 }
             }
 
-            /// Codex is carried at any time, Claude, agy and Qwen between two turns.
+            /// `None` when the agent cannot be carried over now.
             pub fn freeze(&self) -> Option<Value> {
                 match self {
                     $(Self::$variant(provider) => stamped(Provider::$variant, provider)),+

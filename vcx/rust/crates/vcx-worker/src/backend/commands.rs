@@ -3,71 +3,103 @@
 
 use super::{Object, SessionBackend, object};
 use crate::fallback;
+use crate::providers::{self, Configure};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
+use std::sync::LazyLock;
 use std::time::Duration;
-use vcx_config::provider::qwen;
-use vcx_config::provider::Catalog;
-use vcx_config::{Provider, Settings, SettingsFile};
+use vcx_config::provider::{Catalog, Shortcut};
+use vcx_config::{Provider, SettingsFile};
 
 /// What a command answers: nothing, or the composer's menu to open (`/model `).
 type Reply = Option<String>;
 
 const FRONTEND_COMMANDS: [&str; 8] = ["/r", "/window", "/settings", "/login", "/attach", "/preview", "/quit", "/exit"];
 
-const MODEL_SHORTCUTS: [(&str, &str); 3] = [("/codex", "codex"), ("/fable", "claude fable"), ("/opus", "claude opus")];
 const MODE_TIMEOUT: Duration = Duration::from_secs(20);
 const RELEASE_DATE_DIGITS: usize = 8;
 const QUESTION: &str = "item/tool/requestUserInput";
-const QWEN_SETTINGS: [&str; 5] = ["url", "proxy", "model", "host", "server"];
 const CHANGING: &str = "A connection change is already in progress.";
 const NOT_REPORTED: &str = "Not reported";
 /// What Swift shows for a folder outside any repository, until the worker reads repositories.
 const HELP_KEYS: &str = "\nType / to search. ↑/↓ select. Tab completes. Return completes the highlighted command; the next Return runs it. Escape dismisses the popup. Shift+Return adds a line. /vcx:<command> explicitly selects vcx commands.";
 
-const APP_COMMANDS: [(&str, &str); 39] = [
-    ("r", "Answer the next task, quoted above your answer"),
-    ("model", "Choose provider, model, and reasoning effort"),
-    ("account", "Use, enable, disable, or rename a subscription account"),
-    ("perms", "Choose bypass / YOLO or ask for approval"),
-    ("dir", "Change the working directory"),
-    ("window", "Open another window, optionally in a directory"),
-    ("new", "Start a new conversation; current work stays saved"),
-    ("clear", "Start a new conversation"),
-    ("resume", "Choose a saved conversation"),
-    ("fork", "Branch the current Codex conversation"),
-    ("rename", "Name the current conversation"),
-    ("plan", "Use Codex plan mode; off returns to implementation"),
-    ("effort", "Set reasoning effort for the active model"),
-    ("codex", "Switch to Codex and its newest model"),
-    ("fable", "Switch to Claude Fable"),
-    ("opus", "Switch to Claude Opus"),
-    ("reconnect", "Reconnect the current conversation"),
-    ("stop", "Interrupt the current response"),
-    ("settings", "Show configuration and available settings commands"),
-    ("login", "Add a Claude or Codex subscription, or cancel sign-in"),
-    ("qwen", "Configure url, proxy, or model"),
-    ("hooks", "List provider hooks; add reload to refresh"),
-    ("skills", "List provider skills; add reload to refresh"),
-    ("mcp", "List Model Context Protocol servers; add reload to refresh"),
-    ("instructions", "List discovered instruction files"),
-    ("tokens", "Show reported token and context usage"),
-    ("usage", "Refresh subscription usage"),
-    ("repo", "Show repository and branch"),
-    ("status", "Show the current session"),
-    ("details", "Expand or collapse action details"),
-    ("focus", "Expand or collapse action details"),
-    ("attach", "Attach an image by its path"),
-    ("preview", "Preview the last image in the conversation"),
-    ("answer", "Answer the current question from chat"),
-    ("allow", "Approve the pending action"),
-    ("decline", "Decline the pending action"),
-    ("help", "Show commands and keyboard shortcuts"),
-    ("quit", "Save and close this instance"),
-    ("exit", "Save and close this instance"),
-];
+/// Each model shortcut with its provider, by name.
+fn shortcuts() -> Vec<(Provider, &'static Shortcut)> {
+    let mut shortcuts: Vec<_> = Provider::ALL.into_iter().flat_map(|provider| provider.facts().shortcuts.iter().map(move |shortcut| (provider, shortcut))).collect();
+    shortcuts.sort_by_key(|(_, shortcut)| shortcut.command);
+    shortcuts
+}
+
+fn shortcut(verb: &str) -> Option<(Provider, &'static Shortcut)> {
+    shortcuts().into_iter().find(|(_, shortcut)| verb.strip_prefix('/') == Some(shortcut.command))
+}
+
+/// What the settings command `name` of a provider runs.
+fn settings_command(name: &str) -> Option<Configure> {
+    let provider = Provider::ALL.into_iter().find(|provider| provider.facts().settings_command.as_ref().is_some_and(|own| own.command == name))?;
+    providers::of(provider).configure()
+}
+
+fn labels(holds: fn(&Provider) -> bool) -> String {
+    Provider::any_of(holds, |provider| provider.label().to_owned())
+}
+
+/// vcx's own commands and what `/help` says of them, the providers' shortcuts and settings among them.
+static APP_COMMANDS: LazyLock<Vec<(&'static str, String)>> = LazyLock::new(|| {
+    let mut commands = vec![
+        ("r", "Answer the next task, quoted above your answer".to_owned()),
+        ("model", "Choose provider, model, and reasoning effort".to_owned()),
+        ("account", "Use, enable, disable, or rename a subscription account".to_owned()),
+        ("perms", "Choose bypass / YOLO or ask for approval".to_owned()),
+        ("dir", "Change the working directory".to_owned()),
+        ("window", "Open another window, optionally in a directory".to_owned()),
+        ("new", "Start a new conversation; current work stays saved".to_owned()),
+        ("clear", "Start a new conversation".to_owned()),
+        ("resume", "Choose a saved conversation".to_owned()),
+        ("fork", format!("Branch the current {} conversation", labels(|provider| provider.facts().features.fork))),
+        ("rename", "Name the current conversation".to_owned()),
+        ("plan", format!("Use {} plan mode; off returns to implementation", labels(|provider| provider.facts().features.turn_modes))),
+        ("effort", "Set reasoning effort for the active model".to_owned()),
+    ];
+    commands.extend(shortcuts().into_iter().map(|(_, shortcut)| (shortcut.command, shortcut.detail.to_owned())));
+    commands.extend([
+        ("reconnect", "Reconnect the current conversation".to_owned()),
+        ("stop", "Interrupt the current response".to_owned()),
+        ("settings", "Show configuration and available settings commands".to_owned()),
+        ("login", format!("Add a {} subscription, or cancel sign-in", labels(|provider| !provider.built_in()))),
+    ]);
+    commands.extend(Provider::ALL.into_iter().filter_map(|provider| provider.facts().settings_command.as_ref()).map(|own| (own.command, own.detail.to_owned())));
+    commands.extend([
+        ("hooks", "List provider hooks; add reload to refresh".to_owned()),
+        ("skills", "List provider skills; add reload to refresh".to_owned()),
+        ("mcp", "List Model Context Protocol servers; add reload to refresh".to_owned()),
+        ("instructions", "List discovered instruction files".to_owned()),
+        ("tokens", "Show reported token and context usage".to_owned()),
+        ("usage", "Refresh subscription usage".to_owned()),
+        ("repo", "Show repository and branch".to_owned()),
+        ("status", "Show the current session".to_owned()),
+        ("details", "Expand or collapse action details".to_owned()),
+        ("focus", "Expand or collapse action details".to_owned()),
+        ("attach", "Attach an image by its path".to_owned()),
+        ("preview", "Preview the last image in the conversation".to_owned()),
+        ("answer", "Answer the current question from chat".to_owned()),
+        ("allow", "Approve the pending action".to_owned()),
+        ("decline", "Decline the pending action".to_owned()),
+        ("help", "Show commands and keyboard shortcuts".to_owned()),
+        ("quit", "Save and close this instance".to_owned()),
+        ("exit", "Save and close this instance".to_owned()),
+    ]);
+    commands
+});
+
+/// Whether `name` is one of vcx's own commands: a skill of the same bare name is inserted under its provider's
+/// namespace.
+pub(crate) fn is_app_command(name: &str) -> bool {
+    APP_COMMANDS.iter().any(|(known, _)| *known == name)
+}
 
 /// A native name's vcx command, from the first of `catalogs` that maps it.
 fn alias(catalogs: &[&Catalog], name: &str) -> Option<&'static str> {
@@ -132,7 +164,7 @@ pub(crate) fn latest_models(models: &[String], aliases: &Object) -> Vec<String> 
 }
 
 fn help(provider: Provider) -> String {
-    let available = |name: &str| APP_COMMANDS.iter().any(|(known, _)| *known == name) || ["compact", "review"].contains(&name);
+    let available = |name: &str| is_app_command(name) || ["compact", "review"].contains(&name);
     let catalogs = provider.facts().catalogs;
     let native = |catalog: &Catalog| -> Vec<String> {
         let (source, unavailable) = (catalog.source, catalog.unavailable);
@@ -173,29 +205,6 @@ fn resolved_path(cwd: &str, text: &str) -> PathBuf {
     path
 }
 
-/// An http or https URL with a host and no credentials, as Swift's `URL` check for `/qwen url` reads it.
-/// `add <url>` or `remove <url>` from `/qwen server …`: one of his own endpoints, beside the PC's services.
-fn server_change(argument: &str) -> Option<(&'static str, &str)> {
-    let (verb, url) = argument.split_once(' ')?;
-    let url = url.trim();
-    match verb {
-        "add" => Some(("add", url)),
-        "remove" | "rm" => Some(("remove", url)),
-        _ => None,
-    }
-    .filter(|(_, url)| !url.is_empty())
-}
-
-fn valid_ollama_url(text: &str) -> bool {
-    let Some((scheme, rest)) = text.split_once("://") else { return false };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = match authority.strip_prefix('[') {
-        Some(bracketed) => bracketed.split(']').next(),
-        None => authority.split(':').next(),
-    };
-    ["http", "https"].contains(&scheme.to_ascii_lowercase().as_str()) && !authority.contains('@') && host.is_some_and(|host| !host.is_empty())
-}
-
 impl SessionBackend {
     /// The `command` action, as the Swift worker answers it: the frontend's own commands are refused, any other
     /// answers a menu to open or nothing, its error shown as a notice.
@@ -223,9 +232,13 @@ impl SessionBackend {
         let original = text.split_whitespace().next().unwrap_or_default();
         let verb = resolve(provider, original);
         let typed = text.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
-        let argument = if ["/reload-skills", "/claude:reload-skills"].contains(&original) { "reload" } else { typed };
+        let argument = if original.rsplit(['/', ':']).next() == Some("reload-skills") { "reload" } else { typed };
+        if let Some(configure) = settings_command(&verb[1..]) {
+            return configure(self, argument).await;
+        }
         match verb.as_str() {
-            "/provider" | "/model" | "/codex" | "/fable" | "/opus" => self.change_provider(&verb, text, argument).await,
+            "/provider" | "/model" => self.change_provider(&verb, text, argument).await,
+            _ if shortcut(&verb).is_some() => self.change_provider(&verb, text, argument).await,
             "/perms" => self.change_mode(argument).await,
             "/account" if argument.is_empty() => Ok(Some("/account ".into())),
             "/account" => {
@@ -259,7 +272,7 @@ impl SessionBackend {
                 Rc::clone(self).stop("Stop command").await;
                 Ok(None)
             }
-            "/dir" | "/rename" | "/plan" | "/effort" | "/qwen" => self.conversation_setting(&verb, argument).await,
+            "/dir" | "/rename" | "/plan" | "/effort" => self.conversation_setting(&verb, argument).await,
             "/hooks" | "/skills" | "/mcp" | "/instructions" | "/tokens" | "/usage" | "/repo" | "/status" | "/help" => self.report(&verb, argument).await.map(|()| None),
             "/compact" | "/review" => self.native_action(&verb, argument).await.map(|()| None),
             "/allow" | "/decline" | "/answer" => self.answer_pending(&verb, argument).map(|()| None),
@@ -283,7 +296,7 @@ impl SessionBackend {
             "/dir" => self.change_directory(argument)?,
             "/rename" => self.rename(argument).await?,
             "/plan" => self.plan(argument).await?,
-            "/effort" => {
+            _ => {
                 self.idle()?;
                 let model = self.session.borrow().model.clone();
                 let efforts = self.efforts(&model);
@@ -292,7 +305,6 @@ impl SessionBackend {
                 }
                 self.change_model(&model, Some(argument.to_owned())).await?;
             }
-            _ => return self.set_qwen(argument).await,
         }
         Ok(None)
     }
@@ -302,16 +314,17 @@ impl SessionBackend {
         session.model_efforts.get(model).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
     }
 
-    /// `/provider`, `/model` and the shortcuts (`/codex` takes Codex's newest model, `/opus high` Claude Opus at high).
+    /// `/provider`, `/model` and the shortcuts (`/opus high` is Opus at high, one without a model its provider's newest).
     async fn change_provider(self: &Rc<Self>, verb: &str, source: &str, argument: &str) -> Result<Reply, String> {
-        let shortcut = MODEL_SHORTCUTS.iter().find(|(name, _)| *name == verb).map(|(_, args)| *args);
+        let shortcut = shortcut(verb);
         if argument.is_empty() && shortcut.is_none() {
             return Ok(Some("/model ".into()));
         }
         if self.session.borrow().changing {
             return Err(CHANGING.into());
         }
-        let mut args: Vec<String> = format!("{} {argument}", shortcut.unwrap_or_default()).split_whitespace().map(str::to_owned).collect();
+        let named = shortcut.map(|(provider, shortcut)| format!("{provider} {}", shortcut.model.unwrap_or_default())).unwrap_or_default();
+        let mut args: Vec<String> = format!("{named} {argument}").split_whitespace().map(str::to_owned).collect();
         if self.session.borrow().busy || self.transferring.get() {
             return Ok(self.queue_model_change(shortcut.is_some(), source, argument, &args));
         }
@@ -323,8 +336,8 @@ impl SessionBackend {
             return self.change_model(argument, None).await.map(|()| None);
         }
         self.take_provider(&choice).await?;
-        if verb == "/codex" {
-            let newest = latest_models(&self.session.borrow().models, &Object::new()).into_iter().next().ok_or("Codex listed no model.")?;
+        if let Some((provider, _)) = shortcut.filter(|(_, shortcut)| shortcut.model.is_none()) {
+            let newest = latest_models(&self.session.borrow().models, &Object::new()).into_iter().next().ok_or_else(|| format!("{} listed no model.", provider.label()))?;
             args.insert(1, newest);
         }
         if args.len() == 1 {
@@ -392,7 +405,7 @@ impl SessionBackend {
         Ok(())
     }
 
-    /// `/perms`: Codex takes the mode with its next turn, the adapters at once; an agent that is not ready or refuses
+    /// `/perms`: an agent whose turns carry the mode takes it with the next one, the others at once; an agent that is not ready or refuses
     /// the switch is reconnected in the new mode.
     async fn change_mode(self: &Rc<Self>, argument: &str) -> Result<Reply, String> {
         if argument.is_empty() {
@@ -408,7 +421,7 @@ impl SessionBackend {
         self.apply_mode(mode).await.map(|()| None)
     }
 
-    /// The Swift `switchMode`: Codex takes `mode` with its next turn, the adapters at once; an agent that is not
+    /// The Swift `switchMode`: an agent whose turns carry it takes `mode` with the next one, the others at once; an agent that is not
     /// ready or refuses it is reconnected in it.
     async fn apply_mode(self: &Rc<Self>, mode: &str) -> Result<(), String> {
         let (ready, turn_modes) = {
@@ -514,77 +527,14 @@ impl SessionBackend {
         .and_then(|settings| if settings.fallback_order() == ids { Ok(()) } else { Err("Use /fallback <account id>… with each account once.".into()) })
     }
 
-    /// `/qwen url|proxy|model|host <value>` changes his Qwen settings; a running Qwen reconnects to them.
-    async fn set_qwen(self: &Rc<Self>, argument: &str) -> Result<Reply, String> {
-        self.idle()?;
-        let Some((key, given)) = argument.split_once(' ').filter(|(key, _)| QWEN_SETTINGS.contains(key)) else { return Ok(Some("/qwen ".into())) };
-        let value = if given == "none" { "" } else { given };
-        let refusal = match key {
-            "model" if value.is_empty() => Some("Model names cannot be empty."),
-            "host" if !qwen::HOSTS.iter().any(|(host, _, _)| *host == value) => Some("Use /qwen host pc."),
-            "url" if !valid_ollama_url(value) => Some("Enter an HTTP or HTTPS Ollama URL without credentials."),
-            "server" if !server_change(value).is_some_and(|(_, url)| valid_ollama_url(url)) => Some("Use /qwen server add <url> or /qwen server remove <url>."),
-            "proxy" if !value.is_empty() && !matches!(vcx_agents::http::proxy(value), Ok(Some(_))) => Some("Use socks5://host:port without credentials, or none."),
-            _ => None,
-        };
-        if let Some(refusal) = refusal {
-            return Err(refusal.into());
-        }
-        let mut changed = true;
-        let start = |settings: &Settings| Provider::Qwen.facts().start_settings.map(|start| start(settings));
-        let before = start(&self.settings());
-        let after = SettingsFile::new(&self.config.settings).update(|settings| {
-            let mut qwen = settings.qwen();
-            match key {
-                "host" => {
-                    settings.set_qwen_host(value);
-                    return;
-                }
-                "model" => {
-                    settings.set_qwen_model(value);
-                    return;
-                }
-                "server" => {
-                    let (verb, url) = server_change(value).unwrap_or(("add", ""));
-                    changed = if verb == "add" { settings.add_qwen_server(url) } else { settings.remove_qwen_server(url) };
-                    return;
-                }
-                "url" => {
-                    // An endpoint set after he deleted Qwen is the one it comes back on.
-                    settings.restore_account(Provider::Qwen.name());
-                    qwen.url = value.to_owned();
-                }
-                _ => qwen.proxy = value.to_owned(),
-            }
-            settings.set_qwen(&qwen);
-        })?;
-        if !changed {
-            return Err(if argument.starts_with("server remove") { "That server is not listed." } else { "That server is already listed." }.into());
-        }
-        // A value saved as it was leaves a connected Qwen running.
-        let reached = {
-            let session = self.session.borrow();
-            session.provider == Provider::Qwen && (!session.ready || start(&after) != before || (key == "model" && session.model != value))
-        };
-        if reached {
-            if key == "model" {
-                self.session.borrow_mut().model = value.to_owned();
-            }
-            if let Err(error) = self.reconnect("Qwen settings changed").await {
-                self.session.borrow_mut().notice(&error);
-            }
-        }
-        self.session.borrow_mut().notice("Qwen setting saved.");
-        Ok(None)
-    }
-
     async fn report(self: &Rc<Self>, verb: &str, argument: &str) -> Result<(), String> {
         let message = match verb {
             "/hooks" | "/skills" | "/mcp" | "/instructions" => {
                 let name = &verb[1..];
                 if argument == "reload" {
-                    if verb == "/skills" && self.session.borrow().provider.facts().features.skills_list {
-                        self.refresh_codex_skills().await?;
+                    let provider = self.session.borrow().provider;
+                    if let Some(list) = providers::of(provider).list_skills().filter(|_| verb == "/skills") {
+                        self.refresh_skills(list).await?;
                     } else {
                         self.idle()?;
                         match self.reconnect(&format!("{name} reloaded")).await {
@@ -638,9 +588,9 @@ impl SessionBackend {
     /// commands.
     async fn native_action(self: &Rc<Self>, verb: &str, argument: &str) -> Result<(), String> {
         self.idle()?;
-        let (ready, features, thread) = {
+        let (ready, features, thread, label) = {
             let session = self.session.borrow();
-            (session.ready, session.provider.facts().features, session.thread_id.clone().unwrap_or_default())
+            (session.ready, session.provider.facts().features, session.thread_id.clone().unwrap_or_default(), session.provider_label.clone())
         };
         if !ready {
             return Err("Reconnect first.".into());
@@ -654,7 +604,7 @@ impl SessionBackend {
             let text = if argument.is_empty() { verb.to_owned() } else { format!("{verb} {argument}") };
             Rc::clone(self).send(&text, &[], None, None, false).await.map(|_| ())
         } else {
-            Err("Qwen has no native compact/review command. Ask it to review in a message.".into())
+            Err(format!("{label} has no native compact/review command. Ask it to review in a message."))
         }
     }
 
@@ -742,11 +692,4 @@ mod tests {
         assert_eq!((relative, parent, quoted), (PathBuf::from("/a/b/c"), PathBuf::from("/a/c/d"), PathBuf::from("/x y")));
     }
 
-    #[test]
-    fn accepts_an_ollama_url_only_over_http_with_a_host_and_no_credentials() {
-        let accepted = ["http://localhost:11434/api/chat", "https://[::1]:1/x"].map(valid_ollama_url);
-        let refused = ["ftp://host", "http://user:pass@host", "http://", "localhost:11434"].map(valid_ollama_url);
-
-        assert_eq!((accepted, refused), ([true, true], [false; 4]));
-    }
 }
