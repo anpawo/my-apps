@@ -146,7 +146,8 @@ pub fn background(context: &Context, arguments: &[String]) -> Result<Process, St
 }
 
 fn resource(name: &str) -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok()?;
+    // The command is a link to the binary of the bundle.
+    let executable = std::env::current_exe().ok()?.canonicalize().ok()?;
     Some(executable.parent()?.parent()?.join("Resources").join(name))
 }
 

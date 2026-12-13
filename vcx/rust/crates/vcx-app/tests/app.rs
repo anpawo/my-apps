@@ -1470,6 +1470,74 @@ fn reads_its_settings_file_and_says_what_is_wrong_in_it() {
     assert!(windows(&report)[0]["page"]["notice"].as_str().unwrap().contains("built-in template"), "{:#}", windows(&report)[0]["page"]);
 }
 
+/// `vcx` as it is installed: a link to the binary of an app bundle, its `open` starting the app windowless.
+fn installed_command(run: &Run) -> impl Fn(&[&str]) -> Output {
+    let programs = run.root.join("VCX Rust.app/Contents/MacOS");
+    fs::create_dir_all(&programs).unwrap();
+    fs::copy(run.command().get_program(), programs.join("vcx-rust")).unwrap();
+    let link = run.root.join("vcx");
+    std::os::unix::fs::symlink(programs.join("vcx-rust"), &link).unwrap();
+    let open = vcx_testkit::installed_fake("open-windowless", &run.root);
+    let (environment, root) = (run.command(), run.root.clone());
+    move |words| {
+        let mut command = Command::new(&link);
+        command.envs(environment.get_envs().filter_map(|(name, value)| Some((name, value?)))).env_remove("CLAUDE_CODE_SESSION_ID").env_remove("VCX_THREAD_ID");
+        command.env("VCX_RUST_OPEN", &open).current_dir(&root).args(words).stdin(Stdio::null()).output().unwrap()
+    }
+}
+
+#[test]
+fn the_vcx_command_opens_windows_in_one_app_and_answers_every_command() {
+    let run = Run::new("command");
+    let vcx = installed_command(&run);
+    let (first, second, moved) = (run.folder("first"), run.folder("second"), run.folder("moved"));
+
+    let none = text(&vcx(&["--sessions"]));
+    let opened = vcx(&["--cwd", "work/first", "--", "hello"]);
+    run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
+    vcx(&["--cwd", second.to_str().unwrap(), "second"]);
+    let both = run.wait_for(|report| windows(report).len() == 2 && windows(report).iter().all(|window| drew_turns(window, 1)));
+    let ids: Vec<&str> = windows(&both).iter().map(|window| window["sessionId"].as_str().unwrap()).collect();
+    let sent = vcx(&["--send", ids[0], "ping"]);
+    let set = vcx(&["--set-dir", ids[1], moved.to_str().unwrap()]);
+    let (version, refused) = (vcx(&["--version"]), vcx(&["--nope"]));
+
+    assert!(none.contains("No VCX Rust window is open."), "{none}");
+    assert!(opened.status.success(), "{}", text(&opened));
+    assert_eq!(windows(&both).iter().map(|window| window["cwd"].as_str().unwrap()).collect::<std::collections::BTreeSet<_>>(), [first.to_str().unwrap(), second.to_str().unwrap()].into());
+    assert!(["Sent to", "Queued for"].iter().any(|start| text(&sent).starts_with(start)), "{}", text(&sent));
+    assert!(text(&set).contains("now works in"), "{}", text(&set));
+    assert!(text(&version).starts_with("vcx-rust "));
+    assert!(!refused.status.success() && text(&refused).contains("Unknown option: --nope"), "{}", text(&refused));
+}
+
+#[test]
+fn the_vcx_command_reopens_a_closed_window_from_its_record() {
+    let run = Run::new("record");
+    fs::write(run.root.join("command.json"), json!(fake(&[RECORDS_AGENT])).to_string()).unwrap();
+    let codex = run.root.join("state/home/.codex");
+    for folder in [&codex, &run.root.join("state/runtime"), &run.root.join("shared")] {
+        fs::create_dir_all(folder).unwrap();
+        fs::set_permissions(folder, fs::Permissions::from_mode(PRIVATE_FOLDER)).unwrap();
+    }
+    fs::write(run.root.join("state/runtime").join(NATIVE_HISTORY_FLAG), "").unwrap();
+    fs::write(run.root.join("shared/settings.json"), json!({"accounts": [{"id": "codex-fixture", "name": "Fixture", "provider": "codex", "home": codex}]}).to_string()).unwrap();
+    let (vcx, project) = (installed_command(&run), run.folder("project"));
+    vcx(&["--cwd", project.to_str().unwrap(), "--", "remember this"]);
+    let before = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1) && windows(report)[0]["recordID"].is_string());
+    let record = windows(&before)[0]["recordID"].as_str().unwrap();
+    let closed = vcx(&["--close", windows(&before)[0]["sessionId"].as_str().unwrap()]);
+    // The window goes at once and its worker archives the record after it: a reopen meanwhile is refused.
+    run.wait_for(|report| windows(report).is_empty() && fs::read_to_string(run.root.join("state/windows.json")).is_ok_and(|saved| saved.trim() == "[]"));
+
+    let reopened = vcx(&["--cwd", project.to_str().unwrap(), "--resume", &format!("native:{record}")]);
+
+    assert!(text(&closed).contains("Closed"), "{}", text(&closed));
+    assert!(reopened.status.success(), "{}", text(&reopened));
+    let after = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
+    assert_eq!((&windows(&after)[0]["cwd"], &windows(&after)[0]["recordID"]), (&json!(project), &json!(record)));
+}
+
 #[test]
 fn hands_print_mode_to_the_background_runner_with_its_own_homes() {
     let run = Run::new("print");

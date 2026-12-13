@@ -1,6 +1,6 @@
 //! The command line of the app. `vcx-rust` is its only binary (built by `vcx-app`): it parses here, opens
 //! windows itself (`Command::App`) and hands every other command to [`run`].
-//! `~/.local/bin/vcx` (`launchers/vcx`) is what he types: it opens the app, and runs this binary for a command.
+//! `~/.local/bin/vcx` is a link to it, which opens the app through `open` (`launcher`).
 //!
 //! - Here, against the running app: `--cwd`/`-C <folder>`, `--resume`/`-r [id]`, `--focus`, `--` and bare
 //!   words (the first prompt), `--sessions`, `--send <window> [--from <window>] <text…|->`, `--set-dir <window|self>
@@ -18,6 +18,7 @@ pub mod chart;
 pub mod commands;
 pub mod control;
 pub mod fleet;
+pub mod launcher;
 pub mod parse;
 
 pub use commands::{Context, run};

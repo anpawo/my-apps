@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::{Duration, Instant};
 use vcx_app::app;
-use vcx_cli::{Command, Context, control};
+use vcx_cli::{Command, Context, control, launcher};
 use vcx_config::Homes;
 
 /// A second launch while the first is still starting finds the lock taken before the socket answers.
@@ -23,6 +23,7 @@ fn main() -> ExitCode {
         }
     };
     match command {
+        Command::App { open, windowless: false } if std::env::args().next().is_some_and(|program| launcher::is_called(&program)) => fail(&launcher::open_window(open, &cwd)),
         Command::App { open, windowless } => launch(Homes::from_env(), open, windowless),
         command => vcx_cli::run(command, &Context::from_env(), &mut std::io::stdin(), &mut std::io::stdout(), &mut std::io::stderr()),
     }
