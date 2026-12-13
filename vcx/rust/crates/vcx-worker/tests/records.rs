@@ -109,6 +109,7 @@ fn a_saved_conversation_comes_back_with_its_rows_in_a_worker_started_after_a_kil
     assert!(state.rows.iter().any(|row| row.kind == "assistant"));
 }
 
+#[test]
 fn a_second_window_is_refused_the_record_another_holds_and_shows_the_connection_failed() {
     let worker = worker("records-lock");
     let mut first = Held::open(&target(&worker));
