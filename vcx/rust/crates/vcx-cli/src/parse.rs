@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use vcx_config::Provider;
+use vcx_headless::{asks_permission, background_providers, ready_flags};
 
 pub static USAGE: LazyLock<String> = LazyLock::new(usage);
 
@@ -12,8 +13,8 @@ fn choices(taken: fn(&Provider) -> bool) -> String {
 }
 
 fn usage() -> String {
-    let (every, headless) = (choices(|_| true), choices(|provider| provider.facts().headless));
-    let ensure: String = Provider::ALL.into_iter().filter_map(|provider| provider.facts().ensure_flag).map(|flag| format!("{flag} | ")).collect();
+    let (every, headless) = (choices(|_| true), choices(|provider| background_providers().any(|(known, _)| known == *provider)));
+    let ensure: String = ready_flags().map(|flag| format!("{flag} | ")).collect();
     format!("usage: vcx-rust [--cwd FOLDER] [--resume [ID]] [--focus] [--windowless] [--] [PROMPT…]
        vcx-rust --sessions
        vcx-rust --send <window id or name> [--from <window id or name>] <message… | ->
@@ -30,12 +31,11 @@ fn usage() -> String {
        vcx-rust {ensure}--runtime-protocol | --version | --help")
 }
 
-/// The flags that start `background.py` instead of a window, beside the providers'
-/// `ensure_flag`.
+/// The flags of a background run, beside the providers' `ready_flags`.
 const BACKGROUND: [&str; 3] = ["-p", "--print", "--headless"];
 
 fn background(argument: &str) -> bool {
-    BACKGROUND.contains(&argument) || Provider::ALL.into_iter().any(|provider| provider.facts().ensure_flag == Some(argument))
+    BACKGROUND.contains(&argument) || ready_flags().any(|flag| flag == argument)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -62,7 +62,7 @@ pub enum Command {
     /// The window's Tasks panel, as JSON.
     Tasks { to: String },
     UnlinkSession { id: String },
-    /// `background.py` with these words.
+    /// `vcx_headless::run` with these words.
     Background(Vec<String>),
     Chart(Vec<String>),
     RuntimeProtocol,
@@ -101,7 +101,7 @@ pub fn parse(arguments: &[String], cwd: &Path) -> Result<Command, String> {
         },
         _ => {}
     }
-    if arguments.iter().any(|argument| background(argument)) {
+    if asks_permission(arguments) || arguments.iter().any(|argument| background(argument)) {
         return Ok(Command::Background(arguments.to_vec()));
     }
     for (flag, command) in [("--runtime-protocol", Command::RuntimeProtocol), ("--version", Command::Version), ("--help", Command::Help)] {

@@ -4,7 +4,6 @@
 use crate::parse::{Command, USAGE};
 use crate::{control, fleet};
 use serde_json::{Value, json};
-use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -15,7 +14,6 @@ pub const VERSION: &str = concat!("vcx-rust ", env!("CARGO_PKG_VERSION"), " (VCX
 /// The control socket's version.
 pub const PROTOCOL: u32 = 1;
 const PYTHON: &str = "/usr/bin/python3";
-const BACKGROUND_VARIABLE: &str = "VCX_RUST_BACKGROUND";
 const USAGE_CODE: u8 = 2;
 
 /// What a command reads besides its words.
@@ -23,8 +21,6 @@ pub struct Context {
     pub homes: Homes,
     /// The caller's own agent threads, so `self` and the sender's name are found.
     pub threads: Vec<String>,
-    /// `background.py`; `None`: the one this build carries.
-    pub background: Option<PathBuf>,
     pub home: PathBuf,
 }
 
@@ -33,8 +29,7 @@ impl Context {
         let set = |variable: &str| std::env::var(variable).ok().filter(|value| !value.is_empty());
         let own = Provider::ALL.into_iter().filter_map(|provider| Some(provider.native_thread(&set(provider.facts().environment.thread?)?)));
         let threads = own.chain(set("VCX_THREAD_ID")).collect();
-        let background = std::env::var_os(BACKGROUND_VARIABLE).map(PathBuf::from);
-        Self { homes: Homes::from_env(), threads, background, home: vcx_config::homes::home_directory() }
+        Self { homes: Homes::from_env(), threads, home: vcx_config::homes::home_directory() }
     }
 }
 
@@ -68,7 +63,8 @@ pub fn run(command: Command, context: &Context, stdin: &mut dyn Read, out: &mut 
         Command::Tasks { to } => ask(context, json!({"tasks": {"to": to, "threads": context.threads}}))
             .and_then(|answer| say(out, &answer["tasks"].to_string())),
         Command::UnlinkSession { id } => session_action(context, json!({"unlinkSession": {"id": id}}), out),
-        Command::Background(arguments) => background(context, &arguments).and_then(|process| Err(exec(process))),
+        // A run keeps the process to itself, its own stdin and output too.
+        Command::Background(arguments) => return vcx_headless::run(&context.homes.worker(), &arguments),
         Command::Chart(arguments) => chart(context, &arguments).and_then(|process| Err(exec(process))),
         Command::App { .. } => {
             let _ = writeln!(err, "vcx-rust: the app opens windows itself.");
@@ -130,19 +126,6 @@ fn read_message(text: &str, stdin: &mut dyn Read) -> Result<String, String> {
         return Err("Empty message.".into());
     }
     Ok(text)
-}
-
-/// `-p` and its kin run `background.py` in the folders of the app's workers, with his shared settings.
-pub fn background(context: &Context, arguments: &[String]) -> Result<Process, String> {
-    let script = context.background.clone().or_else(|| resource("background.py"));
-    let script = script.filter(|script| script.is_file()).ok_or("background.py is missing from this build.")?;
-    let mut process = Process::new(PYTHON);
-    process.arg(script).args(arguments);
-    let worker = context.homes.worker();
-    for (name, folder) in worker.environment() {
-        process.env(name, OsString::from(folder));
-    }
-    Ok(process)
 }
 
 fn resource(name: &str) -> Option<PathBuf> {

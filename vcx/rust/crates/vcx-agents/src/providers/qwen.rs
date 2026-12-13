@@ -1,12 +1,15 @@
 //! Qwen on an Ollama server (`/api/chat`, streamed NDJSON) or an OpenAI-compatible one (`openai`), driven step by step with one `run_command` tool and
 //! turned into the Codex app-server events a session handles.
 
+mod background;
+mod ensure;
 mod openai;
 pub mod pc;
 mod text;
 
 use self::pc::PcModel;
 use self::text::{SHOWN_OUTPUT_LIMIT, TOOL_OUTPUT_LIMIT, WINDOW};
+use crate::background::{Background, Failure, preferences};
 use crate::connection::{AgentConnection, SignedIn};
 use crate::http::{self, Endpoint};
 use crate::rpc::{AgentError, Incoming};
@@ -16,12 +19,13 @@ use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+use vcx_config::homes::WorkerHomes;
 
 /// A model step longer than this pauses the turn with a question; a running command is waited for however long.
 pub const STEP_LIMIT: Duration = Duration::from_secs(600);
@@ -35,8 +39,19 @@ const SUMMARY_PROMPT: &str = "Your context is nearly full and older messages wil
 const INVALID_PROXY: &str = "Invalid Qwen proxy. Set /qwen proxy socks5://host:port or /qwen proxy none. No request was sent.";
 const BUSY: &str = "Stop Qwen before sending another message. Your draft has been kept.";
 const UNAVAILABLE: &str = "Qwen is unavailable. Check the remote machine and the Windows wake setting.";
-/// `background.py --ensure-qwen`'s exit status when the PC runs research (its `ENSURE_BUSY`).
-const PC_BUSY: i32 = 3;
+
+/// Checks that Qwen can serve and wakes the PC it runs on, when connecting and before each turn.
+pub struct Ensure {
+    /// The folder of his shared settings, read again by each check.
+    pub settings: PathBuf,
+    pub check: fn(&Path) -> Result<(), Failure>,
+}
+
+impl Ensure {
+    pub fn new(settings: PathBuf) -> Self {
+        Self { settings, check: |folder| ensure::ready(&preferences(folder)) }
+    }
+}
 
 pub struct QwenOptions {
     pub url: String,
@@ -48,9 +63,7 @@ pub struct QwenOptions {
     pub cwd: String,
     /// The environment commands run in (none inherited when set); `VCX_THREAD_ID` is added to it.
     pub environment: Option<Vec<(String, String)>>,
-    /// A command that wakes the PC Qwen runs on and checks it is free (`background.py --ensure-qwen`), run when
-    /// connecting and before each turn.
-    pub wake: Option<Vec<String>>,
+    pub ensure: Option<Ensure>,
     pub home: PathBuf,
     pub step_limit: Duration,
 }
@@ -101,29 +114,33 @@ fn message(role: &str, content: &str) -> Object {
 
 enum Check {
     Ready,
-    /// Why the PC is kept for research, as the command printed it.
+    /// Why the PC is kept for research.
     Busy(String),
-    /// Why Qwen cannot answer, as the command printed it, or the generic hint.
+    /// Why Qwen cannot answer, or the generic hint.
     Unavailable(String),
 }
 
-async fn check(command: &[String]) -> Check {
-    let output = tokio::process::Command::new(&command[0]).args(&command[1..]).stdin(Stdio::null()).stderr(Stdio::null()).output().await;
-    let Ok(output) = output else { return Check::Unavailable(UNAVAILABLE.to_owned()) };
-    let printed = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    match output.status.code() {
-        Some(0) => Check::Ready,
-        Some(PC_BUSY) => Check::Busy(printed),
-        _ if printed.is_empty() => Check::Unavailable(UNAVAILABLE.to_owned()),
-        _ => Check::Unavailable(printed),
+async fn check(ensure: &Ensure) -> Check {
+    let (check, settings) = (ensure.check, ensure.settings.clone());
+    match tokio::task::spawn_blocking(move || check(&settings)).await {
+        Ok(Ok(())) => Check::Ready,
+        Ok(Err(Failure::Busy(reason))) => Check::Busy(reason),
+        Ok(Err(Failure::Unavailable(reason) | Failure::Failed(reason))) => Check::Unavailable(reason),
+        _ => Check::Unavailable(UNAVAILABLE.to_owned()),
     }
+}
+
+/// The check of a frozen connection. An image from before 13/12 froze the command it ran instead (`wake`).
+fn ensured(saved: &Value) -> Option<Ensure> {
+    let folder = saved["ensure"].as_str().map(PathBuf::from);
+    folder.or_else(|| saved["wake"].is_array().then(|| WorkerHomes::from_env().settings)).map(Ensure::new)
 }
 
 impl QwenConnection {
     pub async fn start(options: QwenOptions) -> Result<(Rc<Self>, mpsc::UnboundedReceiver<Incoming>), AgentError> {
-        if let Some(wake) = options.wake.as_ref().filter(|command| !command.is_empty()) {
+        if let Some(ensure) = &options.ensure {
             // A busy PC still connects: each turn checks again and hands its prompt on while the PC is busy.
-            if let Check::Unavailable(reason) = check(wake).await {
+            if let Check::Unavailable(reason) = check(ensure).await {
                 return Err(failure(reason));
             }
         }
@@ -166,7 +183,7 @@ impl QwenConnection {
             "contextTokens": state.context_tokens,
             "options": {
                 "url": options.url, "proxy": options.proxy, "model": options.model, "servers": options.servers, "mode": options.mode, "cwd": options.cwd,
-                "wake": options.wake, "home": options.home.to_string_lossy(), "stepLimit": options.step_limit.as_secs(),
+                "ensure": options.ensure.as_ref().map(|ensure| ensure.settings.to_string_lossy()), "home": options.home.to_string_lossy(), "stepLimit": options.step_limit.as_secs(),
             },
         }))
     }
@@ -179,7 +196,7 @@ impl QwenConnection {
         let saved = &state["options"];
         let options = QwenOptions {
             url: text(&saved["url"])?, proxy: text(&saved["proxy"])?, model: text(&saved["model"])?, servers: strings(&saved["servers"]).unwrap_or_default(),
-            mode: text(&saved["mode"])?, cwd: text(&saved["cwd"])?, environment, wake: strings(&saved["wake"]), home: PathBuf::from(text(&saved["home"])?),
+            mode: text(&saved["mode"])?, cwd: text(&saved["cwd"])?, environment, ensure: ensured(saved), home: PathBuf::from(text(&saved["home"])?),
             step_limit: saved["stepLimit"].as_u64().map_or(STEP_LIMIT, Duration::from_secs),
         };
         let messages: Vec<Object> = state["messages"].as_array().into_iter().flatten().filter_map(Value::as_object).cloned().collect();
@@ -313,8 +330,8 @@ impl QwenConnection {
     }
 
     async fn run(self: Rc<Self>, current: String, endpoint: Endpoint, proxy: Option<(String, u16)>) {
-        if let Some(wake) = self.options.wake.clone().filter(|command| !command.is_empty()) {
-            let outcome = check(&wake).await;
+        if let Some(ensure) = &self.options.ensure {
+            let outcome = check(ensure).await;
             if !matches!(outcome, Check::Ready) {
                 self.task.borrow_mut().take();
             }
@@ -662,6 +679,7 @@ pub type Connection = Rc<QwenConnection>;
 impl AgentConnection for Rc<QwenConnection> {
     const SIGNED_IN: Option<SignedIn> = None;
     const FROZEN_DURING_TURN: bool = false;
+    const BACKGROUND: Option<&'static Background> = Some(&background::BACKGROUND);
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
         QwenConnection::request(self, method, params, timeout)

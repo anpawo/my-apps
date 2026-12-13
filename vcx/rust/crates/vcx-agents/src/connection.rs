@@ -1,6 +1,7 @@
 //! One provider behind the requests a session sends `codex app-server`: Codex
 //! answers them itself, the other adapters translate them.
 
+use crate::background::Background;
 use crate::rpc::{AgentError, Incoming};
 use serde_json::Value;
 use std::io;
@@ -18,6 +19,8 @@ pub trait AgentConnection: Sized {
     const SIGNED_IN: Option<SignedIn>;
     /// Whether it can be carried over during a turn: its lines need no memory of the turn they belong to.
     const FROZEN_DURING_TURN: bool;
+    /// How `vcx -p` runs it. None: it has no background run.
+    const BACKGROUND: Option<&'static Background>;
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>>;
     fn notify(&self, method: &str, params: Option<Value>) -> Result<(), AgentError>;

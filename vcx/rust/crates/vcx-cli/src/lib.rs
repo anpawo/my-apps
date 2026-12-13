@@ -6,7 +6,8 @@
 //!   words (the first prompt), `--sessions`, `--send <window> [--from <window>] <text…|->`, `--set-dir <window|self>
 //!   <folder>`, `--set-model <window|self> [provider] [model] [effort]`, `--close <window>`, `--version`, `--help`,
 //!   `--runtime-protocol`; and `--windowless` (the app with no window shown, for checks).
-//! - Handed to `background.py`: `-p`/`--print`/`--headless`, `--ensure-qwen`, and with them
+//! - A background run (`vcx_headless::run`): `-p`/`--print`/`--headless`, `--ensure-qwen`, `--check-denied-tools` and
+//!   `--check-tools` (what a run's own permission hooks call), and with `-p`
 //!   `--provider`, `--codex`, `--output-format`, `--input-format`, `--model`, `--resume`, `--fork-session`,
 //!   `--session-id`, `--session-id-format`, `--system-prompt`, `--append-system-prompt`,
 //!   `--append-system-prompt-file`, `--json-schema`, `--tools`, `--allowedTools`, `--disallowedTools`,

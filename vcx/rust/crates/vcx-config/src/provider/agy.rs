@@ -37,8 +37,6 @@ pub(super) const FACTS: Facts = Facts {
     pruned_by_chats: false,
     transcript: None,
     processes: None,
-    headless: false,
-    ensure_flag: None,
     debate_script: Some("ask-agy.sh"),
     probe_models: true,
     shortcuts: &[],
