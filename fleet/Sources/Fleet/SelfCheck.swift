@@ -31,7 +31,6 @@ enum SelfCheck {
         ProjectGroupingCheck.run(expect)
         reads(expect)
         vcx(expect)
-        vcxStateRoot(expect)
         diskGrowth(expect)
         diskRefresh(expect)
         sleepGuard(expect)
@@ -73,25 +72,6 @@ enum SelfCheck {
                "disk growth retains hourly scans without a large change")
         expect(DiskGrowth.scanDue(elapsed: 60 * minute, freeChange: 0), true,
                "disk growth scans hourly without a large change")
-    }
-
-    private static func vcxStateRoot(_ expect: (Bool, Bool, String) -> Void) {
-        let parent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
-        let legacy = parent + "/cx", current = parent + "/vcx"
-        defer { try? FileManager.default.removeItem(atPath: parent) }
-        try! FileManager.default.createDirectory(atPath: current, withIntermediateDirectories: true)
-        expect(VCX.stateRoot(in: parent) == current, true,
-               "VCX reads the current state directory after migration")
-        try! FileManager.default.createDirectory(atPath: legacy, withIntermediateDirectories: true)
-        expect(VCX.stateRoot(in: parent) == legacy, true,
-               "VCX reads the legacy state directory while both directories exist")
-        try! FileManager.default.removeItem(atPath: legacy)
-        try! FileManager.default.createSymbolicLink(atPath: legacy, withDestinationPath: "vcx")
-        expect(VCX.stateRoot(in: parent) == current, true,
-               "VCX follows the current state directory once the legacy name is a link")
-        try! FileManager.default.removeItem(atPath: legacy)
-        expect(VCX.stateRoot(in: parent) == current, true,
-               "VCX keeps the current state directory after the compatibility link is removed")
     }
 
     private static func vcx(_ expect: (Bool, Bool, String) -> Void) {
@@ -159,21 +139,21 @@ enum SelfCheck {
         expect(VCX.sessions(["sessions": [first]], pid: 42, startedAt: 100, path: "/tmp/vcx.json").isEmpty, true,
                "VCX rejects invalid runtime identities in aggregate presence records")
         do {
-            // A VCX Rust process's record, as vcx-app's fleet.rs writes it, in a folder of its own.
-            let folder = NSTemporaryDirectory() + "fleet-vcx-rust-\(getpid())"
+            // A VCX process's record, as vcx-app's fleet.rs writes it, in a folder of its own.
+            let folder = NSTemporaryDirectory() + "fleet-vcx-\(getpid())"
             try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(atPath: folder) }
             let me = getpid(), started = ProcessScanner.bsdInfo(me)!.pbi_start_tvsec
             let window = #"{"pid":\#(me),"startedAt":\#(started),"sessionId":"6f1b7e9c-2c1d-4a8e-9b70-3d5c4e2a1f00","cwd":"/tmp","state":"ready","prompt":"Port the code edit","preview":[{"kind":"user","text":"Port the code edit"}],"updatedAt":1.5,"windowId":7}"#
             let body = String(window.dropLast()) + #","sessions":["# + window + "]}"
             try? Data(body.utf8).write(to: URL(fileURLWithPath: folder + "/\(me).json"))
-            let rust = VCX.rustSessions(folder: folder, pids: [me])
-            expect(rust.count == 1 && rust.first?.proc.pid == me && rust.first?.runtimeSessionID == "6f1b7e9c-2c1d-4a8e-9b70-3d5c4e2a1f00"
-                   && rust.first?.runtimeWindowID == 7 && rust.first?.state == .ready, true,
-                   "VCX Rust: a window of the Rust app is a session Fleet can focus by its runtime id")
+            let windows = VCX.sessions(folder: folder, pids: [me])
+            expect(windows.count == 1 && windows.first?.proc.pid == me && windows.first?.runtimeSessionID == "6f1b7e9c-2c1d-4a8e-9b70-3d5c4e2a1f00"
+                   && windows.first?.runtimeWindowID == 7 && windows.first?.state == .ready, true,
+                   "VCX: a window is a session Fleet can focus by its runtime id")
             try? Data(body.replacingOccurrences(of: "\(started)", with: "\(started - 1)").utf8).write(to: URL(fileURLWithPath: folder + "/\(me).json"))
-            expect(VCX.rustSessions(folder: folder, pids: [me]).isEmpty, true,
-                   "VCX Rust: a record left by an earlier process with this pid shows no window")
+            expect(VCX.sessions(folder: folder, pids: [me]).isEmpty, true,
+                   "VCX: a record left by an earlier process with this pid shows no window")
         }
         record["state"] = "pending"
         record["backgroundTasks"] = [["id": "a1", "kind": "local_agent", "agent": "Explore", "description": "Map the readers", "step": "Grep", "startedAt": 120.0],
@@ -1018,20 +998,20 @@ enum SelfCheck {
         write(["waiting", "waiting"], at: 4)
         expect(VCX.newlyWaiting(in: dir), true, "a second window waiting in the same process does")
 
-        let rust = dir + "-rust"
-        defer { try? FileManager.default.removeItem(atPath: rust) }
+        let late = dir + "-late"
+        defer { try? FileManager.default.removeItem(atPath: late) }
         var raised = false
         let retry = VCX.missingFolderRetry
         VCX.missingFolderRetry = 0.1
         defer { VCX.missingFolderRetry = retry }
-        VCX.watchWaiting(rust) { raised = true }
-        try? FileManager.default.createDirectory(atPath: rust, withIntermediateDirectories: true)
+        VCX.watchWaiting(late) { raised = true }
+        try? FileManager.default.createDirectory(atPath: late, withIntermediateDirectories: true)
         RunLoop.main.run(until: Date() + 0.5)
-        try? #"{"sessions":[{"state":"waiting"}]}"#.write(toFile: rust + "/1.json", atomically: true, encoding: .utf8)
+        try? #"{"sessions":[{"state":"waiting"}]}"#.write(toFile: late + "/1.json", atomically: true, encoding: .utf8)
         let deadline = Date() + 3
         while !raised && Date() < deadline { RunLoop.main.run(until: Date() + 0.1) }
-        expect(raised, true, "VCX Rust: a session waiting in a fleet folder made after Fleet started refreshes at once")
-        expect(VCX.newlyWaiting(in: dir), false, "VCX Rust: its folder's counts leave the Swift app's untouched")
+        expect(raised, true, "VCX: a session waiting in a fleet folder made after Fleet started refreshes at once")
+        expect(VCX.newlyWaiting(in: dir), false, "VCX: one folder's counts leave another's untouched")
     }
 
     // MARK: - Ghosts

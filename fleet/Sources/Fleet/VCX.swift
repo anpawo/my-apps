@@ -4,57 +4,18 @@ import NaturalLanguage
 
 @MainActor
 enum VCX {
-    static var root: String { stateRoot(in: NSHomeDirectory() + "/.local/state") }
-
-    static func stateRoot(in parent: String) -> String {
-        let legacy = parent + "/cx"
-        var info = stat()
-        return lstat(legacy, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR ? legacy : parent + "/vcx"
-    }
+    /// One record per app process in VCX's state folder (vcx-app `fleet.rs`).
+    static var root: String { NSHomeDirectory() + "/.local/state/vcx-rust" }
     private static let projectEvidence = NativeProjectEvidence()
     private static var snapshots: Set<String> = []
 
     static func sessions() -> [Session] {
         snapshots = []
         defer { projectEvidence.retain(paths: snapshots) }
-        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mr.vcx")
-        let found = apps.flatMap { app -> [Session] in
-            let pid = app.processIdentifier
-            // A runtime worker holds its sessions' locks, so the legacy path below read it as a
-            // window: a duplicate card whose click raised a process with no window (06-11).
-            guard app.activationPolicy != .prohibited,
-                  !ProcessScanner.arguments(pid).contains("--runtime-worker") else { return [] }
-            guard let bsd = ProcessScanner.bsdInfo(pid) else { return [] }
-            let file = root + "/fleet/\(pid).json"
-            if let record = object(file) {
-                let found = sessions(record, pid: pid, startedAt: bsd.pbi_start_tvsec, path: file)
-                if !found.isEmpty { return found }
-            }
-            // shortcut: pre-bridge windows infer state from saved history; reopen them for live approvals.
-            guard let path = legacyPath(pid),
-                  var record = object(path) else { return [] }
-            record["pid"] = pid
-            record["startedAt"] = bsd.pbi_start_tvsec
-            record["context"] = record["fleetContext"]
-            let rows = record["rows"] as? [[String: Any]] ?? []
-            record["prompt"] = (rows.last { $0["kind"] as? String == "user" }?["items"] as? [[String: Any]])?
-                .flatMap { $0["content"] as? [[String: Any]] ?? [] }.compactMap { $0["text"] as? String }.joined(separator: "\n")
-            record["state"] = rows.last?["kind"] as? String == "user" ? "working" : "ready"
-            record["updatedAt"] = ((try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date)?.timeIntervalSince1970
-            record["preview"] = rows.suffix(16).flatMap { row in
-                (row["items"] as? [[String: Any]] ?? []).suffix(4).map { item -> [String: Any] in
-                    let kind = row["kind"] as? String ?? "assistant"
-                    let text = kind == "user" ? (item["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
-                        : kind == "activity" ? item["command"] as? String ?? item["type"] as? String ?? "Tool" : item["text"] as? String ?? ""
-                    return ["kind": kind == "activity" ? "tool" : kind, "text": String(text.prefix(2000))]
-                }
-            }
-            return session(record, pid: pid, startedAt: bsd.pbi_start_tvsec, path: path).map { [$0] } ?? []
-        }
-        let rust = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mr.vcx.rust")
+        let pids = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mr.vcx.rust")
             .filter { $0.activationPolicy != .prohibited }.map(\.processIdentifier)
         var unique: [String: Session] = [:]
-        for session in found + rustSessions(folder: rustRoot + "/fleet", pids: rust) {
+        for session in sessions(folder: root + "/fleet", pids: pids) {
             if let previous = unique[session.id], previous.proc.startedAt > session.proc.startedAt ||
                 (previous.proc.startedAt == session.proc.startedAt && previous.proc.pid > session.proc.pid) { continue }
             unique[session.id] = session
@@ -62,10 +23,7 @@ enum VCX {
         return Array(unique.values)
     }
 
-    /// VCX Rust (vcx-app `fleet.rs`): one record per app process in its own state folder, in the Swift app's shape.
-    static var rustRoot: String { NSHomeDirectory() + "/.local/state/vcx-rust" }
-
-    static func rustSessions(folder: String, pids: [pid_t]) -> [Session] {
+    static func sessions(folder: String, pids: [pid_t]) -> [Session] {
         pids.flatMap { pid -> [Session] in
             guard let bsd = ProcessScanner.bsdInfo(pid) else { return [] }
             let file = folder + "/\(pid).json"
@@ -115,7 +73,7 @@ enum VCX {
         }
         let started = Date(timeIntervalSince1970: TimeInterval(startedAt))
         let activity = (record["updatedAt"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? started
-        // VCX Rust names the window itself, as its sidebar and `--sessions` show it: Fleet keeps that name.
+        // VCX names the window itself, as its sidebar and `--sessions` show it: Fleet keeps that name.
         let context = (record["name"] as? String) ?? (record["context"] as? String).map { String($0.split(whereSeparator: \.isWhitespace).prefix(3).joined(separator: " ").prefix(48)) }
         var info = TranscriptInfo(path: path, title: shortTitle(prompt ?? record["title"] as? String ?? "New session"),
                                   lastPrompt: prompt,
@@ -126,7 +84,7 @@ enum VCX {
         info.projectIdentity = (record["threadId"] as? String).flatMap { $0.isEmpty ? nil : "vcx-thread:" + $0 }
         if let snapshot = record["snapshotPath"] as? String {
             snapshots.insert(URL(fileURLWithPath: snapshot).resolvingSymlinksInPath().path)
-            info.projectEvidence = projectEvidence.read(snapshot, root: root, refreshing: state != .running) ?? ProjectEvidence()
+            info.projectEvidence = projectEvidence.read(snapshot, root: root + "/worker", refreshing: state != .running) ?? ProjectEvidence()
         }
         if state == .running || info.projectEvidence.prompt.isEmpty {
             if let prompt { info.projectEvidence.userPrompt(prompt) }
@@ -199,34 +157,9 @@ enum VCX {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    private static func legacyPath(_ pid: pid_t) -> String? {
-        let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
-        guard size > 0 else { return nil }
-        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / MemoryLayout<proc_fdinfo>.stride)
-        let read = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fds, size)
-        guard read > 0 else { return nil }
-        for fd in fds.prefix(Int(read) / MemoryLayout<proc_fdinfo>.stride) where fd.proc_fdtype == PROX_FDTYPE_VNODE {
-            var info = vnode_fdinfowithpath()
-            guard proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, &info,
-                                 Int32(MemoryLayout<vnode_fdinfowithpath>.size)) > 0 else { continue }
-            let path = withUnsafePointer(to: info.pvip.vip_path) {
-                $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
-            }
-            guard path.hasPrefix(root + "/locks/"), path.hasSuffix(".lock") else { continue }
-            let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension + ".json"
-            for dir in (try? FileManager.default.contentsOfDirectory(atPath: root + "/native")) ?? [] {
-                let snapshot = root + "/native/" + dir + "/" + name
-                if FileManager.default.fileExists(atPath: snapshot) {
-                    return snapshot
-                }
-            }
-        }
-        return nil
-    }
-
     // A question in a VCX window waited for Fleet's next tick (5 s ± 50 %), though VCX writes it
     // within 0.5 s (asked 2026-11-11): its folder is watched, and a new `waiting` refreshes now.
-    // VCX Rust's folder too; it exists only once that app has run, so it is armed when it appears.
+    // It exists only once VCX has run, so it is armed when it appears.
     private static var watchers: [String: DispatchSourceFileSystemObject] = [:]
     private static var checking: Set<String> = []
     private static var waitingIn: [String: Int] = [:]
@@ -234,7 +167,7 @@ enum VCX {
     static var missingFolderRetry: TimeInterval = 10
 
     static func onNewWaiting(_ action: @escaping @MainActor () -> Void) {
-        for folder in [root + "/fleet", rustRoot + "/fleet"] { watchWaiting(folder, action) }
+        watchWaiting(root + "/fleet", action)
     }
 
     static func watchWaiting(_ folder: String, _ action: @escaping @MainActor () -> Void) {
@@ -292,7 +225,7 @@ enum VCX {
             if count > waitingIn[path] ?? 0 { rose = true }
             counts[path] = count
         }
-        // Each watched folder keeps its own counts: the Swift and the Rust app's records are read apart.
+        // Each watched folder keeps its own counts: records of two folders are read apart.
         let inDir = { (key: String) in key.hasPrefix(dir + "/") }
         waitingIn = waitingIn.filter { !inDir($0.key) }.merging(counts) { $1 }
         stamps = stamps.filter { !inDir($0.key) || counts[$0.key] != nil }
