@@ -1,0 +1,144 @@
+//! What each tick of the task bar's clock does: the lists, lines and reads every page shows, and the next step of an update.
+
+use super::{App, AppEvent};
+use crate::{desktops, dock, progress, relaunch, scroll, tasks, update};
+use serde_json::json;
+use std::collections::HashMap;
+use std::time::{Duration, Instant, SystemTime};
+use tao::event_loop::EventLoopWindowTarget;
+use tao::window::Window;
+use vcx_shell::session::Message;
+
+/// How often a window on screen reads its usage and repository again.
+const REFRESH_EVERY: Duration = Duration::from_secs(60);
+
+pub(super) fn on_screen(window: &Window) -> bool {
+    use objc2_app_kit::{NSWindow, NSWindowOcclusionState};
+    use tao::platform::macos::WindowExtMacOS;
+    // SAFETY: tao hands the NSWindow it owns for as long as `window` lives, which outlasts this call.
+    let Some(ns_window) = (unsafe { (window.ns_window() as *const NSWindow).as_ref() }) else { return false };
+    window.is_visible() && ns_window.occlusionState().contains(NSWindowOcclusionState::Visible)
+}
+
+impl App {
+    /// Every minute, the windows he can see read their usage and repository again; a hidden or covered one waits.
+    pub(super) fn refresh_on_screen(&mut self) {
+        if self.windowless || self.refreshed_at.elapsed() < REFRESH_EVERY {
+            return;
+        }
+        self.refreshed_at = Instant::now();
+        for win in self.windows.values().filter(|win| on_screen(&win.window)) {
+            win.pane.tell(Message::Act { action: "refreshUsage", params: json!({"force": false}) });
+            win.pane.tell(Message::Act { action: "refreshRepository", params: json!({}) });
+        }
+    }
+
+    /// Reads what each window's agent waits on ($VCX_PROGRESS_FILE) and gives the page the line that changed.
+    pub(super) fn show_progress(&mut self) {
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
+        for win in self.windows.values_mut() {
+            let file = win.summary.as_ref().and_then(|summary| summary.progress_file.clone());
+            let read = file.and_then(|file| progress::read(std::path::Path::new(&file), now, &mut win.progress_samples));
+            if read.is_none() {
+                win.progress_samples.clear();
+            }
+            let message = progress::message(read.as_ref());
+            if message != win.progress_shown {
+                win.pane.to_page(&message);
+                win.progress_shown = message;
+            }
+        }
+    }
+
+    /// Every window's updating chip.
+    pub(super) fn show_update(&mut self) {
+        let message = update::message(self.update_ready || self.successor.is_some());
+        if message != self.update_shown {
+            for win in self.windows.values() {
+                win.pane.to_page(&message);
+            }
+            self.update_shown = message;
+        }
+    }
+
+    /// Reads every window's task file and gives each page the list that changed for it, each window under the one name
+    /// Fleet and `--sessions` give it too.
+    pub(super) fn show_tasks(&mut self) {
+        let own: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
+            let summary = win.summary.as_ref()?;
+            let (group, sub, loose) = tasks::placement(&win.cwd);
+            Some(tasks::Entry { id: win.session_id.clone(), group, sub, task: tasks::name(summary), state: summary.state, loose })
+        }).chain(self.detached.iter().map(|entry| {
+            let (group, sub, loose) = tasks::placement(&entry.cwd);
+            tasks::Entry { id: entry.session_id.clone(), group, sub, task: entry.detached.clone().unwrap_or_default(), state: tasks::DETACHED, loose }
+        })).collect();
+        let peers = self.peer_tasks();
+        let desks = self.desks(&peers);
+        let held = self.task_places.clone();
+        let entries = tasks::arrange(tasks::refile(tasks::merge(own, peers.into_iter().map(|(entry, _)| entry).collect(), self.successor.is_none() && self.predecessor.is_some())), &mut self.task_places);
+        if self.task_places != held && let Err(problem) = tasks::write_places(&self.homes.task_places(), &self.task_places) {
+            eprintln!("vcx-rust: {problem}");
+        }
+        let desk_of = |id: &str| desks.get(id).map_or(&[][..], Vec::as_slice);
+        for win in self.windows.values_mut() {
+            let desk = desk_of(&win.session_id);
+            let shown: Vec<tasks::Entry> = entries.iter().filter(|entry| tasks::same_desk(desk_of(&entry.id), desk)).cloned().collect();
+            let message = tasks::message(&shown, &win.session_id);
+            if message != win.tasks_shown {
+                win.pane.to_page(&message);
+                win.tasks_shown = message;
+            }
+        }
+    }
+
+    /// Each card's desktops (macOS Spaces): its window's, the one a detached session was closed on, the other app's
+    /// window's. A card left out is listed on every desktop.
+    fn desks(&self, peers: &[(tasks::Entry, Option<isize>)]) -> HashMap<String, Vec<u64>> {
+        use desktops::Spaces;
+        if self.windowless {
+            return HashMap::new();
+        }
+        let system = desktops::System;
+        let all = if self.detached.is_empty() { Vec::new() } else { system.desktops() };
+        let own = self.windows.values().map(|win| (win.session_id.clone(), system.of(desktops::window_number(&win.window))));
+        let detached = self.detached.iter().filter_map(|entry| Some((entry.session_id.clone(), vec![*all.get(entry.desktop?)?])));
+        let peers = peers.iter().filter_map(|(entry, window)| Some((entry.id.clone(), system.of((*window)?))));
+        own.chain(detached).chain(peers).collect()
+    }
+
+    /// A page edit reaches each window on its own once its agent's turn is over and he is not typing in it, so no
+    /// window goes blank while it works or under his hands; one out of sight (another desk, covered, minimised) takes
+    /// it at once, mid-turn too, since no one sees it blank. Its scroll is read first and put back once drawn.
+    pub(super) fn load_due_pages(&self) {
+        for (&key, win) in &self.windows {
+            let settled = win.summary.as_ref().is_some_and(|summary| summary.idle && !summary.deciding);
+            let away = !self.windowless && !on_screen(&win.window);
+            if win.pane.page_due() && (away || settled && !win.window.is_focused()) {
+                let proxy = self.proxy.clone();
+                win.pane.read(scroll::READ, move |answer| drop(proxy.send_event(AppEvent::PageAnchor(key, answer))));
+            }
+        }
+    }
+
+    pub(super) fn tick(&mut self, target: &EventLoopWindowTarget<AppEvent>) -> Option<i32> {
+        self.show_tasks();
+        self.show_progress();
+        self.show_update();
+        self.refresh_on_screen();
+        self.follow_desktops();
+        self.load_due_pages();
+        self.update_ready |= relaunch::requested();
+        if self.predecessor.is_some_and(|pid| !relaunch::alive(pid)) {
+            self.become_primary(target);
+        }
+        if self.dock.as_mut().is_some_and(dock::Claim::advance) {
+            self.dock = None;
+        }
+        self.show_arrivals();
+        if self.update_ready && self.successor.is_none() && self.predecessor.is_none() {
+            self.update_ready = false;
+            self.start_handoff();
+        }
+        self.hand_over_next(target)
+    }
+}

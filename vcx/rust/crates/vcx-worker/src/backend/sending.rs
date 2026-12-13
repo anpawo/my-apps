@@ -1,13 +1,17 @@
 //! The send path around a prompt: the checks before a new turn, Shift+Return's "send
 //! now", and a queued prompt taken back.
 
-use super::{REQUEST_TIMEOUT, SessionBackend, text};
+use super::{Object, REQUEST_TIMEOUT, SessionBackend, text};
+use crate::recall;
+use crate::capabilities::Skill;
 use crate::session::{Outgoing, SendNow};
 use serde_json::{Value, json};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 use vcx_config::Account;
 
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Claude answers its queue controls at once; a longer wait means the prompt already went.
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -36,6 +40,101 @@ pub(super) enum Prepared {
 }
 
 impl SessionBackend {
+    pub(super) async fn send(self: Rc<Self>, text: &str, images: &[String], draft: Option<Vec<Value>>, generation: Option<i64>, retry: bool) -> Result<Object, String> {
+        self.send_as(text, images, draft, generation, retry, None).await
+    }
+
+    /// `send`, for a skill also with its piece, its prompt showing the skill as it was typed.
+    pub(super) async fn send_as(self: Rc<Self>, text: &str, images: &[String], draft: Option<Vec<Value>>, generation: Option<i64>, retry: bool, skill: Option<Skill>) -> Result<Object, String> {
+        let started = std::time::Instant::now();
+        let prepared = if retry { Prepared::Ready } else { self.prepare_turn().await };
+        if matches!(prepared, Prepared::Refused) {
+            self.schedule();
+            return Ok(Object::new());
+        }
+        let routing = self.routing(text, images, retry);
+        let outgoing = self.session.borrow_mut().begin_send(text, images, draft, generation, retry);
+        // The page holds the sent text over the composer until this row comes: it goes out at once, and is saved with the
+        // next gathering, as the disk would keep the page waiting.
+        self.hand_out();
+        self.schedule();
+        let Some(mut outgoing) = outgoing else { return Ok(Object::new()) };
+        if let Prepared::Switch(next) = &prepared {
+            if let Err(error) = self.switch_for_turn(next, &mut outgoing).await {
+                self.session.borrow_mut().send_failed(&outgoing, &error);
+                self.schedule();
+                return Ok(Object::new());
+            }
+        }
+        if let Some(skill) = skill {
+            if let (Some(piece), Some(input)) = (skill.piece, outgoing.params["input"].as_array_mut()) {
+                input.push(piece);
+            }
+            self.session.borrow_mut().show_typed(&outgoing.id, &skill.shown);
+        }
+        if let Some(routes) = routing {
+            if let Err(error) = self.route(&mut outgoing, &routes, text, images).await {
+                self.session.borrow_mut().send_failed(&outgoing, &error);
+                self.schedule();
+                return Ok(Object::new());
+            }
+        }
+        let note = self.recall(text, retry).await;
+        let recalled = note.as_deref().map(recall::lines).unwrap_or_default();
+        if let (Some(note), Some(input)) = (note, outgoing.params["input"].as_array_mut()) {
+            input.push(json!({"type": "text", "text": note}));
+        }
+        if self.recovery.borrow().is_none() {
+            let consumed = generation.unwrap_or(self.session.borrow().draft_generation);
+            self.consumed_generation.set(self.consumed_generation.get().max(consumed));
+        }
+        match self.request(outgoing.method, outgoing.params.clone(), reply_budget(started.elapsed())).await {
+            Ok(result) => {
+                if !recalled.is_empty() {
+                    let cwd = PathBuf::from(&self.session.borrow().cwd);
+                    let sections = recalled.iter().filter_map(|rule| Some((rule.clone(), recall::section(rule, &cwd, &self.config.errors_home)?))).collect();
+                    self.session.borrow_mut().recalled(&outgoing.id, &recalled, sections);
+                }
+                self.session.borrow_mut().send_succeeded(&outgoing.id, &result);
+                self.prompt_delivered();
+                let stopping = self.session.borrow().stop_requested;
+                if stopping {
+                    Rc::clone(&self).stop("Stop command").await;
+                }
+            }
+            Err(error) => self.session.borrow_mut().send_failed(&outgoing, &error),
+        }
+        self.schedule();
+        Ok(Object::new())
+    }
+
+    /// The note with his ERRORS rules for this prompt, for an agent whose own hooks do not hand them over.
+    async fn recall(&self, text: &str, retry: bool) -> Option<String> {
+        let (provider, cwd) = {
+            let session = self.session.borrow();
+            (session.provider, PathBuf::from(&session.cwd))
+        };
+        if provider.facts().features.gateguard {
+            return None;
+        }
+        // GateGuard counts a section as handed over even when the send then failed: a retry asks as a new session.
+        let asking = if retry { uuid::Uuid::new_v4().to_string() } else { self.id.clone() };
+        let handed = recall::recall(text, &asking, &cwd, &self.config.errors_home).await;
+        (!handed.is_empty()).then(|| recall::note(&handed))
+    }
+
+    pub(super) async fn stop(self: Rc<Self>, source: &str) {
+        let Some((thread, turn)) = self.session.borrow_mut().begin_stop(source) else {
+            self.schedule();
+            return;
+        };
+        self.schedule();
+        if let Err(error) = self.request("turn/interrupt", json!({"threadId": thread, "turnId": turn}), STOP_TIMEOUT).await {
+            self.session.borrow_mut().stop_failed(&thread, &turn, &error);
+            self.schedule();
+        }
+    }
+
     /// Before a new turn: a mode changed in Settings is applied, and a limited account hands the conversation to the
     /// next available one, which the send switches to once its prompt shows.
     pub(super) async fn prepare_turn(self: &Rc<Self>) -> Prepared {
