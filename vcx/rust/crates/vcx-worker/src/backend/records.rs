@@ -12,7 +12,7 @@ use std::fs::File;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use vcx_agents::Connection;
 use vcx_config::{Account, Provider};
 
@@ -46,7 +46,10 @@ pub struct Records {
     recovery_needed: bool,
     recovering: bool,
     suppress_save: bool,
-    archived_recent: Vec<Value>,
+    /// What the composer's `/resume` row searches for; empty, the newest are listed.
+    search: String,
+    /// What `/resume` shows of each snapshot, until its file changes: a search reads them all.
+    summaries: HashMap<PathBuf, (SystemTime, Value)>,
     pending_restore: Option<String>,
     saved: String,
 }
@@ -74,7 +77,7 @@ impl Records {
         let lock = self.lock.as_ref().map(|(id, file)| json!({"id": id, "descriptor": file.as_raw_fd()}));
         Some(json!({
             "native": self.native, "lock": lock, "leases": leases, "lastSnapshot": self.last_snapshot, "archivedForClose": self.archived_for_close,
-            "recoveryNeeded": self.recovery_needed, "archivedRecent": self.archived_recent, "pendingRestore": self.pending_restore,
+            "recoveryNeeded": self.recovery_needed, "pendingRestore": self.pending_restore,
         }))
     }
 
@@ -90,7 +93,6 @@ impl Records {
             last_snapshot: state["lastSnapshot"].as_str().map(PathBuf::from),
             archived_for_close: state["archivedForClose"] == true,
             recovery_needed: state["recoveryNeeded"] == true,
-            archived_recent: state["archivedRecent"].as_array().cloned().unwrap_or_default(),
             pending_restore: state["pendingRestore"].as_str().map(str::to_owned),
             ..Self::default()
         }

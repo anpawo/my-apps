@@ -7,6 +7,8 @@
   // A pasted text this long folds into a chip.
   const PASTE_FOLD_CHARACTERS = 20;
   const DRAFT_SAVE_DELAY_MS = 250;
+  const SAVED_SEARCH_DELAY_MS = 150;
+  const RESUME_COMMAND = /^\/resume (.*)$/i;
   // The send flight, as One Text's `fly`: 380 ms on an ease-out of the fourth power; a send waits 5 s for its row.
   const FLIGHT_MS = 380;
   const FLIGHT_EASE_POWER = 4;
@@ -77,6 +79,8 @@
   let history = null;
   let applying = false;
   let fileSerial = 0;
+  let savedQuery = '';
+  let savedTimer = 0;
   let imageSerial = 0;
   let flight = null;
   let canRestoreSelection = true;
@@ -630,8 +634,18 @@
     form.removeAttribute('aria-expanded');
   }
 
+  // `meta.recent` holds the newest conversations; the worker swaps in the matches among all of them.
+  function searchSaved(query) {
+    if (query === savedQuery) return;
+    savedQuery = query;
+    clearTimeout(savedTimer);
+    savedTimer = setTimeout(() => post({ type: 'searchSaved', query }), SAVED_SEARCH_DELAY_MS);
+  }
+
   function updatePalette() {
     const command = commandAt();
+    const resuming = command?.query.match(RESUME_COMMAND);
+    if (resuming) searchSaved(resuming[1]);
     if (command) {
       const key = `/${command.query}`;
       const options = commandOptions(command.query);
@@ -963,7 +977,8 @@
     $('stop').hidden = !meta.busy;
     $('send').hidden = Boolean(meta.busy);
     dimSend();
-    if (palette.kind === 'command') updatePalette();
+    // A search with no match yet has closed the list; its answer opens it again.
+    if (palette.kind === 'command' || RESUME_COMMAND.test(commandAt()?.query || '')) updatePalette();
   }
 
   // Another window of the same session wrote a newer draft; one with no generation only fills an empty composer.

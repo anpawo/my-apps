@@ -1237,6 +1237,16 @@ fn splits_resume_rows_with_no_detail_by_a_hairline(page: &Page) -> Result<(), St
     check(dividers == json!(2), format!("dividers {dividers}"))
 }
 
+fn searches_every_saved_conversation_and_reopens_the_list_on_the_answer(page: &Page) -> Result<(), String> {
+    page.deliver(json!({"type": "patch", "meta": {"ready": true, "recent": [{"id": "a", "title": "First"}]}}))?;
+
+    page.keys("/resume old")?;
+    page.next_where("searchSaved", |post| post["query"] == "old")?;
+    page.deliver(json!({"type": "patch", "meta": {"ready": true, "recent": [{"id": "z", "title": "An old one"}]}}))?;
+
+    page.state("the match", |state| state["palette"]["options"] == json!(["An old one"])).map(drop)
+}
+
 fn names_what_a_model_alias_runs_in_the_model_palette(page: &Page) -> Result<(), String> {
     page.deliver(json!({"type": "patch", "meta": {"ready": true, "providerLabel": "Claude", "model": "claude-opus-5-5", "models": ["opus", "haiku"], "modelAliases": {"opus": "claude-opus-5-5"}}}))?;
 
@@ -1432,7 +1442,7 @@ fn keeps_only_copy_on_a_draft_no_channel_sends(page: &Page) -> Result<(), String
     check(shown["ticks"] == json!([]) && shown["copy"] == "Copy" && shown["editable"] == true && shown["mention"] == "", format!("{shown}"))
 }
 
-const TESTS: [(&str, Test); 69] = [
+const TESTS: [(&str, Test); 70] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1493,6 +1503,7 @@ const TESTS: [(&str, Test); 69] = [
     ("shows the draft pictures above the composer with their numbers", shows_the_draft_pictures_above_the_composer_with_their_numbers),
     ("hides the placeholder while the sent message flies", hides_the_placeholder_while_the_sent_message_flies),
     ("splits resume rows with no detail by a hairline", splits_resume_rows_with_no_detail_by_a_hairline),
+    ("searches every saved conversation and reopens the list on the answer", searches_every_saved_conversation_and_reopens_the_list_on_the_answer),
     ("names what a model alias runs in the model palette", names_what_a_model_alias_runs_in_the_model_palette),
     ("sends a draft with the ticks last used for that person and closes once sent", sends_a_draft_with_the_ticks_last_used_for_that_person_and_closes_once_sent),
     ("restores a sent draft with Watch and Close without resending", restores_a_sent_draft_with_watch_and_close_without_resending),

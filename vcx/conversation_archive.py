@@ -567,6 +567,14 @@ def recent_summary(value):
             "hasRows": bool(value.get("rows")), "threadId": value.get("threadId", "")}
 
 
+def shows(summary, query):
+    """Whether the title `/resume` lists a summary under (listing.rs) holds the casefolded query."""
+    if not query:
+        return True
+    value = json.loads(summary)
+    return value.get("hasRows") is True and query in (value.get("fleetContext", "").strip() + ": " + value.get("title", "")).casefold()
+
+
 def alias_source(alias, key, value):
     if alias == "last" or (":" not in alias and identifier(alias) == key):
         return None
@@ -588,7 +596,9 @@ def read_dispatch(request):
                 return {"records": []}
             columns = {row[1] for row in connection.execute("PRAGMA table_info(conversations)")}
             summary = "recent_summary" if "recent_summary" in columns else "'{}'"
-            rows = connection.execute("SELECT id," + summary + ",updated_at FROM conversations ORDER BY updated_at DESC LIMIT ?", (MAX_RECENT,))
+            connection.create_function("shows", 2, shows)
+            rows = connection.execute("SELECT id," + summary + " AS summary,updated_at FROM conversations WHERE shows(summary,?) ORDER BY updated_at DESC LIMIT ?",
+                                      (request.get("query", "").casefold(), MAX_RECENT))
             return {"records": [{"id": str(uuid.UUID(bytes=key)).upper(), "summary": json.loads(value), "updated_at": updated} for key, value, updated in rows]}
         key = resolve(connection, request["id"]) if has_conversations else None
         if action == "read":

@@ -694,6 +694,18 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(result["records"][0]["summary"]["title"], "latest answer")
         self.assertNotIn("record", result["records"][0])
 
+    def test_list_searches_titles_past_the_newest_ones_it_returns(self):
+        self.fixture()
+        self.call("archive")
+        with archive.database(self.state) as connection, connection:
+            for age in range(archive.MAX_RECENT + 1):
+                title = {"title": "Réparé the oldest", "fleetContext": "Dock", "hasRows": True} if age == archive.MAX_RECENT else {"title": "other", "hasRows": True}
+                connection.execute("INSERT INTO conversations (id,record,updated_at,native_thread,status,recent_summary) VALUES (?,?,?,?,?,?)",
+                                   (archive.uuid.uuid4().bytes, b"", -age, "", "archived", json.dumps(title)))
+
+        self.assertNotIn("Réparé the oldest", [row["summary"].get("title") for row in self.call("list")["records"]])
+        self.assertEqual([row["summary"]["title"] for row in self.call("list", query="dock: RÉPARÉ")["records"]], ["Réparé the oldest"])
+
     def test_trace_first_database_identity_is_accepted_before_conversation_schema_exists(self):
         with archive.safe_database(self.state, writable=True) as connection:
             connection.execute("CREATE TABLE events(id INTEGER PRIMARY KEY,payload BLOB)")

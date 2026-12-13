@@ -5,6 +5,8 @@ use crate::backend::{REQUEST_TIMEOUT, SessionBackend, text};
 use crate::records::{self, NativeSource};
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const UNTITLED: &str = "Untitled conversation";
@@ -14,7 +16,7 @@ const AMBIGUOUS_SOURCE: &str = "More than one saved source uses this native ID. 
 struct Candidate {
     id: String,
     date: SystemTime,
-    path: Option<std::path::PathBuf>,
+    path: Option<PathBuf>,
     summary: Option<Value>,
 }
 
@@ -25,6 +27,7 @@ impl SessionBackend {
 
     /// Saved records not open in a window, then the agent's threads not saved.
     pub(in crate::backend) async fn refresh_recent(&self) {
+        self.records.borrow_mut().search.clear();
         let cwd = self.session.borrow().cwd.clone();
         let page = match self.request("thread/list", json!({"cwd": cwd, "limit": records::RECENT_LIMIT, "sortKey": "updated_at"}), REQUEST_TIMEOUT).await {
             Ok(page) => page,
@@ -34,17 +37,31 @@ impl SessionBackend {
             let title = thread["name"].as_str().or(thread["preview"].as_str()).unwrap_or(UNTITLED);
             Some(json!({"id": thread["id"].as_str()?, "title": title, "backendID": null}))
         }).collect();
+        self.list_saved("", external).await;
+    }
+
+    /// The saved records whose title holds `query`, among all of them; the newest ones again once it is empty.
+    pub(in crate::backend) async fn search_saved(self: &Rc<Self>, query: &str) {
+        if query.is_empty() {
+            return self.refresh_recent().await;
+        }
+        query.clone_into(&mut self.records.borrow_mut().search);
+        self.list_saved(query, Vec::new()).await;
+        self.schedule();
+    }
+
+    async fn list_saved(&self, query: &str, external: Vec<Value>) {
         let local = if self.native_history() {
             let state = self.state_path();
-            match self.archive(&state).records().await {
-                Ok(entries) => self.records.borrow_mut().archived_recent = entries,
+            match self.archive(&state).records(query).await {
+                Ok(archived) => self.native_recent(archived, query),
                 Err(error) => return self.session.borrow_mut().notice(&format!("{REFRESH_FAILED}{error}")),
             }
-            self.native_recent()
         } else {
             Vec::new()
         };
-        if self.closed.get() {
+        // The composer asked for something else meanwhile.
+        if self.closed.get() || self.records.borrow().search != query {
             return;
         }
         let saved: HashSet<&str> = local.iter().filter_map(|recent| recent["backendID"].as_str()).collect();
@@ -53,9 +70,9 @@ impl SessionBackend {
         self.session.borrow_mut().recent = recent;
     }
 
-    fn candidates(&self) -> Vec<Candidate> {
+    fn candidates(&self, archived: Vec<Value>) -> Vec<Candidate> {
         let mut candidates: Vec<Candidate> = records::snapshot_files(&self.state_path()).into_iter().map(|(id, date, path)| Candidate { id, date, path: Some(path), summary: None }).collect();
-        for entry in &self.records.borrow().archived_recent {
+        for entry in archived {
             let Some(id) = entry["id"].as_str() else { continue };
             let millis = entry["updated_at"].as_f64().unwrap_or(0.0).max(0.0);
             candidates.push(Candidate { id: id.to_owned(), date: UNIX_EPOCH + Duration::from_secs_f64(millis / 1000.0), path: None, summary: entry.get("summary").cloned() });
@@ -64,25 +81,43 @@ impl SessionBackend {
         candidates
     }
 
-    /// The newest saved records with rows, titled by their Fleet label and last answer.
-    fn native_recent(&self) -> Vec<Value> {
+    /// The summary a snapshot was saved with, or one made from its rows.
+    fn snapshot_summary(&self, path: &Path, date: SystemTime) -> Value {
+        if let Some((_, summary)) = self.records.borrow().summaries.get(path).filter(|(read, _)| *read == date) {
+            return summary.clone();
+        }
+        let record = records::read_object(path).unwrap_or_default();
+        let saved = record.get("recentSummary").cloned().unwrap_or(Value::Null);
+        let rows = record.get("rows").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let title = saved["title"].as_str().map(str::to_owned).or_else(|| records::last_answer(rows)).or_else(|| text(&record, "title").map(str::to_owned));
+        let summary = json!({
+            "title": title, "hasRows": saved["hasRows"].as_bool().unwrap_or(!rows.is_empty()),
+            "fleetContext": saved["fleetContext"].as_str().or_else(|| text(&record, "fleetContext")), "threadId": saved["threadId"].as_str().or_else(|| text(&record, "threadId")),
+        });
+        self.records.borrow_mut().summaries.insert(path.to_owned(), (date, summary.clone()));
+        summary
+    }
+
+    /// The newest saved records with rows whose title holds `query`, titled by their Fleet label and last answer.
+    fn native_recent(&self, archived: Vec<Value>, query: &str) -> Vec<Value> {
+        let query = query.to_lowercase();
         let mut result = Vec::new();
         let mut seen = HashSet::new();
-        for candidate in self.candidates() {
+        for candidate in self.candidates(archived) {
             if seen.contains(&candidate.id) {
                 continue;
             }
-            let record = candidate.path.as_deref().and_then(records::read_object).unwrap_or_default();
-            let summary = candidate.summary.or_else(|| record.get("recentSummary").cloned()).unwrap_or(Value::Null);
-            let rows = record.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
-            if !summary["hasRows"].as_bool().unwrap_or(!rows.is_empty()) {
+            let summary = candidate.summary.or_else(|| Some(self.snapshot_summary(candidate.path.as_deref()?, candidate.date))).unwrap_or_default();
+            if summary["hasRows"] != true {
                 continue;
             }
-            let answer = summary["title"].as_str().map(str::to_owned).or_else(|| records::last_answer(&rows)).or_else(|| text(&record, "title").map(str::to_owned)).unwrap_or_else(|| records::NEW_CONVERSATION.to_owned());
-            let label = summary["fleetContext"].as_str().or_else(|| text(&record, "fleetContext")).unwrap_or_default().trim().to_owned();
-            let title = if label.is_empty() { answer } else { format!("{label}: {answer}") };
-            let thread = summary["threadId"].as_str().or_else(|| text(&record, "threadId"));
-            result.push(json!({"id": format!("{NATIVE_PREFIX}{}", candidate.id), "title": title, "backendID": thread}));
+            let answer = summary["title"].as_str().unwrap_or(records::NEW_CONVERSATION);
+            let label = summary["fleetContext"].as_str().unwrap_or_default().trim();
+            let title = if label.is_empty() { answer.to_owned() } else { format!("{label}: {answer}") };
+            if !title.to_lowercase().contains(&query) {
+                continue;
+            }
+            result.push(json!({"id": format!("{NATIVE_PREFIX}{}", candidate.id), "title": title, "backendID": summary["threadId"]}));
             seen.insert(candidate.id);
             if result.len() == records::RECENT_LIMIT {
                 break;
@@ -125,15 +160,9 @@ impl SessionBackend {
         let parts: Vec<&str> = raw.split(':').collect();
         let native = parts.last().map(|part| part.to_lowercase());
         let provider = (parts.len() > 1).then(|| parts[0]);
-        // Only a file naming the thread is parsed: the folder holds thousands of snapshots, some with an uppercase id.
-        let spellings = native.as_ref().map(|native| [native.clone(), native.to_uppercase()]).unwrap_or_default();
         let mut matches: Vec<(String, NativeSource)> = Vec::new();
         for (id, _, path) in records::snapshot_files(&self.state_path()) {
-            let Ok(saved) = std::fs::read_to_string(&path) else { continue };
-            if !spellings.iter().any(|spelling| saved.contains(spelling.as_str())) {
-                continue;
-            }
-            let Ok(record) = serde_json::from_str::<records::Object>(&saved) else { continue };
+            let Some(record) = records::read_object(&path) else { continue };
             for source in self.record_sources(&record) {
                 let owned = Some(source.thread_id.to_lowercase()) == native && provider.is_none_or(|provider| provider == source.provider.name());
                 if owned && !matches.iter().any(|(known, kept)| *known == id && kept.key() == source.key()) {
