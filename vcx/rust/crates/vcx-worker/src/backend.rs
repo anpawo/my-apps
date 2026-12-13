@@ -985,7 +985,7 @@ impl SessionBackend {
             Inbound::Event(event) => self.session.borrow_mut().event(event),
             Inbound::Request { id, method, params } => self.session.borrow_mut().request(id.clone(), method, params),
             Inbound::Invalid(text) => {
-                self.session.borrow_mut().notice(text);
+                self.session.borrow_mut().agent_notice(text);
                 Vec::new()
             }
             Inbound::Response { .. } => Vec::new(),

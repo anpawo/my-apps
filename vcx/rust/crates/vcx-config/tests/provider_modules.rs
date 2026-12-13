@@ -7,25 +7,24 @@ use std::process::Command;
 use vcx_config::Provider;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../");
-/// Each provider's own modules, and the crates that only run tests.
-const OUTSIDE: [&str; 5] = ["/src/providers/", "/vcx-config/src/provider/", "/template/providers/", "/vcx-testkit/", "/vcx-conformance/"];
+/// Each provider's own modules, the crates that only run tests, and a module's tests kept in a file of their own.
+const OUTSIDE: [&str; 6] = ["/src/providers/", "/vcx-config/src/provider/", "/template/providers/", "/vcx-testkit/", "/vcx-conformance/", "/tests.rs"];
 /// The Python folders that hold one module per provider.
 const PYTHON_LAYERS: [&str; 2] = ["headless", "histories"];
 const CODE: [&str; 6] = ["rs", "js", "css", "html", "py", "sh"];
 
 /// Lines of shared code that may name a provider: the file, the text that excuses the line, and why it stays. An empty
 /// text excuses the whole file.
-const ALLOWED: [(&str, &str, &str); 21] = [
+const ALLOWED: [(&str, &str, &str); 20] = [
     ("rust/crates/vcx-config/src/provider.rs", "=> codex", "the one list of providers"),
     ("headless/__init__.py", "codex, qwen", "the same list for background runs, compared below"),
     ("histories/__init__.py", "codex, qwen", "the same list for the archive, compared below"),
     ("rust/template/index.html", "<script src=\"providers/", "the same list for the page, compared by vcx-shell's chrome tests"),
-    ("rust/crates/vcx-agents/src/protocol.rs", "Codex ", "the protocol every adapter translates into is Codex's; these are its own error lines"),
-    ("rust/crates/vcx-agents/src/protocol.rs", "codexErrorInfo", "a key of that protocol"),
-    ("rust/crates/vcx-worker/src/session.rs", "\"codexSubagents\"", "a key of the page protocol"),
+    ("rust/crates/vcx-agents/src/protocol.rs", "codexErrorInfo", "a key of the protocol every adapter translates into, which is Codex's"),
+    ("rust/crates/vcx-worker/src/session/view.rs", "\"codexSubagents\"", "a key of the page protocol"),
     ("rust/crates/vcx-shell/src/summary.rs", "\"codexSubagents\"", "a key of the page protocol"),
     ("rust/crates/vcx-worker/src/session.rs", "\"codex_subagents\"", "a key of the states running workers froze"),
-    ("rust/crates/vcx-worker/src/session.rs", "\"claude-context-windows.json\"", "a file name on his disk"),
+    ("rust/crates/vcx-worker/src/session/models.rs", "\"claude-context-windows.json\"", "a file name on his disk"),
     ("rust/crates/vcx-worker/src/capabilities.rs", "providers::claude;", "a Claude command file run by another provider is sent with its own format's prompt"),
     ("rust/crates/vcx-worker/src/capabilities.rs", "claude::files::command_prompt", "that prompt"),
     ("rust/crates/vcx-worker/src/instructions.rs", "macro_rules! vcx_basics", "the instructions every agent is given"),

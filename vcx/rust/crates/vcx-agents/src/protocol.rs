@@ -15,7 +15,8 @@ pub enum Inbound {
     /// The agent asks the client something (an approval, a question); it waits for `respond` with the same `id`.
     Request { id: Value, method: String, params: Object },
     Event(Event),
-    /// A line that is no JSON-RPC message; the session tells it instead of dropping it.
+    /// A line that is no JSON-RPC message, as what the agent did ("sent invalid JSON"): the session tells it after the
+    /// provider's name instead of dropping it.
     Invalid(String),
 }
 
@@ -51,8 +52,9 @@ pub enum Kind {
     ItemStarted { item: Object },
     ItemCompleted { item: Object },
     Delta { item_id: String, delta: String, stream: Stream },
-    Error { message: String, will_retry: bool },
-    Warning { message: String },
+    /// Without a message of its own, the session names the provider that failed or warned.
+    Error { message: Option<String>, will_retry: bool },
+    Warning { message: Option<String> },
     Compacted,
     TokenUsage { total: Option<i64>, last: Option<i64>, window: Option<i64> },
     RateLimits { limits: Object },
@@ -105,8 +107,8 @@ const WARNINGS: [&str; 4] = ["warning", "guardianWarning", "configWarning", "dep
 pub fn parse_line(line: &[u8]) -> Inbound {
     match serde_json::from_slice::<Value>(line) {
         Ok(Value::Object(message)) => parse(message),
-        Ok(_) => Inbound::Invalid("Codex sent a message that is not a JSON object.".into()),
-        Err(error) => Inbound::Invalid(format!("Codex sent invalid JSON: {error}")),
+        Ok(_) => Inbound::Invalid("sent a message that is not a JSON object.".into()),
+        Err(error) => Inbound::Invalid(format!("sent invalid JSON: {error}")),
     }
 }
 
@@ -119,7 +121,7 @@ pub fn parse(message: Object) -> Inbound {
         }
         (Some(id), None) => Inbound::Response { id, outcome: outcome(&message) },
         (None, Some(method)) => Inbound::Event(Event { kind: kind(&method, &message), thread_id: thread_id(&message), raw: message }),
-        (None, None) => Inbound::Invalid("Codex sent a message with neither an id nor a method.".into()),
+        (None, None) => Inbound::Invalid("sent a message with neither an id nor a method.".into()),
     }
 }
 
@@ -127,7 +129,7 @@ fn outcome(message: &Object) -> Result<Value, RpcError> {
     match message.get("error") {
         Some(Value::Object(error)) => Err(RpcError {
             code: error.get("code").and_then(Value::as_i64).unwrap_or_default(),
-            message: text(error, "message").unwrap_or("Codex returned an error.").to_owned(),
+            message: text(error, "message").unwrap_or("The agent returned an error.").to_owned(),
         }),
         _ => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
     }
@@ -159,7 +161,7 @@ fn kind(method: &str, message: &Object) -> Kind {
         "item/plan/delta" => delta(Stream::Plan),
         "item/commandExecution/outputDelta" => delta(Stream::CommandOutput),
         "error" => Kind::Error {
-            message: params.get("error").and_then(|error| error.get("message")).and_then(Value::as_str).unwrap_or("Codex reported an error.").to_owned(),
+            message: params.get("error").and_then(|error| error.get("message")).and_then(Value::as_str).map(str::to_owned),
             will_retry: params.get("willRetry") == Some(&Value::Bool(true)),
         },
         "thread/compacted" => Kind::Compacted,
@@ -173,7 +175,7 @@ fn kind(method: &str, message: &Object) -> Kind {
         "hook/completed" => Fed::completed(params).map_or(Kind::Other, |hook| Kind::HookFed { hook }),
         "vcx/hook" => params.get("hook").and_then(|hook| Fed::deserialize(hook).ok()).map_or(Kind::Other, |hook| Kind::HookFed { hook }),
         warning if WARNINGS.contains(&warning) => Kind::Warning {
-            message: text(params, "message").or_else(|| text(params, "summary")).unwrap_or("Codex reported a configuration warning.").to_owned(),
+            message: text(params, "message").or_else(|| text(params, "summary")).map(str::to_owned),
         },
         _ => Kind::Other,
     }

@@ -107,9 +107,9 @@ fn tells_retries_warnings_failures_and_interruptions_apart() {
     let messages = stream("codex_failures.jsonl");
     let events = events(&messages);
 
-    assert_eq!(events[0].kind, Kind::Error { message: "stream disconnected before completion; retrying 1/5".into(), will_retry: true });
-    assert_eq!(events[1].kind, Kind::Warning { message: "Falling back from WebSockets to HTTPS transport.".into() });
-    assert_eq!(events[2].kind, Kind::Warning { message: "Unknown key `foo` in config.toml".into() });
+    assert_eq!(events[0].kind, Kind::Error { message: Some("stream disconnected before completion; retrying 1/5".into()), will_retry: true });
+    assert_eq!(events[1].kind, Kind::Warning { message: Some("Falling back from WebSockets to HTTPS transport.".into()) });
+    assert_eq!(events[2].kind, Kind::Warning { message: Some("Unknown key `foo` in config.toml".into()) });
     assert_eq!(events[3].kind, Kind::Compacted);
     assert_eq!(events[4].kind, Kind::TurnCompleted { turn_id: Some("turn-2".into()), status: TurnStatus::Failed, error: Some("You've hit your usage limit.".into()) });
     assert_eq!(events[5].kind, Kind::TurnCompleted { turn_id: Some("turn-3".into()), status: TurnStatus::Interrupted, error: None });
