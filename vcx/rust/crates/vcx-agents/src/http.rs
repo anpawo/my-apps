@@ -29,19 +29,22 @@ pub fn endpoint(url: &str) -> Result<Endpoint, String> {
     Ok(Endpoint { host, port, path: path.to_owned() })
 }
 
+/// A proxy setting no request can go through; the provider says how it is set.
+#[derive(Debug)]
+pub struct InvalidProxy;
+
 /// `socks5://host:port` or `socks5h://host:port`, no credentials; both send the host name for the proxy to resolve.
-pub fn proxy(text: &str) -> Result<Option<(String, u16)>, String> {
+pub fn proxy(text: &str) -> Result<Option<(String, u16)>, InvalidProxy> {
     if text.is_empty() {
         return Ok(None);
     }
-    let invalid = || "Invalid Qwen proxy. Set /qwen proxy socks5://host:port or /qwen proxy none. No request was sent.".to_owned();
     let lower = text.to_ascii_lowercase();
-    let rest = ["socks5://", "socks5h://"].iter().find(|scheme| lower.starts_with(*scheme)).map(|scheme| &text[scheme.len()..]).ok_or_else(invalid)?;
+    let rest = ["socks5://", "socks5h://"].iter().find(|scheme| lower.starts_with(*scheme)).map(|scheme| &text[scheme.len()..]).ok_or(InvalidProxy)?;
     let authority = rest.trim_end_matches('/');
     if authority.contains('@') || authority.contains('/') || !authority.contains(':') {
-        return Err(invalid());
+        return Err(InvalidProxy);
     }
-    let (host, port) = split_port(authority, 0).filter(|(_, port)| *port > 0).ok_or_else(invalid)?;
+    let (host, port) = split_port(authority, 0).filter(|(_, port)| *port > 0).ok_or(InvalidProxy)?;
     Ok(Some((host, port)))
 }
 
