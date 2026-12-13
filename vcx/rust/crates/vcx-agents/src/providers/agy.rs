@@ -5,7 +5,6 @@ mod identity;
 pub mod stream;
 
 use self::stream::AgyStream;
-use crate::capabilities::Catalog;
 use crate::connection::{AgentConnection, SignedIn};
 use crate::process::{Launch, Line, Lines};
 use crate::rpc::{AgentError, Incoming};
@@ -310,6 +309,7 @@ pub type Connection = Rc<AgyConnection>;
 
 impl AgentConnection for Rc<AgyConnection> {
     const SIGNED_IN: Option<SignedIn> = Some(identity::signed_in);
+    const FROZEN_DURING_TURN: bool = false;
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
         AgyConnection::request(self, method, params, timeout)
@@ -327,11 +327,6 @@ impl AgentConnection for Rc<AgyConnection> {
     /// agy hears a declined permission, whatever the session's error.
     fn reject(&self, id: &Value, _code: i64, _message: &str) -> Result<(), AgentError> {
         AgyConnection::reject(self, id)
-    }
-
-    /// Its configuration is read by the worker, from files.
-    async fn catalog(&self, _thread: &str) -> Result<Catalog, AgentError> {
-        Ok(Catalog::default())
     }
 
     fn freeze(&self) -> Option<Value> {

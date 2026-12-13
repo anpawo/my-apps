@@ -5,6 +5,7 @@
 
 use crate::Settings;
 use std::fmt;
+use std::path::Path;
 
 /// Everything VCX knows of one provider.
 pub struct Facts {
@@ -28,8 +29,8 @@ pub struct Facts {
     pub catalogs: &'static [&'static Catalog],
     pub subagents: Subagents,
     pub context_window: ContextWindow,
-    /// Whether its effort comes from his settings for it when the agent reports none.
-    pub configured_effort: bool,
+    /// The effort his own settings for it give a model, read when the agent reports none.
+    pub configured_effort: Option<ConfiguredEffort>,
     /// The effort shown when neither he, the agent nor the model names one.
     pub fallback_effort: Option<&'static str>,
     /// Whether its usage endpoint answers HTTP 429 when polled, so it is read once per agent and when he asks.
@@ -38,6 +39,15 @@ pub struct Facts {
     pub rests_when_spent: bool,
     /// Whether his `chats.py` deletes its closed transcripts, which a resume writes back first.
     pub pruned_by_chats: bool,
+    /// Whether his home holds its transcript of a thread, for a provider whose ids he passes without their prefix.
+    pub transcript: Option<fn(&Path, &str) -> bool>,
+    /// Whether a window running another provider starts a throwaway agent of it to read its models for the Settings
+    /// sheet.
+    pub probe_models: bool,
+    /// The commands that switch to one of its models.
+    pub shortcuts: &'static [Shortcut],
+    /// The command that changes its own settings.
+    pub settings_command: Option<SettingsCommand>,
     /// What it reads from the environment, withheld from everything VCX starts.
     pub environment: Environment,
     /// The servers he can add to it, each a connection of its own in his settings.
@@ -46,6 +56,26 @@ pub struct Facts {
     pub settings_page: Option<fn(&Settings) -> serde_json::Value>,
     /// The settings its connection starts from: a change to them reconnects it. None: none of his settings start it.
     pub start_settings: Option<fn(&Settings) -> Vec<String>>,
+}
+
+/// From the profile folder, else the default one, the working folder and the model.
+pub type ConfiguredEffort = fn(Option<&str>, &str, &str) -> Option<String>;
+
+/// From the model, the provider's folder and the window its config names.
+pub type ConfiguredWindow = fn(&str, &Path, Option<i64>) -> Option<i64>;
+
+pub struct Shortcut {
+    /// Without its slash.
+    pub command: &'static str,
+    pub detail: &'static str,
+    /// None: its newest.
+    pub model: Option<&'static str>,
+}
+
+pub struct SettingsCommand {
+    /// Without its slash.
+    pub command: &'static str,
+    pub detail: &'static str,
 }
 
 /// A provider he signs in to with a subscription, each login a profile folder of its own.
@@ -104,8 +134,6 @@ pub struct Features {
     pub fork: bool,
     /// `thread/name/set` names the conversation.
     pub rename: bool,
-    /// `skills/list` lists its skills, which a reload reads again without reconnecting.
-    pub skills_list: bool,
     /// Its thread starts with VCX's question tool (`dynamicTools`).
     pub question_tool: bool,
     /// Its turn/start carries the plan and permission modes, kept for the turns after; the adapters take a new mode
@@ -152,12 +180,12 @@ pub enum Subagents {
 }
 
 /// Where the context window of its model is known from before the first turn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub enum ContextWindow {
     /// As last reported for the model.
     Remembered,
-    /// Its config and model cache (`config/read`).
-    Configured,
+    /// Its config (`config/read`) and model cache.
+    Configured(ConfiguredWindow),
     Unknown,
 }
 
@@ -221,6 +249,11 @@ impl Provider {
     /// The token an account of it can run on in place of a sign-in.
     pub fn token(self) -> Option<&'static Token> {
         self.facts().login.as_ref()?.token.as_ref()
+    }
+
+    /// The providers `holds` is true of, by `name`, as a sentence lists them (`Claude or Codex`).
+    pub fn any_of(holds: fn(&Self) -> bool, name: impl Fn(Self) -> String) -> String {
+        Self::ALL.into_iter().filter(holds).map(name).collect::<Vec<_>>().join(" or ")
     }
 
     /// A built-in connection: one account under its own name, never in his saved list.

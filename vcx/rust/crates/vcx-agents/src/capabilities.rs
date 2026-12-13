@@ -3,7 +3,6 @@
 //! skills, hooks and MCP servers the agent reports.
 
 use serde_json::Value;
-pub use vcx_config::provider::{Features, Provider};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
@@ -22,19 +21,6 @@ pub fn models(list: &Value) -> Vec<Model> {
         let name = entry["displayName"].as_str().unwrap_or(&id).to_owned();
         Some(Model { id, name, efforts, default_effort: entry["defaultReasoningEffort"].as_str().map(str::to_owned) })
     }).collect()
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Catalog {
-    pub skills: Vec<String>,
-    /// Built-in slash commands, without the hidden ones.
-    pub commands: Vec<String>,
-    pub hooks: Vec<String>,
-    pub mcp: Vec<String>,
-    /// Lines that say where the agent keeps what VCX cannot list.
-    pub notes: Vec<String>,
-    /// The current permission mode as VCX names it (`bypass` or `ask`).
-    pub mode: Option<String>,
 }
 
 pub fn mcp_summary(server: &Value) -> Option<String> {

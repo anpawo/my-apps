@@ -4,23 +4,14 @@
 
 use crate::fleet;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use tokio::sync::mpsc::UnboundedReceiver;
-use vcx_agents::agy::{AgyConnection, AgyOptions};
-use vcx_agents::claude::{ClaudeConnection, ClaudeOptions};
-use vcx_agents::claude::stream::ClaudePaths;
-use vcx_agents::qwen::{self, QwenConnection, QwenOptions};
-use vcx_agents::{Agent, AgentError, Connection, Incoming};
+use vcx_agents::{Connection, Incoming};
 use vcx_config::provider::{Token, withheld};
 use vcx_config::{Account, Provider, Settings};
 
-const CODEX: [&str; 2] = ["codex", "app-server"];
 const UNSET: [&str; 3] = ["PWD", "OLDPWD", "SHLVL"];
 const FIXED_PATH: [&str; 6] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 const BUILD_QUEUE: &str = ".local/lib/build-stack/bin";
-const LOG_LIMIT: u64 = 1024 * 1024;
-/// The wake helper, as the app bundle holds it beside the worker's `Contents/MacOS`.
-const WAKE_HELPER: &str = "../Resources/background.py";
 
 pub fn built_in(provider: Provider) -> Account {
     Account { id: format!("{provider}-default"), name: format!("Default {}", provider.label()), provider, home: None, enabled: true }
@@ -40,7 +31,7 @@ pub fn choose(settings: &Settings, forced: Option<Provider>, saved: Option<&str>
 
 /// The variable naming the account's profile folder and the folder, unless its provider is not passed its default
 /// one (`Login::passes_default`).
-fn profile(account: &Account, home: &Path) -> Option<(&'static str, String)> {
+pub(crate) fn profile(account: &Account, home: &Path) -> Option<(&'static str, String)> {
     let login = account.provider.facts().login.as_ref()?;
     let default = home.join(account.provider.facts().home);
     account.home.clone().filter(|profile| login.passes_default || Path::new(profile) != default).map(|profile| (login.variable, profile))
@@ -61,7 +52,7 @@ fn default_login_token(account: &Account, home: &Path) -> Option<&'static Token>
     account.provider.token().filter(|_| profile(account, home).is_none())
 }
 
-fn has_token(account: &Account, environment: &[(String, String)]) -> bool {
+pub(crate) fn has_token(account: &Account, environment: &[(String, String)]) -> bool {
     account.provider.token().is_some_and(|token| environment.iter().any(|(key, _)| key == token.variable))
 }
 
@@ -89,39 +80,9 @@ fn environment_from(inherited: Vec<(String, String)>, account: &Account, home: &
     environment
 }
 
-/// `program` (`codex app-server`, or a test's agent) under `env`, with the environment the other agents get: only names
-/// are removed and PATH, CODEX_HOME and the session's files set on its command line, since any process can read
-/// another's arguments.
-fn codex_command(environment: &[(String, String)], program: Vec<String>) -> Vec<String> {
-    let mut command = vec!["/usr/bin/env".to_owned()];
-    for (key, _) in std::env::vars().filter(|(key, _)| !environment.iter().any(|(kept, _)| kept == key)) {
-        command.extend(["-u".to_owned(), key]);
-    }
-    command.extend(environment.iter().filter(|(key, _)| key == "PATH" || key == "CODEX_HOME" || fleet::VARIABLES.contains(&key.as_str())).map(|(key, value)| format!("{key}={value}")));
-    command.extend(program);
-    command
-}
-
-/// Opens the log for appending, cut back to its last half once past the limit, as `vcx-agents` keeps the other
-/// agents' logs (its own opener is private to it).
-fn open_log(path: &Path) -> std::io::Result<std::fs::File> {
-    use std::io::{Read, Seek, SeekFrom};
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    if std::fs::metadata(path).is_ok_and(|meta| meta.len() > LOG_LIMIT) {
-        let mut old = std::fs::File::open(path)?;
-        old.seek(SeekFrom::End(-((LOG_LIMIT / 2) as i64)))?;
-        let mut kept = Vec::new();
-        old.read_to_end(&mut kept)?;
-        std::fs::write(path, kept)?;
-    }
-    std::fs::OpenOptions::new().create(true).append(true).open(path)
-}
-
-fn wake_command() -> Option<Vec<String>> {
-    let helper = std::env::current_exe().ok()?.parent()?.join(WAKE_HELPER);
-    helper.exists().then(|| vec!["/usr/bin/python3".to_owned(), helper.to_string_lossy().into_owned(), "--ensure-qwen".to_owned()])
+/// The provider's own folder: the account's, else its default one in his home.
+pub fn folder(account: &Account, home: &Path) -> PathBuf {
+    account.home.as_ref().map_or_else(|| home.join(account.provider.facts().home), PathBuf::from)
 }
 
 pub struct Start<'a> {
@@ -131,55 +92,16 @@ pub struct Start<'a> {
     pub mode: &'a str,
     /// Where the agent's stderr goes, kept per conversation.
     pub log: PathBuf,
-    /// VCX's own Claude settings, layered over his when the file exists.
-    pub claude_settings: PathBuf,
-    /// A test's agent in place of the provider's command; Qwen has none, it speaks HTTP.
+    /// VCX's settings folder.
+    pub settings_folder: &'a Path,
+    /// A test's agent in place of the provider's command, with no sign-in check.
     pub fixture: Option<Vec<String>>,
     pub cwd: &'a str,
     /// The session's Fleet file, beside which its progress and task files sit.
     pub fleet: &'a str,
 }
 
-pub async fn connect(start: Start<'_>) -> Result<(Connection, UnboundedReceiver<Incoming>), String> {
-    let failed = |error: AgentError| error.message;
-    let home = vcx_config::homes::home_directory();
-    let mut environment = environment(start.account, &home, start.fleet);
-    let cwd = start.cwd.to_owned();
-    match start.account.provider {
-        Provider::Claude => {
-            // Without its token, a token account would run on the default login, its usage and limit included.
-            if start.settings.account_token_ending(&start.account.id).is_some() && !has_token(start.account, &environment) {
-                return Err(format!("The token of {} could not be read from the keychain: add it again in Settings > Accounts.", start.account.name));
-            }
-            let profile = profile(start.account, &home).map(|(_, profile)| PathBuf::from(profile));
-            let settings = Some(start.claude_settings).filter(|file| file.exists());
-            let options = ClaudeOptions { command: start.fixture, cwd, mode: start.mode.to_owned(), environment: Some(environment), log: Some(start.log), settings, paths: ClaudePaths::standard(profile.clone()), profile };
-            let (claude, incoming) = ClaudeConnection::start(options).await.map_err(failed)?;
-            Ok((Connection::Claude(claude), incoming))
-        }
-        Provider::Agy => {
-            environment.push(("VCX_AGY_MAPPED_INSTRUCTIONS".into(), "1".into()));
-            let (agy, incoming) = AgyConnection::start(AgyOptions { command: start.fixture, cwd, environment: Some(environment), log: Some(start.log) }).await.map_err(failed)?;
-            Ok((Connection::Agy(agy), incoming))
-        }
-        Provider::Qwen => {
-            let qwen = start.settings.qwen();
-            // Run whatever qwenWake says: the helper also checks the PC is free, and wakes it only when qwenWake is on.
-            let options = QwenOptions {
-                url: qwen.url, proxy: qwen.proxy, model: qwen.model, servers: start.settings.enabled_qwen_servers(), mode: start.mode.to_owned(), cwd, environment: Some(environment),
-                wake: wake_command(), home, step_limit: qwen::STEP_LIMIT,
-            };
-            let (qwen, incoming) = QwenConnection::start(options).await.map_err(failed)?;
-            Ok((Connection::Qwen(qwen), incoming))
-        }
-        Provider::Codex => {
-            let command = codex_command(&environment, start.fixture.unwrap_or_else(|| CODEX.map(str::to_owned).into()));
-            let log = open_log(&start.log).map_err(|error| format!("Cannot open the agent log: {error}"))?;
-            let (agent, incoming) = Agent::spawn(&command, Path::new(&start.cwd), Stdio::from(log)).map_err(|error| format!("Cannot start the agent: {error}"))?;
-            Ok((Connection::Codex(agent), incoming))
-        }
-    }
-}
+pub type Started = (Connection, UnboundedReceiver<Incoming>);
 
 #[cfg(test)]
 mod tests {
@@ -267,16 +189,6 @@ mod tests {
 
         assert_eq!(fleet::VARIABLES.map(|key| named(&own, key)), [vec!["/tmp/fleet-a/task.context"], vec!["/tmp/fleet-a/task.progress"], vec!["/tmp/fleet-a/task.goal"]]);
         assert!(fleet::VARIABLES.iter().all(|key| named(&none, key).is_empty()));
-    }
-
-    #[test]
-    fn codex_gets_the_session_files_on_its_command_line_and_runs_the_given_agent() {
-        let environment = environment(&codex_account(), Path::new("/Users/fixture"), "/tmp/fleet-a/task.context");
-
-        let command = codex_command(&environment, vec!["/usr/bin/python3".into(), "agent.py".into()]);
-
-        assert!(command.contains(&"VCX_TASK_FILE=/tmp/fleet-a/task.goal".to_owned()), "{command:?}");
-        assert_eq!(command[command.len() - 2..], ["/usr/bin/python3", "agent.py"]);
     }
 
     #[test]

@@ -8,6 +8,7 @@ use crate::fallback;
 use crate::fleet;
 use crate::instructions;
 use crate::provider;
+use crate::providers::{self, ListSkills, Sources};
 use crate::question;
 use crate::recall;
 use crate::server::{Action, Backend};
@@ -22,7 +23,7 @@ use vcx_agents::protocol::usage_limit;
 use vcx_agents::process::{last_error_line, log_tail};
 use vcx_agents::directory::working_directory;
 use vcx_agents::rpc::METHOD_NOT_FOUND;
-use vcx_agents::{AgentError, Connection, Inbound, Incoming};
+use vcx_agents::{Connection, Inbound, Incoming};
 use vcx_config::{Account, Provider, Settings, SettingsFile};
 
 pub mod carry;
@@ -39,19 +40,16 @@ pub type Object = serde_json::Map<String, Value>;
 
 /// Patches are gathered this long, so a streamed answer goes out a few times a second rather than per word.
 const PUBLISH_DELAY: Duration = Duration::from_millis(80);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_WINDOW_STATE_BYTES: usize = 65_536;
 const TURNS_PAGE: u64 = 50;
 const CATALOG_LIMIT: u64 = 100;
 const INTERRUPTING_ACTIONS: [&str; 3] = ["answer", "stop", "checkpoint"];
-const CLAUDE_SETTINGS: &str = "claude-settings.json";
 const SKILLS_TIMEOUT: Duration = Duration::from_secs(15);
-const CLAUDE_CATALOG_TIMEOUT: Duration = Duration::from_secs(25);
 /// An agent that stops twice within this many seconds is left to the user.
 const CRASH_WINDOW: f64 = 300.0;
 const IDLE_ONLY: &str = "Stop the current response before changing session settings.";
-const MODEL_UNAVAILABLE: &str = "Codex session is busy or the model is unavailable.";
 /// What `/account model <id>` takes to set a login back to its provider's own default model.
 const ACCOUNT_DEFAULT_MODEL: &str = "default";
 
@@ -81,8 +79,8 @@ pub struct Config {
 
 pub struct SessionBackend {
     id: String,
-    config: Rc<Config>,
-    session: RefCell<Session>,
+    pub(crate) config: Rc<Config>,
+    pub(crate) session: RefCell<Session>,
     agent: RefCell<Option<Connection>>,
     /// What the agent sent and `pump` has not taken yet, within reach of `frozen`: nothing may wait there at an exec.
     incoming: RefCell<Option<carry::Stream>>,
@@ -122,6 +120,13 @@ pub struct SessionBackend {
     repository_reads: Cell<u64>,
     /// The saved record: its lock, its native leases and its archive.
     records: RefCell<records::Records>,
+}
+
+/// What `/account add` refuses with.
+fn unknown_account() -> String {
+    let removable = Provider::any_of(|provider| provider.built_in(), |provider| format!("/account add {provider}"));
+    let added = Provider::any_of(|provider| !provider.built_in(), |provider| provider.label().to_owned());
+    format!("Use {removable} for one you removed; /login adds a {added} account.")
 }
 
 fn text<'a>(object: &'a Object, key: &str) -> Option<&'a str> {
@@ -245,7 +250,7 @@ impl SessionBackend {
         tokio::task::spawn_local(async move { backend.refresh_catalog().await });
     }
 
-    fn settings(&self) -> Settings {
+    pub(crate) fn settings(&self) -> Settings {
         SettingsFile::new(&self.config.settings).load().unwrap_or_else(|error| {
             self.session.borrow_mut().notice(&format!("Could not read the settings ({error}); the defaults are used."));
             Settings::default()
@@ -299,7 +304,7 @@ impl SessionBackend {
         vcx_config::usage::read(Path::new(&state), id).is_some_and(|(rate, _)| rate.as_object().is_some_and(|rate| crate::usage::spent_until(rate, now).is_some()))
     }
 
-    /// Starts `account`'s agent, greeted when it is Codex, with its provider's version; the running one is left alone
+    /// Starts `account`'s agent, with its provider's version; the running one is left alone
     /// until this succeeds.
     async fn start_agent(&self, account: &Account, settings: &Settings) -> Result<(Connection, mpsc::UnboundedReceiver<Incoming>, Option<String>), String> {
         let (cwd, fleet) = {
@@ -311,31 +316,9 @@ impl SessionBackend {
         let log = self.log_path();
         self.log_start.set(std::fs::metadata(&log).map_or(0, |meta| meta.len()));
         let mode = self.preferred_mode(settings);
-        let claude_settings = self.config.settings.join(CLAUDE_SETTINGS);
-        let start = provider::Start { account, settings, mode: &mode, log, claude_settings, fixture: self.config.fixture.clone(), cwd: &cwd, fleet: &fleet };
-        let (agent, incoming) = provider::connect(start).await?;
-        // Only Codex is a JSON-RPC server to greet and to ask for its sign-in; the adapters answer the rest themselves.
-        if matches!(agent, Connection::Codex(_)) {
-            if let Err(error) = self.greet(&agent).await {
-                agent.close();
-                return Err(error);
-            }
-        }
+        let start = provider::Start { account, settings, mode: &mode, log, settings_folder: &self.config.settings, fixture: self.config.fixture.clone(), cwd: &cwd, fleet: &fleet };
+        let (agent, incoming) = providers::of(account.provider).connect(start).await?;
         Ok((agent, incoming, version))
-    }
-
-    async fn greet(&self, agent: &Connection) -> Result<(), String> {
-        let failed = |error: AgentError| error.message;
-        let client = json!({"clientInfo": {"name": "vcx", "title": "Vibe Code X", "version": "0.2.0"}, "capabilities": {"experimentalApi": true}});
-        agent.request("initialize", client, REQUEST_TIMEOUT).await.map_err(failed)?;
-        agent.notify("initialized", None).map_err(failed)?;
-        if self.config.fixture.is_none() {
-            let status = agent.request("account/read", json!({"refreshToken": false}), REQUEST_TIMEOUT).await.map_err(failed)?;
-            if status["account"]["type"] != "chatgpt" {
-                return Err("Sign in with a ChatGPT subscription in Settings. vcx does not use API-key billing.".into());
-            }
-        }
-        Ok(())
     }
 
     /// Makes `agent` the session's: the one before is closed and its events no longer count. `version` is its
@@ -626,27 +609,27 @@ impl SessionBackend {
         self.schedule();
     }
 
-    /// Claude exits when it cannot find the conversation it was asked to resume; a new one receives the recent messages
+    /// The agent exits when it cannot find the conversation it was asked to resume; a new one receives the recent messages
     /// and the prompt it was given.
     async fn resume_failed(self: Rc<Self>) {
-        let input = {
+        let (input, label) = {
             let session = self.session.borrow();
-            session.pending_input.clone().filter(|_| session.busy)
+            (session.pending_input.clone().filter(|_| session.busy), session.provider_label.clone())
         };
         if let Err(error) = self.activate(&self.current_account(), None, None).await {
-            self.notice_linked(&format!("Claude could not resume this conversation: {error}"), None);
+            self.notice_linked(&format!("{label} could not resume this conversation: {error}"), None);
             return;
         }
         self.refresh_catalog().await;
         let passed = if self.session.borrow().injected_context.is_empty() { "" } else { " Recent messages are passed to it as context." };
-        self.notice_linked(&format!("Claude could not resume this conversation, so a new one started.{passed}"), None);
+        self.notice_linked(&format!("{label} could not resume this conversation, so a new one started.{passed}"), None);
         if let Some((text, images)) = input {
             let _ = Rc::clone(&self).send(&text, &images, None, None, true).await;
         }
     }
 
     /// The Swift `reconnect`: the running account on its conversation, unless another is chosen, disabled or resting.
-    async fn reconnect(self: &Rc<Self>, reason: &str) -> Result<(), String> {
+    pub(crate) async fn reconnect(self: &Rc<Self>, reason: &str) -> Result<(), String> {
         if let Some(id) = self.pending_restore() {
             self.restore(&id, None, Some(reason)).await?;
             self.refresh_catalog().await;
@@ -751,7 +734,7 @@ impl SessionBackend {
             if restored && self.session.borrow().ready {
                 return Ok(());
             }
-            return if restored { self.reconnect("account settings changed").await } else { Err("Use /account add qwen or /account add agy for one you removed; /login adds a Claude or Codex account.".into()) };
+            return if restored { self.reconnect("account settings changed").await } else { Err(unknown_account()) };
         }
         let settings = self.settings();
         // Qwen, agy and his Qwen servers are changed like a login, but only a login is used by its id.
@@ -815,7 +798,11 @@ impl SessionBackend {
         self.reconnect("account settings changed").await
     }
 
-    fn idle(&self) -> Result<(), String> {
+    fn model_unavailable(&self) -> String {
+        format!("{} session is busy or the model is unavailable.", self.session.borrow().provider_label)
+    }
+
+    pub(crate) fn idle(&self) -> Result<(), String> {
         let session = self.session.borrow();
         if session.busy || session.changing { Err(IDLE_ONLY.into()) } else { Ok(()) }
     }
@@ -879,7 +866,7 @@ impl SessionBackend {
             (session.provider, session.cwd.clone(), session.state_directory.clone())
         };
         let known = self.session.borrow().provider_models();
-        for provider in [Provider::Codex, Provider::Agy] {
+        for provider in Provider::ALL.into_iter().filter(|provider| provider.facts().probe_models) {
             if provider == current || known.get(provider.name()).is_some_and(|entry| entry.get("defaultModel").is_some_and(|model| !model.is_null())) {
                 continue;
             }
@@ -915,8 +902,8 @@ impl SessionBackend {
         tokio::task::spawn_local(async move { backend.refresh_capabilities().await });
     }
 
-    /// The Swift `refreshCapabilities`: the lists the agent reports, and the instruction files and Claude hooks vcx
-    /// reads from his folders; a reply from an agent since replaced is dropped.
+    /// The Swift `refreshCapabilities`: the lists the agent reports, and what its provider's module reads from his
+    /// folders; a reply from an agent since replaced is dropped.
     async fn refresh_capabilities(self: &Rc<Self>) {
         let Ok(agent) = self.agent() else { return };
         let generation = self.generation.get();
@@ -924,35 +911,28 @@ impl SessionBackend {
             let session = self.session.borrow();
             (session.provider, session.cwd.clone(), session.thread_id.clone().unwrap_or_default())
         };
-        if kind.facts().features.skills_list {
-            let _ = self.refresh_codex_skills().await;
+        let own = providers::of(kind);
+        if let Some(list) = own.list_skills() {
+            let _ = self.refresh_skills(list).await;
             if self.generation.get() != generation {
                 return;
             }
         }
-        let home = &self.config.errors_home;
-        let base = capabilities::provider_home(&self.current_account(), home);
-        let local = capabilities::Local::read(kind, &base, home, Path::new(&cwd), &[self.config.settings.join(CLAUDE_SETTINGS)]);
-        if kind == Provider::Claude {
-            // A recorded Claude takes only the requests of its recording; its lists come with the catalog it sends itself.
-            let catalog = if self.config.fixture.is_some() { Ok(json!({})) } else { self.request("vcx/catalog", json!({}), CLAUDE_CATALOG_TIMEOUT).await };
-            if self.generation.get() == generation {
-                let mut session = self.session.borrow_mut();
-                if let Some(mode) = session.capabilities.claude(local, catalog) {
-                    session.active_mode = mode;
-                }
-            }
-        } else if kind == Provider::Agy {
-            self.session.borrow_mut().capabilities.agy(local, home, Path::new(&cwd));
-        } else if let Ok(catalog) = agent.catalog(&thread).await {
-            if self.generation.get() == generation {
-                self.session.borrow_mut().capabilities.agent(kind, local, catalog);
+        let folder = provider::folder(&self.current_account(), &self.config.errors_home);
+        let sources = Sources {
+            agent: &agent, thread: &thread, folder: &folder, home: &self.config.errors_home, cwd: Path::new(&cwd), settings_folder: &self.config.settings, recorded: self.config.fixture.is_some(),
+        };
+        let update = own.refresh(sources).await.filter(|_| self.generation.get() == generation);
+        if let Some(update) = update {
+            let mut session = self.session.borrow_mut();
+            if let Some(mode) = update(&mut session.capabilities) {
+                session.active_mode = mode;
             }
         }
         self.schedule();
     }
 
-    async fn refresh_codex_skills(self: &Rc<Self>) -> Result<(), String> {
+    async fn refresh_skills(self: &Rc<Self>, list: ListSkills) -> Result<(), String> {
         let generation = self.generation.get();
         let cwd = self.session.borrow().cwd.clone();
         let listed = self.request("skills/list", json!({"cwds": [cwd], "forceReload": true}), SKILLS_TIMEOUT).await;
@@ -961,12 +941,11 @@ impl SessionBackend {
         }
         let mut session = self.session.borrow_mut();
         let result = listed.map(|listed| {
-            let legacy = capabilities::legacy_commands(&self.config.errors_home.join(".claude"), Path::new(&cwd));
-            session.capabilities.codex_skills(&listed, legacy);
+            list(&mut session.capabilities, &listed, &self.config.errors_home, Path::new(&cwd));
         });
         if let Err(error) = &result {
             if session.capabilities.skills.is_empty() {
-                session.capabilities.skills = vec![format!("Catalog unavailable: {error}")];
+                session.capabilities.skills = capabilities::unavailable(error);
             }
         }
         drop(session);
@@ -1313,7 +1292,7 @@ impl SessionBackend {
             }
             "command" => Rc::clone(&self).command(text(&params, "text").ok_or("Invalid command payload.")?).await?,
             "setModel" => {
-                let model = text(&params, "model").ok_or(MODEL_UNAVAILABLE)?;
+                let model = text(&params, "model").ok_or_else(|| self.model_unavailable())?;
                 self.set_model(model, text(&params, "effort")).await?;
                 Object::new()
             }
@@ -1387,7 +1366,7 @@ impl SessionBackend {
             session.provider.facts().features.model_switch && session.ready && !session.busy && !session.changing && session.models.iter().any(|known| known == model)
         };
         if !usable {
-            return Err(MODEL_UNAVAILABLE.into());
+            return Err(self.model_unavailable());
         }
         let effort = effort.map(str::to_owned).or_else(|| self.session.borrow().effective_effort());
         if let Err(error) = self.change_model(model, effort.clone()).await {

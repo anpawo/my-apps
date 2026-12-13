@@ -20,6 +20,7 @@ pub mod instructions;
 pub mod picture;
 pub mod project;
 pub mod provider;
+pub mod providers;
 pub mod question;
 pub mod recall;
 pub mod records;
@@ -133,7 +134,7 @@ async fn serve(options: Options) -> i32 {
     let versions = if options.test { archive::Versions::Fixture(home.join(archive::TEST_VERSIONS)) } else { archive::Versions::Installed };
     let probe = if options.test { connectivity::Probe::Flag(home.join(TEST_OFFLINE_FLAG)) } else { connectivity::Probe::Internet };
     let connectivity = connectivity::Connectivity::new(probe, retry_scale);
-    let provider = options.provider.or_else(|| options.fixture.is_some().then_some(vcx_config::Provider::Codex));
+    let provider = options.provider.or_else(|| options.fixture.is_some().then(vcx_config::Provider::default));
     let disk_cleanup = cleanup::script(options.test.then_some(home.as_path()));
     let config = Rc::new(Config { fixture: options.fixture, provider, settings: homes.settings, store: Store::new(&home), state_directory, retry_scale, errors_home, connectivity, cleanup: disk_cleanup, native, versions });
     let starting = Rc::clone(&config);

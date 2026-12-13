@@ -1,6 +1,6 @@
 mod settings;
 
-use super::{ContextWindow, Environment, Facts, Features, Subagents};
+use super::{ContextWindow, Environment, Facts, Features, SettingsCommand, Subagents};
 pub use settings::{HOSTS, MODEL, PC_MODELS, PC_SERVICES, PROXY, Qwen, URL};
 
 pub(super) const FACTS: Facts = Facts {
@@ -22,7 +22,6 @@ pub(super) const FACTS: Facts = Facts {
         resume: false,
         fork: false,
         rename: false,
-        skills_list: false,
         question_tool: false,
         turn_modes: false,
         model_switch: false,
@@ -34,11 +33,15 @@ pub(super) const FACTS: Facts = Facts {
     catalogs: &[],
     subagents: Subagents::None,
     context_window: ContextWindow::Unknown,
-    configured_effort: false,
+    configured_effort: None,
     fallback_effort: Some("off"),
     usage_rate_limited: false,
     rests_when_spent: false,
     pruned_by_chats: false,
+    transcript: None,
+    probe_models: false,
+    shortcuts: &[],
+    settings_command: Some(SettingsCommand { command: "qwen", detail: "Configure url, proxy, or model" }),
     environment: Environment { metered: &[], prefix: None },
     servers: Some(settings::SERVERS),
     settings_page: Some(settings::page),

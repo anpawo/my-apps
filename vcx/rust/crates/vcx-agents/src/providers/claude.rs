@@ -8,7 +8,6 @@ pub mod stream;
 pub mod usage;
 
 use self::stream::{ClaudePaths, ClaudeStream};
-use crate::capabilities::Catalog;
 use crate::connection::{AgentConnection, SignedIn};
 use crate::process::{Launch, Line, Lines};
 use crate::rpc::{AgentError, Incoming};
@@ -31,8 +30,6 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(15);
 const QUICK_CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(20);
-/// The catalog waits for `initialize` first.
-const CATALOG_TIMEOUT: Duration = Duration::from_secs(25);
 const RELOAD_TIMEOUT: Duration = Duration::from_secs(10);
 const REMOTE_CONTROL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Remote Control's "Session creation failed" is now and then a one-off on Anthropic's side, so it is tried again.
@@ -679,6 +676,7 @@ pub type Connection = Rc<ClaudeConnection>;
 
 impl AgentConnection for Rc<ClaudeConnection> {
     const SIGNED_IN: Option<SignedIn> = Some(identity::signed_in);
+    const FROZEN_DURING_TURN: bool = false;
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Answer> {
         ClaudeConnection::request(self, method, params, timeout)
@@ -696,10 +694,6 @@ impl AgentConnection for Rc<ClaudeConnection> {
     /// Claude hears a declined permission, whatever the session's error.
     fn reject(&self, id: &Value, _code: i64, _message: &str) -> Result<(), AgentError> {
         ClaudeConnection::reject(self, id)
-    }
-
-    async fn catalog(&self, _thread: &str) -> Result<Catalog, AgentError> {
-        Ok(catalog::read(&ClaudeConnection::request(self, "vcx/catalog", json!({}), CATALOG_TIMEOUT).await?))
     }
 
     fn freeze(&self) -> Option<Value> {

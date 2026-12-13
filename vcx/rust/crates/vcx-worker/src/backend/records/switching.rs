@@ -17,8 +17,6 @@ const DRAFTED: &str = "Send or clear your draft before switching conversations."
 const UNSAVED: &str = "Could not save the current conversation before switching.";
 const NO_ACCOUNT: &str = "No enabled account available.";
 const ARCHIVE_UNFINISHED: &str = "The previous conversation remains saved. Its archive could not finish: ";
-const FORK_CODEX_ONLY: &str = "Fork is available for Codex conversations.";
-const NO_FORK: &str = "Codex did not return a forked conversation.";
 
 
 /// The source a record resumes, the profile that opens it, and whether it is the record's latest thread.
@@ -273,9 +271,9 @@ impl SessionBackend {
         self.adopt_choices(&record);
         let resumed = self.resumed(&record, requested)?;
         if self.native_history() && !resumed.source.pending_creation && resumed.source.provider.facts().features.resume {
-            // Watcher reopens closed sessions, whose Claude transcripts chats.py deletes once chats.sqlite holds them.
+            // Watcher reopens closed sessions, whose transcripts chats.py deletes once chats.sqlite holds them.
             if resumed.source.provider.facts().pruned_by_chats {
-                self.restore_claude_transcript(&resumed.source.thread_id).await;
+                self.restore_transcript(&resumed.source.thread_id).await;
             }
             if self.archive(&state).source_files(std::slice::from_ref(&resumed.source)).await?.is_empty() {
                 return Err("The exact saved native history is unavailable.".into());
@@ -382,18 +380,18 @@ impl SessionBackend {
         }
     }
 
-    /// `/fork`: Codex copies the thread, and the window moves to the copy under a new record.
+    /// `/fork`: the agent copies the thread, and the window moves to the copy under a new record.
     pub(in crate::backend) async fn fork(self: &Rc<Self>) -> Result<(), String> {
         self.idle()?;
-        let (ready, codex, thread, planning, name) = {
+        let (ready, forks, thread, planning, name, label) = {
             let session = self.session.borrow();
-            (session.ready, session.provider.facts().features.fork, session.thread_id.clone().unwrap_or_default(), session.planning, session.conversation_name.clone())
+            (session.ready, session.provider.facts().features.fork, session.thread_id.clone().unwrap_or_default(), session.planning, session.conversation_name.clone(), session.provider_label.clone())
         };
-        if !ready || !codex {
-            return Err(FORK_CODEX_ONLY.into());
+        if !ready || !forks {
+            return Err(format!("Fork is available for {} conversations.", Provider::any_of(|provider| provider.facts().features.fork, |provider| provider.label().to_owned())));
         }
         let result = self.request("thread/fork", json!({"threadId": thread, "excludeTurns": true}), REQUEST_TIMEOUT).await?;
-        let id = result["thread"]["id"].as_str().ok_or(NO_FORK)?.to_owned();
+        let id = result["thread"]["id"].as_str().ok_or_else(|| format!("{label} did not return a forked conversation."))?.to_owned();
         if self.switch_thread(Some(&id), true).await {
             let mut session = self.session.borrow_mut();
             (session.planning, session.conversation_name) = (planning, name);

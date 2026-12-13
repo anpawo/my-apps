@@ -8,7 +8,8 @@ use vcx_conformance::Target;
 use vcx_conformance::peer::Held;
 use vcx_model::SessionState;
 use vcx_testkit::RustWorker;
-use vcx_worker::instructions::{AGENT_INSTRUCTIONS, GUIDANCE, SESSION_TASKS};
+use vcx_worker::instructions::{AGENT_INSTRUCTIONS, SESSION_TASKS};
+use vcx_worker::providers::claude::mapped::GUIDANCE;
 
 const OPENED: &str = "fixture:opened";
 

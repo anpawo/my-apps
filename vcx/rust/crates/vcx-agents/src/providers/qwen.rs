@@ -7,7 +7,6 @@ mod text;
 
 use self::pc::PcModel;
 use self::text::{SHOWN_OUTPUT_LIMIT, TOOL_OUTPUT_LIMIT, WINDOW};
-use crate::capabilities::Catalog;
 use crate::connection::{AgentConnection, SignedIn};
 use crate::http::{self, Endpoint};
 use crate::rpc::{AgentError, Incoming};
@@ -661,6 +660,7 @@ pub type Connection = Rc<QwenConnection>;
 
 impl AgentConnection for Rc<QwenConnection> {
     const SIGNED_IN: Option<SignedIn> = None;
+    const FROZEN_DURING_TURN: bool = false;
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
         QwenConnection::request(self, method, params, timeout)
@@ -678,16 +678,6 @@ impl AgentConnection for Rc<QwenConnection> {
     /// Qwen hears a declined permission, whatever the session's error.
     fn reject(&self, id: &Value, _code: i64, _message: &str) -> Result<(), AgentError> {
         QwenConnection::reject(self, id)
-    }
-
-    async fn catalog(&self, _thread: &str) -> Result<Catalog, AgentError> {
-        Ok(Catalog {
-            hooks: vec!["Not supported by the Qwen adapter".into()],
-            skills: vec!["No native skill catalog".into()],
-            mcp: vec!["No MCP servers; run_command is built in".into()],
-            notes: vec!["Project instructions are read by Qwen when working".into()],
-            ..Catalog::default()
-        })
     }
 
     fn freeze(&self) -> Option<Value> {
