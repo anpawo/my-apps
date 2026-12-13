@@ -125,9 +125,15 @@ impl SessionBackend {
         let parts: Vec<&str> = raw.split(':').collect();
         let native = parts.last().map(|part| part.to_lowercase());
         let provider = (parts.len() > 1).then(|| parts[0]);
+        // Only a file naming the thread is parsed: the folder holds thousands of snapshots, some with an uppercase id.
+        let spellings = native.as_ref().map(|native| [native.clone(), native.to_uppercase()]).unwrap_or_default();
         let mut matches: Vec<(String, NativeSource)> = Vec::new();
         for (id, _, path) in records::snapshot_files(&self.state_path()) {
-            let Some(record) = records::read_object(&path) else { continue };
+            let Ok(saved) = std::fs::read_to_string(&path) else { continue };
+            if !spellings.iter().any(|spelling| saved.contains(spelling.as_str())) {
+                continue;
+            }
+            let Ok(record) = serde_json::from_str::<records::Object>(&saved) else { continue };
             for source in self.record_sources(&record) {
                 let owned = Some(source.thread_id.to_lowercase()) == native && provider.is_none_or(|provider| provider == source.provider.name());
                 if owned && !matches.iter().any(|(known, kept)| *known == id && kept.key() == source.key()) {
