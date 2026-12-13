@@ -1,7 +1,9 @@
 //! Codex: `codex app-server` answers the session's requests itself, so its connection is the agent process alone.
 
+mod background;
 mod identity;
 
+use crate::background::Background;
 use crate::connection::{AgentConnection, SignedIn};
 use crate::rpc::{Agent, AgentError, Incoming};
 use serde_json::{Value, json};
@@ -14,6 +16,7 @@ pub type Connection = Agent;
 impl AgentConnection for Agent {
     const SIGNED_IN: Option<SignedIn> = Some(identity::signed_in);
     const FROZEN_DURING_TURN: bool = true;
+    const BACKGROUND: Option<&'static Background> = Some(&background::BACKGROUND);
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
         Agent::request(self, method, params, timeout)

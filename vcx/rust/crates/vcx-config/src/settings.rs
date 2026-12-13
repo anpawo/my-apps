@@ -1,6 +1,6 @@
-//! His `settings.json`, the one `background.py` (`preferences()`) reads and writes too.
+//! His `settings.json`, which the app, its workers and the background runs read and write.
 //! Typed accessors read over the file as it stands, so a key this code does not know survives a write, and a write
-//! takes `settings.lock` as `background.py` does: re-read under the lock, change, write in one move.
+//! takes `settings.lock`: re-read under the lock, change, write in one move.
 
 use crate::homes::{private_folder, write_private, PRIVATE_FILE};
 use crate::json::{Document, Json, Style};
@@ -438,7 +438,7 @@ fn read(file: &Path) -> Result<Settings, String> {
     }
 }
 
-/// `flock(LOCK_EX)` on `settings.lock`, the same lock `background.py` takes; let go on drop.
+/// `flock(LOCK_EX)` on `settings.lock`, the same lock every writer takes; let go on drop.
 pub struct Lock {
     file: fs::File,
 }

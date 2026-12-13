@@ -1,6 +1,7 @@
 //! One module per provider (`providers/<name>.rs`), each with its `Connection`. A provider of `each_provider!` without
 //! its module, or with a piece of `AgentConnection` missing, does not build.
 
+use crate::background::Background;
 use crate::connection::{AgentConnection, SignedIn};
 use crate::rpc::{Agent, AgentError, Incoming};
 use serde_json::Value;
@@ -29,6 +30,13 @@ macro_rules! connections {
         pub(crate) fn signed_in(provider: Provider) -> Option<SignedIn> {
             match provider {
                 $(Provider::$variant => <$module::Connection as AgentConnection>::SIGNED_IN),+
+            }
+        }
+
+        /// How `vcx -p` runs `provider`; none for one it does not run.
+        pub fn background(provider: Provider) -> Option<&'static Background> {
+            match provider {
+                $(Provider::$variant => <$module::Connection as AgentConnection>::BACKGROUND),+
             }
         }
 

@@ -1,32 +1,29 @@
 //! A session's prompts, agent events and notices, one JSON object per line (keys sorted, long
 //! strings clipped, with the time, type and process). Lines go to `trace.jsonl` in the session's state folder, the file
-//! `trace_archive.py` moves into `conversations.sqlite`; the migration runs at most
+//! a migration moves into `conversations.sqlite` (the `vcx-archive` crate, in a process of its own: `apart.rs`), at most
 //! once a minute per folder, and on close.
 
+use crate::apart;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub const LONGEST_STRING: usize = 600;
 pub const TRACE_FILE: &str = "trace.jsonl";
 pub const ROTATED_FILE: &str = "trace.jsonl.1";
-/// Past this size the trace starts over beside its previous file, which the migration imports too: a worker that
-/// finds no `trace_archive.py` still keeps its trace bounded.
+/// Past this size the trace starts over beside its previous file, which the migration imports too: one that
+/// keeps failing still leaves the trace bounded.
 const ROTATE_BYTES: u64 = 16 * 1024 * 1024;
 const MIGRATION_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_MIGRATION_STATES: usize = 16;
 const PRIVATE_FILE: u32 = 0o600;
 const PRIVATE_FOLDER: u32 = 0o700;
-const PYTHON: &str = "/usr/bin/python3";
-const BUNDLED_ARCHIVE: &str = "../Resources/trace_archive.py";
-/// A build run from its source tree uses the tree's script.
-const SOURCE_ARCHIVE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../trace_archive.py");
 const CLIPPED: &str = " … ";
 const TIME_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.3f%:z";
 
@@ -112,32 +109,26 @@ impl Migrations {
 
 static MIGRATIONS: Mutex<Migrations> = Mutex::new(Migrations::new());
 
-fn archive_script() -> Option<PathBuf> {
-    // A unit test reads the trace file it wrote; a migration would move it away under it.
-    if cfg!(test) {
-        return None;
-    }
-    let bundled = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(BUNDLED_ARCHIVE)));
-    bundled.filter(|script| script.exists()).or_else(|| Some(PathBuf::from(SOURCE_ARCHIVE)).filter(|script| script.exists()))
-}
-
 /// Moves the folder's trace into its database in the background; `force` skips the once-a-minute limit.
 pub fn migrate(directory: &Path, force: bool) {
-    let Some(script) = archive_script() else { return };
+    // A unit test reads the trace file it wrote; a migration would move it away under it.
+    if cfg!(test) {
+        return;
+    }
     if !MIGRATIONS.lock().is_ok_and(|mut migrations| migrations.begin(directory, Instant::now(), force)) {
         return;
     }
     let directory = directory.to_owned();
     std::thread::spawn(move || {
-        let _ = run_archive(&script, &directory);
+        let _ = run_archive(&directory);
         if let Ok(mut migrations) = MIGRATIONS.lock() {
             migrations.running.remove(&directory);
         }
     });
 }
 
-fn run_archive(script: &Path, directory: &Path) -> io::Result<()> {
-    let mut child = Command::new(PYTHON).arg(script).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+fn run_archive(directory: &Path) -> io::Result<()> {
+    let mut child = apart::command(apart::TRACES)?.stdout(Stdio::null()).spawn()?;
     let written = child.stdin.take().map(|mut input| input.write_all(json!({"state": directory}).to_string().as_bytes()));
     child.wait()?;
     written.unwrap_or(Ok(()))

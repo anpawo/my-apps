@@ -6,6 +6,7 @@
 // The metadata object a frontend reads is one `json!` literal of about sixty keys.
 #![recursion_limit = "256"]
 
+pub mod apart;
 pub mod archive;
 pub mod backend;
 pub mod capabilities;
@@ -89,6 +90,9 @@ pub fn runtime_home() -> PathBuf {
 }
 
 pub fn run(args: Vec<String>) -> i32 {
+    if let Some(status) = apart::run(&args) {
+        return status;
+    }
     if args.first().is_some_and(|first| first == cleanup::COMMAND) {
         return cleanup::run(&args[1..]);
     }

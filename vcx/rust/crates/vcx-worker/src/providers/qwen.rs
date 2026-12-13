@@ -10,30 +10,32 @@ use serde_json::Value;
 use std::path::Path;
 use std::rc::Rc;
 use vcx_agents::Connection;
-use vcx_agents::qwen::{QwenConnection, QwenOptions, STEP_LIMIT};
+use vcx_agents::qwen::{Ensure, QwenConnection, QwenOptions, STEP_LIMIT};
+use vcx_config::homes::WorkerHomes;
 use vcx_config::provider::qwen;
 use vcx_config::{Account, Provider, Settings, SettingsFile};
 
-/// The wake helper, as the app bundle holds it beside the worker's `Contents/MacOS`.
-const WAKE_HELPER: &str = "../Resources/background.py";
+/// Where the app bundle holds the worker.
+const BUNDLED: &str = "Contents/MacOS";
 /// What `/qwen` changes.
 const SETTINGS: [&str; 5] = ["url", "proxy", "model", "host", "server"];
 
 pub(crate) struct Own;
 
-fn wake_command() -> Option<Vec<String>> {
-    let helper = std::env::current_exe().ok()?.parent()?.join(WAKE_HELPER);
-    helper.exists().then(|| vec!["/usr/bin/python3".to_owned(), helper.to_string_lossy().into_owned(), vcx_config::provider::qwen::ENSURE_FLAG.to_owned()])
+/// Only the app's worker checks his PC: one of the test suite never reaches it.
+fn ensure() -> Option<Ensure> {
+    let bundled = std::env::current_exe().ok()?.parent()?.ends_with(BUNDLED);
+    bundled.then(|| Ensure::new(WorkerHomes::from_env().settings))
 }
 
 async fn connect(start: Start<'_>) -> Result<Started, String> {
     let home = vcx_config::homes::home_directory();
     let environment = environment(start.account, &home, start.fleet);
     let qwen = start.settings.qwen();
-    // Run whatever qwenWake says: the helper also checks the PC is free, and wakes it only when qwenWake is on.
+    // Run whatever qwenWake says: the check also tells whether the PC is free, and wakes it only when qwenWake is on.
     let options = QwenOptions {
         url: qwen.url, proxy: qwen.proxy, model: qwen.model, servers: start.settings.enabled_qwen_servers(), mode: start.mode.to_owned(), cwd: start.cwd.to_owned(), environment: Some(environment),
-        wake: wake_command(), home, step_limit: STEP_LIMIT,
+        ensure: ensure(), home, step_limit: STEP_LIMIT,
     };
     let (qwen, incoming) = QwenConnection::start(options).await.map_err(|error| error.message)?;
     Ok((Connection::Qwen(qwen), incoming))

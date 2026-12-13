@@ -5,6 +5,7 @@ mod identity;
 pub mod stream;
 
 use self::stream::AgyStream;
+use crate::background::Background;
 use crate::connection::{AgentConnection, SignedIn};
 use crate::process::{Launch, Line, Lines};
 use crate::rpc::{AgentError, Incoming};
@@ -310,6 +311,7 @@ pub type Connection = Rc<AgyConnection>;
 impl AgentConnection for Rc<AgyConnection> {
     const SIGNED_IN: Option<SignedIn> = Some(identity::signed_in);
     const FROZEN_DURING_TURN: bool = false;
+    const BACKGROUND: Option<&'static Background> = None;
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
         AgyConnection::request(self, method, params, timeout)

@@ -3,6 +3,9 @@
 //! serde_json cannot do this without `preserve_order` and `arbitrary_precision`, which would change every crate of
 //! the workspace through feature unification.
 
+mod python;
+
+pub use python::decoded;
 use std::fmt::Write as _;
 
 const MAX_DEPTH: usize = 128;
@@ -10,13 +13,14 @@ const MAX_DEPTH: usize = 128;
 const EXPONENT_FROM: f64 = 1e16;
 const EXPONENT_BELOW: f64 = 1e-4;
 
-/// How the file is written: compact with escaped slashes (`{"a":"x\/y"}`), or as `background.py` writes it
-/// (`{"a": "x/y"}`, ASCII only).
+/// How the file is written: compact with escaped slashes (`{"a":"x\/y"}`), as Python's `json.dumps` writes it
+/// (`{"a": "x/y"}`, ASCII only), or as it does with `ensure_ascii=False`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Style {
     #[default]
     Compact,
     Python,
+    PythonUnicode,
 }
 
 #[derive(Debug, Clone)]
@@ -126,6 +130,18 @@ impl From<i64> for Json {
     }
 }
 
+impl From<Vec<Json>> for Json {
+    fn from(items: Vec<Json>) -> Self {
+        Json::Array(items)
+    }
+}
+
+impl<const N: usize> From<[(&str, Json); N]> for Json {
+    fn from(entries: [(&str, Json); N]) -> Self {
+        Json::Object(entries.into_iter().map(|(key, value)| (Text::new(key), value)).collect())
+    }
+}
+
 impl Json {
     /// A finite number; JSON has no other.
     pub fn number(value: f64) -> Option<Json> {
@@ -220,7 +236,7 @@ impl Json {
     fn write_into(&self, out: &mut String, style: Style) {
         let (comma, colon) = match style {
             Style::Compact => (",", ":"),
-            Style::Python => (", ", ": "),
+            Style::Python | Style::PythonUnicode => (", ", ": "),
         };
         match self {
             Json::Null => out.push_str("null"),
@@ -290,6 +306,10 @@ impl Document {
 
 /// Python's `repr`, minus its `.0` in the compact style.
 pub fn format_float(value: f64, style: Style) -> String {
+    if !value.is_finite() {
+        // As Python writes it: only a file of Python's can hold one.
+        return if value.is_nan() { "NaN" } else if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
+    }
     let size = value.abs();
     if size >= EXPONENT_FROM || (size != 0.0 && size < EXPONENT_BELOW) {
         let text = format!("{value:e}");
@@ -299,38 +319,41 @@ pub fn format_float(value: f64, style: Style) -> String {
         return format!("{mantissa}e{sign}{:02}", exponent.abs());
     }
     let text = format!("{value}");
-    if style == Style::Python && !text.contains('.') { text + ".0" } else { text }
+    if style != Style::Compact && !text.contains('.') { text + ".0" } else { text }
 }
 
 fn write_text(out: &mut String, text: &Text, style: Style) {
     out.push('"');
-    if let Some(raw) = &text.raw {
-        out.push_str(raw);
-    } else {
-        for character in text.value.chars() {
-            match character {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '/' if style == Style::Compact => out.push_str("\\/"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                '\u{8}' => out.push_str("\\b"),
-                '\u{c}' => out.push_str("\\f"),
-                c if (c as u32) < 0x20 => {
-                    let _ = write!(out, "\\u{:04x}", c as u32);
-                }
-                c if style == Style::Python && !(' '..='~').contains(&c) => {
-                    let mut units = [0u16; 2];
-                    for unit in c.encode_utf16(&mut units) {
-                        let _ = write!(out, "\\u{unit:04x}");
-                    }
-                }
-                c => out.push(c),
-            }
-        }
+    match &text.raw {
+        Some(raw) => out.push_str(raw),
+        None => escape(out, &text.value, style),
     }
     out.push('"');
+}
+
+fn escape(out: &mut String, text: &str, style: Style) {
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '/' if style == Style::Compact => out.push_str("\\/"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c if style == Style::Python && !(' '..='~').contains(&c) => {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
+            }
+            c => out.push(c),
+        }
+    }
 }
 
 struct Parser<'a> {
