@@ -22,8 +22,7 @@ const ARCHIVED: &str = "import sqlite3, sys\nfor (payload,) in sqlite3.connect(s
 const LONG_PROMPT: usize = 5000;
 
 fn codex(name: &str) -> RustWorker {
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap();
-    RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &["/usr/bin/python3".into(), agent.to_string_lossy().into_owned()], &json!({}))
+    RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &vcx_testkit::fake(&["codex"]), &json!({}))
 }
 
 fn held(worker: &RustWorker) -> Held {

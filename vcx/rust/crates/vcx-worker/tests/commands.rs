@@ -15,8 +15,7 @@ const IDLE_ONLY: &str = "Stop the current response before changing session setti
 const HELD_ANSWER: &str = "fixture-held-answer";
 
 fn fixture() -> Vec<String> {
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap();
-    vec!["/usr/bin/python3".into(), agent.to_string_lossy().into_owned()]
+    vcx_testkit::fake(&["codex"])
 }
 
 fn codex(name: &str, settings: Value) -> RustWorker {
@@ -139,7 +138,7 @@ fn keeps_the_open_conversation_when_changing_directory() {
     let folder = worker.directory.join("elsewhere");
     std::fs::create_dir(&folder).unwrap();
     let before_prompt = "fixture:echo before changing directory";
-    let before_answer = format!("{{\"cwd\": {}, \"input\": {}}}", meta(held.replica.state().unwrap(), "cwd"), json!(before_prompt));
+    let before_answer = format!("{{\"cwd\":{},\"input\":{}}}", meta(held.replica.state().unwrap(), "cwd"), json!(before_prompt));
     send(&mut held, before_prompt);
     held.follow(said(&before_answer));
     let (record, thread, cwd) = {
@@ -169,7 +168,7 @@ fn keeps_the_open_conversation_when_changing_directory() {
     assert!(said(&before_answer)(state));
 
     send(&mut held, "fixture:echo");
-    let reply = format!("{{\"cwd\": {}, \"input\": \"fixture:echo\"}}", json!(folder));
+    let reply = format!("{{\"cwd\":{},\"input\":\"fixture:echo\"}}", json!(folder));
     held.follow(said(&reply));
 }
 
@@ -193,13 +192,13 @@ fn answers_approvals_and_questions_from_chat() {
     command(&mut held, "/answer");
     held.follow(noticed("Use /answer <text> for the next question."));
     command(&mut held, "/answer blue");
-    held.follow(said(r#"answers {"pick": {"answers": ["blue"]}}"#));
+    held.follow(said(r#"answers {"pick":{"answers":["blue"]}}"#));
     send(&mut held, "fixture:twoquestions");
     held.follow(asked);
     command(&mut held, r#"/answer {"first": "1"}"#);
     held.follow(noticed("Use /answer followed by a JSON object mapping every question ID to an answer."));
     command(&mut held, r#"/answer {"first": "1", "second": "2"}"#);
-    held.follow(said(r#"answers {"first": {"answers": ["1"]}, "second": {"answers": ["2"]}}"#));
+    held.follow(said(r#"answers {"first":{"answers":["1"]},"second":{"answers":["2"]}}"#));
 
     assert_eq!(held.replica.state().unwrap().items[HELD_ANSWER]["type"], "agentMessage");
 }
@@ -212,9 +211,9 @@ fn compacts_and_reviews_through_codex_requests() {
     command(&mut held, "/compact");
     held.follow(noticed("Conversation compacted. Earlier messages remain in history."));
     command(&mut held, "/review");
-    held.follow(said(r#"Review of {"type": "uncommittedChanges"}"#));
+    held.follow(said(r#"Review of {"type":"uncommittedChanges"}"#));
     command(&mut held, "/codex:review look at the tests");
-    held.follow(said(r#"Review of {"instructions": "look at the tests", "type": "custom"}"#));
+    held.follow(said(r#"Review of {"instructions":"look at the tests","type":"custom"}"#));
 
     assert_eq!(user_rows(held.replica.state().unwrap()), 0, "no prompt was sent");
 }

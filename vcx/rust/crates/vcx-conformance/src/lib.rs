@@ -1,5 +1,5 @@
 //! Protocol v1 as a runtime worker must speak it. Each case takes a freshly started worker whose agent is the fixture
-//! (`fixtures/fake_agent.py`) and panics on the first behaviour a frontend could not rely on.
+//! (`vcx-fixture codex`) and panics on the first behaviour a frontend could not rely on.
 //! A worker passes when `suite!` is green against it.
 
 pub mod actions;
