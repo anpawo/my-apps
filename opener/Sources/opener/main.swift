@@ -88,9 +88,9 @@ func menuItem(_ app: AXUIElement, cmdChar: String) -> AXUIElement? {
     return nil
 }
 
-/// A new VCX window through the `vcx` command, so ⌥⌘J starts whichever app `vcx/rust/launchers/switch.sh` put
-/// behind it. In `/`, the folder the app was opened in before (the opener runs there under launchd); the command
-/// opens the installed path, never one LaunchServices picks by bundle id (a stale copy on 2026-11-04).
+/// A new VCX window through the `vcx` command. In `/`, the folder the app was opened in before (the opener runs
+/// there under launchd); the command opens the installed path, never one LaunchServices picks by bundle id (a
+/// stale copy on 2026-11-04).
 func vcxWindow() -> Process {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/vcx")

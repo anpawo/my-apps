@@ -29,9 +29,8 @@ enum Store {
             .sorted { $0.at < $1.at }
     }
 
-    /// Where VCX Rust and VCX keep their saved records (`native/<folder>/<record>.json`). Moved aside in the selftest.
-    nonisolated(unsafe) static var nativeRecords = [".local/state/vcx-rust/worker/native", ".local/state/vcx/native"]
-        .map { URL(fileURLWithPath: NSHomeDirectory()).appending(path: $0) }
+    /// Where VCX keeps its saved records (`native/<folder>/<record>.json`). Moved aside in the selftest.
+    nonisolated(unsafe) static var nativeRecords = [URL(fileURLWithPath: NSHomeDirectory()).appending(path: ".local/state/vcx-rust/worker/native")]
 
     /// The Claude conversation a line resumes: a `native:<record>` by the thread its record holds, each follow-up of
     /// one conversation naming a record of its own.
@@ -135,24 +134,16 @@ enum Store {
         return vcxWindow([raw, "claude:" + raw]).map(Open.vcx) ?? pid(of: raw).map(Open.pid)
     }
 
-    /// The records VCX frontends keep for Fleet, one per process. Moved aside in the selftest.
-    nonisolated(unsafe) static var vcx = URL(fileURLWithPath: NSHomeDirectory()).appending(path: ".local/state/vcx/fleet")
+    /// The records VCX keeps for Fleet, one per process (vcx-app `fleet.rs`). Moved aside in the selftest.
+    nonisolated(unsafe) static var vcx = URL(fileURLWithPath: NSHomeDirectory()).appending(path: ".local/state/vcx-rust/fleet")
     nonisolated(unsafe) static var vcxFrontends: () -> [pid_t] = {
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.mr.vcx")
-            .filter { $0.activationPolicy != .prohibited }.map(\.processIdentifier)
-    }
-
-    /// VCX Rust's records, in the same shape in its own state folder (vcx-app `fleet.rs`). Moved aside in the selftest.
-    nonisolated(unsafe) static var vcxRust = URL(fileURLWithPath: NSHomeDirectory()).appending(path: ".local/state/vcx-rust/fleet")
-    nonisolated(unsafe) static var vcxRustFrontends: () -> [pid_t] = {
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.mr.vcx.rust")
             .filter { $0.activationPolicy != .prohibited }.map(\.processIdentifier)
     }
 
     private static func vcxWindow(_ threads: Set<String>) -> String? {
-        let frontends = vcxFrontends().map { (vcx, $0) } + vcxRustFrontends().map { (vcxRust, $0) }
-        for (folder, pid) in frontends {
-            guard let data = try? Data(contentsOf: folder.appending(path: "\(pid).json")),
+        for pid in vcxFrontends() {
+            guard let data = try? Data(contentsOf: vcx.appending(path: "\(pid).json")),
                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
             for record in root["sessions"] as? [[String: Any]] ?? [] where (record["pid"] as? NSNumber)?.int32Value == pid {
                 if let thread = record["threadId"] as? String, threads.contains(thread), let id = record["sessionId"] as? String { return id }

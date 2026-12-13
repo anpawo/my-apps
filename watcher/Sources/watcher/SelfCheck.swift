@@ -357,22 +357,21 @@ enum SelfCheck {
                "inbox: ↵ on a line whose session is open raises its window and sets the line aside")
         _ = lineInbox.key(UInt16(kVK_Return))
         expect(lineOpened == ["h"] && raised.count == 2, true, "inbox: ↵ on a line whose session is not open resumes it in a new window")
-        // The same session in a VCX Rust window, no Swift app running: its record in VCX Rust's own folder.
-        let (rust, rustFrontends) = (Store.vcxRust, Store.vcxRustFrontends)
-        let rustFolder = state.appending(path: "vcx-rust")
-        try? FileManager.default.createDirectory(at: rustFolder, withIntermediateDirectories: true)
-        try? Data(#"{"sessions":[{"pid":\#(getpid()),"sessionId":"R","threadId":"claude:live"}]}"#.utf8).write(to: rustFolder.appending(path: "\(getpid()).json"))
-        (Store.vcxFrontends, Store.vcxRust, Store.vcxRustFrontends) = ({ [] }, rustFolder, { [getpid()] })
+        // The same session in another window, its record in a folder apart from the terminal sessions'.
+        let moved = state.appending(path: "vcx")
+        try? FileManager.default.createDirectory(at: moved, withIntermediateDirectories: true)
+        try? Data(#"{"sessions":[{"pid":\#(getpid()),"sessionId":"R","threadId":"claude:live"}]}"#.utf8).write(to: moved.appending(path: "\(getpid()).json"))
+        Store.vcx = moved
         raised = []
         watcher.open(c)
-        expect(raised == [.vcx("R")] && resumed.count == 3, true, "checks: a click raises the VCX Rust window holding its session")
+        expect(raised == [.vcx("R")] && resumed.count == 3, true, "checks: a click raises the VCX window holding its session, in its own folder")
         raised = []
         let focusedCheck = watcher.openNotification(line: nil, check: c.id)
         expect(focusedCheck && raised == [.vcx("R")] && !watcher.settings, true, "notifications: an arrival click raises its existing follow-up window")
         let nativeRecords = Store.nativeRecords
-        try? FileManager.default.createDirectory(at: rustFolder.appending(path: "native"), withIntermediateDirectories: true)
-        try? Data(#"{"threadId":"claude:live"}"#.utf8).write(to: rustFolder.appending(path: "native/N.json"))
-        Store.nativeRecords = [rustFolder]
+        try? FileManager.default.createDirectory(at: moved.appending(path: "native"), withIntermediateDirectories: true)
+        try? Data(#"{"threadId":"claude:live"}"#.utf8).write(to: moved.appending(path: "native/N.json"))
+        Store.nativeRecords = [moved]
         try? Data(#"{"id":"f","at":9,"kind":"done","subject":"C","line":"L","dir":"/","options":["--resume","native:N"],"entries":["c"]}"#.utf8)
             .write(to: state.appending(path: "inbox/done/f.json"))
         raised = []
@@ -384,7 +383,6 @@ enum SelfCheck {
         expect(!openedRetry && watcher.current?.id == "retry" && resumed.count == 3 && raised == [.vcx("R")], true,
                "notifications: a failed follow-up opens its line for review before retrying")
         Store.nativeRecords = nativeRecords
-        (Store.vcxRust, Store.vcxRustFrontends) = (rust, rustFrontends)
         (Store.vcx, Store.vcxFrontends) = (vcx, frontends)
         Store.claude = real
         press(kVK_DownArrow)
