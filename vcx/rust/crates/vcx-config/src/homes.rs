@@ -91,8 +91,8 @@ impl Homes {
         self.config.join("settings.json")
     }
 
-    /// The page (HTML, CSS, JS) `build-rust.sh --install` puts outside the signed bundle, so a page change ships
-    /// without a rebuild; it must stay in step with `build-rust.sh`'s `page` folder.
+    /// The page (HTML, CSS, JS) `cargo bundle --install` puts outside the signed bundle, so a page change ships
+    /// without a rebuild.
     pub fn page(&self) -> PathBuf {
         self.config.join("page")
     }
