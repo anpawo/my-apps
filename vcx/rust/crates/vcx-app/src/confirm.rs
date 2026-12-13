@@ -1,5 +1,4 @@
-//! The close confirmation (Swift `windowShouldClose`, `runningWork`, `closeAlert`): a window asks first while its agent
-//! or a background task still runs.
+//! The close confirmation: a window asks first while its agent or a background task still runs.
 
 use block2::RcBlock;
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSModalResponse, NSWindow};

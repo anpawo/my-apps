@@ -1,4 +1,4 @@
-//! Quit from the Dock, at logout, or by a quit Apple event (Swift `applicationShouldTerminate`): AppKit asks the
+//! Quit from the Dock, at logout, or by a quit Apple event: AppKit asks the
 //! app's delegate first, and tao's delegate has no answer, so AppKit would end the process at once with its windows
 //! unsaved. The answer added here is "later": the app saves its windows for the next launch, leaves every session
 //! running on its worker, then exits on its own.

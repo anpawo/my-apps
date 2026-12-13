@@ -1,12 +1,11 @@
-//! The folder chip's panel (Swift `Views.setting` for `/dir `): a folder picked from the session's own folder moves the
-//! session there.
+//! The folder chip's panel: a folder picked from the session's own folder moves the session there.
 
 use block2::RcBlock;
 use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel};
 use objc2_foundation::{MainThreadMarker, NSString, NSURL};
 use std::path::PathBuf;
 
-/// What the worker is asked once a folder is picked, as the Swift status bar asks it.
+/// What the worker is asked once a folder is picked.
 pub fn command(folder: &std::path::Path) -> String {
     format!("/dir {}", folder.display())
 }

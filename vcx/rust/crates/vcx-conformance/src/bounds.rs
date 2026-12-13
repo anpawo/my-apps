@@ -1,7 +1,7 @@
 //! The worker's bounds a frontend reaches through the fixture agent: a prompt whose `turn/start` the agent leaves
 //! unanswered (`fixture:pending`) keeps actions under way, and heavy answers (`fixture:heavy`) grow a conversation
 //! past a frame. Not reached: 8 pending controls (the fixture answers a stop at once) and 256 sessions (as many
-//! agent processes), which `RuntimeBoundsCheck.swift` covers with a backend made for them.
+//! agent processes).
 
 use crate::Target;
 use crate::peer::{Held, Peer, answered, fault, prompt, request_for, user_rows};
@@ -10,7 +10,7 @@ use std::fs;
 use vcx_model::SessionState;
 use vcx_proto::{AttachRequest, Event};
 
-/// Completed receipts a session keeps: one more and the oldest goes (`RuntimeServer.swift`).
+/// Completed receipts a session keeps: one more and the oldest goes.
 const RECEIPTS_KEPT: usize = 128;
 /// Requests one frontend, and actions one session, may have under way at once.
 const PENDING: u64 = 64;

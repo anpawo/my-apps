@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
-use vcx_testkit::SwiftWorker;
+use vcx_testkit::{RustWorker, built_worker};
 
 const CHECK_TIMEOUT_SECONDS: &str = "40";
 const REPORT_WAIT: Duration = Duration::from_secs(30);
@@ -88,7 +88,7 @@ fn draws_a_saved_session_in_a_window_that_is_never_shown() {
     let report = check(&scratch.0, &["--demo", source("fixtures/demo_state.json").to_str().unwrap(), "--picture", picture.to_str().unwrap()]);
 
     assert_eq!(report["visibility"], "hidden");
-    // Tool activity folds into one closed block that shows its count, as the Swift WorkBlock: shut, its actions
+    // Tool activity folds into one closed block that shows its count: shut, its actions
     // are not drawn.
     assert_eq!(kinds(&report), ["user", "assistant", "notice", "user"]);
     assert!(report["html"].as_str().unwrap().contains(r#">3 actions</span>"#));
@@ -105,18 +105,15 @@ fn draws_a_saved_session_in_a_window_that_is_never_shown() {
 }
 
 #[test]
-fn draws_a_turn_of_a_swift_worker_from_prompt_to_answer() {
-    let Some(worker) = SwiftWorker::start("shell") else {
-        eprintln!("skipped: no Swift VCX binary (set VCX_SWIFT_BINARY)");
-        return;
-    };
+fn draws_a_turn_from_prompt_to_answer() {
+    let worker = RustWorker::start(&built_worker(), "shell");
     let scratch = Scratch::new("turn");
 
     let report = check(&scratch.0, &["--socket", worker.socket.to_str().unwrap(), "--cwd", worker.directory.to_str().unwrap(), "--prompt", "hello from the shell"]);
 
     assert_eq!(kinds(&report), ["user", "assistant"], "{:#}", report["rows"]);
     assert_eq!(report["rows"][0]["text"].as_str().unwrap().trim(), "hello from the shell");
-    assert!(report["html"].as_str().unwrap().contains(r#">1 action</span>"#), "the fixture's one action is counted on its shut block");
+    assert!(report["html"].as_str().unwrap().contains(">1 action in "), "the fixture's one action is counted on its shut block");
     assert!(report["rows"][1]["text"].as_str().unwrap().contains("Fixture answer"));
     assert!(report["html"].as_str().unwrap().contains("<strong>bold</strong>"));
     assert_eq!(report["notice"], Value::Null);
@@ -125,10 +122,7 @@ fn draws_a_turn_of_a_swift_worker_from_prompt_to_answer() {
 #[test]
 fn takes_real_keys_and_a_real_click_in_a_window_that_is_never_shown() {
     const TYPED: &str = "typed with real keys 42";
-    let Some(worker) = SwiftWorker::start("keys") else {
-        eprintln!("skipped: no Swift VCX binary (set VCX_SWIFT_BINARY)");
-        return;
-    };
+    let worker = RustWorker::start(&built_worker(), "keys");
     let scratch = Scratch::new("keys");
 
     let report = check(&scratch.0, &["--socket", worker.socket.to_str().unwrap(), "--cwd", worker.directory.to_str().unwrap(), "--check-type", TYPED]);
@@ -141,10 +135,7 @@ fn takes_real_keys_and_a_real_click_in_a_window_that_is_never_shown() {
 #[test]
 fn takes_text_composed_by_an_input_method_in_a_window_that_is_never_shown() {
     const COMPOSED: &str = "かな変換é";
-    let Some(worker) = SwiftWorker::start("ime") else {
-        eprintln!("skipped: no Swift VCX binary (set VCX_SWIFT_BINARY)");
-        return;
-    };
+    let worker = RustWorker::start(&built_worker(), "ime");
     let scratch = Scratch::new("ime");
 
     let report = check(&scratch.0, &["--socket", worker.socket.to_str().unwrap(), "--cwd", worker.directory.to_str().unwrap(), "--check-type", COMPOSED]);

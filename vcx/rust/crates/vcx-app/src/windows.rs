@@ -22,12 +22,11 @@ pub struct Saved {
     pub frame: Option<Frame>,
     /// The worker's conversation record, to reopen the session cold when its worker is gone.
     pub record_id: Option<String>,
-    /// The worker's state folder that record lives in: a session taken from the Swift app keeps its conversation there.
+    /// The worker's state folder that record lives in, where a cold reopen looks for it.
     pub state_directory: Option<PathBuf>,
     /// The window's desktop (macOS Space) as its place among the desktops, left to right (`desktops::index`).
     pub desktop: Option<usize>,
-    /// Its close was asked and the worker had not confirmed it: the next launch finishes it instead of reopening it
-    /// (Swift `closeRequested`).
+    /// Its close was asked and the worker had not confirmed it: the next launch finishes it instead of reopening it.
     pub closing: bool,
     /// Where its transcript was scrolled, saved for a live update only (`scroll::READ`).
     pub scroll: Option<Value>,

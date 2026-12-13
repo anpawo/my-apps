@@ -15,7 +15,7 @@ fn ns_window(window: &Window) -> Option<&NSWindow> {
     unsafe { (window.ns_window() as *const NSWindow).as_ref() }
 }
 
-/// The Swift window's look: a transparent title bar on a white window, in the light appearance.
+/// The window's look: a transparent title bar on a white window, in the light appearance.
 pub fn dress(window: &Window) {
     let Some(ns_window) = ns_window(window) else { return };
     ns_window.setTitlebarAppearsTransparent(true);
@@ -40,12 +40,6 @@ pub fn grip(window: &Window, height: f64) {
     let band = NSView::initWithFrame(mtm.alloc(), NSRect::new(NSPoint::new(0.0, y), NSSize::new(bounds.size.width, height)));
     band.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | margin);
     content.addSubview(&band);
-}
-
-/// Puts a window at a frame the Swift app saved: AppKit's, from the bottom left of the main screen, title bar included.
-pub fn set_frame(window: &Window, [x, y, width, height]: [f64; 4]) {
-    let Some(ns_window) = ns_window(window) else { return };
-    ns_window.setFrame_display(NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)), false);
 }
 
 /// Shows a window built hidden, first filling the main screen's usable area when `place`: in front and active when
@@ -109,8 +103,8 @@ pub fn stack(windows: &[&Window]) {
     }
 }
 
-/// The Dock tile reads the bundle's icon from the running app: the Dock's own cache outlives rebuilds (Swift
-/// `main.swift`: it served an old icon for weeks). Nothing happens outside the bundle.
+/// The Dock tile reads the bundle's icon from the running app: the Dock's own cache outlives rebuilds (it
+/// served an old icon for weeks). Nothing happens outside the bundle.
 pub fn show_icon(mtm: MainThreadMarker) {
     let Some(path) = NSBundle::mainBundle().pathForResource_ofType(Some(&NSString::from_str(ICON)), Some(&NSString::from_str("icns"))) else { return };
     let Some(icon) = NSImage::initWithContentsOfFile(NSImage::alloc(), &path) else { return };
@@ -119,7 +113,7 @@ pub fn show_icon(mtm: MainThreadMarker) {
 }
 
 /// A launch he asked to focus, forwarded to the app already running, hands it the focus: the running app cannot take
-/// it from the background (Swift `main.swift`: "activation count being 0" with another app in front, 13/11). Nothing
+/// it from the background ("activation count being 0" with another app in front, 13/11). Nothing
 /// happens outside the bundle, as in tests.
 pub fn hand_focus_to_running_app() {
     let Some(bundle) = NSBundle::mainBundle().bundleIdentifier() else { return };

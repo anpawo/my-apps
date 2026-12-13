@@ -1,4 +1,4 @@
-//! The app run windowless in its own state and config folders, its sessions on Swift workers that talk to the fixture
+//! The app run windowless in its own state and config folders, its sessions on workers that talk to the fixture
 //! agent: nothing here touches a window or session someone works in.
 
 use serde_json::{Value, json};
@@ -11,13 +11,10 @@ use std::time::{Duration, Instant};
 use vcx_cli::control;
 use vcx_proto::Client;
 
-/// The Rust worker as the workspace builds it (`cargo build -p vcx-worker`).
-const RUST_WORKER: &str = "../../target/debug/vcx-worker";
 /// The fixture agent whose conversations a test worker saves as records (see `NATIVE_HISTORY_FLAG`).
 const RECORDS_AGENT: &str = "../vcx-worker/tests/records_agent.py";
 /// A test worker keeps saved conversations only once its runtime home holds this flag.
 const NATIVE_HISTORY_FLAG: &str = "native-history";
-const PRIVATE_FILE: u32 = 0o600;
 const PRIVATE_FOLDER: u32 = 0o700;
 const EXECUTABLE: u32 = 0o755;
 const WAIT: Duration = Duration::from_secs(40);
@@ -35,12 +32,8 @@ struct Run {
 }
 
 impl Run {
-    fn new(name: &str) -> Option<Self> {
-        let Some(worker) = vcx_testkit::swift_binary() else {
-            eprintln!("skipped: no Swift VCX binary (VCX_SWIFT_BINARY or the installed app) to run sessions on");
-            return None;
-        };
-        Some(Self::on(name, &worker))
+    fn new(name: &str) -> Self {
+        Self::on(name, &vcx_testkit::built_worker())
     }
 
     /// The app with its sessions on `worker`.
@@ -71,8 +64,6 @@ impl Run {
         // VCX_RUST_APP points the checks at an installed bundle's binary instead of the one just built.
         let mut command = Command::new(std::env::var_os("VCX_RUST_APP").unwrap_or_else(|| env!("CARGO_BIN_EXE_vcx-rust").into()));
         command.envs(vcx_config::Homes::under(&self.root).environment());
-        // His own update state stays out of the checks.
-        command.env("VCX_UPDATE_STATE", self.root.join("update"));
         // The test may itself run in an agent's window: the app must not take it for the caller.
         command.env_remove("CLAUDE_CODE_SESSION_ID").env_remove("VCX_THREAD_ID");
         command
@@ -170,11 +161,6 @@ fn keep_build_lock_out() {
     unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
 }
 
-fn rust_worker() -> Option<PathBuf> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(RUST_WORKER);
-    path.is_file().then(|| path.canonicalize().unwrap())
-}
-
 fn windows(report: &Value) -> &Vec<Value> {
     report["windows"].as_array().unwrap()
 }
@@ -201,7 +187,7 @@ fn text(output: &Output) -> String {
 
 #[test]
 fn runs_several_session_windows_in_one_process_each_on_its_own_worker() {
-    let Some(mut run) = Run::new("several") else { return };
+    let mut run = Run::new("several");
     let (first, second) = (run.folder("first"), run.folder("second"));
     run.start(&["--cwd", first.to_str().unwrap(), "first prompt"]);
 
@@ -216,7 +202,7 @@ fn runs_several_session_windows_in_one_process_each_on_its_own_worker() {
 
 #[test]
 fn forwards_a_second_launch_to_the_running_app() {
-    let Some(mut run) = Run::new("forward") else { return };
+    let mut run = Run::new("forward");
     let (first, second) = (run.folder("first"), run.folder("second"));
     run.start(&["--cwd", first.to_str().unwrap()]);
 
@@ -231,10 +217,7 @@ fn forwards_a_second_launch_to_the_running_app() {
 #[test]
 fn shows_the_first_prompt_while_the_agent_starts_and_keeps_follow_ups_after_it() {
     const GATE_POLL_SECONDS: &str = "0.1";
-    let Some(worker) = rust_worker() else {
-        return eprintln!("skipped: no Rust worker; build it with cargo build -p vcx-worker");
-    };
-    let mut run = Run::on("firstprompt", &worker);
+    let mut run = Run::new("firstprompt");
     let folder = run.folder("opening");
     let gate = run.root.join("start-agent");
     let command = run.root.join("command.json");
@@ -276,7 +259,7 @@ fn shows_the_first_prompt_while_the_agent_starts_and_keeps_follow_ups_after_it()
 
 #[test]
 fn finds_its_sessions_again_after_the_app_is_killed() {
-    let Some(mut run) = Run::new("restart") else { return };
+    let mut run = Run::new("restart");
     let folder = run.folder("kept");
     run.start(&["--cwd", folder.to_str().unwrap(), "before the crash"]);
     let before = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
@@ -290,31 +273,8 @@ fn finds_its_sessions_again_after_the_app_is_killed() {
 }
 
 #[test]
-fn runs_its_sessions_on_the_rust_worker_and_finds_them_again_after_a_crash() {
-    let Some(worker) = rust_worker() else {
-        return eprintln!("skipped: no Rust worker; build it with cargo build -p vcx-worker");
-    };
-    let mut run = Run::on("rustworker", &worker);
-    let folder = run.folder("rust");
-    run.start(&["--cwd", folder.to_str().unwrap(), "on the rust worker"]);
-    let before = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
-    let socket = PathBuf::from(windows(&before)[0]["socket"].as_str().unwrap());
-    let build = Client::connect(&socket, |_| {}).unwrap().hello().unwrap().build;
-    run.kill_app();
-
-    run.start(&[]);
-
-    let after = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
-    assert!(build.starts_with("rust-"), "the session runs on {build}");
-    assert_eq!((&windows(&after)[0]["sessionId"], &windows(&after)[0]["cwd"]), (&windows(&before)[0]["sessionId"], &json!(folder)));
-}
-
-#[test]
 fn closes_the_window_of_a_session_whose_agent_ended_on_purpose_and_keeps_the_others() {
-    let Some(worker) = rust_worker() else {
-        return eprintln!("skipped: no Rust worker; build it with cargo build -p vcx-worker");
-    };
-    let mut run = Run::on("ended", &worker);
+    let mut run = Run::new("ended");
     let (staying, ending) = (run.folder("staying"), run.folder("ending"));
     run.start(&["--cwd", staying.to_str().unwrap(), "still here"]);
     run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
@@ -327,7 +287,7 @@ fn closes_the_window_of_a_session_whose_agent_ended_on_purpose_and_keeps_the_oth
 
 #[test]
 fn moves_its_window_to_the_newly_installed_build_on_the_same_session_when_asked() {
-    let Some(mut run) = Run::new("relaunch") else { return };
+    let mut run = Run::new("relaunch");
     let folder = run.folder("relaunch");
     run.start(&["--cwd", folder.to_str().unwrap(), "before the update"]);
     let before = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
@@ -361,7 +321,7 @@ fn moves_its_window_to_the_newly_installed_build_on_the_same_session_when_asked(
 
 #[test]
 fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none_is_left() {
-    let Some(mut run) = Run::new("handoff") else { return };
+    let mut run = Run::new("handoff");
     let (idle, busy) = (run.folder("idle"), run.folder("busy"));
     run.start(&["--cwd", idle.to_str().unwrap(), "answered"]);
     let answered = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
@@ -404,7 +364,7 @@ fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none
 
 #[test]
 fn keeps_a_window_detached_when_the_live_update_finishes() {
-    let Some(worker) = rust_worker() else { return };
+    let worker = vcx_testkit::built_worker();
     let mut run = Run::on("handoff-close", &worker);
     let (idle, busy) = (run.folder("idle"), run.folder("busy"));
     run.start(&["--cwd", busy.to_str().unwrap(), "fixture:hold"]);
@@ -444,7 +404,7 @@ fn keeps_a_window_detached_when_the_live_update_finishes() {
 
 #[test]
 fn keeps_its_scroll_details_and_composer_selection_through_a_live_update() {
-    let Some(mut run) = Run::new("scrolled") else { return };
+    let mut run = Run::new("scrolled");
     let folder = run.folder("scrolled");
     run.start(&["--cwd", folder.to_str().unwrap(), "fixture:heavy:1"]);
     let id = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
@@ -490,7 +450,7 @@ const DRAFT_SETTLE: Duration = Duration::from_secs(1);
 
 #[test]
 fn stays_on_its_build_with_every_window_when_the_new_build_cannot_start() {
-    let Some(mut run) = Run::new("preflight") else { return };
+    let mut run = Run::new("preflight");
     let folder = run.folder("preflight");
     let image = run.root.join("bin/vcx-rust");
     fs::create_dir_all(image.parent().unwrap()).unwrap();
@@ -536,10 +496,7 @@ while True:
 
 #[test]
 fn keeps_its_window_through_a_live_update_of_the_rust_worker() {
-    let Some(worker) = rust_worker() else {
-        return eprintln!("skipped: no Rust worker; build it with cargo build -p vcx-worker");
-    };
-    let mut run = Run::on("swap", &worker);
+    let mut run = Run::new("swap");
     let folder = run.folder("swap");
     run.start(&["--cwd", folder.to_str().unwrap(), "before the update"]);
     let before = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
@@ -565,7 +522,7 @@ fn keeps_its_window_through_a_live_update_of_the_rust_worker() {
 
 #[test]
 fn finishes_at_launch_a_close_the_last_run_left_unconfirmed_instead_of_reopening_it() {
-    let Some(mut run) = Run::new("closing") else { return };
+    let mut run = Run::new("closing");
     let folder = run.folder("closing");
     run.start(&["--cwd", folder.to_str().unwrap(), "closed as the app crashed"]);
     let before = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
@@ -589,7 +546,7 @@ fn finishes_at_launch_a_close_the_last_run_left_unconfirmed_instead_of_reopening
 
 #[test]
 fn reattaches_a_running_session_even_without_its_window_list() {
-    let Some(mut run) = Run::new("unlisted") else { return };
+    let mut run = Run::new("unlisted");
     let folder = run.folder("unlisted");
     run.start(&["--cwd", folder.to_str().unwrap(), "left running"]);
     let before = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
@@ -603,10 +560,10 @@ fn reattaches_a_running_session_even_without_its_window_list() {
 }
 
 /// The worker gone too: a new one is started on the window's socket and the window comes back in its folder. Which
-/// conversation it resumes is `app::plan`'s test: a Swift worker on a fixture agent ignores `resume`.
+/// conversation it resumes is `app::plan`'s test: a test worker keeps none here.
 #[test]
 fn starts_a_new_worker_for_a_saved_window_whose_worker_ended_too() {
-    let Some(mut run) = Run::new("cold") else { return };
+    let mut run = Run::new("cold");
     let folder = run.folder("cold");
     run.start(&["--cwd", folder.to_str().unwrap(), "saved before the reboot"]);
     let before = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1) && !windows(report)[0]["recordID"].is_null());
@@ -623,14 +580,12 @@ fn starts_a_new_worker_for_a_saved_window_whose_worker_ended_too() {
     assert!(new_workers.len() == 1 && !old_workers.contains(&new_workers[0]), "{old_workers:?} then {new_workers:?}");
 }
 
-/// A Swift window taken over cold (its worker gone with the frontend): the new worker runs in the Swift app's state
-/// folder, the one its record names, so the conversation comes back, there again at the next launch.
+/// A window whose worker is gone: the new worker runs in the state folder the window list names, not in the app's own,
+/// so the conversation comes back, there again at the next launch.
 #[test]
-fn reopens_a_window_taken_from_the_swift_app_cold_from_the_state_folder_its_record_is_in() {
-    let Some(worker) = rust_worker() else {
-        return eprintln!("skipped: no Rust worker (cargo build -p vcx-worker)");
-    };
-    let mut run = Run::on("swift-state", &worker);
+fn reopens_a_window_cold_from_the_state_folder_its_record_is_in() {
+    let mut run = Run::new("state-folder");
+    let worker = vcx_testkit::built_worker();
     // A test worker keeps its records in `<runtime home>/test-state`, the stateDirectory it reports: its runtime home
     // is put where the state folder it is handed says, as a real worker keeps its records in that folder.
     let wrapper = run.root.join("worker");
@@ -649,43 +604,36 @@ fn reopens_a_window_taken_from_the_swift_app_cold_from_the_state_folder_its_reco
     fs::set_permissions(run.root.join("state/worker"), fs::Permissions::from_mode(PRIVATE_FOLDER)).unwrap();
     fs::write(run.root.join("state/worker/runtime").join(NATIVE_HISTORY_FLAG), "").unwrap();
     fs::write(run.root.join("shared/settings.json"), json!({"accounts": [{"id": "codex-fixture", "name": "Fixture", "provider": "codex", "home": codex}]}).to_string()).unwrap();
-    let folder = run.folder("swift");
+    let folder = run.folder("project");
     run.start(&["--cwd", folder.to_str().unwrap(), "remember this"]);
     let before = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1) && windows(report)[0]["recordID"].is_string());
     let record = windows(&before)[0]["recordID"].clone();
     run.kill_app();
     run.kill_workers();
-    fs::remove_file(run.root.join("state/windows.json")).unwrap();
-    let swift_state = run.root.join("swift-state");
-    fs::rename(run.root.join("state/worker"), &swift_state).unwrap();
-    // The record names the Codex home the conversation ran in, still there at the switch as ~/.codex is.
+    let elsewhere = run.root.join("elsewhere");
+    fs::rename(run.root.join("state/worker"), &elsewhere).unwrap();
+    // The record names the Codex home the conversation ran in, still there as ~/.codex is.
     fs::create_dir(run.root.join("state/worker")).unwrap();
-    std::os::unix::fs::symlink(swift_state.join("home"), run.root.join("state/worker/home")).unwrap();
-    let recovery = run.root.join("recovery");
-    fs::create_dir_all(&recovery).unwrap();
-    fs::set_permissions(&recovery, fs::Permissions::from_mode(PRIVATE_FOLDER)).unwrap();
-    let id = vcx_testkit::session_id();
-    let entry = recovery.join(format!("{id}.window.json"));
-    let state = json!({"cwd": folder, "recordID": record, "stateDirectory": swift_state.join("runtime/test-state")});
-    fs::write(&entry, json!({"sessionId": id, "socket": run.root.join("gone.sock"), "ownerPID": 1, "ownerStart": 1, "state": state}).to_string()).unwrap();
-    fs::set_permissions(&entry, fs::Permissions::from_mode(PRIVATE_FILE)).unwrap();
+    std::os::unix::fs::symlink(elsewhere.join("home"), run.root.join("state/worker/home")).unwrap();
+    let list = run.root.join("state/windows.json");
+    let mut saved: Value = serde_json::from_slice(&fs::read(&list).unwrap()).unwrap();
+    saved[0]["stateDirectory"] = json!(elsewhere.join("runtime/test-state"));
+    fs::write(&list, saved.to_string()).unwrap();
+
     run.start(&[]);
 
-    let taken = run.ask(&json!({"takeOver": {"from": recovery}})).unwrap();
-
-    assert_eq!(taken["taken"].as_array().map(Vec::len), Some(1), "{taken}");
     let reopened = |report: &Value| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1) && windows(report)[0]["recordID"] == record;
     run.wait_for(reopened);
     run.kill_app();
     run.kill_workers();
     run.start(&[]);
     run.wait_for(reopened);
-    assert!(!run.root.join("state/worker/runtime").exists(), "the conversation went to VCX Rust's own state folder");
+    assert!(!run.root.join("state/worker/runtime").exists(), "the conversation went to the app's own state folder");
 }
 
 #[test]
 fn restores_each_window_frame_on_the_next_launch() {
-    let Some(mut run) = Run::new("frames") else { return };
+    let mut run = Run::new("frames");
     let folder = run.folder("framed");
     run.start(&["--cwd", folder.to_str().unwrap()]);
     let id = run.wait_for(|report| windows(report).len() == 1)["windows"][0]["sessionId"].as_str().unwrap().to_owned();
@@ -714,7 +662,7 @@ fn post_focus(session_id: &str) {
 
 #[test]
 fn raises_the_window_fleet_or_watcher_asks_for() {
-    let Some(mut run) = Run::new("raise") else { return };
+    let mut run = Run::new("raise");
     let (first, second) = (run.folder("first"), run.folder("second"));
     run.start(&["--cwd", first.to_str().unwrap()]);
     run.wait_for(|report| windows(report).len() == 1);
@@ -738,7 +686,7 @@ fn raises_the_window_fleet_or_watcher_asks_for() {
 
 #[test]
 fn lists_its_windows_and_publishes_them_to_fleet_under_its_own_folder() {
-    let Some(mut run) = Run::new("sessions") else { return };
+    let mut run = Run::new("sessions");
     let folder = run.folder("listed");
     run.start(&["--cwd", folder.to_str().unwrap(), "list me please"]);
     let report = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
@@ -757,7 +705,7 @@ fn lists_its_windows_and_publishes_them_to_fleet_under_its_own_folder() {
     assert!(record["windowId"].as_i64().is_some_and(|number| number > 0), "Fleet raises the window by its number: {record}");
     let snapshot = PathBuf::from(record["snapshotPath"].as_str().unwrap_or_default());
     let worker_state = snapshot.parent().and_then(Path::parent).filter(|native| native.ends_with("native")).and_then(Path::parent);
-    assert!(worker_state.is_some_and(|state| state.join("conversations.sqlite").is_file()), "Fleet reads the project from the worker's saved conversation: {record}");
+    assert_eq!(worker_state, Some(run.root.join("state/runtime/test-state").as_path()), "Fleet reads the project from the worker's saved conversation: {record}");
     let line = text(&listed);
     // The window's name is its prompt's words that carry meaning.
     assert!(line.contains(&id[..8]) && line.trim_end().ends_with("\tlist") && line.contains(folder.to_str().unwrap()), "{line}");
@@ -765,10 +713,7 @@ fn lists_its_windows_and_publishes_them_to_fleet_under_its_own_folder() {
 
 #[test]
 fn brings_up_the_window_holding_a_conversation_when_another_record_of_it_is_resumed() {
-    let Some(worker) = rust_worker() else {
-        return eprintln!("skipped: no Rust worker; build it with cargo build -p vcx-worker");
-    };
-    let mut run = Run::on("resumed", &worker);
+    let mut run = Run::new("resumed");
     let folder = run.folder("resumed");
     run.start(&["--cwd", folder.to_str().unwrap(), "hold this conversation"]);
     let report = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
@@ -799,7 +744,7 @@ const RUN_PANEL: &str = "[document.querySelector('#run .bar p')?.textContent, do
 
 #[test]
 fn runs_a_command_offered_in_the_run_panel_and_shows_its_output_and_exit_code() {
-    let Some(mut run) = Run::new("panel") else { return };
+    let mut run = Run::new("panel");
     let folder = run.folder("panel");
     run.start(&["--cwd", folder.to_str().unwrap(), "run something"]);
     let id = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
@@ -832,7 +777,7 @@ const PAGE_MARK: &str = "document.querySelector('meta[name=vcx-page]')?.content 
 
 #[test]
 fn retry_template_reads_the_folder_again_and_keeps_the_session_and_unsent_draft() {
-    let Some(worker) = rust_worker() else { return eprintln!("skipped: build vcx-worker first") };
+    let worker = vcx_testkit::built_worker();
     let mut run = Run::on("retry", &worker);
     // Missing at launch, so no file watcher can recover this page on the button's behalf.
     let page = run.root.join("template");
@@ -865,7 +810,7 @@ fn retry_template_reads_the_folder_again_and_keeps_the_session_and_unsent_draft(
 
 #[test]
 fn shows_the_installed_page_and_reloads_it_in_place_when_the_folder_changes() {
-    let Some(mut run) = Run::new("page") else { return };
+    let mut run = Run::new("page");
     let page = vcx_config::Homes::under(&run.root).page();
     copy_folder(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../template"), &page);
     let index = fs::read_to_string(page.join("index.html")).unwrap();
@@ -896,7 +841,7 @@ const PROGRESS_CHIP: &str = "document.querySelector('[data-chip=progress]:not([d
 
 #[test]
 fn shows_what_the_agent_waits_on_in_the_status_bar_and_hides_it_once_the_file_goes() {
-    let Some(mut run) = Run::new("progress") else { return };
+    let mut run = Run::new("progress");
     let folder = run.folder("progress");
     run.start(&["--cwd", folder.to_str().unwrap(), "wait for something"]);
     let report = run.wait_for(|report| windows(report).len() == 1 && windows(report)[0]["progressFile"].is_string() && drew_turns(&windows(report)[0], 1));
@@ -929,47 +874,12 @@ fn shows_what_the_agent_waits_on_in_the_status_bar_and_hides_it_once_the_file_go
     assert_eq!(read(timer), "");
 }
 
-/// The status bar's updating chip, read in the page; empty while none shows.
-const UPDATE_CHIP: &str = "document.querySelector('[data-chip=update]:not([data-ghost])')?.textContent ?? ''";
-
-#[test]
-fn shows_the_update_being_built_in_every_window_and_hides_it_once_the_build_ends() {
-    let Some(mut run) = Run::new("update") else { return };
-    let folder = run.folder("update");
-    let state = run.root.join("update");
-    fs::create_dir_all(&state).unwrap();
-    run.start(&["--cwd", folder.to_str().unwrap()]);
-    let report = run.wait_for(|report| windows(report).len() == 1);
-    let id = windows(&report)[0]["sessionId"].as_str().unwrap().to_owned();
-    let chip = || -> String { serde_json::from_str(run.ask(&json!({"evaluate": {"to": id, "script": UPDATE_CHIP}})).unwrap()["result"].as_str().unwrap()).unwrap() };
-    let until = |done: &dyn Fn(&str) -> bool| {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let shown = chip();
-            if done(&shown) {
-                return shown;
-            }
-            assert!(Instant::now() < deadline, "the updating chip stayed at {shown:?}");
-            thread::sleep(POLL);
-        }
-    };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-
-    fs::write(state.join("building"), format!("{now}\tfix: the task bar\n")).unwrap();
-    let shown = until(&|shown| !shown.is_empty());
-    fs::remove_file(state.join("building")).unwrap();
-    let hidden = until(&|shown| shown.is_empty());
-
-    assert!(shown.contains("fix: the task bar"), "{shown}");
-    assert_eq!(hidden, "");
-}
-
 /// Each action fold of the transcript: open or not.
 const ACTION_FOLDS: &str = "[...document.querySelectorAll('details.action')].map(fold => fold.open).join(',')";
 
 #[test]
 fn opens_every_action_on_details_and_folds_them_again_on_focus_without_asking_the_agent() {
-    let Some(mut run) = Run::new("details") else { return };
+    let mut run = Run::new("details");
     let folder = run.folder("details");
     run.start(&["--cwd", folder.to_str().unwrap(), "show the details"]);
     let id = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
@@ -1028,8 +938,8 @@ fn control_mouse(steps: &[(&str, &str)]) -> String {
 
 const LAST_PROMPT: &str = "[...document.querySelectorAll('.row[data-kind=\"user\"] .message')].pop()?.innerText ?? ''";
 
-fn asked_after_control(name: &str, steps: &[(&str, &str)]) -> Option<String> {
-    let mut run = Run::new(name)?;
+fn asked_after_control(name: &str, steps: &[(&str, &str)]) -> String {
+    let mut run = Run::new(name);
     let folder = run.folder(name);
     run.start(&["--cwd", folder.to_str().unwrap(), "explain the answer"]);
     let id = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
@@ -1038,26 +948,26 @@ fn asked_after_control(name: &str, steps: &[(&str, &str)]) -> Option<String> {
     evaluate(&control_mouse(steps));
 
     run.wait_for(|report| drew_turns(&windows(report)[0], 2));
-    Some(evaluate(LAST_PROMPT))
+    evaluate(LAST_PROMPT)
 }
 
 #[test]
 fn asks_the_agent_to_define_the_word_control_clicked_in_the_answer() {
-    let Some(asked) = asked_after_control("define", &[("mousedown", "Done"), ("mouseup", "Done")]) else { return };
+    let asked = asked_after_control("define", &[("mousedown", "Done"), ("mouseup", "Done")]);
 
     assert!(asked == "Define \"Done\" as used here, in at most 3 short lines.", "{asked}");
 }
 
 #[test]
 fn asks_about_every_word_a_control_drag_crosses() {
-    let Some(asked) = asked_after_control("definedrag", &[("mousedown", "Done"), ("mousemove", "bold"), ("mouseup", "bold")]) else { return };
+    let asked = asked_after_control("definedrag", &[("mousedown", "Done"), ("mousemove", "bold"), ("mouseup", "bold")]);
 
     assert!(asked == "Define \"Done with bold\" as used here, in at most 3 short lines.", "{asked}");
 }
 
 #[test]
 fn closes_the_front_session_on_command_q_and_offers_the_file_menu() {
-    let Some(mut run) = Run::new("menus") else { return };
+    let mut run = Run::new("menus");
     run.start(&[]);
 
     let menus = run.wait_for(|report| report["menus"].is_array())["menus"].clone();
@@ -1080,7 +990,7 @@ fn closes_the_front_session_on_command_q_and_offers_the_file_menu() {
 
 #[test]
 fn opens_the_find_bar_from_the_edit_menu_and_closes_it_from_there_again() {
-    let Some(mut run) = Run::new("find") else { return };
+    let mut run = Run::new("find");
     let folder = run.folder("find");
     run.start(&["--cwd", folder.to_str().unwrap(), "find me"]);
     let id = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
@@ -1104,7 +1014,7 @@ fn opens_the_find_bar_from_the_edit_menu_and_closes_it_from_there_again() {
 
 #[test]
 fn says_no_window_is_open_when_no_app_runs() {
-    let Some(run) = Run::new("none") else { return };
+    let run = Run::new("none");
 
     let listed = run.cli(&["--sessions"]);
     let sent = run.cli(&["--send", "anyone", "hello"]);
@@ -1115,7 +1025,7 @@ fn says_no_window_is_open_when_no_app_runs() {
 
 #[test]
 fn delivers_a_message_from_one_window_to_another_naming_its_sender() {
-    let Some(mut run) = Run::new("send") else { return };
+    let mut run = Run::new("send");
     let (sender, receiver) = (run.folder("sender"), run.folder("receiver"));
     run.start(&["--cwd", sender.to_str().unwrap(), "sender window"]);
     let to = open(&run, &receiver, "receiver window");
@@ -1132,7 +1042,7 @@ fn delivers_a_message_from_one_window_to_another_naming_its_sender() {
 
 #[test]
 fn links_live_sessions_only_shows_the_host_and_routes_questions_and_reports() {
-    let worker = rust_worker().expect("build vcx-worker before running linked session checks");
+    let worker = vcx_testkit::built_worker();
     let mut run = Run::on("linked", &worker);
     let (project, worktree) = (run.folder("sweep"), run.folder("worktree"));
     run.start(&["--cwd", project.to_str().unwrap(), "S14 sweep"]);
@@ -1169,7 +1079,7 @@ fn links_live_sessions_only_shows_the_host_and_routes_questions_and_reports() {
 
 #[test]
 fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
-    let worker = rust_worker().expect("build vcx-worker before running linked session checks");
+    let worker = vcx_testkit::built_worker();
     let mut run = Run::on("linked-claude", &worker);
     let folder = run.folder("project");
     run.start(&["--cwd", folder.to_str().unwrap(), "S14 sweep"]);
@@ -1177,7 +1087,7 @@ fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
 
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/native_peer.py").canonicalize().unwrap();
     let command = run.root.join("claude.json");
-    fs::write(&command, json!(["/usr/bin/python3", fixture, "claude", "--echo-prompt"]).to_string()).unwrap();
+    fs::write(&command, json!(["/usr/bin/python3", fixture]).to_string()).unwrap();
     let settings = json!({"worker": worker, "workerArguments": ["--runtime-test", "--runtime-fixture-command", command, "--runtime-fixture-provider", "claude"]});
     fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
     let task = "```session-tasks\n[{\"id\":\"verified\",\"title\":\"Confirmed Claude work\",\"status\":\"done\"}]\n```";
@@ -1214,12 +1124,12 @@ fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
 
 #[test]
 fn prints_a_window_tasks_panel_in_its_order_todo_before_done() {
-    let worker = rust_worker().expect("build vcx-worker before running task panel checks");
+    let worker = vcx_testkit::built_worker();
     let mut run = Run::on("tasks", &worker);
     let folder = run.folder("project");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/native_peer.py").canonicalize().unwrap();
     let command = run.root.join("claude.json");
-    fs::write(&command, json!(["/usr/bin/python3", fixture, "claude", "--echo-prompt"]).to_string()).unwrap();
+    fs::write(&command, json!(["/usr/bin/python3", fixture]).to_string()).unwrap();
     let settings = json!({"worker": worker, "workerArguments": ["--runtime-test", "--runtime-fixture-command", command, "--runtime-fixture-provider", "claude"]});
     fs::write(run.root.join("config/settings.json"), settings.to_string()).unwrap();
     let tasks = r#"[{"id":"built","title":"Build it","status":"done"},{"id":"ship","title":"Ship it","status":"todo","next":"Ship the build?"}]"#;
@@ -1237,7 +1147,7 @@ fn prints_a_window_tasks_panel_in_its_order_todo_before_done() {
 
 #[test]
 fn moves_a_window_to_another_folder() {
-    let Some(mut run) = Run::new("setdir") else { return };
+    let mut run = Run::new("setdir");
     let (before, after) = (run.folder("before"), run.folder("after"));
     run.start(&["--cwd", before.to_str().unwrap(), "move me"]);
     let id = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
@@ -1255,12 +1165,12 @@ fn moves_a_window_to_another_folder() {
 
 #[test]
 fn shows_each_window_its_task_else_its_first_prompt_and_marks_its_own_card_current() {
-    let Some(mut run) = Run::new("tasks") else { return };
+    let mut run = Run::new("tasks");
     let folder = run.folder("tasked");
     run.start(&["--cwd", folder.to_str().unwrap(), "give me a task"]);
     let report = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1) && windows(report)[0]["taskFile"].is_string());
     let task_file = PathBuf::from(windows(&report)[0]["taskFile"].as_str().unwrap());
-    // A worker with no Fleet folder handed in gives the session a temporary one of its own (Swift `Session.fleetContextFile`).
+    // A worker with no Fleet folder handed in gives the session a temporary one of its own.
     let own = task_file.parent().and_then(Path::file_name).is_some_and(|folder| folder.to_string_lossy().starts_with("vcx-fleet-"));
     assert!(own && !task_file.exists(), "{} is not this session's own new task file", task_file.display());
     let card_reads = |report: &Value, words: &str| windows(report)[0]["page"]["tasks"][0]["text"].as_str().is_some_and(|text| text.contains(words));
@@ -1279,10 +1189,7 @@ fn shows_each_window_its_task_else_its_first_prompt_and_marks_its_own_card_curre
 
 #[test]
 fn focuses_the_session_named_by_an_id_in_an_answer() {
-    let Some(worker) = rust_worker() else {
-        return eprintln!("skipped: build vcx-worker to run the session-link test");
-    };
-    let mut run = Run::on("sessionlink", &worker);
+    let mut run = Run::new("sessionlink");
     let (target, source) = (run.folder("target"), run.folder("source"));
     run.start(&["--cwd", target.to_str().unwrap(), "stay open"]);
     let report = run.wait_for(|report| windows(report).iter().any(|window| drew_turns(window, 1)));
@@ -1306,7 +1213,7 @@ fn focuses_the_session_named_by_an_id_in_an_answer() {
 
 #[test]
 fn keeps_the_session_of_a_closed_window_running_and_brings_it_back_from_its_task_card() {
-    let Some(mut run) = Run::new("detach") else { return };
+    let mut run = Run::new("detach");
     let (kept, closed) = (run.folder("kept"), run.folder("closed"));
     run.start(&["--cwd", kept.to_str().unwrap(), "stay open"]);
     let gone = open(&run, &closed, "close my window");
@@ -1340,7 +1247,7 @@ fn keeps_the_session_of_a_closed_window_running_and_brings_it_back_from_its_task
 fn drops_a_closed_window_from_the_other_task_bars_without_waiting_for_the_tick() {
     // Under the 2 s task tick, so only the close itself can have redrawn the bar.
     const REDRAWN_WITHIN: Duration = Duration::from_millis(1200);
-    let Some(mut run) = Run::new("taskclose") else { return };
+    let mut run = Run::new("taskclose");
     let (kept, closed) = (run.folder("kept"), run.folder("closed"));
     run.start(&["--cwd", kept.to_str().unwrap(), "stay open"]);
     let gone = open(&run, &closed, "close me");
@@ -1366,7 +1273,7 @@ fn drops_a_closed_window_from_the_other_task_bars_without_waiting_for_the_tick()
 fn turns_the_task_card_to_working_as_a_prompt_is_sent_without_waiting_for_the_tick() {
     // Under the 2 s task tick, so only the state change itself can have redrawn the card.
     const REDRAWN_WITHIN: Duration = Duration::from_millis(1200);
-    let Some(mut run) = Run::new("taskstate") else { return };
+    let mut run = Run::new("taskstate");
     let folder = run.folder("asked");
     run.start(&["--cwd", folder.to_str().unwrap(), "first turn"]);
     let state = |report: &Value| windows(report).first().and_then(|window| window["page"]["tasks"][0]["state"].as_str()).map(str::to_owned);
@@ -1389,7 +1296,7 @@ fn turns_the_task_card_to_working_as_a_prompt_is_sent_without_waiting_for_the_ti
 
 #[test]
 fn gives_a_page_reloaded_by_a_page_install_its_sessions_list_again() {
-    let Some(mut run) = Run::new("taskreload") else { return };
+    let mut run = Run::new("taskreload");
     let page = vcx_config::Homes::under(&run.root).page();
     let template = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../template");
     fs::create_dir_all(page.parent().unwrap()).unwrap();
@@ -1440,7 +1347,7 @@ fn holds_a_page_edit_while_the_agent_works_and_keeps_the_page_on_screen() {
 
 #[test]
 fn ends_its_sessions_and_clears_its_list_when_asked_to_quit() {
-    let Some(mut run) = Run::new("quit") else { return };
+    let mut run = Run::new("quit");
     let folder = run.folder("quit");
     run.start(&["--cwd", folder.to_str().unwrap(), "then quit"]);
     run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
@@ -1523,7 +1430,7 @@ fn keeps_the_caret_where_the_user_types_while_retrying_a_scroll_restore() {
 
 #[test]
 fn closes_the_callers_own_window_once_its_turn_is_over() {
-    let Some(mut run) = Run::new("ownclose") else { return };
+    let mut run = Run::new("ownclose");
     let folder = run.folder("own");
     run.start(&["--cwd", folder.to_str().unwrap(), "close yourself"]);
     let report = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1) && windows(report)[0]["threadId"].is_string());
@@ -1604,7 +1511,7 @@ fn send_quit_event(pid: u32) {
 
 #[test]
 fn leaves_its_sessions_running_and_keeps_its_windows_for_the_next_launch_when_quit_from_the_dock_or_at_logout() {
-    let Some(mut run) = Run::new("dockquit") else { return };
+    let mut run = Run::new("dockquit");
     let folder = run.folder("dockquit");
     run.start(&["--cwd", folder.to_str().unwrap(), "then quit from the dock"]);
     let report = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
@@ -1620,7 +1527,7 @@ fn leaves_its_sessions_running_and_keeps_its_windows_for_the_next_launch_when_qu
 
 #[test]
 fn reads_its_settings_file_and_says_what_is_wrong_in_it() {
-    let Some(mut run) = Run::new("settings") else { return };
+    let mut run = Run::new("settings");
     let folder = run.folder("settings");
     let mut settings: Value = serde_json::from_str(&fs::read_to_string(run.root.join("config/settings.json")).unwrap()).unwrap();
     settings["windowSize"] = json!([1040, 600]);
@@ -1636,7 +1543,7 @@ fn reads_its_settings_file_and_says_what_is_wrong_in_it() {
 
 #[test]
 fn hands_print_mode_to_the_background_runner_with_its_own_homes() {
-    let Some(run) = Run::new("print") else { return };
+    let run = Run::new("print");
     let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../background.py");
 
     let printed = run.command().env("VCX_RUST_BACKGROUND", runner).args(["-p", "--help"]).output().unwrap();
@@ -1649,7 +1556,7 @@ fn hands_print_mode_to_the_background_runner_with_its_own_homes() {
 #[test]
 #[ignore = "a measure, not a check: about a minute of thirteen sessions"]
 fn measures_thirteen_windows_in_one_process() {
-    let Some(mut run) = Run::new("thirteen") else { return };
+    let mut run = Run::new("thirteen");
     let folders: Vec<PathBuf> = (0..THIRTEEN).map(|index| run.folder(&format!("window-{index}"))).collect();
     run.start(&[]);
     let idle = run.report().unwrap();
@@ -1666,60 +1573,9 @@ fn measures_thirteen_windows_in_one_process() {
     assert!(report["metrics"]["webContent"]["processes"].as_u64().unwrap() >= THIRTEEN as u64, "{:#}", report["metrics"]);
 }
 
-/// A headless Swift frontend holding `id` in a window of its own (its `--frontend-handoff-fixture`), as when he
-/// leaves the Swift app with windows open; its recovery entry is what the switch reads.
-fn swift_frontend(worker: &vcx_testkit::SwiftWorker, id: &str) -> Child {
-    keep_build_lock_out();
-    let runtime = worker.directory.join(vcx_testkit::RUNTIME);
-    fs::create_dir_all(&runtime).unwrap();
-    fs::set_permissions(&runtime, fs::Permissions::from_mode(PRIVATE_FOLDER)).unwrap();
-    let ticket = runtime.join(format!("{}.restore.json", vcx_testkit::session_id()));
-    let windows = json!({"windows": [{"cwd": worker.directory, "sessionId": id, "socket": worker.socket, "windowState": {}}]});
-    fs::write(&ticket, windows.to_string()).unwrap();
-    fs::set_permissions(&ticket, fs::Permissions::from_mode(0o600)).unwrap();
-    worker.app().args(["--frontend-handoff-fixture", ticket.to_str().unwrap(), "success"]).stdin(Stdio::null()).spawn().unwrap()
-}
-
-#[test]
-fn takes_over_a_window_the_swift_app_left_and_keeps_it_on_that_worker_after_a_relaunch() {
-    let Some(worker) = vcx_testkit::SwiftWorker::start("takeover-app") else {
-        return eprintln!("skipped: no Swift VCX binary (VCX_SWIFT_BINARY or the installed app)");
-    };
-    let id = vcx_testkit::session_id();
-    let request = vcx_proto::AttachRequest { session_id: id.clone(), cwd: worker.directory.to_string_lossy().into_owned(), prompt: "left in the swift app".into(), ..Default::default() };
-    let client = Client::connect(&worker.socket, |_| {}).unwrap();
-    client.hello().unwrap();
-    client.attach(&request).unwrap();
-    drop(client);
-    let mut frontend = swift_frontend(&worker, &id);
-    let entry = worker.directory.join(vcx_testkit::RUNTIME).join("recovery").join(format!("{id}.window.json"));
-    let deadline = Instant::now() + WAIT;
-    let owner = || serde_json::from_slice::<Value>(&fs::read(&entry).ok()?).ok().map(|listed| listed["ownerPID"].clone());
-    while owner() != Some(json!(frontend.id())) {
-        assert!(Instant::now() < deadline, "the Swift frontend never listed its window for recovery");
-        thread::sleep(POLL);
-    }
-    frontend.kill().unwrap();
-    frontend.wait().unwrap();
-    let mut run = Run::new("takeover").unwrap();
-    run.start(&[]);
-
-    let taken = run.ask(&json!({"takeOver": {"from": entry.parent().unwrap()}})).unwrap();
-
-    let after = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
-    run.kill_app();
-    run.start(&[]);
-    let relaunched = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
-    assert_eq!(taken, json!({"taken": [{"from": id, "sessionId": id, "cwd": worker.directory}]}));
-    for window in [&windows(&after)[0], &windows(&relaunched)[0]] {
-        assert_eq!((&window["sessionId"], &window["socket"]), (&json!(id), &json!(worker.socket)));
-    }
-    assert!(run.worker_pids().is_empty(), "the app started a worker of its own for a session the Swift worker holds");
-}
-
 #[test]
 fn samples_the_process_into_its_freezes_folder_when_the_main_thread_spins_for_seconds() {
-    let Some(mut run) = Run::new("freeze") else { return };
+    let mut run = Run::new("freeze");
     let folder = run.folder("freeze");
     run.start(&["--cwd", folder.to_str().unwrap(), "then freeze"]);
     let freezes = run.root.join("state/freezes");

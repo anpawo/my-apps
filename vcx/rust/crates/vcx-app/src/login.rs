@@ -1,4 +1,4 @@
-//! Signing in a new subscription account (Swift `Settings.signIn`): the provider's own login runs in a fresh profile
+//! Signing in a new subscription account: the provider's own login runs in a fresh profile
 //! folder under `Accounts/`, its output is the sign-in panel's text, and a login that succeeds adds the account.
 
 use serde_json::{Value, json};
@@ -12,7 +12,7 @@ use std::thread;
 use vcx_config::provider::{Login, Token, names_a_profile, withheld};
 use vcx_config::{Account, Provider, SettingsFile};
 
-/// The panel shows the end of what the login printed (Swift keeps the last 16 KB).
+/// The panel shows the end of what the login printed.
 const KEPT_OUTPUT: usize = 16384;
 const FIXED_PATH: [&str; 6] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 const STARTED: &str = "Complete sign-in in your browser.";
@@ -101,7 +101,7 @@ fn provider_login(login: &Login) -> Vec<String> {
     std::iter::once("/usr/bin/env").chain(login.sign_in.iter().copied()).map(str::to_owned).collect()
 }
 
-/// The new profile reads his own settings, instructions and skills, as the Swift sign-in links them.
+/// The new profile reads his own settings, instructions and skills.
 fn link_his_setup(provider: Provider, login: &Login, home: &Path, profile: &Path) -> Result<(), String> {
     for name in login.linked {
         let source = home.join(provider.facts().home).join(name);
@@ -126,7 +126,7 @@ fn environment(login: &Login, home: &Path, profile: &Path) -> Vec<(String, Strin
     environment
 }
 
-/// Named after how many accounts of the provider there are, as the Swift app names it.
+/// Named after how many accounts of the provider there are.
 fn add_account(settings: &SettingsFile, provider: Provider, id: &str, profile: &Path) -> Result<(), String> {
     settings.update(|settings| {
         let account = Account { id: id.to_owned(), name: next_name(settings, provider), provider, home: Some(profile.to_string_lossy().into_owned()), enabled: true };

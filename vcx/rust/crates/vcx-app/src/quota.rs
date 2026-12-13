@@ -1,4 +1,4 @@
-//! The quota popover (Swift `QuotaOverview.read`): the 5-hour and weekly quota of every agent on this Mac, read by each
+//! The quota popover: the 5-hour and weekly quota of every agent on this Mac, read by each
 //! provider's module, and the deep skill's daily web prompts.
 
 use crate::providers;

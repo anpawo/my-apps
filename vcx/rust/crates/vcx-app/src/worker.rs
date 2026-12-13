@@ -36,7 +36,6 @@ pub fn socket_for(homes: &Homes, session_id: &str) -> PathBuf {
     homes.runtime().join(name + SOCKET_SUFFIX)
 }
 
-/// Starts the worker of `socket` unless one already answers there. Two launches racing for it start one worker.
 /// `build-stack`'s lock stays with the build that holds it: a worker outlives the app, and two test workers that
 /// inherited the descriptor held the queue for every session (26/11). Removing `BUILD_STACK_FD` alone left it open.
 pub fn keep_build_lock_out() {
@@ -45,8 +44,8 @@ pub fn keep_build_lock_out() {
     unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
 }
 
-/// `state` is the worker's state folder: the app's own (`Homes::worker_state`), or the Swift app's for a session taken
-/// from it, whose conversation record lives there.
+/// Starts the worker of `socket` unless one already answers there. Two launches racing for it start one worker.
+/// `state` is its state folder: the app's own (`Homes::worker_state`), or the one a reopened window's record is in.
 pub fn ensure(settings: &Settings, homes: &Homes, socket: &Path, cwd: &str, state: &Path) -> Result<Option<Child>, String> {
     if UnixStream::connect(socket).is_ok() {
         return Ok(None);

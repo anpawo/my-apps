@@ -1,5 +1,4 @@
-//! The File menu of the Swift app (`configureMenu` in `vcx/Sources/VCX/main.swift`), added beside the application
-//! and Edit menus that `vcx_shell::menu::install` puts in the menu bar. Its items call back into the app.
+//! The File menu, added beside the application and Edit menus that `vcx_shell::menu::install` puts in the menu bar. Its items call back into the app.
 
 use std::cell::RefCell;
 
@@ -10,14 +9,14 @@ use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::{MainThreadMarker, NSString};
 
 pub const FILE: &str = "File";
-/// Swift's ⌘Q item: it closes the front session, never the whole app.
+/// The ⌘Q item: it closes the front session, never the whole app.
 const CLOSE_SESSION: &str = "Close Session";
 const CLOSE_NOW_KEY: &str = "k";
 const ABOUT: &str = "About Vibe Code X";
-/// Swift's last Edit item, after a separator: it opens or closes the front window's find bar.
+/// The last Edit item, after a separator: it opens or closes the front window's find bar.
 const FIND: &str = "Find";
 const FIND_KEY: &str = "f";
-/// The application menu holds index 0; the File menu follows it, as in the Swift app.
+/// The application menu holds index 0; the File menu follows it.
 const FILE_MENU_INDEX: isize = 1;
 const COMMAND: NSEventModifierFlags = NSEventModifierFlags::Command;
 /// The items whose keys the Keys panel changes (`template/keys.js`): the shortcut's id, the item's action, its own keys.
@@ -33,9 +32,9 @@ pub enum MenuAction {
     DetachWindow,
     /// ⌘Q (Close Session): the front session ends, asking first while it works.
     CloseWindow,
-    /// Swift's ⌘K: the front session closes at once, its agent at work or not.
+    /// ⌘K: the front session closes at once, its agent at work or not.
     CloseNow,
-    /// Swift's ⌘F in the Edit menu: the front window's find bar opens, or closes if open.
+    /// ⌘F in the Edit menu: the front window's find bar opens, or closes if open.
     Find,
 }
 
@@ -239,7 +238,7 @@ pub fn perform(mtm: MainThreadMarker, title: &str) -> bool {
     false
 }
 
-/// The application menu's Quit item (⌘Q) becomes Close Session, as in the Swift app; the app quits once its last
+/// The application menu's Quit item (⌘Q) becomes Close Session; the app quits once its last
 /// window closes. A second Close Session on ⌘K follows it, which never asks first.
 fn close_session_on_q(bar: &NSMenu, target: &FileMenuTarget) {
     let Some(application) = bar.itemAtIndex(0).and_then(|item| item.submenu()) else { return };
@@ -254,7 +253,7 @@ fn close_session_on_q(bar: &NSMenu, target: &FileMenuTarget) {
                 let now = NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(MainThreadMarker::from(target)), &NSString::from_str(CLOSE_SESSION), Some(selector(MenuAction::CloseNow)), &NSString::from_str(CLOSE_NOW_KEY));
                 now.setKeyEquivalentModifierMask(COMMAND);
                 now.setTarget(Some(target));
-                // Out of sight as in Swift: the key alone closes at once, the menu offers the asking ⌘Q.
+                // Out of sight: the key alone closes at once, the menu offers the asking ⌘Q.
                 now.setHidden(true);
                 now.setAllowsKeyEquivalentWhenHidden(true);
                 application.insertItem_atIndex(&now, index + 1);
@@ -264,7 +263,7 @@ fn close_session_on_q(bar: &NSMenu, target: &FileMenuTarget) {
     }
 }
 
-/// The application menu opens on About, the standard panel with the bundle's name, version and icon, as in Swift.
+/// The application menu opens on About, the standard panel with the bundle's name, version and icon.
 fn about_first(bar: &NSMenu, mtm: MainThreadMarker) {
     let Some(application) = bar.itemAtIndex(0).and_then(|item| item.submenu()) else { return };
     let title = NSString::from_str(ABOUT);
@@ -300,7 +299,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn offers_the_swift_file_menu_titles_keys_and_modifiers() {
+    fn offers_the_file_menu_titles_keys_and_modifiers() {
         let expected = [("New Window", "", COMMAND), ("Open Project…", "", COMMAND), ("Close Window", "w", COMMAND)];
 
         let offered: Vec<(&str, &str, NSEventModifierFlags)> = file_entries().iter().map(|entry| (entry.title, entry.key, entry.modifiers)).collect();

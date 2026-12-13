@@ -96,13 +96,13 @@ impl App {
         None
     }
 
-    /// Only a window he would not see change: its turn over, no question or draft carried, no message or close
+    /// Only a window he would not see change: its turn over, no question asked, no message or close
     /// waiting on its turn, not the window he is in, and not hidden with the app (the successor's would show).
     fn may_hand_over(&self, win: &Win) -> bool {
         let settled = win.summary.as_ref().is_some_and(|summary| summary.idle && !summary.deciding);
         let waited_on = self.queue.iter().any(|queued| queued.session_id == win.session_id) || self.closing.iter().any(|(id, _)| *id == win.session_id);
         let shown = self.windowless || win.window.is_visible() || win.window.is_minimized();
-        settled && win.carry.is_none() && !waited_on && !win.window.is_focused() && shown
+        settled && !waited_on && !win.window.is_focused() && shown
     }
 
     /// The window's scroll is read: the successor is asked to open it.
@@ -263,7 +263,7 @@ impl App {
 /// A window to open again on its live session, under the old app's window `below` when it is handed over.
 fn reopened(saved: Saved, below: Option<isize>) -> Spec {
     let request = AttachRequest { session_id: saved.session_id, cwd: saved.cwd, prompt: String::new(), resume: None, existing_only: true };
-    Spec { socket: saved.socket, request, frame: saved.frame, record_id: saved.record_id, focus: false, desktop: saved.desktop, scroll: saved.scroll, state_directory: saved.state_directory, carry: None, swift_frame: None, below }
+    Spec { socket: saved.socket, request, frame: saved.frame, record_id: saved.record_id, focus: false, desktop: saved.desktop, scroll: saved.scroll, state_directory: saved.state_directory, below }
 }
 
 /// Forwards `body` to the successor and its answer to `answer`.

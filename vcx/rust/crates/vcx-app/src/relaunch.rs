@@ -1,5 +1,5 @@
 //! The app moving to a newly installed build window by window: `build-rust.sh --install` sends SIGUSR1, and the app
-//! starts the binary now at its own path beside itself, as Swift `replaceFrontend` overlapped two instances. That
+//! starts the binary now at its own path beside itself. That
 //! successor holds the state folder's lock from birth, handed over open, so no other launch slips in between; each
 //! window then moves to it once its agent is idle (`app/handoff.rs`), and the app quits once it has none left.
 
@@ -22,7 +22,7 @@ const PREDECESSOR_VARIABLE: &str = "VCX_RUST_PREDECESSOR";
 /// `proc_bsdinfo.pbi_status` of a process that exited and was not reaped yet.
 const ZOMBIE_STATUS: u32 = 5;
 
-/// How long the new build has to answer `--version` before the app stays on its current one (Swift `preflight`).
+/// How long the new build has to answer `--version` before the app stays on its current one.
 const PREFLIGHT_WAIT: Duration = Duration::from_secs(10);
 const PREFLIGHT_POLL: Duration = Duration::from_millis(20);
 

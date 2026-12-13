@@ -1,4 +1,4 @@
-//! Isolated runtime workers for tests, Swift or Rust: each has its own runtime, config and state folders, and the
+//! Isolated runtime workers for tests: each has its own runtime, config and state folders, and the
 //! fixture agent in place of `codex app-server`, so a test never attaches to a session someone is working in.
 
 use serde_json::{Value, json};
@@ -13,9 +13,7 @@ use std::time::{Duration, Instant};
 
 const SOCKET_WAIT: Duration = Duration::from_secs(15);
 const POLL: Duration = Duration::from_millis(20);
-const INSTALLED: &str = "Applications/Vibe Code X.app/Contents/MacOS/VCX";
-/// The cutover moves the installed Swift app to the Trash; `build.sh` still builds it here, the reference left.
-const BUILT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../dist/Vibe Code X.app/Contents/MacOS/VCX");
+const BUILT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/vcx-worker");
 const PRIVATE_FOLDER: u32 = 0o700;
 
 /// Written into a worker's folder once its process has ended, with its exit code: a test reads an exit from
@@ -26,46 +24,7 @@ pub fn has_exited(directory: &Path) -> bool {
     directory.join(EXIT_MARKER).exists()
 }
 
-pub struct SwiftWorker {
-    process: Process,
-    binary: PathBuf,
-    pub directory: PathBuf,
-    pub socket: PathBuf,
-}
-
-impl SwiftWorker {
-    /// Starts a worker, or gives `None` when no Swift VCX binary exists (`VCX_SWIFT_BINARY`, the installed app, then
-    /// the repo's `dist` build).
-    pub fn start(name: &str) -> Option<Self> {
-        let binary = swift_binary()?;
-        let directory = private_folder("interop", name);
-        let command = fixture_command(&directory, None);
-        let process = Process::watch(launch(&binary, &directory, &command, None), &directory);
-        let worker = Self { process, binary, socket: directory.join(SOCKET), directory };
-        wait_for_socket(&worker.socket, "the Swift worker never opened its socket");
-        Some(worker)
-    }
-
-    /// The same binary in this worker's folders, for the app's other windowless entry points (its headless frontends).
-    pub fn app(&self) -> Command {
-        let mut app = Command::new(&self.binary);
-        isolate(&mut app, &self.directory);
-        app
-    }
-
-    pub fn pid(&self) -> i64 {
-        i64::from(self.process.pid)
-    }
-}
-
-impl Drop for SwiftWorker {
-    fn drop(&mut self) {
-        self.process.kill();
-        let _ = fs::remove_dir_all(&self.directory);
-    }
-}
-
-/// The Rust worker under test, in a folder of its own. With a history file, the fixture agent keeps its turns
+/// The worker under test, in a folder of its own. With a history file, the fixture agent keeps its turns
 /// there, so a worker killed and started again can reopen the conversation from the agent's history.
 pub struct RustWorker {
     process: Process,
@@ -201,8 +160,7 @@ fn launch(binary: &Path, directory: &Path, command: &Path, provider: Option<&str
     let mut worker = Command::new(binary);
     worker.args(["--runtime-worker", directory.join(SOCKET).to_str().unwrap(), "--runtime-test"]);
     isolate(&mut worker, directory);
-    // The Swift worker makes this folder at its first use and sets its mode a moment later: a close arriving in
-    // between read it as not private (5 of 320 runs). His real folder has existed since the first launch.
+    // Made before the worker starts, as the app does: no request finds it missing or not private yet.
     fs::create_dir_all(directory.join(RUNTIME)).unwrap();
     fs::set_permissions(directory.join(RUNTIME), fs::Permissions::from_mode(PRIVATE_FOLDER)).unwrap();
     // A provider with no command of its own (Qwen speaks HTTP) is started without one.
@@ -243,16 +201,12 @@ fn serves(socket: &Path) -> Option<()> {
     std::os::unix::net::UnixStream::connect(socket).ok().map(drop)
 }
 
-/// The Swift VCX binary: `VCX_SWIFT_BINARY`, the installed app, then the repo's `dist` build.
-pub fn swift_binary() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("VCX_SWIFT_BINARY") {
-        return Some(PathBuf::from(path)).filter(|path| path.exists());
-    }
-    let installed = PathBuf::from(std::env::var_os("HOME")?).join(INSTALLED);
-    [installed, PathBuf::from(BUILT)].into_iter().find(|path| path.exists())
+/// The worker as the workspace builds it. A test that needs it fails without it: skipping would pass unchecked.
+pub fn built_worker() -> PathBuf {
+    Path::new(BUILT).canonicalize().unwrap_or_else(|_| panic!("no worker at {BUILT}; build it with cargo build -p vcx-worker"))
 }
 
-/// A session id in the form the Swift runtime prints them.
+/// A session id in the form the worker prints them.
 pub fn session_id() -> String {
     uuid::Uuid::new_v4().to_string().to_uppercase()
 }

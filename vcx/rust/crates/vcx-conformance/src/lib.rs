@@ -1,6 +1,6 @@
 //! Protocol v1 as a runtime worker must speak it. Each case takes a freshly started worker whose agent is the fixture
-//! (`fixtures/fake_agent.py`) and panics on the first behaviour that differs from the Swift worker's
-//! (`Sources/VCX/RuntimeServer.swift`). A worker passes when `suite!` is green against it.
+//! (`fixtures/fake_agent.py`) and panics on the first behaviour a frontend could not rely on.
+//! A worker passes when `suite!` is green against it.
 
 pub mod actions;
 pub mod bounds;
@@ -11,7 +11,6 @@ pub mod sessions;
 pub mod turns;
 
 use std::path::PathBuf;
-use vcx_testkit::SwiftWorker;
 
 /// A running worker under test.
 pub struct Target {
@@ -19,12 +18,6 @@ pub struct Target {
     /// An existing folder sessions may use as their working directory.
     pub directory: PathBuf,
     pub pid: i64,
-}
-
-impl Target {
-    pub fn of(worker: &SwiftWorker) -> Self {
-        Self { socket: worker.socket.clone(), directory: worker.directory.clone(), pid: worker.pid() }
-    }
 }
 
 /// One test per case. `$start` takes a short unique name and gives a value that keeps the worker alive,

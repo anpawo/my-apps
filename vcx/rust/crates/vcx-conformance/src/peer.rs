@@ -132,7 +132,7 @@ impl Held {
     }
 
     /// The rows of the turns alone. A notice is the worker's remark about its surroundings, not part of a turn:
-    /// on a loaded machine the Swift worker adds one when its conversation refresh fails.
+    /// on a loaded machine a worker may add one when a refresh fails.
     pub fn turn_rows(&self) -> Vec<Value> {
         let page = view::full(self.replica.state().expect("a snapshot"));
         page["rows"].as_array().expect("rows").iter().filter(|row| row["kind"] != NOTICE).cloned().collect()

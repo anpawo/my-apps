@@ -1,5 +1,5 @@
-//! Fleet presence in the app's own state folder (`<state>/fleet/<pid>.json`), in the record shape the Swift app writes
-//! (`FleetPresence.swift`), so Fleet can read it once pointed there; `vcx_cli::fleet::list` reads it for `--sessions`.
+//! Fleet presence in the app's own state folder (`<state>/fleet/<pid>.json`), in the record shape Fleet reads;
+//! `vcx_cli::fleet::list` reads it for `--sessions`.
 
 use serde_json::{Value, json};
 use std::fs;
@@ -44,7 +44,7 @@ fn session(pid: u32, started_at: u64, window: &Window, now: f64) -> Value {
     value
 }
 
-/// The worker's saved conversation (Swift `Session.snapshotURL`): `<state>/native/<folder digest>/<record>.json`, where
+/// The worker's saved conversation: `<state>/native/<folder digest>/<record>.json`, where
 /// Fleet reads which project the session works on.
 fn snapshot_path(summary: &Summary) -> Option<String> {
     let (state, folder, record) = (summary.state_directory.as_ref()?, summary.conversation_directory.as_ref()?, summary.record_id.as_ref()?);
@@ -52,7 +52,7 @@ fn snapshot_path(summary: &Summary) -> Option<String> {
     Some(Path::new(state).join("native").join(stem).join(format!("{record}.json")).to_string_lossy().into_owned())
 }
 
-/// The folder digest's length in hex digits (Swift `Session.pointer`'s `prefix(24)`).
+/// The folder digest's length in hex digits, as the worker names it (`records.rs`).
 const POINTER_DIGITS: usize = 24;
 const SHA256_BYTES: usize = 32;
 
@@ -116,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn points_fleet_at_the_conversation_snapshot_the_swift_app_would_name() {
+    fn points_fleet_at_the_conversation_snapshot_the_worker_saves() {
         let saved = Summary { state_directory: Some("/s".into()), conversation_directory: Some("abc".into()), record_id: Some("R".into()), ..summary("ready", "go") };
         let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&saved), window_number: None }, Window { session_id: "B", cwd: "/q", summary: None, window_number: None }];
 
