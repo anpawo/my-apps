@@ -2,7 +2,7 @@ use super::{Catalog, ContextWindow, Environment, Facts, Features, Login, Shortcu
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-// shortcut: the Claude CLI reference, as Commands.swift lists it; refresh it with Codex's catalog.
+// shortcut: the Claude CLI reference, copied by hand; refresh it with Codex's catalog.
 const NAMES: &str = "add-dir advisor agents artifact-capabilities artifact-diagramming artifacts auto-mode-setup autocompact autofix-pr background batch branch btw bug cd chrome claude-api claude-in-chrome clear code-review color compact config context copy cost dataviz debug deep-research design design-login design-sync desktop diff doctor effort exit export fast feedback fewer-permission-prompts focus fork goal heapdump help hooks ide import init insights install-github-app install-slack-app keybindings list-agents login logout loop mcp memory mobile model output-style passes permissions plan plugin plugin-authoring powerup pr-comments privacy-settings radio rate-limit-options recap release-notes reload-plugins reload-skills remote-control remote-env rename restart resume review rewind run run-skill-generator sandbox schedule scroll-speed security-review setup-bedrock setup-vertex simplify skill-doctor skills slides stats status statusline stickers stop subtask tasks team-onboarding teleport terminal-setup theme tui ultraplan ultrareview update-config upgrade usage usage-credits verify vim voice web-setup workflow-authoring workflows";
 
 pub(super) const COMMANDS: Catalog = Catalog {

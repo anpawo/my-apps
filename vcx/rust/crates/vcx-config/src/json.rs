@@ -1,20 +1,21 @@
 //! A JSON document that writes back the bytes it read: key order, number text and string escapes are kept, and a
-//! value set anew is written the way the file's own writer writes it (Swift's `JSONEncoder` or Python's `json.dump`).
+//! value set anew is written in the style of the file around it (compact, or Python's `json.dump`).
 //! serde_json cannot do this without `preserve_order` and `arbitrary_precision`, which would change every crate of
 //! the workspace through feature unification.
 
 use std::fmt::Write as _;
 
 const MAX_DEPTH: usize = 128;
-/// Both `Double.description` (Swift) and `repr` (Python) turn exponential from 1e16 and below 1e-4.
+/// Numbers turn exponential from 1e16 and below 1e-4, as in Python's `repr`.
 const EXPONENT_FROM: f64 = 1e16;
 const EXPONENT_BELOW: f64 = 1e-4;
 
-/// Who wrote the file: the Swift app (`{"a":"x\/y"}`) or `background.py` (`{"a": "x/y"}`, ASCII only).
+/// How the file is written: compact with escaped slashes (`{"a":"x\/y"}`), or as `background.py` writes it
+/// (`{"a": "x/y"}`, ASCII only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Style {
     #[default]
-    Swift,
+    Compact,
     Python,
 }
 
@@ -218,7 +219,7 @@ impl Json {
 
     fn write_into(&self, out: &mut String, style: Style) {
         let (comma, colon) = match style {
-            Style::Swift => (",", ":"),
+            Style::Compact => (",", ":"),
             Style::Python => (", ", ": "),
         };
         match self {
@@ -273,11 +274,11 @@ impl Document {
             return Err(format!("Unexpected text at byte {}.", parser.at));
         }
         let style = if parser.escaped_slash || parser.spaced == Some(false) {
-            Style::Swift
+            Style::Compact
         } else if parser.spaced == Some(true) {
             Style::Python
         } else {
-            Style::Swift
+            Style::Compact
         };
         Ok(Document { root, style, lead, trail: text[end..].to_owned() })
     }
@@ -287,7 +288,7 @@ impl Document {
     }
 }
 
-/// `Double.description` minus its `.0` (Swift's `JSONEncoder`), or `repr` (Python).
+/// Python's `repr`, minus its `.0` in the compact style.
 pub fn format_float(value: f64, style: Style) -> String {
     let size = value.abs();
     if size >= EXPONENT_FROM || (size != 0.0 && size < EXPONENT_BELOW) {
@@ -310,7 +311,7 @@ fn write_text(out: &mut String, text: &Text, style: Style) {
             match character {
                 '"' => out.push_str("\\\""),
                 '\\' => out.push_str("\\\\"),
-                '/' if style == Style::Swift => out.push_str("\\/"),
+                '/' if style == Style::Compact => out.push_str("\\/"),
                 '\n' => out.push_str("\\n"),
                 '\r' => out.push_str("\\r"),
                 '\t' => out.push_str("\\t"),
@@ -567,18 +568,18 @@ mod tests {
     }
 
     #[test]
-    fn tells_the_swift_writer_from_the_python_one() {
-        let swift = Document::parse(br#"{"a":1}"#).unwrap();
+    fn tells_the_compact_style_from_the_python_one() {
+        let compact = Document::parse(br#"{"a":1}"#).unwrap();
         let python = Document::parse(br#"{"a": 1}"#).unwrap();
 
-        assert_eq!((swift.style, python.style), (Style::Swift, Style::Python));
+        assert_eq!((compact.style, python.style), (Style::Compact, Style::Python));
     }
 
     #[test]
     fn writes_a_new_string_the_way_each_writer_escapes_it() {
         let value = Json::from("a/b é\u{1}\u{7f} 🚀\"");
 
-        assert_eq!(value.write(Style::Swift), "\"a\\/b é\\u0001\u{7f} 🚀\\\"\"");
+        assert_eq!(value.write(Style::Compact), "\"a\\/b é\\u0001\u{7f} 🚀\\\"\"");
         assert_eq!(value.write(Style::Python), "\"a/b \\u00e9\\u0001\\u007f \\ud83d\\ude80\\\"\"");
     }
 
@@ -586,10 +587,10 @@ mod tests {
     fn writes_a_new_number_the_way_each_writer_prints_it() {
         let cases = [(1e16, "1e+16", "1e+16"), (9007199254740992.0, "9007199254740992", "9007199254740992.0"), (1e-5, "1e-05", "1e-05"), (0.0001, "0.0001", "0.0001"), (3.0, "3", "3.0"), (-0.0, "-0", "-0.0"), (1e300, "1e+300", "1e+300"), (-2.5e-7, "-2.5e-07", "-2.5e-07"), (1764095623.512978, "1764095623.512978", "1764095623.512978")];
 
-        let swift: Vec<String> = cases.iter().map(|case| format_float(case.0, Style::Swift)).collect();
+        let compact: Vec<String> = cases.iter().map(|case| format_float(case.0, Style::Compact)).collect();
         let python: Vec<String> = cases.iter().map(|case| format_float(case.0, Style::Python)).collect();
 
-        assert_eq!(swift, cases.iter().map(|case| case.1).collect::<Vec<_>>());
+        assert_eq!(compact, cases.iter().map(|case| case.1).collect::<Vec<_>>());
         assert_eq!(python, cases.iter().map(|case| case.2).collect::<Vec<_>>());
     }
 

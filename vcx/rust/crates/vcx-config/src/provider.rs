@@ -126,7 +126,7 @@ pub struct Servers {
     pub remove: fn(&mut Settings, &str) -> bool,
 }
 
-/// The actions each adapter answers instead of refusing, as their Swift request switches do.
+/// The actions each adapter answers instead of refusing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Features {
     /// A message sent during a turn joins it (`turn/steer`) instead of waiting for its end.
@@ -159,7 +159,7 @@ pub struct Features {
     pub gateguard: bool,
 }
 
-/// A terminal's own command list, as Commands.swift lists them.
+/// A terminal's own command list.
 pub struct Catalog {
     /// `/codex:` before a name picks it from this catalog.
     pub namespace: &'static str,
@@ -199,7 +199,7 @@ pub enum ContextWindow {
     Unknown,
 }
 
-/// The one list of providers, in the Swift app's fallback order. Each layer hands it a macro that takes
+/// The one list of providers, in the default fallback order. Each layer hands it a macro that takes
 /// `Variant => module` lines, declares the modules and reaches them through one match.
 #[macro_export]
 macro_rules! each_provider {

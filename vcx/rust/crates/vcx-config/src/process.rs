@@ -7,7 +7,7 @@ pub fn start_time(pid: i32) -> Option<u64> {
     Some(info.pbi_start_tvsec)
 }
 
-/// Whether `pid` runs and, when the file gave one, started at `started_at` (seconds, as the Swift app writes it).
+/// Whether `pid` runs and, when the file gave one, started at `started_at` (seconds).
 pub fn alive(pid: i32, started_at: Option<u64>) -> bool {
     match (start_time(pid), started_at) {
         (None, _) => false,

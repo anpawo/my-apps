@@ -1,6 +1,6 @@
-//! His `settings.json`, the one the Swift app (`Settings.swift`) and `background.py` (`preferences()`) read and write.
+//! His `settings.json`, the one `background.py` (`preferences()`) reads and writes too.
 //! Typed accessors read over the file as it stands, so a key this code does not know survives a write, and a write
-//! takes `settings.lock` the way both of them do: re-read under the lock, change, write in one move.
+//! takes `settings.lock` as `background.py` does: re-read under the lock, change, write in one move.
 
 use crate::homes::{private_folder, write_private, PRIVATE_FILE};
 use crate::json::{Document, Json, Style};
@@ -63,7 +63,7 @@ impl Account {
     }
 }
 
-/// The accounts a file without any holds, as the Swift app's `Preferences` declares them.
+/// The accounts a file without any holds.
 pub fn default_accounts() -> Vec<Account> {
     Provider::ALL.into_iter().filter(|provider| !provider.built_in()).map(|provider| Account::new(&format!("{provider}-default"), &format!("Default {}", provider.label()), provider)).collect()
 }
@@ -310,7 +310,7 @@ impl Settings {
     }
 
     /// Every account, disabled ones and the built-in ones he kept included, in his fallback order; one the order
-    /// does not name comes after those it names, in the Swift app's order (`Provider::ALL`, then the file's).
+    /// does not name comes after those it names, in the order of `Provider::ALL`, then the file's.
     pub fn ordered(&self) -> Vec<Account> {
         let accounts = self.accounts();
         let mut all: Vec<Account> = Provider::ALL.into_iter().flat_map(|provider| match provider.built_in() {
@@ -414,7 +414,7 @@ impl SettingsFile {
     }
 
     /// Re-reads the file under the shared lock, applies `change`, writes it in one move and returns what it wrote.
-    /// A file that cannot be read is left as it is: the Swift app would replace it with its defaults. One that
+    /// A file that cannot be read is left as it is, never replaced with the defaults. One that
     /// `change` leaves equal is not written either, so a layout no VCX writer makes (an indented file) stays.
     pub fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
         private_folder(&self.folder)?;
@@ -438,7 +438,7 @@ fn read(file: &Path) -> Result<Settings, String> {
     }
 }
 
-/// `flock(LOCK_EX)` on `settings.lock`, the same lock the Swift app and `background.py` take; let go on drop.
+/// `flock(LOCK_EX)` on `settings.lock`, the same lock `background.py` takes; let go on drop.
 pub struct Lock {
     file: fs::File,
 }
@@ -535,7 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn gives_the_swift_defaults_for_an_empty_file() {
+    fn gives_the_defaults_for_an_empty_file() {
         let settings = Settings::parse(b"").unwrap();
 
         assert_eq!((settings.default_provider().as_str(), settings.mode().as_str()), ("auto", "bypass"));

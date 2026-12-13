@@ -4,7 +4,7 @@ use std::path::Path;
 
 const FULL_WINDOW_PERCENT: i64 = 100;
 
-// shortcut: Codex 0.166.0's built-ins, as Commands.swift lists them; refresh it with the Claude CLI reference.
+// shortcut: Codex 0.166.0's built-ins, copied by hand; refresh it with the Claude CLI reference.
 const NAMES: &str = "model presets daybreak ide permissions keymap vim setup-default-sandbox experimental approve memories skills import hooks review rename new archive delete resume fork worktree app init compact config recap plan voice goal agents side btw copy export raw tui diff mention status daemon warnings cd pwd usage debug-config title statusline theme pets mcp apps plugins logout quit exit feedback ps stop clear subagents cwd pet clean";
 
 const COMMANDS: Catalog = Catalog {
@@ -16,7 +16,7 @@ const COMMANDS: Catalog = Catalog {
     described: "the Codex terminal catalog",
 };
 
-/// The Swift `codexContextWindow`: the window Codex's model cache gives `model` (or `configured`), cut to the share
+/// The window Codex's model cache gives `model` (or `configured`), cut to the share
 /// Codex lets a conversation use.
 fn context_window(model: &str, folder: &Path, configured: Option<i64>) -> Option<i64> {
     let cache: Value = serde_json::from_slice(&std::fs::read(folder.join("models_cache.json")).ok()?).ok()?;

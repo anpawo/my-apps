@@ -1,5 +1,4 @@
-//! A request left in the runtime folder for the running app (`<uuid><suffix>`, readable by this account only), as
-//! the Swift app's `RuntimeUpdate.writeTicket` and `readTicket` do it.
+//! A request left in the runtime folder for the running app (`<uuid><suffix>`, readable by this account only).
 
 use crate::homes::{private_folder, PRIVATE_FILE};
 use std::fs;

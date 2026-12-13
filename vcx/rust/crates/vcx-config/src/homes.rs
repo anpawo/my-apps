@@ -1,9 +1,9 @@
-//! The folders. His settings (`settings.json`, accounts) are shared with the Swift app and `background.py`; the Rust
-//! app's state is its own, apart from the Swift app's `~/.local/state/vcx`, which it never writes (K7 of the report).
+//! The folders. His settings (`settings.json`, accounts) are shared with `background.py`; the app's state is its
+//! own, apart from `~/.local/state/vcx`, where `terminal.py` and `background.py` started on their own keep theirs.
 //!
-//! `VCX_STATE_HOME` and `VCX_RUNTIME_HOME` keep the meaning the Swift worker gives them, a worker's own folders, and
-//! the app hands them to the worker it starts; the app itself answers to `VCX_RUST_*`, so a worker's folders leaking
-//! into an agent's shell never redirect the app or its command line.
+//! `VCX_STATE_HOME` and `VCX_RUNTIME_HOME` name a worker's own folders, and the app hands them to the worker it
+//! starts; the app itself answers to `VCX_RUST_*`, so a worker's folders leaking into an agent's shell never redirect
+//! the app or its command line.
 
 use std::ffi::{CStr, OsString};
 use std::fs;
@@ -22,15 +22,13 @@ pub const NATIVE_LOCK_VARIABLE: &str = "VCX_NATIVE_LOCK_HOME";
 const SETTINGS_DEFAULT: &str = "Library/Application Support/VCX";
 const CONFIG_DEFAULT: &str = "Library/Application Support/VCX Rust";
 const STATE_DEFAULT: &str = ".local/state/vcx-rust";
-/// The Swift app's state folder, named so a test can prove nothing here points into it.
-pub const SWIFT_STATE: &str = ".local/state/vcx";
 pub const PRIVATE_FOLDER: u32 = 0o700;
 pub const PRIVATE_FILE: u32 = 0o600;
 const GROUP_OR_OTHER: u32 = 0o077;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Homes {
-    /// His settings, shared with the Swift app: `settings.json`, `settings.lock`, `claude-settings.json`, `Accounts/`.
+    /// His settings, shared with `background.py`: `settings.json`, `settings.lock`, `claude-settings.json`, `Accounts/`.
     pub shared: PathBuf,
     /// The Rust app's own settings.
     pub config: PathBuf,
@@ -39,7 +37,7 @@ pub struct Homes {
     pub runtime: PathBuf,
 }
 
-/// What a worker process reads, under the names the Swift worker reads them by.
+/// What a worker process reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerHomes {
     pub settings: PathBuf,
@@ -78,7 +76,7 @@ impl Homes {
         self.runtime.clone()
     }
 
-    /// His `settings.json`, under the lock the Swift app and `background.py` take.
+    /// His `settings.json`, under the lock `background.py` takes too.
     pub fn shared_settings(&self) -> crate::SettingsFile {
         crate::SettingsFile::new(&self.shared)
     }
@@ -104,7 +102,7 @@ impl Homes {
         self.state.join("worker")
     }
 
-    /// The worker's and `background.py`'s `VCX_CONFIG_HOME`: his shared settings, as the Swift app hands them, so an
+    /// The worker's and `background.py`'s `VCX_CONFIG_HOME`: his shared settings, so an
     /// account one window or `vcx -p` finds rested is rested for all. Each writes under `settings.lock`.
     pub fn worker_config(&self) -> PathBuf {
         self.shared.clone()
@@ -127,7 +125,7 @@ impl Homes {
         self.state.join("task-places.json")
     }
 
-    /// One `<pid>.json` per app process, in the Swift app's Fleet record shape.
+    /// One `<pid>.json` per app process, the record Fleet reads.
     pub fn fleet(&self) -> PathBuf {
         self.state.join("fleet")
     }
@@ -147,7 +145,7 @@ impl Homes {
 }
 
 impl WorkerHomes {
-    /// A worker started with no folders gets the Rust app's, never the Swift app's.
+    /// A worker started with no folders gets the app's.
     pub fn from_env() -> Self {
         let homes = Homes::from_env();
         let pick = |name: &str, default: PathBuf| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from).unwrap_or(default);
@@ -226,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_his_settings_and_its_own_state_apart_from_the_swift_state() {
+    fn keeps_his_settings_and_its_own_state_in_their_own_folders() {
         let homes = Homes::from_lookup(Path::new("/h"), lookup(&[]));
 
         assert_eq!(homes.shared, Path::new("/h/Library/Application Support/VCX"));
@@ -234,7 +232,7 @@ mod tests {
         assert_eq!(homes.state, Path::new("/h/.local/state/vcx-rust"));
         assert_eq!(homes.runtime, Path::new("/h/.local/state/vcx-rust/runtime"));
         let paths = [homes.runtime.clone(), homes.worker_state(), homes.windows(), homes.fleet(), homes.control(), homes.lock(), homes.native_locks()];
-        assert!(paths.iter().all(|path| path.starts_with(&homes.state) && !path.starts_with(Path::new("/h").join(SWIFT_STATE))));
+        assert!(paths.iter().all(|path| path.starts_with(&homes.state)));
     }
 
     #[test]
@@ -247,15 +245,15 @@ mod tests {
     }
 
     #[test]
-    fn ignores_the_swift_worker_variables_and_empty_ones() {
-        let homes = Homes::from_lookup(Path::new("/h"), lookup(&[(WORKER_STATE_VARIABLE, "/swift"), (WORKER_RUNTIME_VARIABLE, "/swift/runtime"), (STATE_VARIABLE, "")]));
+    fn ignores_the_variables_of_a_worker_and_empty_ones() {
+        let homes = Homes::from_lookup(Path::new("/h"), lookup(&[(WORKER_STATE_VARIABLE, "/worker"), (WORKER_RUNTIME_VARIABLE, "/worker/runtime"), (STATE_VARIABLE, "")]));
 
         assert_eq!(homes.state, Path::new("/h/.local/state/vcx-rust"));
         assert_eq!(homes.runtime, Path::new("/h/.local/state/vcx-rust/runtime"));
     }
 
     #[test]
-    fn hands_a_worker_its_folders_under_the_swift_names() {
+    fn hands_a_worker_its_folders_under_the_names_it_reads() {
         let homes = Homes::under(Path::new("/x"));
 
         let names: Vec<(&str, PathBuf)> = homes.worker().environment().iter().map(|(name, path)| (*name, path.to_path_buf())).collect();

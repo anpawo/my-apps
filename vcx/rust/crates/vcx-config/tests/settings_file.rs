@@ -1,5 +1,5 @@
-//! `settings.json` as the Swift app and `background.py` write it, read and written back on copies in scratch folders.
-//! The fixtures were written by the Swift app's own `JSONEncoder` over its `Preferences` and by `background.py`'s
+//! `settings.json` in its compact style and as `background.py` writes it, read and written back on copies in scratch folders.
+//! The fixtures hold a compact file with the same keys, order and spelling as his, and one written by `background.py`'s
 //! `mark_limit`, with made-up accounts.
 
 use std::fs;
@@ -11,7 +11,7 @@ use vcx_config::json::Json;
 use vcx_config::provider::qwen::Qwen;
 use vcx_config::{Account, Provider, SettingsFile, Style};
 
-const SWIFT: &[u8] = include_bytes!("fixtures/swift-settings.json");
+const COMPACT: &[u8] = include_bytes!("fixtures/compact-settings.json");
 const PYTHON: &[u8] = include_bytes!("fixtures/python-settings.json");
 const BACKGROUND: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../background.py");
 /// How long the Python side holds the lock; the Rust write must wait it out.
@@ -56,13 +56,13 @@ fn python_preferences(folder: &Path) -> serde_json::Value {
 }
 
 #[test]
-fn writes_a_swift_written_file_back_byte_for_byte() {
-    let scratch = Scratch::new(Some(SWIFT));
+fn writes_a_compact_file_back_byte_for_byte() {
+    let scratch = Scratch::new(Some(COMPACT));
 
     let settings = scratch.file().update(|_| {}).unwrap();
 
-    assert!(scratch.bytes() == SWIFT, "the Swift file changed on a write with no change");
-    assert_eq!(settings.style(), Style::Swift);
+    assert!(scratch.bytes() == COMPACT, "the compact file changed on a write with no change");
+    assert_eq!(settings.style(), Style::Compact);
     assert_eq!(settings.default_provider(), "claude");
     assert_eq!(settings.accounts().len(), 3);
     assert_eq!(settings.accounts()[2].name, "Compte é \"deux\" 🚀\tTab");
@@ -100,7 +100,7 @@ fn writes_his_own_settings_file_back_byte_for_byte_on_a_copy() {
 
 #[test]
 fn changes_only_the_limit_it_sets_and_keeps_a_key_it_does_not_know() {
-    let mut original: Vec<u8> = SWIFT[..SWIFT.len() - 1].to_vec();
+    let mut original: Vec<u8> = COMPACT[..COMPACT.len() - 1].to_vec();
     original.extend_from_slice(br#","rustOnly":{"x":[1,2]}}"#);
     let scratch = Scratch::new(Some(&original));
 
@@ -113,7 +113,7 @@ fn changes_only_the_limit_it_sets_and_keeps_a_key_it_does_not_know() {
 
 #[test]
 fn writes_a_new_account_and_limit_that_background_py_reads() {
-    let scratch = Scratch::new(Some(SWIFT));
+    let scratch = Scratch::new(Some(COMPACT));
     let account = Account { id: "A1".into(), name: "Third/é".into(), provider: Provider::Codex, home: Some("/tmp/codex home".into()), enabled: true };
 
     scratch.file().update(|settings| {
@@ -130,7 +130,7 @@ fn writes_a_new_account_and_limit_that_background_py_reads() {
 
 #[test]
 fn reads_what_background_py_marks_as_limited() {
-    let scratch = Scratch::new(Some(SWIFT));
+    let scratch = Scratch::new(Some(COMPACT));
     let program = format!(
         "import importlib.util\nspec = importlib.util.spec_from_file_location('background', {BACKGROUND:?})\nmodule = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(module)\nmodule.mark_limit({{'id': 'claude-default'}})"
     );
@@ -147,7 +147,7 @@ fn reads_what_background_py_marks_as_limited() {
 
 #[test]
 fn waits_for_the_lock_background_py_holds() {
-    let scratch = Scratch::new(Some(SWIFT));
+    let scratch = Scratch::new(Some(COMPACT));
     let program = format!("import fcntl, sys, time\nlock = open(sys.argv[1], 'a')\nfcntl.flock(lock, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep({})", HELD.as_secs_f64());
     let mut holder = Command::new("/usr/bin/python3")
         .args(["-I", "-c", &program])
@@ -195,7 +195,7 @@ fn leaves_a_broken_file_as_it_is() {
 }
 
 #[test]
-fn makes_a_missing_file_in_the_swift_style() {
+fn makes_a_missing_file_in_the_compact_style() {
     let scratch = Scratch::new(None);
 
     scratch.file().update(|settings| settings.set_qwen(&Qwen { url: "http://localhost:11434/api/chat".into(), proxy: String::new(), ..settings.qwen() })).unwrap();
