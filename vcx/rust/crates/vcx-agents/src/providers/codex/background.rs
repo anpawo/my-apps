@@ -3,7 +3,7 @@
 mod arguments;
 
 use crate::background::command::{Call, Output};
-use crate::background::{Background, Environment, Failure, Run, Turn, content_text, events, fresh_id, object, text};
+use crate::background::{Background, Environment, Failure, Run, Turn, content_text, events, fresh_id, text};
 use crate::background::events::UNKNOWN_OUTCOME;
 use std::collections::HashSet;
 use std::os::unix::fs::DirBuilderExt;
@@ -141,7 +141,7 @@ impl Stream {
         let stderr = String::from_utf8_lossy(&output.err);
         let said = failure.or(answer).unwrap_or(if stderr.is_empty() { "Codex returned no answer." } else { &stderr });
         let session = of("thread.started").find_map(|event| text(event, "thread_id")).or(resume);
-        let result = object([
+        let result = Json::from([
             ("is_error", (output.status != 0 || failure.is_some() || answer.is_none()).into()),
             ("result", said.into()),
             ("session_id", session.map_or(Json::Null, Json::from)),
@@ -156,5 +156,5 @@ impl Stream {
 fn usage(reported: Option<&Json>) -> Json {
     let count = |key: &str| reported.and_then(|usage| usage.get(key)).and_then(Json::as_f64).unwrap_or_default() as i64;
     let cached = count("cached_input_tokens");
-    object([("input_tokens", (count("input_tokens") - cached).max(0).into()), ("cache_read_input_tokens", cached.into()), ("output_tokens", count("output_tokens").into())])
+    Json::from([("input_tokens", (count("input_tokens") - cached).max(0).into()), ("cache_read_input_tokens", cached.into()), ("output_tokens", count("output_tokens").into())])
 }

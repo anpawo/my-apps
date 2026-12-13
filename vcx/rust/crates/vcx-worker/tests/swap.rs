@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Ollama, answers, streams};
+use common::{Ollama, answers};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Instant;
@@ -12,9 +12,9 @@ use vcx_conformance::Target;
 use vcx_conformance::peer::{Held, Peer, WAIT, answered, prompt, request_for, user_rows};
 use vcx_model::SessionState;
 use vcx_proto::{AttachRequest, Event, Hello};
-use vcx_testkit::RustWorker;
+use vcx_testkit::{RustWorker, replay};
 
-/// As `tests/swap_agent.py` streams them.
+/// As `vcx-fixture streaming` streams them.
 const NUMBERS: u32 = 150;
 const ANSWER: &str = "swap-answer";
 /// Deltas shown before the update is asked for: the turn is then well under way, and far from its end.
@@ -28,16 +28,12 @@ const RECORDED: &str = "Run the shell command `echo vcx` once, then reply with t
 const HANDOFF: &str = "Context from this conversation";
 
 fn worker(name: &str) -> RustWorker {
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/swap_agent.py");
-    let command = ["/usr/bin/python3".to_owned(), "-I".to_owned(), agent.to_string_lossy().into_owned()];
-    RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &command, &json!({}))
+    RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "codex", &vcx_testkit::fake(&["streaming"]), &json!({}))
 }
 
 /// A Claude that plays its recorded turn once: the catalog request, then one prompt.
 fn claude_worker(name: &str) -> RustWorker {
-    let streams = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/streams");
-    let command = ["/usr/bin/python3".into(), "-I".into(), streams.join("replay.py").to_string_lossy().into_owned(), streams.join("claude-turn.jsonl").to_string_lossy().into_owned()];
-    RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "claude", &command, &json!({}))
+    RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), name, "claude", &replay("claude-turn.jsonl"), &json!({}))
 }
 
 fn catalog_read(state: &SessionState) -> bool {
@@ -194,8 +190,7 @@ fn turn(held: &mut Held, text: &str) {
 
 #[test]
 fn an_update_between_two_agy_turns_keeps_agy_for_the_next_one() {
-    let command = ["/usr/bin/python3".into(), "-I".into(), streams().join("replay.py").to_string_lossy().into_owned(), streams().join("agy-turn.jsonl").to_string_lossy().into_owned()];
-    let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), "agy", "agy", &command, &json!({}));
+    let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), "agy", "agy", &replay("agy-turn.jsonl"), &json!({}));
     let target = target(&worker);
     let before = hello(&target).unwrap();
     let mut held = Held::open(&target);

@@ -43,4 +43,5 @@ vcx-proto.workspace = true
 wry.workspace = true
 
 [dev-dependencies]
+vcx-cli = { path = "../vcx-cli" }
 vcx-testkit.workspace = true

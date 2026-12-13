@@ -6,7 +6,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 const SOCKET_WAIT: Duration = Duration::from_secs(15);
 const POLL: Duration = Duration::from_millis(20);
 const BUILT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/vcx-worker");
+const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/vcx-fixture");
+const STREAMS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/streams");
 const PRIVATE_FOLDER: u32 = 0o700;
 
 /// Written into a worker's folder once its process has ended, with its exit code: a test reads an exit from
@@ -146,10 +148,9 @@ fn private_folder(kind: &str, name: &str) -> PathBuf {
 }
 
 fn fixture_command(directory: &Path, history: Option<PathBuf>) -> PathBuf {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap();
-    let mut command = vec![json!("/usr/bin/python3"), json!(fixture)];
+    let mut command = fake(&["codex"]);
     if let Some(history) = history {
-        command.extend([json!("--history"), json!(history)]);
+        command.extend(["--history".to_owned(), history.to_string_lossy().into_owned()]);
     }
     let path = directory.join("command.json");
     fs::write(&path, json!(command).to_string()).unwrap();
@@ -204,6 +205,41 @@ fn serves(socket: &Path) -> Option<()> {
 /// The worker as the workspace builds it. A test that needs it fails without it: skipping would pass unchecked.
 pub fn built_worker() -> PathBuf {
     Path::new(BUILT).canonicalize().unwrap_or_else(|_| panic!("no worker at {BUILT}; build it with cargo build -p vcx-worker"))
+}
+
+/// The made-up agents (`src/bin/vcx-fixture`), built when a lone crate's tests run before the workspace's did.
+pub fn fixture() -> PathBuf {
+    static BUILD: Once = Once::new();
+    BUILD.call_once(|| {
+        if !Path::new(FIXTURE).exists() {
+            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+            let built = Command::new(cargo).args(["build", "-q", "-p", "vcx-testkit", "--bin", "vcx-fixture"]).current_dir(env!("CARGO_MANIFEST_DIR")).status();
+            assert!(built.is_ok_and(|status| status.success()), "cargo could not build vcx-fixture");
+        }
+    });
+    Path::new(FIXTURE).canonicalize().unwrap()
+}
+
+/// The command that starts a made-up agent: its name in `vcx-fixture`, then its arguments.
+pub fn fake(words: &[&str]) -> Vec<String> {
+    std::iter::once(fixture().to_string_lossy().into_owned()).chain(words.iter().map(|word| (*word).to_owned())).collect()
+}
+
+/// A program in `folder` that runs the made-up `name`, for a setting that takes a program without arguments.
+pub fn installed_fake(name: &str, folder: &Path) -> PathBuf {
+    let program = folder.join(name);
+    std::os::unix::fs::symlink(fixture(), &program).unwrap();
+    program
+}
+
+/// The recorded agent sessions.
+pub fn streams() -> PathBuf {
+    Path::new(STREAMS).canonicalize().unwrap()
+}
+
+/// The command of an agent that plays the recording `name`.
+pub fn replay(name: &str) -> Vec<String> {
+    fake(&["replay", streams().join(name).to_str().unwrap()])
 }
 
 /// A session id in the form the worker prints them.

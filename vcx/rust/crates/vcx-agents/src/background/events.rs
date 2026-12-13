@@ -1,6 +1,6 @@
 //! What every provider's stream is read into: a checked event, and the rows its tools leave in the saved conversation.
 
-use super::{Failure, object, text, truthy};
+use super::{Failure, text, truthy};
 use vcx_config::Json;
 
 pub const UNKNOWN_OUTCOME: &str = "Outcome unknown: do not repeat without checking.";
@@ -34,12 +34,12 @@ pub fn block(event: &Json) -> Option<&Json> {
     event.get("event")?.get("content_block")
 }
 
-/// The event of one line; none for a line that is no JSON object, or that is only a notice.
+/// The event of one line; none for a line that is no JSON or that is only a notice.
 pub fn parse(line: &[u8]) -> Result<Option<Json>, Failure> {
     if !line.starts_with(b"{") {
         return Ok(None);
     }
-    let value = Json::loads_bytes(line)?;
+    let value = Json::loads(line)?;
     if kind(&value) == Some("error") && is_text(value.get("message")) {
         return Ok(Some(value));
     }
@@ -86,8 +86,8 @@ fn check_item(value: &Json) -> Result<(), Failure> {
 
 /// One thing a tool did, as the saved conversation keeps it.
 pub fn row(id: &str, command: &str, output: impl Into<Json>, status: &str) -> Json {
-    let item = object([("id", id.into()), ("type", "commandExecution".into()), ("command", command.into()), ("aggregatedOutput", output.into()), ("status", status.into())]);
-    object([("kind", "activity".into()), ("items", Json::Array(vec![item]))])
+    let item = Json::from([("id", id.into()), ("type", "commandExecution".into()), ("command", command.into()), ("aggregatedOutput", output.into()), ("status", status.into())]);
+    Json::from([("kind", "activity".into()), ("items", Json::Array(vec![item]))])
 }
 
 /// The rows of the tools these message events call.
@@ -117,18 +117,18 @@ pub fn activity(events: &[Json]) -> Vec<Json> {
 }
 
 pub fn tool_use(id: &str, command: &str) -> Json {
-    let piece = object([("type", "tool_use".into()), ("id", id.into()), ("name", "Bash".into()), ("input", object([("command", command.into())]))]);
-    object([("type", "assistant".into()), ("message", object([("content", Json::Array(vec![piece]))]))])
+    let piece = Json::from([("type", "tool_use".into()), ("id", id.into()), ("name", "Bash".into()), ("input", Json::from([("command", command.into())]))]);
+    Json::from([("type", "assistant".into()), ("message", Json::from([("content", Json::Array(vec![piece]))]))])
 }
 
 pub fn tool_result(id: &str, output: Json, is_error: bool) -> Json {
-    let piece = object([("type", "tool_result".into()), ("tool_use_id", id.into()), ("content", output), ("is_error", is_error.into())]);
-    object([("type", "user".into()), ("message", object([("content", Json::Array(vec![piece]))]))])
+    let piece = Json::from([("type", "tool_result".into()), ("tool_use_id", id.into()), ("content", output), ("is_error", is_error.into())]);
+    Json::from([("type", "user".into()), ("message", Json::from([("content", Json::Array(vec![piece]))]))])
 }
 
 pub fn said(answer: &str) -> Json {
-    let piece = object([("type", "text".into()), ("text", answer.into())]);
-    object([("type", "assistant".into()), ("message", object([("role", "assistant".into()), ("content", Json::Array(vec![piece]))]))])
+    let piece = Json::from([("type", "text".into()), ("text", answer.into())]);
+    Json::from([("type", "assistant".into()), ("message", Json::from([("role", "assistant".into()), ("content", Json::Array(vec![piece]))]))])
 }
 
 /// The message events that tell `rows` to a program reading a stream.

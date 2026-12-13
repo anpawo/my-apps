@@ -16,6 +16,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use vcx_agents::claude::{ClaudeConnection, ClaudeOptions};
 use vcx_agents::process::{Launch, Line, Lines};
 use vcx_agents::{Connection, Inbound, Incoming, Kind};
+use vcx_testkit::replay;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(10);

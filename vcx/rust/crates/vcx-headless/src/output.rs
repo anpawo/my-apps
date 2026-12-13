@@ -2,7 +2,7 @@
 
 use crate::options::Format;
 use std::io::Write;
-use vcx_agents::background::{Failure, events, object, text, truthy, worded};
+use vcx_agents::background::{Failure, events, text, truthy, worded};
 use vcx_config::Json;
 
 /// A turn as it is told.
@@ -37,9 +37,9 @@ pub fn tell(told: &Told, format: Format) -> Result<(), Failure> {
         event(told)?;
     }
     if let Some(answer) = said.filter(|said| !said.is_empty() && !told.streamed && !told.events.iter().any(answers)) {
-        let delta = object([("type", "text_delta".into()), ("text", answer.into())]);
-        let part = object([("type", "content_block_delta".into()), ("index", 0.into()), ("delta", delta)]);
-        event(&object([("type", "stream_event".into()), ("event", part)]))?;
+        let delta = Json::from([("type", "text_delta".into()), ("text", answer.into())]);
+        let part = Json::from([("type", "content_block_delta".into()), ("index", 0.into()), ("delta", delta)]);
+        event(&Json::from([("type", "stream_event".into()), ("event", part)]))?;
         event(&events::said(answer))?;
     }
     let mut result = told.result.clone();

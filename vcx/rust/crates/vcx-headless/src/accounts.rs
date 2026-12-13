@@ -5,7 +5,7 @@ use crate::options::Options;
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use vcx_agents::background::{Background, Environment, Failure, object, read_json, text, truthy};
+use vcx_agents::background::{Background, Environment, Failure, read_json, text, truthy};
 use vcx_agents::token;
 use vcx_config::homes::home_directory;
 use vcx_config::{Json, Provider, SettingsFile, provider};
@@ -35,7 +35,7 @@ pub fn candidates(settings: &Json, state: &Path, options: &Options, current: Opt
     let preferred = options.preferred.clone().unwrap_or_else(|| text(settings, "defaultProvider").unwrap_or_default().to_owned());
     let automatic = |provider: &Provider| provider.facts().fallback && provider.name() != preferred;
     let mut accounts = settings.get("accounts").and_then(Json::as_array).unwrap_or_default().to_vec();
-    accounts.extend(background_providers().filter(|(provider, _)| provider.built_in()).map(|(provider, _)| object([("id", provider.name().into()), ("provider", provider.name().into())])));
+    accounts.extend(background_providers().filter(|(provider, _)| provider.built_in()).map(|(provider, _)| Json::from([("id", provider.name().into()), ("provider", provider.name().into())])));
 
     let order = background_providers().filter(|(provider, _)| provider.name() == preferred).chain(background_providers().filter(|(provider, _)| automatic(provider)));
     let mut found: Vec<Candidate> = order.flat_map(|(provider, background)| {

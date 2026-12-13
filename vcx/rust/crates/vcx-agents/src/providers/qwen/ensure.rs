@@ -185,11 +185,11 @@ fn llama(props: &str, slots: &str) -> Llama {
     if props.trim().is_empty() {
         return Llama::Off;
     }
-    let Some(props) = Json::loads(props).ok().filter(|props| props.get("error").is_none()) else { return Llama::Busy };
+    let Some(props) = Json::loads_text(props).ok().filter(|props| props.get("error").is_none()) else { return Llama::Busy };
     if truthy(props.get("is_sleeping")) {
         return Llama::Asleep;
     }
-    let slots = Json::loads(slots).ok();
+    let slots = Json::loads_text(slots).ok();
     let idle = slots.as_ref().and_then(Json::as_array).is_some_and(|slots| !slots.iter().any(|slot| truthy(slot.get("is_processing"))));
     if idle { Llama::Idle } else { Llama::Busy }
 }
@@ -234,7 +234,6 @@ impl<'a> Report<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::background::object;
 
     const PC_QWEN: &str = "http://100.100.151.8:8080/v1/chat/completions";
     const OTHER_OLLAMA: &str = "http://192.0.2.1:11434/api/chat";
@@ -246,7 +245,7 @@ mod tests {
     const EMPTY_OLLAMA: &str = r#"{"models":[]}"#;
 
     fn settings(url: &str, wakes: bool) -> Json {
-        object([("qwenURL", url.into()), ("qwenProxy", "".into()), ("qwenWake", wakes.into())])
+        Json::from([("qwenURL", url.into()), ("qwenProxy", "".into()), ("qwenWake", wakes.into())])
     }
 
     fn printed(benchmarks: u8, llama: [(&str, &str); 3], ollama: &str, extensa: (&str, &str)) -> String {
@@ -363,7 +362,7 @@ mod tests {
     #[test]
     fn refuses_an_endpoint_or_a_proxy_it_cannot_ask() {
         let endpoints = ["ftp://host/api/chat", "http://user:pass@host/api/chat", "http://", ""].map(|url| ensured(&settings(url, false), "", Vec::new()).0);
-        let proxied = object([("qwenURL", OTHER_OLLAMA.into()), ("qwenProxy", "http://127.0.0.1:1".into())]);
+        let proxied = Json::from([("qwenURL", OTHER_OLLAMA.into()), ("qwenProxy", "http://127.0.0.1:1".into())]);
 
         assert_eq!(endpoints, [(); 4].map(|()| Err(Failure::Failed("Invalid Qwen endpoint.".into()))));
         assert_eq!(curl(&proxied, OTHER_OLLAMA, PROBE), Err(Failure::Failed("Invalid Qwen proxy.".into())));
