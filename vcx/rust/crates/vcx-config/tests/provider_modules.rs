@@ -15,7 +15,7 @@ const CODE: [&str; 6] = ["rs", "js", "css", "html", "py", "sh"];
 
 /// Lines of shared code that may name a provider: the file, the text that excuses the line, and why it stays. An empty
 /// text excuses the whole file.
-const ALLOWED: [(&str, &str, &str); 24] = [
+const ALLOWED: [(&str, &str, &str); 21] = [
     ("rust/crates/vcx-config/src/provider.rs", "=> codex", "the one list of providers"),
     ("headless/__init__.py", "codex, qwen", "the same list for background runs, compared below"),
     ("histories/__init__.py", "codex, qwen", "the same list for the archive, compared below"),
@@ -33,11 +33,8 @@ const ALLOWED: [(&str, &str, &str); 24] = [
     ("rust/crates/vcx-worker/src/project.rs", ".claude/settings.json", "his ~/.claude folder is the home of the settings and rules every agent shares"),
     ("rust/crates/vcx-worker/src/recall.rs", "claude", "GateGuard and the ERRORS files of that shared folder"),
     ("rust/crates/vcx-shell/src/outbox.rs", ".claude/skills/checker/checker.mjs", "his checker skill, in that shared folder"),
-    ("rust/crates/vcx-cli/src/parse.rs", "--qwen-check", "a retired flag of the Swift app, refused by name"),
-    ("rust/crates/vcx-cli/src/parse.rs", "--agy-check", "a retired flag of the Swift app, refused by name"),
     ("conversation_archive.py", "'CLAUDE_PID'", "set by the session around VCX, which his history import would take for its caller"),
     ("cleanup.py", "claude", "Claude Code's folder in /tmp, kept whichever agent the cleaner runs for"),
-    ("install-native.py", "", "the launcher of the Swift app, not of this one"),
     ("rpc.py", "", "the old terminal interface is a client of Codex alone"),
     ("terminal.py", "", "the old terminal interface is a client of Codex alone"),
 ];

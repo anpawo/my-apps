@@ -12,7 +12,7 @@ use std::process::{Command as Process, ExitCode};
 use vcx_config::{Homes, Provider};
 
 pub const VERSION: &str = concat!("vcx-rust ", env!("CARGO_PKG_VERSION"), " (VCX Rust)");
-/// The control socket's version, as the Swift `--runtime-protocol` prints its own.
+/// The control socket's version.
 pub const PROTOCOL: u32 = 1;
 const PYTHON: &str = "/usr/bin/python3";
 const BACKGROUND_VARIABLE: &str = "VCX_RUST_BACKGROUND";
@@ -97,7 +97,7 @@ fn session_action(context: &Context, request: Value, out: &mut dyn Write) -> Res
     say(out, answer["sessionId"].as_str().ok_or("VCX did not return a session ID.")?)
 }
 
-/// One line per window, as the Swift `--sessions` prints them: id8, provider, state, folder, name.
+/// One line per window: id8, provider, state, folder, name.
 fn sessions(context: &Context, out: &mut dyn Write) -> Result<(), String> {
     let listed = fleet::list(&context.homes.fleet());
     if listed.is_empty() {
@@ -132,8 +132,7 @@ fn read_message(text: &str, stdin: &mut dyn Read) -> Result<String, String> {
     Ok(text)
 }
 
-/// `-p` and its kin run `background.py` as the Swift app runs it, in the worker's folders of the Rust app (as
-/// `vcx-app` starts it), his shared settings among them.
+/// `-p` and its kin run `background.py` in the folders of the app's workers, with his shared settings.
 pub fn background(context: &Context, arguments: &[String]) -> Result<Process, String> {
     let script = context.background.clone().or_else(|| resource("background.py"));
     let script = script.filter(|script| script.is_file()).ok_or("background.py is missing from this build.")?;
