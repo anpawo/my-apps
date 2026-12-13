@@ -4,6 +4,7 @@
 mod claude;
 mod codex;
 mod gates;
+mod recording;
 mod records;
 mod refusing;
 mod replay;
@@ -13,7 +14,7 @@ mod wire;
 use std::process::ExitCode;
 
 /// Every fake, under the name a test asks for it by.
-const FAKES: [(&str, fn(&[String]) -> ExitCode); 12] = [
+const FAKES: [(&str, fn(&[String]) -> ExitCode); 14] = [
     ("codex", codex::run),
     ("records", records::run),
     ("streaming", streaming::run),
@@ -26,6 +27,8 @@ const FAKES: [(&str, fn(&[String]) -> ExitCode); 12] = [
     ("after-failing-once", gates::after_failing_once),
     ("state-folder-worker", gates::state_folder_worker),
     ("hold-lock", gates::hold_lock),
+    ("record", recording::record),
+    ("sanitize", recording::sanitize),
 ];
 
 fn main() -> ExitCode {
