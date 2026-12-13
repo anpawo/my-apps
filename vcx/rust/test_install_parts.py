@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Each part of VCX Rust upgraded on its own by `build-rust.sh --install [page] [worker] [app]`, on a scratch install
-and isolated homes: the installed VCX Rust, the Swift app and their state are never touched. The scratch app runs
-windowless, its session on the scratch bundle's Rust worker talking to the fixture agent. A part is made to differ by
+and isolated homes: the installed VCX Rust, its state and the `vcx` command are never touched. The scratch app runs
+windowless, its session on the scratch bundle's worker talking to the fixture agent. A part is made to differ by
 changing its installed copy, so no source is edited. Run: python3 vcx/rust/test_install_parts.py
 """
 import json
@@ -17,6 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / 'build-rust.sh'
 TEMPLATE = HERE / 'template'
+LAUNCHER = HERE / 'launchers/vcx'
 FIXTURE = HERE / 'fixtures/fake_agent.py'
 WORKER_SCRIPTS = ('cleanup.py', 'trace_archive.py', 'conversation_archive.py',
                   *sorted(f'histories/{path.name}' for path in (HERE.parent / 'histories').glob('*.py')))
@@ -58,16 +59,16 @@ class Parts(unittest.TestCase):
             (cls.root / name).mkdir(parents=True, mode=0o700)
         cls.bundle = cls.root / 'Applications/VCX Rust.app'
         cls.page = cls.root / 'config/page'
+        cls.command = cls.root / 'bin/vcx'
         cls.worker = cls.bundle / 'Contents/MacOS/vcx-worker'
         cls.frontend = cls.bundle / 'Contents/MacOS/vcx-rust'
         cls.control = cls.root / 'state/control.sock'
         cls.env = {k: v for k, v in os.environ.items() if not k.startswith(('VCX_', 'CLAUDE_CODE_SESSION_ID', 'BUILD_STACK'))}
         cls.env.update(
-            VCX_RUST_INSTALL_DIR=str(cls.root / 'Applications'),
+            VCX_RUST_INSTALL_DIR=str(cls.root / 'Applications'), VCX_RUST_BIN_DIR=str(cls.command.parent),
             VCX_CONFIG_HOME=str(cls.root / 'shared'), VCX_RUST_CONFIG_HOME=str(cls.root / 'config'),
             VCX_RUST_STATE_HOME=str(cls.root / 'state'), VCX_RUST_RUNTIME_HOME=str(cls.root / 'state/runtime'),
-            VCX_STATE_HOME=str(cls.root / 'worker-state'), VCX_RUNTIME_HOME=str(cls.root / 'worker-runtime'),
-            VCX_UPDATE_STATE=str(cls.root / 'update'))
+            VCX_STATE_HOME=str(cls.root / 'worker-state'), VCX_RUNTIME_HOME=str(cls.root / 'worker-runtime'))
         first = cls.install(timed='--install, first on the scratch folder')
         assert first.returncode == 0, first.stdout + first.stderr
         (cls.root / 'command.json').write_text(json.dumps(['/usr/bin/python3', str(FIXTURE)]))
@@ -160,16 +161,16 @@ class Parts(unittest.TestCase):
         self.assertEqual(check.returncode, 0, check.stderr)
 
     def test_an_install_of_unchanged_parts_replaces_and_signals_nothing(self):
-        before, files = self.state(), self.installed()
+        before, files, command = self.state(), self.installed(), self.command.stat().st_ino
 
         result = self.install(timed='--install, nothing changed')
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        for line in ('page: unchanged', 'worker: unchanged', 'app: unchanged'):
+        for line in ('page: unchanged', 'worker: unchanged', 'app: unchanged', 'vcx command: unchanged'):
             self.assertIn(line, result.stdout)
         self.assertRegex(result.stdout, r'(?m)^0 files replaced')
         self.assertNotIn('updating', result.stdout)
-        self.assertEqual((self.installed(), self.state()), (files, before))
+        self.assertEqual((self.installed(), self.state(), self.command.stat().st_ino), (files, before, command))
 
     def test_a_page_install_reaches_the_running_window_with_no_cargo_and_no_restart(self):
         before = self.state()
@@ -221,6 +222,23 @@ class Parts(unittest.TestCase):
         self.assertEqual((runner.read_bytes(), page.read_bytes()), ((HERE.parent / 'background.py').read_bytes(), (TEMPLATE / 'chrome.css').read_bytes()))
         self.assertEqual((self.state(), self.window()[1]), (before, session))
         self.verify_signature()
+
+    def test_an_app_install_puts_the_vcx_command_back_when_it_differs_and_restarts_nothing(self):
+        before, session = self.state(), self.window()[1]
+        stale = self.command.parent / 'stale'
+        self.command.write_text('#!/bin/sh\necho stale\n')
+        os.link(self.command, stale)
+
+        result = self.install('app')
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('vcx command: installed', result.stdout)
+        self.assertEqual(self.command.read_bytes(), LAUNCHER.read_bytes())
+        self.assertTrue(os.access(self.command, os.X_OK))
+        self.assertEqual(stale.read_text(), '#!/bin/sh\necho stale\n', 'a shell reading the old command would see it change')
+        self.assertEqual(sorted(path.name for path in self.command.parent.iterdir()), ['stale', 'vcx'])
+        self.assertEqual((self.state(), self.window()[1]), (before, session))
+        stale.unlink()
 
     def test_an_app_install_hands_the_window_to_the_new_app_and_leaves_the_workers(self):
         before, session = self.state(), self.window()[1]
