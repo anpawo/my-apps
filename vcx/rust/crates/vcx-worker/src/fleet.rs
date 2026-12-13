@@ -1,4 +1,4 @@
-//! The files a session's agent writes for VCX, in a folder of the session's own as the Swift `Session` keeps them:
+//! The files a session's agent writes for VCX, in a folder of the session's own:
 //! the Fleet label (`FLEET_CONTEXT_FILE`), the progress line the status bar draws (`VCX_PROGRESS_FILE`) and the
 //! goal the task bar lists (`VCX_TASK_FILE`). The /deep skill's ask scripts leave each round between models beside them.
 

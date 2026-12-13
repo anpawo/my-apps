@@ -32,7 +32,7 @@ use vcx_config::each_provider;
 use vcx_model::{SessionState, view};
 use wry::{BackgroundThrottlingPolicy, WebView, WebViewBuilder};
 
-/// The size the app opens a window at: the task bar and the column both fit, as in the Swift window's minimum.
+/// The size the app opens a window at: the task bar and the column both fit.
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize { width: 980.0, height: 720.0 };
 const WAIT: Duration = Duration::from_secs(10);
 const SPIN: f64 = 0.005;

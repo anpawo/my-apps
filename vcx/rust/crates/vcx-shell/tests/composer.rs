@@ -33,7 +33,7 @@ use tao::window::{Window, WindowBuilder};
 use wry::{BackgroundThrottlingPolicy, WebView, WebViewBuilder, WebViewExtMacOS};
 
 const TEMPLATE_FOLDER: &str = "VCX_COMPOSER_TEMPLATE";
-/// The Swift window's own size: smaller, the session panel and the task bar cover the composer.
+/// The size the app opens a window at: smaller, the session panel and the task bar cover the composer.
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize { width: 980.0, height: 720.0 };
 const WAIT: Duration = Duration::from_secs(10);
 /// How long an absence is watched before it counts: the page answers a key within a few milliseconds.
@@ -539,7 +539,7 @@ fn space_paste_and_option_typing_in_the_transcript_reach_the_composer(page: &Pag
     check(spaced["value"] == "", format!("Space typed into the composer: {spaced}"))
 }
 
-// Accepted with a space, an inline prediction left a double space (Swift `inlinePredictionType = .no`): WebKit offers
+// Accepted with a space, an inline prediction left a double space: WebKit offers
 // none while its configuration does not allow them, which wry leaves at WebKit's default.
 fn offers_no_inline_predictions_in_the_composer(page: &Page) -> Result<(), String> {
     let view = page.webview.webview();
@@ -843,7 +843,7 @@ fn attaches_dropped_files_folders_and_images_as_chips(page: &Page) -> Result<(),
 
     let state = page.value("Image #1 @notes.md @\"my docs/\" ")?;
     check(state["chips"] == json!(["Image #1 · c.png", "notes.md", "my docs/"]), format!("chips {}", state["chips"]))?;
-    // As in the Swift composer, a chip goes with its token: no pill with a remove button shows above the text.
+    // A chip goes with its token: no pill with a remove button shows above the text.
     page.eval("(() => { const input = document.getElementById('input'), at = input.value.indexOf('@notes.md '); input.setSelectionRange(at, at + '@notes.md '.length); document.execCommand('delete'); })()")?;
     let removed = page.value("Image #1 @\"my docs/\" ")?;
     check(removed["chips"].as_array().is_some_and(|chips| chips.len() == 2) && removed["focused"] == true, format!("{removed}"))?;
@@ -1104,7 +1104,7 @@ fn edits_a_code_block_in_place_and_copy_takes_the_edited_version(page: &Page) ->
     check(copied["text"] == "Dear Sam, hi", format!("copied {copied}"))
 }
 
-fn sends_an_edited_block_once_with_the_next_prompt_in_swift_words(page: &Page) -> Result<(), String> {
+fn sends_an_edited_block_once_with_the_next_prompt(page: &Page) -> Result<(), String> {
     page.show_answer()?;
     page.edit(LETTER)?;
     page.keys(" hi")?;
@@ -1486,7 +1486,7 @@ const TESTS: [(&str, Test); 69] = [
     ("shows the exit status and closes on Escape once finished", shows_the_exit_status_and_closes_on_escape_once_finished),
     ("opens the panel from an inline sudo command only", opens_the_panel_from_an_inline_sudo_command_only),
     ("edits a code block in place and copy takes the edited version", edits_a_code_block_in_place_and_copy_takes_the_edited_version),
-    ("sends an edited block once with the next prompt in Swift's words", sends_an_edited_block_once_with_the_next_prompt_in_swift_words),
+    ("sends an edited block once with the next prompt", sends_an_edited_block_once_with_the_next_prompt),
     ("fences a block holding a fence with four backticks and sends each edit in order", fences_a_block_holding_a_fence_with_four_backticks_and_sends_each_edit_in_order),
     ("sends nothing for a block edited back to its original", sends_nothing_for_a_block_edited_back_to_its_original),
     ("tints a typed command and locks it once a space follows", tints_a_typed_command_and_locks_it_once_a_space_follows),

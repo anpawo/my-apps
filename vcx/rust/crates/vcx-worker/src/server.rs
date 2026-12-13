@@ -1,4 +1,4 @@
-//! Protocol v1 as the Swift `RuntimeServer` serves it: the handshake, sessions held under a lease, actions admitted
+//! Protocol v1: the handshake, sessions held under a lease, actions admitted
 //! once by sequence number with a receipt, and updates sent to the lease holder only.
 
 use crate::channel::{self, Channel};
@@ -166,7 +166,7 @@ impl Server {
     }
 
     /// What the next image of this worker needs to go on serving, or `None` while a request, an action or a frame
-    /// is on its way: none of them survives an exec. Leases and receipts stay behind, as on the Swift worker: its
+    /// is on its way: none of them survives an exec. Leases and receipts stay behind: its
     /// frontends attach again, and a sequence already accepted is refused. It changes nothing.
     pub fn freeze(&self) -> Option<Value> {
         let idle = self.peers.borrow().values().all(|peer| peer.requests.get() == 0 && peer.channel.drained());
@@ -183,7 +183,7 @@ impl Server {
         Some(json!({"sessions": sessions, "closedIDs": closed}))
     }
 
-    /// Tells every frontend that the worker is about to continue in a new image, as the Swift worker does: told
+    /// Tells every frontend that the worker is about to continue in a new image: told
     /// before its socket closes, a frontend attaches again without reporting a stopped runtime.
     pub fn announce_swap(&self) {
         let swapping = json!({"method": "runtime/swapping", "params": {}});

@@ -1,6 +1,6 @@
-//! The Swift `Trace`: a session's prompts, agent events and notices, one JSON object per line (keys sorted, long
+//! A session's prompts, agent events and notices, one JSON object per line (keys sorted, long
 //! strings clipped, with the time, type and process). Lines go to `trace.jsonl` in the session's state folder, the file
-//! `trace_archive.py` moves into `conversations.sqlite`, the table the Swift worker writes; the migration runs at most
+//! `trace_archive.py` moves into `conversations.sqlite`; the migration runs at most
 //! once a minute per folder, and on close.
 
 use serde_json::{Map, Value, json};
@@ -25,7 +25,7 @@ const PRIVATE_FILE: u32 = 0o600;
 const PRIVATE_FOLDER: u32 = 0o700;
 const PYTHON: &str = "/usr/bin/python3";
 const BUNDLED_ARCHIVE: &str = "../Resources/trace_archive.py";
-/// A build run from its source tree uses the tree's script, as the Swift worker falls back to `#filePath`'s.
+/// A build run from its source tree uses the tree's script.
 const SOURCE_ARCHIVE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../trace_archive.py");
 const CLIPPED: &str = " … ";
 const TIME_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.3f%:z";
@@ -82,7 +82,7 @@ fn append(directory: &Path, line: &[u8]) -> io::Result<()> {
     handle.write_all(line)
 }
 
-/// The Swift `migrationTimes` and `migrating`: one migration at a time per folder, at most 16 folders followed.
+/// One migration at a time per folder, at most 16 folders followed.
 #[derive(Default)]
 struct Migrations {
     times: BTreeMap<PathBuf, Instant>,

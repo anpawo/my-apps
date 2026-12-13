@@ -1,4 +1,4 @@
-//! The send path around a prompt, as the Swift `Session` runs it: Shift+Return sends a waiting prompt now, up arrow
+//! The send path around a prompt: Shift+Return sends a waiting prompt now, up arrow
 //! takes a queued one back from the agent, Escape before any output puts the prompt back in the composer, a send
 //! applies the mode and accounts his settings name now, and a model change keeps the session's mode and effort.
 //! Only fixtures run.
@@ -140,7 +140,7 @@ fn a_send_applies_the_mode_set_in_settings_and_leaves_a_limited_account_for_the_
     assert_eq!(user_rows(state), 1);
     let switched = state.rows.iter().position(|row| row.items.iter().any(|id| state.items.get(id).and_then(|item| item.get("text")?.as_str()).is_some_and(|text| text.contains("switched to B"))));
     let prompt = state.rows.iter().position(|row| row.kind == "user");
-    assert!(prompt < switched, "the prompt shows before the account switch, as in Swift");
+    assert!(prompt < switched, "the prompt shows before the account switch");
 }
 
 #[test]

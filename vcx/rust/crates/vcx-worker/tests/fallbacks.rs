@@ -1,4 +1,4 @@
-//! What the worker does when a turn cannot go on, as the Swift `Session` does: a usage limit moves the conversation
+//! What the worker does when a turn cannot go on: a usage limit moves the conversation
 //! to the next account, a rate limit is retried, `/provider` hands the conversation to another provider, his mode
 //! sets the approval policy, and a crashed agent's last error is read from its log. Only fixtures run.
 

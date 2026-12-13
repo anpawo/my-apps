@@ -56,7 +56,7 @@ const SCROLL_UP_SCREENS: f64 = 1.5;
 /// The key code of `f` on the ANSI layout.
 const F_KEY: u16 = 3;
 /// A hidden window draws no frames, so its motion never runs on its own: the test ends it.
-/// How long the page says a copy was made, as Swift does, less a margin for the timers: the picture, the cell.
+/// How long the page says a copy was made, less a margin for the timers: the picture, the cell.
 const COPIED_IMAGE_SHOWN: Duration = Duration::from_millis(1400);
 const COPIED_CELL_SHOWN: Duration = Duration::from_millis(1100);
 const FINISH_MOTION: &str = "document.getAnimations().forEach(motion => motion.finish())";
@@ -804,7 +804,7 @@ fn copies_a_code_block_through_the_core_and_shows_it_was_copied(page: &Page) -> 
     page.show(json!({"rows": [user("R1", "code"), assistant("R2", "```sh\necho \"hi\"\n```\n\n````\n# Plan\n\n```js\nx()\n```\n````", true)]}))?;
 
     let heads = page.eval("[...document.querySelectorAll('figure.code')].map(f => f.querySelector('.language').textContent)")?;
-    // The whole header band copies, as Swift's.
+    // The whole header band copies.
     page.click("figure.code > figcaption > .language")?;
     let copied = page.heard("copy")?;
     let marked = page.eval("document.querySelector('figure.code button.copy').classList.contains('copied')")?;

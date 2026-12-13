@@ -1,9 +1,9 @@
 'use strict';
-// The window around the transcript and the composer, as the Swift `VCXView` draws it: the status line, the status bar
+// The window around the transcript and the composer: the status line, the status bar
 // and its popovers, the permission prompt, the task bar, notices and the title. It reads the messages app.js reads.
 // Each element is one of his web templates (~/self/templates/web), named where its effect is copied.
 (() => {
-  // Swift `ProgressChip` and `UpdateChip` cut their words past this many characters.
+  // The progress and update chips cut their words past this many characters.
   const LONGEST_CHIP_WORDS = 40;
   const ELAPSED_TICK_MS = 1000;
   const SECONDS_PER_MINUTE = 60;
@@ -15,10 +15,10 @@
   const DIALOG_POP_MS = 100;
   const NOTICE_SPRING = { duration: 350, easing: 'cubic-bezier(.2, .9, .25, 1)' };
   const TITLE_MIN_PX = 12;
-  // Swift `statusBar`: the update comes in from the left, the pull request from the right.
+  // The update comes in from the left, the pull request from the right.
   const CHIP_SIDES = { update: -1, pullRequest: 1, agents: 1 };
   const CHIP_SLIDE_MS = 280;
-  // Swift `HoverPress`: a press pulls a button's edges in by this much, never under this scale.
+  // A press pulls a button's edges in by this much, never under this scale.
   const PRESS_SHRINK_PX = 6;
   const PRESS_SCALE_MIN = 0.94;
   const UPDATE_BUBBLE_GAP_PX = 6;
@@ -30,10 +30,10 @@
     directory: 'rgb(71 92 179)', model: 'rgb(173 46 115)', mode: 'rgb(191 38 38)', tokens: 'rgb(33 99 171)',
     pullRequest: 'rgb(107 64 179)', ready: 'rgb(26 115 46)', agents: 'rgb(10, 122, 102)', uncommitted: 'rgb(173 46 97)', unpushed: 'rgb(140 92 20)', plain: 'rgb(0 0 0 / 0.6)',
   };
-  // Fleet's session tints (Swift `SessionState.tint`); fresh has no hue there, grey on this white panel.
+  // Fleet's session tints; fresh has no hue there, grey on this white panel.
   const TASK_COLORS = { working: 'rgb(255 89 82)', ready: 'rgb(61 209 89)', waiting: 'rgb(69 158 255)', failed: 'rgb(255 158 38)', pending: 'rgb(179 122 255)',
     fresh: 'rgb(150 150 150)', detached: 'rgb(150 150 150)' };
-  // Swift `sessionPanel`: what the session loaded, in this order, and what each card is called.
+  // What the session loaded, in this order, and what each card is called.
   const CAPABILITIES = [['Hooks', 'HOOKS', 'link'], ['Skills', 'SKILLS', 'sparkles'], ['Commands', 'COMMANDS', 'command'], ['MCP', 'MCP', 'server'],
     ['Instructions', 'MD Files', 'file'], ['RAG', 'RAG', 'brain']];
   // The sheet zooms in from 108 % and unblurs (template 22, "Zooms in from 108% and unblurs"), on a slow-start curve
@@ -68,7 +68,7 @@
     keyboard: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/>',
     brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>',
   };
-  // An ERRORS line starts with its date, then a colon or a dash (Swift `capabilityItems`).
+  // An ERRORS line starts with its date, then a colon or a dash.
   const RULE_DATE = /^[0-9/, -]+?(: | \u2014 )/;
   // The Settings sheet's panels, under the side bar's group titles.
   const CAPABILITY_TITLES = CAPABILITIES.map(([title]) => title);
@@ -79,7 +79,7 @@
   const SETTINGS_LABELS = { Instructions: 'MD Files' };
   // What a settings click changed is read back once the worker has written it.
   const READ_BACK_MS = 400;
-  // Swift `SettingsPopup`'s own figure: the conversation a new turn is handed.
+  // The conversation a new turn is handed.
   const RECENT_KB = 48;
   const MS_PER_SECOND = 1000;
   // Where a quota line's week names its reset, told by the pill's tooltip: `32% - reset Thu 18h00`.
@@ -443,7 +443,7 @@
     return window.vcxModels.own(meta) + (effort ? ` - ${effort}` : '');
   }
 
-  // Swift `Session.directoryLabel`: the repository's name, else the folder under ~/self as outer/last, else ~-relative.
+  // The repository's name, else the folder under ~/self as outer/last, else ~-relative.
   function directoryLabel(meta) {
     if (meta.repositoryDirectory) return meta.repositoryDirectory;
     const cwd = meta.cwd || '';
@@ -478,7 +478,7 @@
     return { kind: 'usage', text: usage.replace(WEEKLY_RESET, '$1'), title: usage.match(WEEKLY_RESET)?.[2], color: usageColor(meta) };
   }
 
-  // Green at no usage, through amber, to red at the whole plan, as the Swift chip's hue.
+  // Green at no usage, through amber, to red at the whole plan.
   function usageColor(meta) {
     return typeof meta.usagePercent === 'number' ? usageHue(meta.usagePercent) : COLORS.plain;
   }
@@ -496,7 +496,6 @@
     return `rgb(${channel(5)} ${channel(3)} ${channel(1)})`;
   }
 
-  // Swift `Session.activityLabel`.
   function activity(meta) {
     if (meta.busy) return meta.status === 'Reconnecting…' ? meta.status : 'Thinking';
     if (!meta.ready) return 'Not connected';
@@ -636,12 +635,12 @@
     return words.length > LONGEST_CHIP_WORDS ? `${words.slice(0, LONGEST_CHIP_WORDS - 1)}…` : words;
   }
 
-  // Swift `UpdateChip`: cut on a word, never inside one.
+  // Cut on a word, never inside one.
   function cutWords(words) {
     return words.length > LONGEST_CHIP_WORDS ? `${words.slice(0, LONGEST_CHIP_WORDS - 1).split(' ').slice(0, -1).join(' ')}…` : words;
   }
 
-  // The bar's chips as plain data, in the Swift bar's order; after a debate, the model's, its tokens and its usage are
+  // The bar's chips as plain data, in the bar's order; after a debate, the model's, its tokens and its usage are
   // the first of the rows `models` holds, one per model.
   function chips() {
     const meta = state.meta, list = [];
@@ -674,7 +673,7 @@
     pullRequest: () => state.meta.pullRequestURL && post({ type: 'open', href: state.meta.pullRequestURL }),
   };
 
-  // A chip's fill: its Swift colour washed into white, as the status pill washes its sheet colour.
+  // A chip's fill: its colour washed into white, as the status pill washes its sheet colour.
   function wash(color) {
     return `color-mix(in srgb, ${color} 22%, white)`;
   }
@@ -809,7 +808,7 @@
     if (!barObserver) (barObserver = new ResizeObserver(() => bar.clientWidth !== barWidth && packBar())).observe(bar);
   }
 
-  // Swift `statusBar`: a "|" between chips, after the update, before the others.
+  // A "|" between chips, after the update, before the others.
   function barNodes(list, models) {
     return list.flatMap(spec => {
       const chip = spec.rows ? models.node : drawChip(spec);
@@ -866,7 +865,7 @@
     }
   }
 
-  // Swift `statusBar`'s overlay: the update's whole sentence in a bubble over the bar while the pointer is on its chip.
+  // The update's whole sentence in a bubble over the bar while the pointer is on its chip.
   function showUpdateWords(on) {
     const bubble = $('update-words'), chip = shown.chips.get('update')?.node;
     const showing = on && !!state.update && !!chip;
@@ -886,7 +885,7 @@
     drawPermission();
   }
 
-  // Swift `PermissionView`, in the bar dialog: the first pending approval; a question is drawn by the transcript's
+  // In the bar dialog, the first pending approval; a question is drawn by the transcript's
   // question card.
   function drawPermission() {
     const request = (state.meta.requests || [])[0] || state.linkedRequests?.find(card => card.kind === 'approval');
@@ -935,7 +934,7 @@
     drawPopover();
   }
 
-  // Swift `statusCommand`: the permission chip opens the composer's palette on its command.
+  // The permission chip opens the composer's palette on its command.
   function statusCommand(text) {
     popover = null;
     drawPopover();
@@ -946,7 +945,7 @@
     return make('p', 'heading', text);
   }
 
-  // Swift `QuotaOverview`: the quota of the account this window runs on, then the deep skill's web prompts (no account).
+  // The quota of the account this window runs on, then the deep skill's web prompts (no account).
   function quotaPanel() {
     const own = state.quotaAccount;
     const lines = (state.quota || []).filter(line => !own || !line.account || line.account === own);
@@ -1042,7 +1041,7 @@
     layer.style.setProperty('bottom', `${innerHeight - box.top + POPOVER_GAP_PX}px`);
   }
 
-  // Swift `TaskBoard.groups`: projects in the order their first window opened, each keeping its windows' order.
+  // Projects in the order their first window opened, each keeping its windows' order.
   function groups(entries) {
     const order = [];
     for (const entry of entries) if (!order.includes(entry.group)) order.push(entry.group);
@@ -1100,7 +1099,7 @@
     bar.hidden = !entries.length;
   }
 
-  // The commands the composer offers, without the provider's skills or the terminal's own (Swift `capabilityCommands`).
+  // The commands the composer offers, without the provider's skills or the terminal's own.
   function capabilityCommands() {
     const provided = new Set((state.meta.providerCommands || []).map(command => command.name));
     const builtins = state.meta.builtinCommands || [];
@@ -1113,12 +1112,12 @@
     return left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: 'base' });
   }
 
-  // Swift `capabilityItems`: each list as name and detail, a hook's events gathered under its name.
+  // Each list as name and detail, a hook's events gathered under its name.
   function capabilityItems(title) {
     const meta = state.meta;
     if (title === 'Commands') return capabilityCommands().map(command => ({ name: command.name.slice(1), detail: command.detail || '' })).sort(byName);
     if (title === 'RAG') {
-      // The heading each line sits under in its ERRORS file, read by the core (Swift `ErrorsRecall.section`).
+      // The heading each line sits under in its ERRORS file, read by the core.
       const sections = meta.recalledRuleSections || {};
       return (meta.recalledRules || []).map(rule => {
         const date = rule.match(RULE_DATE);
@@ -1175,7 +1174,7 @@
     return row;
   }
 
-  // Swift `RoundButton`: 34 pt round, raised, its cross 17.5 pt.
+  // 34 pt round, raised, its cross 17.5 pt.
   function roundButton(label, action) {
     const node = button('round react', '', action);
     node.innerHTML = icon('close');
@@ -1183,7 +1182,7 @@
     return node;
   }
 
-  // Swift `CapabilityPopup`, as a panel of the sheet: the list with its search, which keeps what was typed while the
+  // A panel of the sheet: the list with its search, which keeps what was typed while the
   // session changes under it; a long text shows whole under the pointer.
   function capabilityList(title) {
     const typed = $('settings').querySelector(`.panel[data-tab="${title}"] .find input`)?.value || '';
@@ -1264,7 +1263,7 @@
   }
   // ---- End of effect ----
 
-  // Swift `SettingsPopup`, as the bar dialog (WT-072): the side bar of cards (WT-050) picks a panel, its glass running
+  // The Settings sheet, as the bar dialog (WT-072): the side bar of cards (WT-050) picks a panel, its glass running
   // into it; every part of a panel is a block (WT-080).
   function settingsSheet() {
     const node = make('section', 'dialog');
@@ -1373,7 +1372,7 @@
   }
   // ---- End of effect ----
 
-  // Swift `showCommands`: the command goes into the composer, which opens its palette on it.
+  // The command goes into the composer, which opens its palette on it.
   function showCommands(text, keepEmpty = false) {
     closeSettings();
     window.composer.showCommands(text, keepEmpty);
@@ -1400,7 +1399,7 @@
     setTimeout(() => post({ type: 'settings' }), READ_BACK_MS);
   }
 
-  // Swift `SettingsPopup.setting`: the name on the left, the value on the right. This one only tells.
+  // The name on the left, the value on the right. This one only tells.
   function fact(name, value, code = false) {
     const row = make('div', 'fact still');
     row.append(make('span', 'key', name), make('span', code ? 'val code' : 'val', value));
@@ -1593,7 +1592,7 @@
     return parts;
   }
 
-  // Swift `loginStatus` inside the sheet, which covers the one above the composer: what a sign-in says, and its way out.
+  // The sign-in's words inside the sheet, which covers the one above the composer: what a sign-in says, and its way out.
   function signInStatus(login) {
     return part(login.signingIn ? 'Account sign-in' : 'Account status', [
       make('p', 'about said', login.text),
@@ -1828,7 +1827,7 @@
     if (held >= 0) (reachable()[held] || node).focus();
   }
 
-  // Swift `loginStatus`, above the composer as the permission prompt is: the bar dialog (WT-072) with one button.
+  // The sign-in panel, above the composer as the permission prompt is: the bar dialog (WT-072) with one button.
   function loginPanel() {
     const node = make('section', 'dialog light');
     node.id = 'login';
@@ -1839,7 +1838,7 @@
     const body = make('pre', 'body');
     const foot = make('div', 'foot');
     foot.append(button('ub outline', '', () => {
-      // `/login cancel` stops the sign-in under way, `/login dismiss` clears the message (Swift `Commands`).
+      // `/login cancel` stops the sign-in under way, `/login dismiss` clears the message.
       command(state.login && state.login.signingIn ? '/login cancel' : '/login dismiss');
       state.login = null;
       drawLogin();
@@ -1914,7 +1913,7 @@
     for (const [c, top] of before) if (c.isConnected) c.animate({ translate: [`0 ${top - c.getBoundingClientRect().top}px`, '0 0'] }, NOTICE_SPRING);
   }
 
-  // Swift `updateTitle`: the folder, then the app's name; the core puts it on the window.
+  // The folder, then the app's name; the core puts it on the window.
   function drawTitle() {
     const folder = (state.meta.cwd || '').split('/').filter(Boolean).pop();
     const title = folder ? `${folder} · Vibe Code X` : 'Vibe Code X';
@@ -1954,7 +1953,7 @@
     }
     else if (message.type === 'settings') state.settings = ordered(message);
     else if (message.type === 'shortcuts') window.vcxKeys.take(message.shortcuts);
-    // A typed /settings: the core asks the page to open the sheet (Swift `showingSettings`).
+    // A typed /settings: the core asks the page to open the sheet.
     else if (message.type === 'openSettings' && !sheet.open) openSettings();
     else if (message.type === 'login') {
       state.login = message.text ? message : null;
@@ -2043,7 +2042,7 @@
       event.stopImmediatePropagation();
     }, true);
   }
-  // Swift `HoverPress`: a pressed button shrinks by a few points whatever its width.
+  // A pressed button shrinks by a few points whatever its width.
   document.addEventListener('pointerdown', event => {
     const node = event.target.closest?.('.react');
     if (node) node.style.setProperty('--press', String(Math.max(PRESS_SCALE_MIN, 1 - PRESS_SHRINK_PX / Math.max(node.offsetWidth, 1))));

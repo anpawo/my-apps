@@ -1,4 +1,4 @@
-//! One provider behind the requests a session sends `codex app-server`, as the Swift `Connection` protocol: Codex
+//! One provider behind the requests a session sends `codex app-server`: Codex
 //! answers them itself, the other adapters translate them.
 
 use crate::rpc::{AgentError, Incoming};

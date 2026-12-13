@@ -1,4 +1,4 @@
-//! The worker's side of the socket, as the Swift `RuntimeListener` and `RuntimeChannel` hold it: a private folder, a
+//! The worker's side of the socket: a private folder, a
 //! lock so one worker serves a path, and per frontend a bounded outgoing queue.
 
 use std::cell::{Cell, RefCell};
@@ -174,7 +174,7 @@ pub fn start(stream: UnixStream, id: u64, on_message: impl Fn(&Rc<Channel>, Obje
                 Ok(0) | Err(_) => break,
                 Ok(count) => count,
             };
-            // A frame over the limit or not JSON ends the connection, as the Swift channel does.
+            // A frame over the limit or not JSON ends the connection.
             let Ok(messages) = decoder.push(&buffer[..count]) else { break };
             for message in messages {
                 if reading.is_closed() {

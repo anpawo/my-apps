@@ -28,7 +28,7 @@ body #find { right: calc(var(--side-width) + 24px); }
 /* The status line: the status pill, then what runs and for how long, in the bar's grey. */
 /* One height idle or busy: the chat above would step up 4 px as a turn starts. */
 #status { gap: 6px; line-height: 18px; }
-/* Swift `ActivityDot`: 6 pt in a 12 pt slot, green when ready, orange with background work, the accent while busy,
+/* The activity dot: 6 pt in a 12 pt slot, green when ready, orange with background work, the accent while busy,
    drifting 3 pt each way when anything runs; faded when not connected. */
 #status #dot { display: block; flex: none; width: 6px; height: 6px; margin: 0 5px 0 3px; border-radius: 50%; background: rgb(26 115 46); transition: none; animation: none; }
 #status #dot.busy { background: var(--accent); }
@@ -65,11 +65,10 @@ body:has(#notice:not([hidden])) #empty { visibility: hidden; }
 #notice .b.b-ghost:hover { background-color: rgb(0 0 0 / .06); }
 #notice .b-default { margin-top: 14px; }
 
-/* The status bar, as the Swift window drew it: each chip's words in its colour on that colour at 8 % over white, small
+/* The status bar: each chip's words in its colour on that colour at 8 % over white, small
    corners, no border, lifted by a soft shadow, in 10.5 px monospaced type. */
 #chips { position: relative; align-items: center; gap: 6px 12px; overflow: clip; padding: 8px; margin: 0 -8px -8px; }
 #chips > * { flex: none; }
-/* Swift `statusBar.separator`. */
 #chips .sep[hidden] { display: none; }
 #chips .sep { color: rgb(0 0 0 / .25); font: 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; }
 #chips .pill, #status-progress { position: relative; padding: 5px 6px; border: 0; border-radius: 5px; box-shadow: 0 2px 6px rgb(0 0 0 / .22);
@@ -91,11 +90,11 @@ body:has(#notice:not([hidden])) #empty { visibility: hidden; }
 #chips button.pill { cursor: pointer; transition: background-color var(--dur, 300ms) ease-out, scale 80ms ease-out; }
 #chips button.pill:focus-visible { outline: 2px solid #4c90f0; outline-offset: 1px; }
 #chips button.pill[aria-expanded=true]::after { background: rgb(0 0 0 / .1); }
-/* Swift's mini spinner before the words while the model loads. */
+/* A mini spinner before the words while the model loads. */
 #chips .pill.loading > span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; vertical-align: -1px;
   border: 1.5px solid rgb(0 0 0 / .15); border-top-color: rgb(0 0 0 / .55); border-radius: 50%; animation: spin 800ms linear infinite; }
 @keyframes spin { to { rotate: 1turn; } }
-/* Swift `UpdateChip` and `ProgressChip`: the accent on a tenth of it, a 2.5 pt line under the words. */
+/* The update and progress chips: the accent on a tenth of it, a 2.5 pt line under the words. */
 footer .glide { --fill: color-mix(in srgb, var(--accent) 10%, white); color: var(--accent); }
 footer .glide b { font-weight: 700; }
 footer .glide .dim { opacity: .5; }
@@ -107,7 +106,7 @@ footer .glide { --primary: var(--accent); }
   transition: transform var(--dur, 150ms) cubic-bezier(0.4, 0, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) { .pg-bar { transition-duration: 1ms; } }
 /* ---- End of effect ---- */
-/* Swift `GlideBar`: no track, the line as long as the work done, its gradient across it, gliding a second between reads. */
+/* Their bar: no track, the line as long as the work done, its gradient across it, gliding a second between reads. */
 footer .glide .pg { position: absolute; left: 0; bottom: 0; height: 2.5px; border-radius: 0; background: none; }
 footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; background: linear-gradient(to right, rgb(237 59 130), rgb(140 77 255));
   transition: width 1s linear; }
@@ -118,7 +117,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
   pointer-events: none; opacity: 0; transition: opacity 200ms ease-out; }
 #update-words.on { opacity: 1; }
 
-/* Swift `HoverPress`: a button tinted black under the pointer, darker pressed, its edges pulled in a few points. */
+/* A button tinted black under the pointer, darker pressed, its edges pulled in a few points. */
 .react { position: relative; transition: scale 80ms ease-out; }
 .react::after { content: ""; position: absolute; inset: calc(-1 * var(--outset, 0px)); border-radius: inherit; background: rgb(0 0 0 / 0);
   pointer-events: none; transition: background-color 120ms ease-out; }
@@ -127,7 +126,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 .react:active { scale: var(--press, .94); }
 .react:disabled::after { background: none; }
 @media (prefers-reduced-motion: reduce) { .react:active { scale: none; } }
-/* Swift `RoundButton`: 34 pt, black 7 % on a raised white disc, its cross 17.5 pt. */
+/* The round button: 34 pt, black 7 % on a raised white disc, its cross 17.5 pt. */
 .round { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; color: rgb(0 0 0 / .85);
   background: linear-gradient(rgb(0 0 0 / .07), rgb(0 0 0 / .07)), #fff; box-shadow: 0 2px 6px rgb(0 0 0 / .22); cursor: pointer; }
 .round svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
@@ -155,7 +154,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 .ub.outline { background: #fff; border-color: #c5cbd3; color: var(--ink); }
 .ub.outline:is(:hover, .hover) { background: #f5f5f5; }
 /* ---- End of effect ---- */
-/* In the footer, above the status line, rather than over a veil: Swift draws the prompt in place. */
+/* In the footer, above the status line, rather than over a veil. */
 #permission { position: relative; z-index: auto; top: auto; left: auto; translate: none; width: 100%; max-height: 240px; margin-bottom: 10px;
   font: 13px/1.45 -apple-system, system-ui, sans-serif; }
 #permission .bar { min-height: 0; }
@@ -191,7 +190,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 /* ---- End of effect ---- */
 #popover .vcx-title { margin-bottom: 2px; }
 #popover .vcx-table td { white-space: nowrap; }
-/* Swift `QuotaOverview`: its title, the grid in small mono type under grey headers and one divider, a small link. */
+/* The quota popover: its title, the grid in small mono type under grey headers and one divider, a small link. */
 /* As wide as its longest line, so no reset date is cut; never past the window. */
 #popover[data-kind=quota] { gap: 10px; padding: 14px; max-width: calc(100vw - 16px); }
 /* The model picker: providers and efforts as a row of toggles, the models as rows; the one in use is tinted. */
@@ -258,7 +257,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 #tasks .card:focus-visible { box-shadow: 0 0 0 2px #4c90f0, var(--lift); }
 
 
-/* The session panel down the window's left side (Swift `sessionPanel`). */
+/* The session panel down the window's left side. */
 /* A panel floating over the window, as one-text's side bar:
    inset from its edges, rounded, the transcript running full bleed beside it. */
 :is(#session, #session-steps, #todos) { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 10px; min-height: 0;
@@ -347,7 +346,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 #session-id span { display: inline-grid; }
 #session-id svg { order: -1; }
 
-/* A capability's list as a panel of the sheet (Swift `CapabilityPopup`): the search field over its items. */
+/* A capability's list as a panel of the sheet: the search field over its items. */
 #settings .cap { display: flex; flex-direction: column; gap: 12px; min-height: 0; font: 13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
 /* ---- Effect: search field and filter button with value lists. Copy from here ---- */
 #settings .cap .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -361,7 +360,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 #settings .cap .find input::-webkit-search-cancel-button { display: none; }
 @media (prefers-reduced-motion: reduce) { #settings .cap .find { transition-duration: 1ms; } }
 /* ---- End of effect ---- */
-/* Swift's plain field: black 6 %, no border, no icon. */
+/* A plain field: black 6 %, no border, no icon. */
 #settings .cap .find { --w: auto; height: auto; margin: 0; padding: 0; border: 0; border-radius: 8px; background: rgb(0 0 0 / .06); }
 #settings .cap .find input { padding: 10px; font-size: 13px; }
 #settings .cap .find input::placeholder { color: rgb(0 0 0 / .35); }
@@ -377,7 +376,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 #settings .cap .item .detail { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; }
 #settings .cap .item:hover .detail { -webkit-line-clamp: unset; }
 
-/* The Settings sheet (Swift `SettingsPopup`): opaque over a veil, its title and round close, then the side bar of
+/* The Settings sheet: opaque over a veil, its title and round close, then the side bar of
    panels beside the panel it picked. */
 #settings-veil { position: fixed; inset: 0; z-index: 59; background: rgb(0 0 0 / .25); }
 #settings-veil[hidden] { display: none; }
@@ -423,7 +422,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 @media (prefers-reduced-motion: reduce) { #settings .card { transition: none; } #settings .card:active { transform: none; } }
 /* ---- End of effect ---- */
 
-/* Swift `.id(tab).transition(.opacity)`: the panel that leaves fades out quickly, the one that comes in fades and rises
+/* The panel that leaves fades out quickly, the one that comes in fades and rises
    in after it, so their words barely overlap. */
 #settings .panels { position: relative; min-height: 0; background: #fff; }
 #settings .panel { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 20px; overflow-y: auto;
@@ -455,7 +454,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 /* ---- End of effect ---- */
 #settings .about, #settings .none { margin: 10px 0; color: rgb(0 0 0 / .6); font-size: 12px; line-height: 1.5; }
 
-/* Swift's setting rows: the name grey on the left, the value on the right, a tint under the pointer. */
+/* The setting rows: the name grey on the left, the value on the right, a tint under the pointer. */
 #settings .fact { display: flex; align-items: baseline; gap: 16px; margin: 0 -12px; padding: 8px 12px; border-top: 1px solid rgb(0 0 0 / .06);
   cursor: pointer; outline: none; transition: background-color 120ms ease-out; }
 #settings .fact:first-child { border-top: 0; }
@@ -469,7 +468,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 #settings .fact.still { cursor: default; background: none; }
 #settings .fact .choices { flex: 1; justify-content: flex-end; }
 #settings .choice:focus-visible { outline: 2px solid #4c90f0; outline-offset: 1px; }
-/* Swift's plain field, as the capability search's. A token shows as dots without being a password field, which would
+/* A plain field, as the capability search's. A token shows as dots without being a password field, which would
    bring the system's password popup over the page. */
 #settings .entry { align-items: center; }
 #settings .entry input { flex: 1; min-width: 0; padding: 5px 8px; border: 0; border-radius: 6px; outline: none; background: rgb(0 0 0 / .06); color: inherit;
@@ -543,7 +542,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
   background: rgb(0 0 0 / .04); font: 500 10px -apple-system, system-ui, sans-serif; }
 /* ---- End of effect ---- */
 
-/* The sign-in panel (Swift `loginStatus`), above the composer like the permission prompt. */
+/* The sign-in panel, above the composer like the permission prompt. */
 #login { position: relative; z-index: auto; top: auto; left: auto; translate: none; width: 100%; gap: 10px; margin-bottom: 8px; font: 13px/1.45 -apple-system, system-ui, sans-serif; }
 #login .bar { min-height: 0; }
 #login .bar > div { justify-self: start; max-width: none; padding: 0; border: 0; background: none; }

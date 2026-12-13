@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  // The Swift `debateColor`: a speaker of a debate keeps its colour in every round, one without a line here is grey.
+  // A speaker of a debate keeps its colour in every round, one without a line here is grey.
   const COLORS = { ...Object.fromEntries(window.vcxProviders.all.map(({ name, color }) => [name, color])), gemini: '209, 64, 128' };
   // The words that name a model's maker: left out once another word names the model ("gpt-6.3-astra" is Astra 6.3).
   const MAKERS = window.vcxProviders.all.flatMap(({ makers }) => makers);

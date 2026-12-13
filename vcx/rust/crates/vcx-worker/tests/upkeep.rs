@@ -1,4 +1,4 @@
-//! What a session does around its turns, as the Swift `Session` does: cleanup.py after each turn and forced on close
+//! What a session does around its turns: cleanup.py after each turn and forced on close
 //! (a test's own script in the worker's runtime home, never his), the trace of its prompts and agent events in its
 //! state folder, and a thread open asked again when Codex's workspace routing timed out. Only fixtures run.
 

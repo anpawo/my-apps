@@ -36,7 +36,7 @@ pub fn encode(message: &Object) -> Result<Vec<u8>, FrameError> {
     Ok(data)
 }
 
-/// Splits a byte stream into frames. An error is final: the peer closes the connection, as the Swift channel does.
+/// Splits a byte stream into frames. An error is final: the peer closes the connection.
 #[derive(Default)]
 pub struct FrameDecoder {
     buffer: Vec<u8>,

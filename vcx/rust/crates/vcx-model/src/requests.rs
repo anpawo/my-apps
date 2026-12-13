@@ -1,5 +1,5 @@
 //! What the agent waits on: a question for Marius or an approval, read from the worker's `permissions` metadata and
-//! drawn as cards the page answers through the core, as the Swift `QuestionPanel` and `PermissionView` do.
+//! drawn as cards the page answers through the core.
 
 use crate::item::text;
 use crate::state::Object;

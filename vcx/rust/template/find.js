@@ -1,5 +1,5 @@
 'use strict';
-// Find in the transcript (⌘F), as the Swift `TranscriptFind`: only the questions and the answers are searched, case and
+// Find in the transcript (⌘F): only the questions and the answers are searched, case and
 // accents ignored. Matches are painted with CSS highlights, so the rows are never rewritten to mark them.
 (() => {
   // Rows streaming in while the bar is open are searched again once they pause.
@@ -177,7 +177,7 @@
     event.preventDefault();
     event.stopPropagation();
   });
-  // Up and Down go to the previous and next match, as in the Swift find field.
+  // Up and Down go to the previous and next match.
   input.addEventListener('keydown', event => {
     if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     step(event.key === 'ArrowUp' ? -1 : 1);

@@ -1,4 +1,4 @@
-//! The Swift `DiskCleanup`: cleanup.py frees what sessions leave on disk (idle /tmp scratch, Rust incremental caches,
+//! `cleanup.py` frees what sessions leave on disk (idle /tmp scratch, Rust incremental caches,
 //! other worktrees' builds, compose volumes no recent branch declares). It throttles itself to once an hour per project,
 //! so every turn can ask; a closing session forces it.
 
@@ -11,7 +11,7 @@ const BUNDLED: &str = "../Resources/cleanup.py";
 pub const TEST_SCRIPT: &str = "cleanup.py";
 const DISABLED: &str = "VCX_NO_CLEANUP";
 
-/// Where the script is looked for at each run, as the Swift worker checks its bundle each time.
+/// Where the script is looked for at each run.
 pub fn script(test_home: Option<&Path>) -> Option<PathBuf> {
     match test_home {
         Some(home) => Some(home.join(TEST_SCRIPT)),
@@ -38,7 +38,7 @@ pub fn run(script: Option<&Path>, cwd: &str, force: bool) {
     #[cfg(target_os = "macos")]
     {
         use std::os::unix::process::CommandExt;
-        // The Swift `qualityOfService = .background`; setpriority is safe between fork and exec.
+        // setpriority is safe between fork and exec.
         unsafe {
             command.pre_exec(|| {
                 libc::setpriority(libc::PRIO_DARWIN_PROCESS, 0, libc::PRIO_DARWIN_BG);

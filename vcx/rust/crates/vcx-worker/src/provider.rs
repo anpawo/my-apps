@@ -1,4 +1,4 @@
-//! Which provider a session runs and how its connection starts, as the Swift `Session` picks them: the checkpoint's
+//! Which provider a session runs and how its connection starts: the checkpoint's
 //! account, else the first available one for his default provider, each started with the environment
 //! `agentEnvironment` gives it.
 
@@ -192,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn names_each_provider_as_the_swift_app_does() {
+    fn names_each_provider_as_he_reads_it() {
         assert_eq!([Provider::Codex, Provider::Claude, Provider::Agy, Provider::Qwen].map(Provider::label), ["Codex", "Claude", "Antigravity", "Qwen"]);
     }
 }

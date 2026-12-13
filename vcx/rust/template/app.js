@@ -7,11 +7,11 @@
   // scroll away from the end stops the following; one the page makes (a fold, a picture loading) never does.
   const READER_SCROLL_MS = 600;
   const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ']);
-  // How long a code block's copy button shows its check mark, as in the Swift `CodeBlock`.
+  // How long a code block's copy button shows its check mark.
   const COPIED_MS = 5000;
-  // Swift's tables: a column too wide for the room shares it with the other long ones, never narrower than this.
+  // A table column too wide for the room shares it with the other long ones, never narrower than this.
   const TABLE_COLUMN_FLOOR_PX = 320;
-  // Swift's folds: the work block opens and shuts in 0.28 s, an action in 0.25 s; left while scrolled inside, the
+  // The folds: the work block opens and shuts in 0.28 s, an action in 0.25 s; left while scrolled inside, the
   // transcript rises to the block's header in 0.3 s before it shuts.
   const WORK_GLIDE_MS = 280;
   const ACTION_GLIDE_MS = 250;
@@ -33,7 +33,7 @@
   const SESSION_ID = /\b[\da-f]{8}(?:-(?:[\da-f]{4}-){3}[\da-f]{12})?\b/gi;
   let sessionIds = new Map();
   const unfolded = new Set();
-  // The Swift `/details`: every work block and action shown open until `/focus` folds them again.
+  // `/details`: every work block and action shown open until `/focus` folds them again.
   let detailsOn = false;
   // `sent`: a message just left the composer and its row is not drawn yet; `atEnd`: the reader is at the transcript's end.
   let sent = false;
@@ -128,7 +128,7 @@
     unpinnedUntil = performance.now() + GROW_DOWN_MS;
   }
 
-  // Opens or shuts a fold smoothly, its height and its content's opacity on one clock, as Swift's `.smooth`.
+  // Opens or shuts a fold smoothly, its height and its content's opacity on one clock.
   function glide(details, open, done) {
     const ms = details.classList.contains('work') ? WORK_GLIDE_MS : ACTION_GLIDE_MS;
     if (open) openBody(details);
@@ -163,7 +163,7 @@
   const QUESTION_CAP = 0.6;
   // A pinned question slides off the top, or back on, in 0.2 s as the next question comes into view or leaves it.
   const PIN_SLIDE_MS = 200;
-  // Swift's thumbnail trims a screenshot's shadow: the picture is cut to its pixels at least this opaque.
+  // A thumbnail trims a screenshot's shadow: the picture is cut to its pixels at least this opaque.
   const OPAQUE_ALPHA = 230;
   const THUMBNAIL_PX = 360;
   const HOVER_PREVIEW_GAP_PX = 8;
@@ -304,7 +304,7 @@
     return missing;
   }
 
-  // A screenshot's transparent shadow margin is cut away, as Swift's `opaqueCrop`, so the card shows the window itself.
+  // A screenshot's transparent shadow margin is cut away, so the card shows the window itself.
   function trimShadow(image) {
     const scale = Math.min(1, THUMBNAIL_PX / Math.max(image.naturalWidth, image.naturalHeight));
     const width = Math.max(1, Math.round(image.naturalWidth * scale)), height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -582,7 +582,7 @@
     const first = (item.text || '').split('\n')[0];
     const peer = make('p', item.failed ? 'peer-line failed' : 'peer-line', item.title + (first ? ` · ${first}` : ''));
     peer.dataset.direction = item.direction || 'received';
-    // Swift `PeerLine`: a click asks Fleet to bring up the window or tab of the session on the other end.
+    // A click asks Fleet to bring up the window or tab of the session on the other end.
     peer.role = 'button';
     peer.classList.add('react');
     peer.addEventListener('click', () => item.peer && post({ type: 'focusPeer', pid: item.peer.pid, startedAt: item.peer.startedAt }));
@@ -675,7 +675,7 @@
     return row.kind === 'user' || (row.kind === 'peer' && row.items[0] && row.items[0].direction === 'received');
   }
 
-  // The Swift `conversationSections`: a question, or a message from another session, opens a section.
+  // A question, or a message from another session, opens a section.
   function sections() {
     const found = [];
     let current = null;
@@ -692,7 +692,7 @@
     return found;
   }
 
-  // The Swift `sectionParts`: the last assistant message answers, earlier ones are notes, tool activity folds into one block.
+  // The last assistant message answers, earlier ones are notes, tool activity folds into one block.
   function parts(sectionRows) {
     const part = {
       trail: [], debates: [], notes: [], last: null, sent: [], notices: [], answered: [], replied: new Set()
@@ -1137,7 +1137,7 @@
       const node = sectionNode(section.id);
       sectionIndex.set(section.id, index);
       kept.add(section.id);
-      // A question with no answer yet sits close above the next one, as Swift's.
+      // A question with no answer yet sits close above the next one.
       node.classList.toggle('unanswered', section.rows.length === 0 && index !== sectionList.length - 1);
       if (live.has(section.id)) fill(index, kept);
       else hold(node, node.measured ?? guess(section));
@@ -1287,8 +1287,7 @@
   }
 
   // Laid out at its natural width first: when that is wider than the room, its long columns keep at least the floor,
-  // its short ones their whole width (else "Severity" wraps a letter a line), and the card scrolls sideways, as
-  // Swift's `tableColumnWidths`.
+  // its short ones their whole width (else "Severity" wraps a letter a line), and the card scrolls sideways.
   function fitTable(card) {
     card.dataset.fitted = 'true';
     const table = card.querySelector('table');
@@ -1320,7 +1319,7 @@
     });
   }
 
-  // Changes the question's height on one clock with its text, as Swift's `.smooth(duration: 0.3)`.
+  // Changes the question's height on one clock with its text.
   function openQuestion(bubble, open) {
     if (bubble.classList.contains('open') === open) return;
     const message = bubble.querySelector('.message');
@@ -1446,7 +1445,7 @@
     button.copiedTimer = setTimeout(() => button.classList.remove('copied'), COPIED_MS);
   }
 
-  // Swift `CodeBlock`: the check mark goes as soon as the pointer leaves the block. Captured: the event does not bubble.
+  // The check mark goes as soon as the pointer leaves the block. Captured: the event does not bubble.
   document.addEventListener('pointerleave', event => {
     const button = event.target instanceof Element && event.target.matches('figure.code') && event.target.querySelector('button.copy.copied');
     if (!button) return;
@@ -1532,7 +1531,7 @@
     zoomPop(overlay.querySelector('.glass'), overlay.querySelector('.veil'), true);
   }
 
-  // The Swift `/preview`: the last picture of the conversation, false when there is none (the core says so).
+  // `/preview`: the last picture of the conversation, false when there is none (the core says so).
   function previewLast() {
     for (let at = ids.length - 1; at >= 0; at--) {
       const row = data.get(ids[at]);
@@ -1546,7 +1545,7 @@
     return false;
   }
 
-  // Closing, it lets clicks through to the transcript, as Swift's: an image card clicked again during the fade opens it again.
+  // Closing, it lets clicks through to the transcript, so an image card clicked again during the fade opens it again.
   function closePreview() {
     const overlay = $('preview');
     if (overlay.closing) return;
@@ -1562,7 +1561,7 @@
 
   document.addEventListener('click', event => {
     const link = event.target.closest('a[href]');
-    // The whole header band copies, as Swift's: its other buttons (edit, run) keep their own clicks.
+    // The whole header band copies; its other buttons (edit, run) keep their own clicks.
     const head = !event.target.closest('button:not(.copy)') && event.target.closest('figure.code > figcaption');
     const copy = head && head.querySelector('button.copy');
     const picture = event.target.closest('button.picture[data-src]');
@@ -1631,7 +1630,7 @@
     atEnd = false;
     readerAt = performance.now();
   });
-  // As the Swift window did: a sent message brings the transcript to its end and keeps it there until the message's row
+  // A sent message brings the transcript to its end and keeps it there until the message's row
   // is drawn, and while the reader is at the end it stays there as the transcript shrinks (the composer growing as he
   // types) or its rows grow after they are drawn (streamed text, pictures): no Back to latest for either.
   // The chat holds still from Return until the row is drawn, then glides up to the new end as the message flies.

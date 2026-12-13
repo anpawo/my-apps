@@ -1,4 +1,4 @@
-//! The session follows its project as the Swift `Session` does: a `cd` during the first prompt, the project a turn
+//! The session follows its project: a `cd` during the first prompt, the project a turn
 //! edited files in, the folder a frontend moves it to, and the project the first prompt of a window at `~` or `/` is
 //! names by his word table: in its words, the text of its picture, then the words of the first answer. The fixture
 //! agent stands in for every agent.

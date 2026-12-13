@@ -119,8 +119,7 @@ impl Link {
         }
     }
 
-    /// Only the worker's refusal, or no answer, keeps the session: a worker that is gone has nothing left to save
-    /// (Swift `beginClose`).
+    /// Only the worker's refusal, or no answer, keeps the session: a worker that is gone has nothing left to save.
     fn end(&mut self) {
         let problem = match (&self.client, &mut self.lease) {
             (Some(client), Some(lease)) => match lease.perform(client, "close", Value::Object(Default::default())) {

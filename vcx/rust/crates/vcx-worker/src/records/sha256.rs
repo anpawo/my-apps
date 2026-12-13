@@ -1,4 +1,4 @@
-//! SHA-256 (FIPS 180-4), for the names the Swift app derives with CryptoKit: a folder's pointer and a native
+//! SHA-256 (FIPS 180-4), for the names of saved records' files: a folder's pointer and a native
 //! source's lease key. The crate has no hash dependency, and adding `sha2` here would change `Cargo.lock`.
 
 const BLOCK: usize = 64;
@@ -54,7 +54,7 @@ pub fn digest(data: &[u8]) -> [u8; 32] {
     out
 }
 
-/// Lowercase hex, as Swift's `String(format: "%02x")` joins it.
+/// Lowercase hex.
 pub fn hex(data: &[u8]) -> String {
     digest(data).iter().map(|byte| format!("{byte:02x}")).collect()
 }

@@ -1,5 +1,5 @@
 //! Google's Antigravity CLI over the Agent Client Protocol (`agy acp`, JSON-RPC 2.0 on stdio), turned into the
-//! Codex app-server events a session handles, as `AgyConnection` in `Agy.swift` does. No process here: the
+//! Codex app-server events a session handles. No process here: the
 //! connection feeds lines in and carries out the effects.
 
 use crate::Object;
@@ -212,7 +212,7 @@ impl AgyStream {
             Some(line) if kind == "execute" => line.to_owned(),
             _ => {
                 let name = text(value, "name").or_else(|| text(value, "title")).unwrap_or("tool");
-                // Keys sorted, as the Swift adapter prints them.
+                // Keys sorted, so the same call always reads the same.
                 let sorted: std::collections::BTreeMap<&String, &Value> = input.iter().collect();
                 format!("{name}\n{}", serde_json::to_string(&sorted).unwrap_or_else(|_| "{}".into()))
             }

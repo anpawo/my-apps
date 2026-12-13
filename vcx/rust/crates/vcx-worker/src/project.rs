@@ -1,4 +1,4 @@
-//! The project a session works in, as the Swift `Session` follows it (Directory.swift): the project a turn edited
+//! The project a session works in: the project a turn edited
 //! files in, the folders his Claude settings add, and the project the first prompt of a window opened at `/` or `~`
 //! names, by his own table of words. A `cd` is read by `vcx_agents::directory`.
 

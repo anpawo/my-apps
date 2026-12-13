@@ -1,4 +1,4 @@
-//! The command palette's and the sidebar's lists, as the Swift `refreshCapabilities` fills them: the skills and hooks
+//! The command palette's and the sidebar's lists: the skills and hooks
 //! the Codex fixture reads from its home, his instruction files, and a skill typed as `/name` going to Codex as
 //! `$name` with its skill piece. The home is the test worker's own runtime folder.
 

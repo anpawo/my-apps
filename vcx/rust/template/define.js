@@ -1,12 +1,12 @@
 'use strict';
-// Define, as the Swift composer (`Composer.swift`, `controlDrag`, `sendEvent`): a Control-click on a word of the
+// Define: a Control-click on a word of the
 // transcript asks the agent what it means here; held, the drag widens it word by word and the release asks about all of
 // it, Escape dropping it. While Control alone is held, each word under the pointer is gathered, and a Control-click on
 // one of them asks about every gathered group; letting go of Control drops them. A Control-click inside a selection of
 // a few words asks about the selection.
 (() => {
   const NAME = 'vcx-define';
-  // Swift asks about a selection only when it is this short.
+  // A selection is asked about only when it is this short.
   const MAX_SELECTED_WORDS = 6;
   // WebKit may follow a Control mousedown with a contextmenu event for the same click: it must not ask twice.
   const SAME_CLICK_MS = 500;
@@ -122,7 +122,7 @@
     if (press(event.clientX, event.clientY, true)) event.preventDefault();
   }, true);
 
-  // Where the pointer is, so pressing Control lights the word under it at once, as Swift's.
+  // Where the pointer is, so pressing Control lights the word under it at once.
   let pointer = null;
   addEventListener('mousemove', event => {
     pointer = { x: event.clientX, y: event.clientY };

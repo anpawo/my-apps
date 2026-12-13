@@ -4,7 +4,7 @@
 #run { position: relative; z-index: auto; top: auto; left: auto; translate: none; width: 100%; margin-bottom: 10px;
   font: 13px/1.45 -apple-system, system-ui, sans-serif; }
 #run .bar { min-height: 0; }
-/* Swift RunPanel's header: the accent terminal icon, then the title in 11 pt semibold at black 60 %. */
+/* The header: the accent terminal icon, then the title in 11 pt semibold at black 60 %. */
 #run .bar > div { justify-self: start; display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 0; border: 0; background: none; }
 #run .bar .icon { display: inline-flex; color: var(--accent); }
 #run .bar .icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -26,7 +26,7 @@
 @media (prefers-reduced-motion: reduce) { #run .line { transition-duration: 1ms; } }
 
 /* New, beside a code block's copy button and in its look: the play button of a shell block. */
-/* Swift: SF play at 13 pt in a 24 × 18 box, reactive with a 4 pt outset on a 5 pt corner. */
+/* A 13 pt play mark in a 24 × 18 box, reactive with a 4 pt outset on a 5 pt corner. */
 figure.code button.run { position: relative; display: inline-grid; place-items: center; width: 24px; height: 18px; margin-left: auto; padding: 0; border: 0; border-radius: 5px;
   background: none; color: rgb(0 0 0 / 0.6); cursor: pointer; }
 figure.code button.run svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; pointer-events: none; }

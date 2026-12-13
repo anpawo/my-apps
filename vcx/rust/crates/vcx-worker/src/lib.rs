@@ -1,6 +1,6 @@
-//! The VCX runtime worker in Rust. It takes the Swift worker's flags, so a frontend or a test starts either the same
-//! way: `vcx-worker --runtime-worker <socket> [--runtime-test --runtime-fixture-command <command.json>]`. A test may
-//! add `--runtime-fixture-provider <provider>` for a fixture that speaks another provider than Codex.
+//! The VCX runtime worker, started as
+//! `vcx-worker --runtime-worker <socket> [--runtime-test --runtime-fixture-command <command.json>]`. A test may add
+//! `--runtime-fixture-provider <provider>` for a fixture that speaks another provider than Codex.
 //! SIGUSR1 asks it to replace itself with the build now at its own path, its sessions and agents kept (`swap.rs`).
 
 // The metadata object a frontend reads is one `json!` literal of about sixty keys.
@@ -83,7 +83,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     Ok(Options { socket: PathBuf::from(socket), test, fixture, provider, adopt, adopt_check })
 }
 
-/// Where this worker keeps checkpoints: never the Swift app's folder unless `VCX_RUNTIME_HOME` names it.
+/// Where this worker keeps checkpoints: `VCX_RUNTIME_HOME`, else the app's own folder.
 pub fn runtime_home() -> PathBuf {
     vcx_config::WorkerHomes::from_env().runtime
 }
@@ -128,7 +128,6 @@ async fn serve(options: Options) -> i32 {
     let home = homes.runtime;
     let retry_scale = if options.test { TEST_RETRY_SCALE } else { 1.0 };
     let errors_home = if options.test { home.clone() } else { vcx_config::homes::home_directory() };
-    // His worker saves conversations where the Swift app does, so either can resume the other's.
     let state_directory = if options.test { home.join("test-state") } else { homes.state.clone() };
     let native = if options.test { archive::Native::test(&home, &state_directory) } else { archive::Native::production(&state_directory) };
     let versions = if options.test { archive::Versions::Fixture(home.join(archive::TEST_VERSIONS)) } else { archive::Versions::Installed };
@@ -201,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn takes_the_swift_worker_flags() {
+    fn takes_the_flags_a_frontend_starts_it_with() {
         let options = parse(&strings(&["--runtime-worker", "/tmp/w.sock", "--runtime-test"])).unwrap();
 
         assert_eq!(options, Options { socket: "/tmp/w.sock".into(), test: true, fixture: None, provider: None, adopt: None, adopt_check: None });

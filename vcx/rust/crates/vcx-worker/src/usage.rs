@@ -1,4 +1,4 @@
-//! The usage line under the composer, as the Swift `updateUsage` writes it: each reported window's share, the time
+//! The usage line under the composer: each reported window's share, the time
 //! left before a short window resets, and the Paris day and time of a weekly reset.
 
 use crate::fallback;
@@ -6,7 +6,7 @@ use serde_json::Value;
 
 pub type Object = serde_json::Map<String, Value>;
 
-/// How often a periodic refresh may read the usage endpoint again, as the Swift `refreshUsage` allows.
+/// How often a periodic refresh may read the usage endpoint again.
 pub const REFRESH_INTERVAL: f64 = 60.0;
 const WINDOWS: [&str; 2] = ["primary", "secondary"];
 const WEEK_MINUTES: i64 = 10_080;

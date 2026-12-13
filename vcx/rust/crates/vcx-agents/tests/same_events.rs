@@ -1,4 +1,4 @@
-//! Each provider's turn, recorded (Codex, Claude) or written from the Swift adapters (agy, Qwen), read into the
+//! Each provider's turn, recorded (Codex, Claude) or written by hand (agy, Qwen), read into the
 //! typed events of `codex app-server`: the session sees the same turn whichever agent ran it.
 
 mod common;

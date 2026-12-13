@@ -1,4 +1,4 @@
-//! A session's runtime, ported from the Swift `SessionBackend`: it owns the agent process, feeds its events to the
+//! A session's runtime: it owns the agent process, feeds its events to the
 //! session, runs the frontend's actions, publishes patches and keeps the checkpoint.
 
 use crate::capabilities::{self, Skill};
@@ -57,7 +57,7 @@ const ACCOUNT_DEFAULT_MODEL: &str = "default";
 pub struct Config {
     /// A test's agent in place of the provider's command: no sign-in check and no usage read.
     pub fixture: Option<Vec<String>>,
-    /// A test's provider; a fixture without one speaks Codex, as the Swift worker's always does.
+    /// A test's provider; a fixture without one speaks Codex.
     pub provider: Option<Provider>,
     /// His settings folder: the default provider, the accounts, the mode and Qwen's endpoint.
     pub settings: PathBuf,
@@ -261,7 +261,7 @@ impl SessionBackend {
         self.mode_choice.borrow().clone().unwrap_or_else(|| settings.mode())
     }
 
-    /// The agent's stderr, one file per conversation, as the Swift `agentLogFile`.
+    /// The agent's stderr, one file per conversation.
     fn log_path(&self) -> PathBuf {
         let session = self.session.borrow();
         Path::new(&session.state_directory).join("logs").join(format!("{}.log", session.record_id))
@@ -322,7 +322,7 @@ impl SessionBackend {
     }
 
     /// Makes `agent` the session's: the one before is closed and its events no longer count. `version` is its
-    /// provider's, which the record's archive is told (the Swift `archiveClientVersions[next.provider]`).
+    /// provider's, which the record's archive is told.
     fn install(self: &Rc<Self>, account: &Account, agent: Connection, incoming: mpsc::UnboundedReceiver<Incoming>, version: Option<String>, mode: String) {
         self.records.borrow_mut().group = records::agent_group(&agent);
         if let Some(previous) = self.agent.replace(Some(agent)) {
@@ -364,8 +364,8 @@ impl SessionBackend {
         session.status = format!("Connecting to {}…", session.provider_label);
     }
 
-    /// Moves the conversation to `account`'s agent on a new thread, handed the recent messages, as the Swift
-    /// `activate` does with `keepRows`; `reason` is told when one is given.
+    /// Moves the conversation to `account`'s agent on a new thread, handed the recent messages;
+    /// `reason` is told when one is given.
     async fn activate(self: &Rc<Self>, account: &Account, resume: Option<String>, reason: Option<&str>) -> Result<(), String> {
         self.activate_rows(account, resume, reason, true).await
     }
@@ -419,8 +419,7 @@ impl SessionBackend {
         }
     }
 
-    /// The Swift `activate`'s failure, when the session has no working agent left: the target is kept for
-    /// `/reconnect`, and a failure that is not a usage limit has the network probed.
+    /// When an activation fails and the session has no working agent left, the target is kept for `/reconnect`, and a failure that is not a usage limit has the network probed.
     fn activation_failed(self: &Rc<Self>, account: &Account, resume: Option<String>, error: &str) {
         if self.session.borrow().ready {
             return;
@@ -508,7 +507,7 @@ impl SessionBackend {
         settings.candidates(Provider::named(&choice)).into_iter().map(|account| (settings.limit(&account.id), account)).map(|(reset, account)| (account, reset)).collect()
     }
 
-    /// The Swift `limitReached`: the account rests until its limit resets and the prompt goes to the next one.
+    /// The account rests until its limit resets and the prompt goes to the next one.
     async fn limit_reached(self: Rc<Self>, info: Object) {
         if self.session.borrow().stop_requested || self.transferring.replace(true) {
             return;
@@ -575,7 +574,7 @@ impl SessionBackend {
         self.settings().candidates(Some(provider)).into_iter().find(|account| account.id == id).unwrap_or_else(|| provider::choose(&Settings::default(), Some(provider), None, fallback::now()))
     }
 
-    /// The Swift `restartAfterCrash`: an agent that stopped on its own is restarted once on its conversation; a second
+    /// An agent that stopped on its own is restarted once on its conversation; a second
     /// stop within five minutes is left to the user.
     async fn restart_after_crash(self: Rc<Self>, params: Object) {
         let label = self.session.borrow().provider_label.clone();
@@ -628,7 +627,7 @@ impl SessionBackend {
         }
     }
 
-    /// The Swift `reconnect`: the running account on its conversation, unless another is chosen, disabled or resting.
+    /// The running account on its conversation, unless another is chosen, disabled or resting.
     pub(crate) async fn reconnect(self: &Rc<Self>, reason: &str) -> Result<(), String> {
         if let Some(id) = self.pending_restore() {
             self.restore(&id, None, Some(reason)).await?;
@@ -665,7 +664,7 @@ impl SessionBackend {
         Ok(())
     }
 
-    /// The Swift `networkBack`: every session hears that the internet answers again; one that was fine does nothing.
+    /// Every session hears that the internet answers again; one that was fine does nothing.
     pub(crate) fn network_back(self: &Rc<Self>, cause: &str, reconnecting: bool) {
         if self.closed.get() {
             return;
@@ -902,7 +901,7 @@ impl SessionBackend {
         tokio::task::spawn_local(async move { backend.refresh_capabilities().await });
     }
 
-    /// The Swift `refreshCapabilities`: the lists the agent reports, and what its provider's module reads from his
+    /// The lists the agent reports, and what its provider's module reads from his
     /// folders; a reply from an agent since replaced is dropped.
     async fn refresh_capabilities(self: &Rc<Self>) {
         let Ok(agent) = self.agent() else { return };
@@ -1320,7 +1319,6 @@ impl SessionBackend {
                 Rc::clone(&self).refresh_repository().await;
                 Object::new()
             }
-            // The Swift `refreshCapabilities` reads the repository first.
             "refreshCapabilities" => {
                 Rc::clone(&self).refresh_repository().await;
                 self.refresh_capabilities().await;
@@ -1358,7 +1356,7 @@ impl SessionBackend {
         session.capabilities.skill(session.provider, text)
     }
 
-    /// The Swift `setModel` action: Codex only, between turns, with the effort the next turn would run at unless
+    /// Codex only, between turns, with the effort the next turn would run at unless
     /// one is named.
     async fn set_model(&self, model: &str, effort: Option<&str>) -> Result<(), String> {
         let usable = {
@@ -1379,7 +1377,7 @@ impl SessionBackend {
         Ok(())
     }
 
-    /// The Swift `changeModel`: the thread is reopened on `model` in the session's mode and with its instructions; no
+    /// Changes the model: the thread is reopened on `model` in the session's mode and with its instructions; no
     /// `effort` is the model's default.
     async fn change_model(&self, model: &str, effort: Option<String>) -> Result<(), String> {
         if !self.session.borrow().models.iter().any(|known| known == model) {

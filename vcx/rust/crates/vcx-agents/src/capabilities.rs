@@ -1,6 +1,5 @@
-//! What each provider can do and what it has loaded, read the way `Capabilities.swift` and the Swift adapters'
-//! request switches tell them apart: the actions a session may offer, the models with their efforts, and the
-//! skills, hooks and MCP servers the agent reports.
+//! What each provider can do and what it has loaded: the actions a session may offer, the models with their efforts,
+//! and the skills, hooks and MCP servers the agent reports.
 
 use serde_json::Value;
 

@@ -1,4 +1,4 @@
-//! What the Swift `Session` does when a turn stops on a limit: the plan's usage limit moves the conversation to the next
+//! What a session does when a turn stops on a limit: the plan's usage limit moves the conversation to the next
 //! available account, handed its recent messages; a server rate limit is retried on the same account.
 
 use crate::session::Session;
@@ -15,7 +15,7 @@ pub const KEEP_GOING: &str = "Keep going: the request was rate limited. Retry th
 pub const KEEP_GOING_DROPPED: &str = "Keep going: the connection dropped. Retry the step that failed and continue.";
 /// Turns the network killed that continue on their own before the user decides: past that, it is not the network.
 pub const NETWORK_RESUMES: usize = 3;
-/// The Swift `resumeWhenOnline` pattern, matched without case.
+/// What an error says when the network killed the turn, matched without case.
 const NETWORK_ERRORS: [&str; 15] = [
     "connection", "econn", "etimedout", "enotfound", "eai_again", "enetunreach", "ehostunreach", "socket hang up", "fetch failed", "network", "timed out", "reach the api",
     "no response from api", "stream disconnected", "error sending request",
@@ -88,7 +88,7 @@ fn tail(text: &str, limit: usize) -> &str {
     &text[start..]
 }
 
-/// The recent conversation a new agent is handed, as the Swift `handoffContext` writes it; empty when nothing was said.
+/// The recent conversation a new agent is handed; empty when nothing was said.
 pub fn handoff_context(session: &Session) -> String {
     let rows = session.rows();
     let mut lines = Vec::new();

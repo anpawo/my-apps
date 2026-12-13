@@ -1,5 +1,5 @@
-//! `claude -p` in stream-json, answering the requests a session sends `codex app-server`, as `ClaudeConnection` in
-//! `Agents.swift` does. `ClaudeStream` reads its lines; this owns the process, the control requests and the watches.
+//! `claude -p` in stream-json, answering the requests a session sends `codex app-server`. `ClaudeStream`
+//! reads its lines; this owns the process, the control requests and the watches.
 
 pub mod catalog;
 mod hooks;

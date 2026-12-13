@@ -1,5 +1,5 @@
 'use strict';
-// Editing a code block of an answer, as the Swift `CodeBlock` and `CodeEdits`: the pencil opens the block in a text
+// Editing a code block of an answer: the pencil opens the block in a text
 // area, Escape or a click away closes it, copy takes his version, and his next message carries each block edited since
 // the last one. Edits are kept by the block's original text, so a block drawn again comes back edited.
 (() => {
@@ -18,7 +18,7 @@
     if (edited !== original) unsent.push(original);
   }
 
-  // The Swift `attach(to:)`, in its words: each block in ``` fences (```` when it holds ```), then the prompt.
+  // What goes to the agent: each block in ``` fences (```` when it holds ```), then the prompt.
   function attach(prompt) {
     if (prompt.startsWith('/')) return prompt;
     const versions = unsent.map(original => edits.get(original)).filter(text => text !== undefined);

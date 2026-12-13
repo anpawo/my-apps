@@ -1,6 +1,5 @@
-//! What the footer reads besides the agent's events, as the Swift `Session` reads it: the plan's usage
-//! (`refreshUsage`), the repository and his pull request (`refreshRepository`), again each minute while a frontend is
-//! attached.
+//! What the footer reads besides the agent's events: the plan's usage, the repository and his pull
+//! request, again each minute while a frontend is attached.
 
 use super::{REQUEST_TIMEOUT, SessionBackend, object};
 use crate::session::Effect;
@@ -11,13 +10,13 @@ use std::time::Duration;
 use vcx_config::Account;
 use vcx_config::provider::{ContextWindow, Provider};
 
-/// How often an attached window's usage and repository are read again, as the Swift app's refresh timer does.
+/// How often an attached window's usage and repository are read again.
 const REFRESH_PERIOD: Duration = Duration::from_secs(60);
 const SELF_FOLDER: &str = "self";
 const CONFIG_TIMEOUT: Duration = Duration::from_secs(5);
 
 impl SessionBackend {
-    /// The Swift `refreshUsage`: Claude's usage is read once per connection and when asked, its turns' own reports
+    /// Claude's usage is read once per connection and when asked, its turns' own reports
     /// keeping it current.
     pub(super) async fn refresh_usage(self: &Rc<Self>, force: bool) {
         let reading = self.session.borrow_mut().begin_usage_refresh(force, fallback::now());
@@ -48,7 +47,7 @@ impl SessionBackend {
         }
     }
 
-    /// The Swift `refreshRepository`: the footer of the session's folder, then his pull request on its branch.
+    /// The footer of the session's folder, then his pull request on its branch.
     pub(super) async fn refresh_repository(self: Rc<Self>) {
         let (directory, edited) = {
             let session = self.session.borrow();
@@ -69,7 +68,7 @@ impl SessionBackend {
         self.schedule();
     }
 
-    /// The Swift `refreshPullRequest`: the cached answer at once, and `gh` asked again once it is five minutes old.
+    /// The cached answer at once, and `gh` asked again once it is five minutes old.
     fn refresh_pull_request(self: &Rc<Self>, root: String, branch: String) {
         let key = format!("{root}\n{branch}");
         let cached = repository::cached(&key);
@@ -103,8 +102,8 @@ impl SessionBackend {
         });
     }
 
-    /// Each minute while a frontend is attached, the usage and the repository are read again, as the Swift app
-    /// refreshes its visible windows; the loop ends with the session.
+    /// Each minute while a frontend is attached, the usage and the repository are read again;
+    /// the loop ends with the session.
     pub(super) fn refresh_periodically(self: &Rc<Self>) {
         let backend = Rc::downgrade(self);
         tokio::task::spawn_local(async move {
@@ -126,7 +125,7 @@ impl SessionBackend {
         });
     }
 
-    /// The Swift `refreshContextLimit`: the window remembered for its model, or the one its config and model
+    /// The window remembered for its model, or the one its config and model
     /// cache give, so the context percentage shows before the first turn.
     pub(super) async fn refresh_context_limit(&self) {
         let (provider, model, cwd) = {

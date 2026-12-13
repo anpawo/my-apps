@@ -1,5 +1,5 @@
 //! Qwen on an Ollama server (`/api/chat`, streamed NDJSON) or an OpenAI-compatible one (`openai`), driven step by step with one `run_command` tool and
-//! turned into the Codex app-server events a session handles, as `QwenConnection` in `Agents.swift` does.
+//! turned into the Codex app-server events a session handles.
 
 mod openai;
 pub mod pc;

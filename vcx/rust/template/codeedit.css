@@ -1,6 +1,6 @@
 /* Editing a code block (codeedit.js). Its pencil is the copy button's ghost icon button (template 26); the editor is the
    text area that grows (template 53), copied between its markers and given the code block's light look and monospace
-   font. The block's lighter fill and accent border while it is edited follow the Swift `CodeBlock`. */
+   font. The block has a lighter fill and an accent border while it is edited. */
 figure.code button.edit { width: 26px; height: 26px; margin-left: auto; color: var(--muted); }
 figure.code button.run ~ button.edit { margin-left: 0; }
 figure.code button.edit .done, figure.code button.edit.editing .ready { display: none; }

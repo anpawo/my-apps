@@ -1,6 +1,5 @@
-//! Moving the window to another record, ported from the Swift `switchThread`, `restore`, `beginRecordTransition`,
-//! `rollbackRecordTransition` and `archiveRetired`: the record left behind is archived once the next one is open,
-//! and put back as it was if the next one fails to open.
+//! Moving the window to another record: the record left behind is archived once the next one is open, and put back as
+//! it was if the next one fails to open.
 
 use super::{AMBIGUOUS, GONE, Retiring, draft_is_empty, wait_for_exit};
 use crate::backend::{REQUEST_TIMEOUT, SessionBackend, text};
@@ -35,7 +34,7 @@ impl SessionBackend {
         (previous, generation)
     }
 
-    /// The Swift `restoreDraft`: a draft typed since `generation` is kept after the restored one.
+    /// A draft typed since `generation` is kept after the restored one.
     fn restore_draft(&self, (mut saved, generation): (Vec<Value>, i64)) {
         let mut session = self.session.borrow_mut();
         if session.draft_generation != generation && !draft_is_empty(&session.draft) {
@@ -48,7 +47,7 @@ impl SessionBackend {
         session.set_draft(saved, current);
     }
 
-    /// The Swift `switchThread`: `None` starts a new record, a name resumes the saved one it resolves to.
+    /// `None` starts a new record, a name resumes the saved one it resolves to.
     pub(in crate::backend) async fn switch_thread(self: &Rc<Self>, id: Option<&str>, from_command: bool) -> bool {
         let (blocked, drafted) = {
             let session = self.session.borrow();
@@ -127,7 +126,7 @@ impl SessionBackend {
         self.activate_rows(&next, id.map(str::to_owned), None, false).await
     }
 
-    /// The Swift `beginRecordTransition`: the current record is saved and set aside, and a new one takes its place.
+    /// The current record is saved and set aside, and a new one takes its place.
     pub(in crate::backend) fn begin_record_transition(&self) -> Result<Retiring, String> {
         self.session.borrow_mut().flush();
         if self.native_history() && self.session.borrow().thread_id.is_some() && !self.save() {
@@ -150,7 +149,7 @@ impl SessionBackend {
         })
     }
 
-    /// The Swift `rollbackRecordTransition`: the record set aside is the window's again.
+    /// The record set aside is the window's again.
     pub(in crate::backend) fn rollback(&self, previous: Retiring) {
         let mut records = self.records.borrow_mut();
         let mut session = self.session.borrow_mut();
@@ -163,7 +162,7 @@ impl SessionBackend {
         session.archive_client_versions = previous.client_versions;
     }
 
-    /// The Swift `discardRetiringRecord`: a window closed mid-switch lets the record go once its agent has stopped.
+    /// A window closed mid-switch lets the record go once its agent has stopped.
     pub(in crate::backend) fn discard(&self, previous: Retiring) {
         tokio::task::spawn_local(async move {
             let _ = wait_for_exit(previous.group).await;
@@ -171,7 +170,7 @@ impl SessionBackend {
         });
     }
 
-    /// The Swift `archiveRetired`: the record left behind goes to the archive once its agent has stopped.
+    /// The record left behind goes to the archive once its agent has stopped.
     pub(in crate::backend) async fn archive_retired(&self, previous: Retiring) {
         let Retiring { path, thread, sources, mut leases, client_versions, group, lock, .. } = previous;
         if !self.native_history() || thread.is_none() {
@@ -195,7 +194,7 @@ impl SessionBackend {
         drop((lock, leases));
     }
 
-    /// The Swift `restore`: the saved record `id` is claimed and opened on its own thread and profile; on any
+    /// The saved record `id` is claimed and opened on its own thread and profile; on any
     /// failure the window keeps the record, lock and leases it had.
     pub(in crate::backend) async fn restore(self: &Rc<Self>, id: &str, requested: Option<NativeSource>, reason: Option<&str>) -> Result<(), String> {
         self.check_open()?;
@@ -314,7 +313,7 @@ impl SessionBackend {
         Ok(Resumed { source, account, latest })
     }
 
-    /// The end of the Swift `restore`: the profile opens the thread in the record's folder, then the record's
+    /// The end of a restore: the profile opens the thread in the record's folder, then the record's
     /// transcript, settings and draft come back.
     async fn reopen(self: &Rc<Self>, id: &str, path: &Path, record: &Object, resumed: Resumed, reason: Option<&str>) -> Result<(), String> {
         let resume = (!resumed.source.pending_creation).then(|| resumed.source.native_thread());
@@ -402,7 +401,7 @@ impl SessionBackend {
     }
 }
 
-/// The Swift `workingDirectory(_:within:)`: `target` when it is an existing folder inside `initial`.
+/// `target` when it is an existing folder inside `initial`.
 fn working_directory(target: &str, initial: &str) -> Option<String> {
     if !target.starts_with('/') {
         return None;

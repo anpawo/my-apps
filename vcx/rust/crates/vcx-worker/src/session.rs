@@ -1,4 +1,4 @@
-//! One conversation as its worker holds it, ported from the Swift `Session` without its display: rows of
+//! One conversation as its worker holds it: rows of
 //! provider-shaped items, the metadata a frontend reads, and what changed since the last patch.
 
 use serde_json::{Value, json};
@@ -79,7 +79,7 @@ pub enum Effect {
     Offline(&'static str),
     /// A step stopped because it waited on a request sent while the network was down: the agent is told to go on.
     KeepGoing,
-    /// A Codex window is used up: the account rests until then (seconds since 1970), as the Swift `updateUsage` marks it.
+    /// A Codex window is used up: the account rests until then (seconds since 1970).
     Rest(f64),
     /// A turn edited a file in another folder: the footer names it.
     RefreshRepository,
@@ -219,7 +219,7 @@ pub struct Session {
     /// The provider threads the record owns.
     pub native_sources: Vec<NativeSource>,
     pub archive_client_versions: Object,
-    /// The running agent's provider version, which each source it writes keeps (the Swift `archiveClientVersion`).
+    /// The running agent's provider version, which each source it writes keeps.
     pub client_version: Option<String>,
     /// The files the running turn edited.
     turn_edits: Vec<String>,
@@ -265,7 +265,7 @@ fn text<'a>(object: &'a Object, key: &str) -> Option<&'a str> {
     object.get(key).and_then(Value::as_str)
 }
 
-/// `number` with thousands separators, as Swift's `formatted()` writes it.
+/// `number` with thousands separators.
 fn grouped(number: i64) -> String {
     let digits = number.unsigned_abs().to_string();
     let mut out = if number < 0 { "-".to_owned() } else { String::new() };
@@ -423,7 +423,7 @@ impl Session {
         self.notice_linked(message, None);
     }
 
-    /// The Swift `trace`: one line of the trace log, with the session's record, thread and folder.
+    /// One line of the trace log, with the session's record, thread and folder.
     pub fn trace(&self, kind: &str, mut data: Value) {
         if !self.tracing {
             return;
@@ -1081,7 +1081,7 @@ impl Session {
         }
     }
 
-    /// The Swift `updateUsage`; a Codex window used up rests its account.
+    /// A Codex window used up rests its account.
     pub fn rate_limits(&mut self, limits: &Object) -> Option<Effect> {
         let now = crate::fallback::now();
         // A turn reports only the windows the server sends (Claude's weekly one alone, often): the others keep their read.
@@ -1092,7 +1092,7 @@ impl Session {
         usage::exhausted_reset(limits, now).filter(|_| self.provider.facts().rests_when_spent).map(Effect::Rest)
     }
 
-    /// The Swift `refreshUsage` gate: whether the usage endpoint is read now. Claude's answers HTTP 429 when polled, so
+    /// Whether the usage endpoint is read now. Claude's answers HTTP 429 when polled, so
     /// an unasked refresh only redraws its countdown; the others' is read at most once a minute unless asked.
     pub fn begin_usage_refresh(&mut self, force: bool, now: f64) -> bool {
         if !force {
@@ -1167,7 +1167,7 @@ impl Session {
         self.move_directory(project)
     }
 
-    /// The Swift `moveDirectory`: the session works in `directory`, whose repository is read again.
+    /// The session works in `directory`, whose repository is read again.
     pub fn move_directory(&mut self, directory: &str) -> Effect {
         self.cwd = directory.to_owned();
         self.clear_repository();
@@ -1410,7 +1410,7 @@ impl Session {
         Some(Outgoing { id, method: if was_busy { "turn/steer" } else { "turn/start" }, params, was_busy, saved_draft, content })
     }
 
-    /// The Swift `sendWith` after `activate(nextAccount, keepRows: true)`: the prompt already in the chat goes to the
+    /// After an account switch, the prompt already in the chat goes to the
     /// account just switched to, on its thread and with its model.
     pub fn resume_send(&mut self, outgoing: &mut Outgoing) {
         self.busy = true;
@@ -1518,7 +1518,7 @@ impl Session {
         }
     }
 
-    /// The Swift `sendWaitingNow`'s choice: the last prompt, sent during the turn and not yet read, goes now.
+    /// The last prompt, sent during the turn and not yet read, goes now.
     pub fn begin_send_now(&mut self) -> Option<SendNow> {
         let row = self.rows.last().filter(|row| row.kind == "user")?;
         let id = row.items.first().filter(|id| self.busy && self.sending_now.is_none() && self.turn_prompt.as_ref() != Some(*id))?.clone();
@@ -1550,7 +1550,7 @@ impl Session {
         self.notice(&format!("Prompt was not sent: {message}"));
     }
 
-    /// The Swift `effectiveEffort`: the effort the next turn runs at.
+    /// The effort the next turn runs at.
     pub fn effective_effort(&self) -> Option<String> {
         let default = || self.model_default_efforts.get(&self.model).and_then(Value::as_str).map(str::to_owned);
         self.effort.clone().or_else(|| self.default_effort.clone()).or_else(default).or_else(|| self.provider.facts().fallback_effort.map(str::to_owned))

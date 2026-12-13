@@ -78,7 +78,7 @@ impl SessionState {
     }
 
     fn apply_rows(&mut self, patch: &Object, changes: &mut Changes) {
-        // A row the patch updates but no order names stays out of the transcript, as in the Swift frontend.
+        // A row the patch updates but no order names stays out of the transcript.
         let mut mapped: BTreeMap<String, Row> = BTreeMap::new();
         for piece in objects(patch.get("rowUpdates")) {
             let (Some(id), Some(kind)) = (text(piece, "id"), text(piece, "kind")) else { continue };

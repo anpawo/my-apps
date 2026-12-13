@@ -1,4 +1,4 @@
-//! The repository footer the worker reads for a session's folder, as the Swift `refreshRepository` does, on a
+//! The repository footer the worker reads for a session's folder, on a
 //! temporary repository with no GitHub remote: `gh` is never asked and nothing goes on the network.
 
 use serde_json::{Value, json};

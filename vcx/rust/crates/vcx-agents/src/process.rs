@@ -1,6 +1,6 @@
 //! An agent process that speaks one JSON object per line but no Codex JSON-RPC (Claude's stream-json, agy's ACP): its
-//! lines come out raw and the adapter reads them. Its stderr goes to a log whose tail says why it stopped, as
-//! `agentLog`, `agentLogTail`, `agentCrash` and `lastErrorLine` in `RPC.swift` do. Used inside a tokio `LocalSet`.
+//! lines come out raw and the adapter reads them. Its stderr goes to a log whose tail says why it stopped.
+//! Used inside a tokio `LocalSet`.
 
 use crate::Object;
 use crate::rpc::MAX_LINE_BYTES;

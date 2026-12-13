@@ -26,7 +26,7 @@ use wry::{BackgroundThrottlingPolicy, DragDropEvent, WebView, WebViewBuilder, We
 const WEBKIT_WAIT: Duration = Duration::from_secs(6);
 const READY_WAIT: Duration = Duration::from_secs(3);
 const MAX_STARTUP_ERRORS: usize = 12;
-/// What VCX runs itself, never the worker, which refuses them (Swift `RuntimeSession`'s frontend verbs).
+/// What VCX runs itself, never the worker, which refuses them.
 const FRONTEND_COMMANDS: [&str; 9] = ["/window", "/settings", "/login", "/attach", "/preview", "/quit", "/exit", "/details", "/focus"];
 
 /// Hands an event to the event loop, addressed to the pane it came from.
@@ -215,7 +215,7 @@ impl Pane {
         }
     }
 
-    // Swift `Session.readProgress`, every `progress::TICK`; the page hears only a change.
+    // Every `progress::TICK`; the page hears only a change.
     fn read_progress(&mut self) {
         let Some(path) = &self.progress_file else { return };
         let message = self.progress.read(path, SystemTime::now());

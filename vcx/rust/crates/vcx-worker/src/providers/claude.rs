@@ -36,7 +36,6 @@ async fn connect(start: Start<'_>) -> Result<Started, String> {
     Ok((Connection::Claude(claude), incoming))
 }
 
-/// The Swift `applyClaudeCatalog`.
 fn apply_catalog(own: &mut Capabilities, reported: &Value) -> Option<String> {
     let read = catalog::read(reported);
     if let Some(commands) = reported["commands"].as_array() {

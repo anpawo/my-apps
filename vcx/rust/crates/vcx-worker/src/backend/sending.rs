@@ -1,4 +1,4 @@
-//! The send path around a prompt, as the Swift `Session` runs it: the checks before a new turn, Shift+Return's "send
+//! The send path around a prompt: the checks before a new turn, Shift+Return's "send
 //! now", and a queued prompt taken back.
 
 use super::{REQUEST_TIMEOUT, SessionBackend, text};
@@ -68,7 +68,7 @@ impl SessionBackend {
         Prepared::Switch(next)
     }
 
-    /// The account `prepare_turn` chose, switched to once the prompt shows in the chat, as Swift does.
+    /// The account `prepare_turn` chose, switched to once the prompt shows in the chat.
     pub(super) async fn switch_for_turn(self: &Rc<Self>, next: &Account, outgoing: &mut Outgoing) -> Result<(), String> {
         self.activate(next, None, Some(&format!("switched to {}", next.name))).await?;
         self.refresh_catalog().await;
@@ -76,7 +76,7 @@ impl SessionBackend {
         Ok(())
     }
 
-    /// The Swift `sendWaitingNow`: Claude takes the queued prompt in itself; another agent's turn is interrupted and
+    /// Claude takes the queued prompt in itself; another agent's turn is interrupted and
     /// a turn with no input answers the prompt it left unread.
     pub(super) async fn send_waiting_now(self: Rc<Self>) {
         let choice = self.session.borrow_mut().begin_send_now();
@@ -91,7 +91,7 @@ impl SessionBackend {
         }
     }
 
-    /// The Swift `continueWith`: the stopped turn's waiting prompt is answered by a turn of its own.
+    /// The stopped turn's waiting prompt is answered by a turn of its own.
     pub(super) async fn continue_with(self: Rc<Self>, prompt: String) {
         let params = self.session.borrow_mut().continue_with(&prompt);
         let Some(params) = params else { return };
@@ -108,7 +108,7 @@ impl SessionBackend {
         self.schedule();
     }
 
-    /// The Swift `unsend`: the agent is asked to drop the prompt from its queue; only then does it leave the chat.
+    /// The agent is asked to drop the prompt from its queue; only then does it leave the chat.
     pub(super) async fn unsend(&self, params: &super::Object) -> bool {
         let id = text(params, "id").unwrap_or_default();
         let answer = self.request("vcx/unsend", json!({"id": id}), QUEUE_TIMEOUT).await;

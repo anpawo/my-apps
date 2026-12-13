@@ -1,6 +1,6 @@
-//! What `claude -p --output-format stream-json` prints, turned into the Codex app-server events a session handles,
-//! as `ClaudeConnection.receive` does in `Agents.swift`. No process here: the connection feeds lines in and carries
-//! out the effects, so a recorded stream replays through the same code.
+//! What `claude -p --output-format stream-json` prints, turned into the Codex app-server events a session handles.
+//! No process here: the connection feeds lines in and carries out the effects, so a recorded stream replays through
+//! the same code.
 
 use crate::Object;
 use crate::directory::shell_directory;
@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// A tool result is kept to its last 16 KB, as the Swift adapter keeps it.
+/// A tool result is kept to its last 16 KB.
 const TOOL_OUTPUT_CHARS: usize = 16_384;
 /// Claude running a hook `initialize` registered (`notes::hooks`).
 const HOOK_CALLBACK: &str = "hook_callback";

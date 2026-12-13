@@ -1,4 +1,4 @@
-//! A sent prompt taken back into the composer, as the Swift `withdrawnDraft` builds it: its images back in their
+//! A sent prompt taken back into the composer: its images back in their
 //! places, and the draft typed meanwhile kept after it.
 
 use serde_json::{Value, json};
@@ -46,7 +46,7 @@ fn text_piece(pieces: &mut Vec<Value>, text: &str) {
     }
 }
 
-/// The Swift `inlineImages`: a sent prompt names its images "[Image #N]" in its text and lists them after it.
+/// A sent prompt names its images "[Image #N]" in its text and lists them after it.
 pub fn inline_images(content: &[Value]) -> Vec<Value> {
     let images: Vec<&Value> = content.iter().filter(|piece| piece.get("text").is_none() && piece.get("path").is_some()).collect();
     let (mut used, mut pieces) = (BTreeSet::new(), Vec::new());
@@ -74,7 +74,7 @@ pub fn inline_images(content: &[Value]) -> Vec<Value> {
     pieces
 }
 
-/// The Swift `plainDraftContent`: paste and command chips read as their text, neighbouring texts joined.
+/// Paste and command chips read as their text, neighbouring texts joined.
 fn plain(pieces: &[Value]) -> Vec<Value> {
     let mut plain: Vec<Value> = Vec::new();
     for piece in pieces {
