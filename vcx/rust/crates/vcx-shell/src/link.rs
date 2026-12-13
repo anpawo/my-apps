@@ -108,14 +108,17 @@ impl Link {
     }
 
     fn perform(&mut self, action: &'static str, params: Value) {
-        let (Some(client), Some(lease)) = (&self.client, &mut self.lease) else { return self.tell(Message::ActionFailed(DISCONNECTED.into())) };
+        let (Some(client), Some(lease)) = (&self.client, &mut self.lease) else { return self.tell(Message::Notice(DISCONNECTED.into())) };
         match lease.perform(client, action, params) {
             Ok(answer) => {
                 if let Some(query) = answer.get("commandQuery").and_then(Value::as_str) {
                     self.tell(Message::CommandQuery(query.to_owned()));
                 }
+                if let Some(text) = answer.get("commandNotice").and_then(Value::as_str) {
+                    self.tell(Message::Notice(text.to_owned()));
+                }
             }
-            Err(error) => self.tell(Message::ActionFailed(error.to_string())),
+            Err(error) => self.tell(Message::Notice(error.to_string())),
         }
     }
 
@@ -167,6 +170,7 @@ mod tests {
                     Some("attach") => json!({"result": {"lease": "L", "revision": 1, "state": {}}}),
                     Some("perform") if request["params"]["action"] == "close" => close.clone(),
                     Some("perform") if request["params"]["action"] == "command" => json!({"result": {"commandQuery": "/model "}}),
+                    Some("perform") if request["params"]["action"] == "send" => json!({"result": {"commandNotice": "Pair this Mac"}}),
                     _ => json!({"result": {}}),
                 };
                 answer["id"] = request["id"].clone();
@@ -217,6 +221,20 @@ mod tests {
         let query = messages.iter().find_map(|message| if let Message::CommandQuery(query) = message { Some(query) } else { None });
         let _ = std::fs::remove_dir_all(socket.parent().unwrap());
         assert_eq!(query.as_deref(), Some("/model "));
+    }
+
+    #[test]
+    fn shows_a_private_command_reply_as_a_window_notice() {
+        let socket = worker("notice", json!({"result": {}}));
+        let (session, messages) = mpsc::channel();
+        let (link, _thread) = spawn(socket.clone(), AttachRequest { session_id: "S".into(), ..Default::default() }, session);
+        link.send(Command::Connect).unwrap();
+
+        link.send(Command::Perform { action: "send", params: json!({"text": "/rc", "images": []}) }).unwrap();
+
+        let notice = std::iter::from_fn(|| messages.recv_timeout(WAIT).ok()).find_map(|message| if let Message::Notice(text) = message { Some(text) } else { None });
+        let _ = std::fs::remove_dir_all(socket.parent().unwrap());
+        assert_eq!(notice.as_deref(), Some("Pair this Mac"));
     }
 
     #[test]

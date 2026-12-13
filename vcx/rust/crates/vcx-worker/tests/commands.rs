@@ -58,6 +58,32 @@ fn send(held: &mut Held, text: &str) {
 }
 
 #[test]
+fn pairs_the_running_codex_session_without_saving_the_code_or_sending_a_prompt() {
+    let worker = codex("command-rc", json!({}));
+    let mut held = held(&worker);
+    send(&mut held, "fixture:hold");
+    held.follow(|state| meta(state, "busy") == &json!(true));
+
+    let replies = ["/rc status", "/rc", "/rc status", "/rc pair", "/rc off", "/rc status"].map(|text| {
+        let reply = held.lease.perform(&held.peer.client, "send", prompt(text)).unwrap();
+        reply["commandNotice"].as_str().unwrap().to_owned()
+    });
+    command(&mut held, "/rc invalid");
+    held.follow(noticed("Use /rc to connect"));
+
+    let state = held.replica.state().unwrap();
+    assert!(replies[0].contains("off for this window"));
+    assert!(replies[1].contains("fixture-mac") && replies[1].contains("fixture-code"));
+    assert!(replies[2].contains("connected") && !replies[2].contains("fixture-code"));
+    assert_eq!(replies[1], replies[3]);
+    assert_eq!(replies[4..], [replies[0].clone(), replies[0].clone()]);
+    assert!(!replies.join("").contains("private-token"));
+    assert!(!notices(state).join("").contains("fixture-code"));
+    assert_eq!(user_rows(state), 1);
+    assert_eq!(meta(state, "busy"), &json!(true));
+}
+
+#[test]
 fn opens_menus_and_changes_model_and_effort_by_command_and_shortcut() {
     let worker = codex("command-model", json!({}));
     let mut held = held(&worker);

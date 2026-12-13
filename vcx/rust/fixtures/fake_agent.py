@@ -75,6 +75,7 @@ opened = {}
 queued = set()
 output_lock = threading.Lock()
 awaiting = {}
+remote = {'status': 'disabled', 'serverName': 'fixture-mac'}
 
 
 def send(value):
@@ -308,8 +309,26 @@ def routing_timed_out():
     return True
 
 
+def remote_control(method, params):
+    if method in ('remoteControl/enable', 'remoteControl/disable'):
+        assert params == {'ephemeral': True}
+        remote['status'] = 'connecting' if method == 'remoteControl/enable' else 'disabled'
+    elif method == 'remoteControl/status/read' and remote['status'] == 'connecting':
+        remote.update(status='connected', environmentId='fixture-environment')
+    elif method == 'remoteControl/client/list':
+        assert params['environmentId'] == 'fixture-environment'
+        return {'data': []}
+    elif method == 'remoteControl/pairing/start':
+        assert remote['status'] == 'connected' and params == {'manualCode': True}
+        return {'manualPairingCode': 'fixture-code', 'pairingCode': 'private-token'}
+    return remote
+
+
 def respond(message):
     method = message['method']
+    if method.startswith('remoteControl/'):
+        send({'id': message['id'], 'result': remote_control(method, message.get('params'))})
+        return
     if method in ('thread/start', 'thread/resume') and routing_timed_out():
         send({'id': message['id'], 'error': ROUTING_TIMEOUT_ERROR})
         return

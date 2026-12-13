@@ -1,4 +1,4 @@
-use super::{Catalog, ContextWindow, Environment, Facts, Features, Login, Shortcut, Subagents, claude};
+use super::{Catalog, ContextWindow, Environment, Facts, Features, Login, SettingsCommand, Shortcut, Subagents, claude};
 use serde_json::Value;
 use std::path::Path;
 
@@ -75,7 +75,7 @@ pub(super) const FACTS: Facts = Facts {
     debate_script: Some("ask-codex.sh"),
     probe_models: true,
     shortcuts: &[Shortcut { command: "codex", detail: "Switch to Codex and its newest model", model: None }],
-    settings_command: None,
+    settings_command: Some(SettingsCommand { command: "rc", detail: "Connect this Mac to ChatGPT Remote for Codex · on, pair, status, off" }),
     environment: Environment { metered: &["OPENAI_API_KEY", "CODEX_API_KEY"], prefix: None, thread: None },
     servers: None,
     settings_page: None,
