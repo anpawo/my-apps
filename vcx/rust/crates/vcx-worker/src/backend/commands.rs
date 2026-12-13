@@ -2,7 +2,7 @@
 
 use super::{Object, SessionBackend, object};
 use crate::fallback;
-use crate::providers::{self, Configure};
+use crate::providers::{self, CommandReply, Configure};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -204,8 +204,7 @@ fn resolved_path(cwd: &str, text: &str) -> PathBuf {
 }
 
 impl SessionBackend {
-    /// The `command` action: the frontend's own commands are refused, any other
-    /// answers a menu to open or nothing, its error shown as a notice.
+    /// The frontend's own commands are refused. Only errors go into the chat here.
     pub(super) async fn command(self: Rc<Self>, text: &str) -> Result<Object, String> {
         if let Some(skill) = self.skill(text) {
             return self.send_as(&skill.text.clone(), &[], None, None, false, Some(skill)).await;
@@ -215,9 +214,19 @@ impl SessionBackend {
         if FRONTEND_COMMANDS.contains(&verb.as_str()) {
             return Err("This command belongs to the frontend.".into());
         }
-        match self.run_command(text).await {
-            Ok(Some(query)) => Ok(object(json!({"commandQuery": query}))),
-            Ok(None) => Ok(Object::new()),
+        let provider = self.session.borrow().provider;
+        let original = text.split_whitespace().next().unwrap_or_default();
+        let verb = resolve(provider, original);
+        let typed = text.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
+        let argument = if original.rsplit(['/', ':']).next() == Some("reload-skills") { "reload" } else { typed };
+        let reply = match settings_command(&verb[1..]) {
+            Some(configure) => configure(&self, argument).await,
+            None => self.run_command(text, original, &verb, argument).await.map(CommandReply::Menu),
+        };
+        match reply {
+            Ok(CommandReply::Menu(Some(query))) => Ok(object(json!({"commandQuery": query}))),
+            Ok(CommandReply::Menu(None)) => Ok(Object::new()),
+            Ok(CommandReply::Notice(text)) => Ok(object(json!({"commandNotice": text}))),
             Err(error) => {
                 self.session.borrow_mut().notice(&error);
                 Ok(Object::new())
@@ -225,18 +234,11 @@ impl SessionBackend {
         }
     }
 
-    async fn run_command(self: &Rc<Self>, text: &str) -> Result<Reply, String> {
+    async fn run_command(self: &Rc<Self>, text: &str, original: &str, verb: &str, argument: &str) -> Result<Reply, String> {
         let provider = self.session.borrow().provider;
-        let original = text.split_whitespace().next().unwrap_or_default();
-        let verb = resolve(provider, original);
-        let typed = text.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
-        let argument = if original.rsplit(['/', ':']).next() == Some("reload-skills") { "reload" } else { typed };
-        if let Some(configure) = settings_command(&verb[1..]) {
-            return configure(self, argument).await;
-        }
-        match verb.as_str() {
-            "/provider" | "/model" => self.change_provider(&verb, text, argument).await,
-            _ if shortcut(&verb).is_some() => self.change_provider(&verb, text, argument).await,
+        match verb {
+            "/provider" | "/model" => self.change_provider(verb, text, argument).await,
+            _ if shortcut(verb).is_some() => self.change_provider(verb, text, argument).await,
             "/perms" => self.change_mode(argument).await,
             "/account" if argument.is_empty() => Ok(Some("/account ".into())),
             "/account" => {
@@ -270,10 +272,10 @@ impl SessionBackend {
                 Rc::clone(self).stop("Stop command").await;
                 Ok(None)
             }
-            "/dir" | "/rename" | "/plan" | "/effort" => self.conversation_setting(&verb, argument).await,
-            "/hooks" | "/skills" | "/mcp" | "/instructions" | "/tokens" | "/usage" | "/repo" | "/status" | "/help" => self.report(&verb, argument).await.map(|()| None),
-            "/compact" | "/review" => self.native_action(&verb, argument).await.map(|()| None),
-            "/allow" | "/decline" | "/answer" => self.answer_pending(&verb, argument).map(|()| None),
+            "/dir" | "/rename" | "/plan" | "/effort" => self.conversation_setting(verb, argument).await,
+            "/hooks" | "/skills" | "/mcp" | "/instructions" | "/tokens" | "/usage" | "/repo" | "/status" | "/help" => self.report(verb, argument).await.map(|()| None),
+            "/compact" | "/review" => self.native_action(verb, argument).await.map(|()| None),
+            "/allow" | "/decline" | "/answer" => self.answer_pending(verb, argument).map(|()| None),
             "/details" | "/focus" => Ok(None),
             _ if provider.facts().catalogs.first().is_some_and(|catalog| catalog.lists(&verb[1..])) => {
                 let catalog = provider.facts().catalogs[0].described;

@@ -17,8 +17,13 @@ pub(crate) type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 pub(crate) type Update = Box<dyn FnOnce(&mut Capabilities) -> Option<String>>;
 /// Applies the answer to `skills/list` for a session in the folder given last, his home before it.
 pub(crate) type ListSkills = fn(&mut Capabilities, &Value, &Path, &Path);
-/// Runs the provider's settings command on its argument: nothing, or the composer's menu to open.
-pub(crate) type Configure = for<'a> fn(&'a Rc<SessionBackend>, &'a str) -> Boxed<'a, Result<Option<String>, String>>;
+pub(crate) type Configure = for<'a> fn(&'a Rc<SessionBackend>, &'a str) -> Boxed<'a, Result<CommandReply, String>>;
+
+pub(crate) enum CommandReply {
+    Menu(Option<String>),
+    /// Only the requesting window sees this, so a pairing code never enters the saved conversation.
+    Notice(String),
+}
 
 /// Where a refresh reads the lists from.
 pub(crate) struct Sources<'a> {

@@ -164,7 +164,7 @@ impl Behaviour for Own {
     }
 
     fn configure(&self) -> Option<Configure> {
-        Some(|backend, argument| Box::pin(configure(backend, argument)))
+        Some(|backend, argument| Box::pin(async move { configure(backend, argument).await.map(super::CommandReply::Menu) }))
     }
 }
 

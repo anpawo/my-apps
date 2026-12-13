@@ -221,7 +221,7 @@ impl SessionBackend {
         Ok(backend)
     }
 
-    fn agent(&self) -> Result<Connection, String> {
+    pub(crate) fn agent(&self) -> Result<Connection, String> {
         self.agent.borrow().clone().filter(|agent| !agent.is_closed()).ok_or_else(|| "The agent is not running.".to_owned())
     }
 

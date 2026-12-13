@@ -32,7 +32,7 @@ pub enum Message {
     Connecting(u64),
     Worker(u64, Event),
     Attached(u64, Result<Attachment, String>),
-    ActionFailed(String),
+    Notice(String),
     /// The menu a command answered, as the composer's text that opens it (`/model `).
     CommandQuery(String),
     /// Ends the session, then says so with `Output::Ended`.
@@ -220,7 +220,7 @@ impl<E: Fn(Output)> Session<E> {
             Message::Attached(connection, Ok(_)) if self.dropped == Some(connection) => self.ask(Command::Connect),
             Message::Attached(_, Ok(attachment)) => self.attach(&attachment),
             Message::Attached(_, Err(problem)) => self.link_is("lost", &problem),
-            Message::ActionFailed(problem) => self.page(json!({"type": "notice", "text": problem})),
+            Message::Notice(text) => self.page(json!({"type": "notice", "text": text})),
             Message::CommandQuery(query) => self.page(json!({"type": "commandQuery", "text": query})),
             Message::End => match &self.link {
                 Some(link) => drop(link.send(Command::End)),
