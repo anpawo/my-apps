@@ -1,12 +1,12 @@
-//! The app's settings file (`settings.json` in its config folder). The Swift worker's own preferences (accounts,
-//! provider, Qwen) live in the worker's config folder, in the shape the worker writes.
+//! The app's settings file (`settings.json` in its config folder). The worker's own preferences (accounts, provider,
+//! Qwen) live in the worker's config folder.
 
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The Swift app's binary serves as the worker of the Rust app's sessions until a Rust worker exists.
-const SWIFT_WORKER: &str = "Applications/Vibe Code X.app/Contents/MacOS/VCX";
+/// The session worker, shipped beside the app's own binary.
+const WORKER: &str = "vcx-worker";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
@@ -21,8 +21,8 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()));
-        Self { worker: home.join(SWIFT_WORKER), worker_arguments: Vec::new(), template: None, window_size: None }
+        let worker = std::env::current_exe().map_or_else(|_| WORKER.into(), |app| app.with_file_name(WORKER));
+        Self { worker, worker_arguments: Vec::new(), template: None, window_size: None }
     }
 }
 
@@ -74,10 +74,10 @@ mod tests {
     }
 
     #[test]
-    fn starts_the_swift_worker_in_a_default_window_when_there_is_no_file() {
+    fn starts_the_worker_shipped_beside_the_app_in_a_default_window_when_there_is_no_file() {
         let (settings, problem) = read(Path::new("/nonexistent/settings.json"));
 
-        assert!(settings.worker.ends_with(SWIFT_WORKER));
+        assert_eq!(settings.worker, std::env::current_exe().unwrap().parent().unwrap().join("vcx-worker"));
         assert_eq!((settings.template, settings.window_size, problem), (None, None, None));
     }
 

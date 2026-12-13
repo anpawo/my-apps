@@ -1,4 +1,4 @@
-//! The commands the app runs itself (Swift `Session.command`'s frontend verbs): sign-in, a new window, closing.
+//! The commands the app runs itself: sign-in, a new window, closing.
 
 use crate::app::{App, AppEvent, Open};
 use crate::login;
@@ -20,7 +20,7 @@ pub enum Local {
     OpenSettings,
     /// The last picture of the conversation, in the page's preview.
     PreviewLast,
-    /// Every action's details shown, or folded again (Swift `/details`, `/focus`).
+    /// Every action's details shown, or folded again (`/details`, `/focus`).
     ToggleDetails,
     /// Said in the window's notice: a wrong use, or a command the page has no part for yet.
     Notice(String),

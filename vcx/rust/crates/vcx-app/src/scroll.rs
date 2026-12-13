@@ -1,12 +1,12 @@
-//! Where a window's transcript was scrolled, kept across a live update with its details toggle and composer selection
-//! (Swift `RuntimeUpdate` saved the scroll and the exchange at the top edge): the page is read for the row at its top
+//! Where a window's transcript was scrolled, kept across a live update with its details toggle and composer
+//! selection: the page is read for the row at its top
 //! edge and how far that row sits above it, and the new image's page is scrolled so the same row sits there again
 //! once it is drawn.
 
 use serde_json::Value;
 
 /// The page's anchor: `{pinned}` at the end, `{row, offset}` for the row at the top edge, `{top}` with no row; with
-/// whether details are on and the composer's selection, which Swift kept too (`RuntimeUpdate.state`).
+/// whether details are on and the composer's selection.
 pub const READ: &str = r#"(() => {
   const t = document.getElementById('transcript');
   if (!t) return null;

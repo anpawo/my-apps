@@ -1,4 +1,4 @@
-//! The protocol v1 suite, the one the Swift worker passes, run against this worker.
+//! The protocol v1 suite, run against this worker.
 
 use std::path::Path;
 use vcx_conformance::Target;

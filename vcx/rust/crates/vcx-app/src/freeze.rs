@@ -1,4 +1,4 @@
-//! Freeze diagnostics, as the Swift app's `FreezeTrace`: the main thread beats ten times a second; when it spins
+//! Freeze diagnostics: the main thread beats ten times a second; when it spins
 //! without beating for 3 s a background thread samples the process into `<state>/freezes`, again every minute while it
 //! stays stuck, and every stall over half a second while the app is in front gets a line in `<state>/hitches.log`.
 
@@ -22,7 +22,7 @@ const TOP_PROCESSES: usize = 3;
 const BYTES_PER_GB: f64 = 1e9;
 
 struct Beat {
-    // `Instant` stops while the Mac sleeps, as Swift's uptime does: a night's sleep is no freeze.
+    // `Instant` stops while the Mac sleeps: a night's sleep is no freeze.
     at: Instant,
     cpu: Duration,
     active: bool,
@@ -128,7 +128,7 @@ fn footprint() -> f64 {
     if result == 0 { info.ri_phys_footprint as f64 / BYTES_PER_GB } else { 0.0 }
 }
 
-/// The local time to the second, with dashes for colons so it names a file (Swift's ISO 8601 stamp).
+/// The local time to the second, with dashes for colons so it names a file.
 fn stamp() -> String {
     let seconds = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|elapsed| elapsed.as_secs() as libc::time_t).unwrap_or_default();
     // SAFETY: localtime_r fills the zeroed tm it is given from a valid time.

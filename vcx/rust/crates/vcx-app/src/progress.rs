@@ -1,4 +1,4 @@
-//! What a window's agent is waiting on, drawn in the status bar like an update (port of TaskProgress.swift).
+//! What a window's agent is waiting on, drawn in the status bar like an update.
 //! The agent writes one line to $VCX_PROGRESS_FILE: `<label>\t</abs/file being written>\t<final bytes>` or
 //! `<label>\t<start epoch seconds>\t<expected seconds>`, and deletes it when the work ends.
 
@@ -91,8 +91,7 @@ pub fn read(path: &Path, now: f64, samples: &mut Vec<(f64, f64)>) -> Option<Prog
         Source::File { path, .. } => fs::metadata(path).ok().map(|meta| meta.len() as f64),
         Source::Timer { .. } => None,
     };
-    // Swift clears the samples when the line's source changes; this module keeps no previous line, and a target
-    // smaller than the last sample is a new or restarted file whose old samples would give a false rate.
+    // A target smaller than the last sample is a new or restarted file, whose old samples would give a false rate.
     if samples.last().is_some_and(|&(_, last)| size.unwrap_or(0.0) < last) {
         samples.clear();
     }
@@ -320,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn words_the_time_left_like_the_swift_bar() {
+    fn words_the_time_left_in_seconds_minutes_or_hours() {
         let seconds = [0.0, -3.0, 0.5, 59.9, 60.0, 3599.0, 3600.0, 5400.0];
 
         let words: Vec<String> = seconds.iter().map(|value| remaining(*value)).collect();

@@ -88,7 +88,7 @@ pub fn a_turn_stays_open_when_its_frontend_leaves(target: &Target) {
     assert_eq!(second.turn_kinds().first().map(String::as_str), Some("user"));
 }
 
-/// As `RuntimeServer.swift` does: a worker leaves after its last close only once no frontend is connected.
+/// A worker leaves after its last close only once no frontend is connected.
 pub fn the_worker_leaves_once_its_last_session_is_closed(target: &Target) {
     let mut held = Held::open(target);
     held.turn("before closing");

@@ -1,21 +1,18 @@
-//! Conformance against the Swift worker: the Rust client attaches to a real `VCX --runtime-worker` whose agent is the
-//! fixture, sends a prompt and follows the turn to its end. Skipped when no Swift VCX binary is found.
+//! The client against a real worker: it attaches to a `vcx-worker` whose agent is the fixture, sends a prompt and
+//! follows the turn to its end.
 
 use serde_json::{Value, json};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use vcx_model::{Applied, Replica, SessionState, view};
 use vcx_proto::{AttachRequest, Client, Event, Lease};
-use vcx_testkit::{SwiftWorker, session_id};
+use vcx_testkit::{RustWorker, built_worker, session_id};
 
 const TURN_WAIT: Duration = Duration::from_secs(30);
 
 #[test]
-fn follows_a_turn_of_a_swift_worker_from_prompt_to_answer() {
-    let Some(worker) = SwiftWorker::start("turn") else {
-        eprintln!("skipped: no Swift VCX binary (set VCX_SWIFT_BINARY)");
-        return;
-    };
+fn follows_a_turn_from_prompt_to_answer() {
+    let worker = RustWorker::start(&built_worker(), "turn");
     let (sender, events) = mpsc::channel();
     let client = Client::connect(&worker.socket, move |event| drop(sender.send(event))).unwrap();
     let request = AttachRequest { session_id: session_id(), cwd: worker.directory.to_str().unwrap().to_owned(), ..AttachRequest::default() };

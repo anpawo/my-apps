@@ -9,7 +9,7 @@ use crate::settings::{self, Settings};
 use crate::windows::{self, Frame, Saved};
 use crate::worker::{self, Reaper};
 use crate::menus::MenuAction;
-use crate::{confirm, desktops, dock, fleet, focus, folder, freeze, local, login, menus, metrics, placement, progress, quota, relaunch, requests, scroll, sheet, takeover, tasks, terminate, update};
+use crate::{confirm, desktops, dock, fleet, focus, folder, freeze, local, login, menus, metrics, placement, progress, quota, relaunch, requests, scroll, sheet, tasks, terminate, update};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
@@ -33,15 +33,15 @@ use vcx_shell::summary::Summary;
 
 /// Moves and resizes come in bursts: the window list is written once they stop.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
-/// Fleet reads presence a few times a second at most (the Swift app throttles it the same way).
+/// Fleet reads presence a few times a second at most.
 const PRESENCE_DELAY: Duration = Duration::from_millis(250);
-/// How often a window on screen reads its usage and repository again (Swift `startRefresh`).
+/// How often a window on screen reads its usage and repository again.
 const REFRESH_EVERY: Duration = Duration::from_secs(60);
 pub const ALREADY_RUNNING: &str = "Another VCX Rust app holds this state folder.";
 const TITLE_SUFFIX: &str = " · Vibe Code X";
-/// Swift `main.swift`: 780 for the transcript and the composer, 200 for the task bar, which always shows.
+/// 780 wide for the transcript and the composer, 200 for the task bar, which always shows.
 const MIN_WINDOW_SIZE: (f64, f64) = (980.0, 560.0);
-/// A windowless window's size, never on screen: the Swift place needs a screen.
+/// A windowless window's size, never on screen: filling the usable area needs a screen.
 const WINDOWLESS_SIZE: (f64, f64) = (1100.0, 760.0);
 const EXIT_FAILED: i32 = 1;
 /// No shortcut's id, keys or name is longer.
@@ -49,7 +49,7 @@ const SHORTCUT_TEXT_MAX_BYTES: usize = 120;
 const CANNOT_CLOSE: &str = "Cannot close before saving the draft: ";
 /// A page still loading never answers a script: a report gives up on it after this long and says so.
 const PAGE_READ_WAIT: Duration = Duration::from_secs(2);
-/// The page's find bar (`template/find.js`), opened or closed as Swift `toggleFind` does.
+/// The page's find bar (`template/find.js`), closed when open, opened otherwise.
 const TOGGLE_FIND: &str = "window.vcxFind && (document.getElementById('find').hidden ? vcxFind.open() : vcxFind.close())";
 
 /// What a page shows, read for a report: enough to tell what it drew, without the whole document.
@@ -135,10 +135,8 @@ pub(crate) struct Win {
     desktop: Option<usize>,
     /// Where the transcript was scrolled before an update, put back once the rows are drawn.
     scroll: Option<Value>,
-    /// The worker's state folder, where its conversation record is; the app's own unless taken from the Swift app.
+    /// The worker's state folder, where its conversation record is; the app's own until the worker says.
     state_directory: Option<PathBuf>,
-    /// A draft taken from a Swift window file that the worker has not got yet, with its generation.
-    pub carry: Option<(Value, i64)>,
 }
 
 struct Spec {
@@ -150,9 +148,6 @@ struct Spec {
     desktop: Option<usize>,
     scroll: Option<Value>,
     state_directory: Option<PathBuf>,
-    carry: Option<(Value, i64)>,
-    /// The frame a Swift window had, in AppKit's terms, put on the new window as it is.
-    swift_frame: Option<[f64; 4]>,
     /// The old app's window this one is handed over from, which it opens right under.
     below: Option<isize>,
 }
@@ -174,11 +169,11 @@ fn plan(saved: &[Saved], running: &[worker::Running]) -> Vec<Reopen> {
             continue;
         }
         let request = AttachRequest { session_id: entry.session_id.clone(), cwd: entry.cwd.clone(), prompt: String::new(), resume: if live { None } else { resume }, existing_only: live };
-        reopened.push(Reopen { spec: Spec { socket: entry.socket.clone(), request, frame: entry.frame, record_id: entry.record_id.clone(), focus: false, desktop: entry.desktop, scroll: entry.scroll.clone(), state_directory: entry.state_directory.clone(), carry: None, swift_frame: None, below: None }, start_worker: !live });
+        reopened.push(Reopen { spec: Spec { socket: entry.socket.clone(), request, frame: entry.frame, record_id: entry.record_id.clone(), focus: false, desktop: entry.desktop, scroll: entry.scroll.clone(), state_directory: entry.state_directory.clone(), below: None }, start_worker: !live });
     }
     for session in running.iter().filter(|session| !session.attached && !saved.iter().any(|entry| entry.session_id == session.session_id)) {
         let request = AttachRequest { session_id: session.session_id.clone(), cwd: "/".into(), existing_only: true, ..AttachRequest::default() };
-        reopened.push(Reopen { spec: Spec { socket: session.socket.clone(), request, frame: None, record_id: None, focus: false, desktop: None, scroll: None, state_directory: None, carry: None, swift_frame: None, below: None }, start_worker: false });
+        reopened.push(Reopen { spec: Spec { socket: session.socket.clone(), request, frame: None, record_id: None, focus: false, desktop: None, scroll: None, state_directory: None, below: None }, start_worker: false });
     }
     reopened
 }
@@ -223,7 +218,7 @@ pub(crate) struct App {
     keys: HashMap<WindowId, u64>,
     next: u64,
     focused: Option<u64>,
-    /// Reopened windows to put back on their desktop once all are open (Swift `restoreDesktops`).
+    /// Reopened windows to put back on their desktop once all are open.
     restore_desktops: HashMap<u64, usize>,
     /// From a worker revision's arrival to the page saying it drew it, for every patch of every window.
     delays: Vec<Duration>,
@@ -392,8 +387,7 @@ impl App {
         match first {
             Some(open) if open.resume.as_deref().and_then(|session| self.show(target, session)).is_some() => {}
             Some(open) => drop(self.new_session(target, open)),
-            // A launch while Swift windows wait to be taken over (the switch starts the app before it asks) opens none.
-            None if self.predecessor.is_none() && self.windows.is_empty() && !self.windowless && !takeover::waiting(&takeover::default_folder(&vcx_config::homes::home_directory())) => {
+            None if self.predecessor.is_none() && self.windows.is_empty() && !self.windowless => {
                 let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
                 drop(self.new_session(target, Open { cwd: home, focus: true, ..Open::default() }));
             }
@@ -425,18 +419,7 @@ impl App {
             }
         }
         let first = self.next;
-        for mut reopen in plan(&saved, &running) {
-            // A window taken from the Swift app keeps its worker's socket, which `running` does not list: still listening,
-            // it is live; gone, the cold reopen runs on a socket of the app's own, in the state folder its record is in.
-            if reopen.start_worker && !reopen.spec.socket.starts_with(self.homes.runtime()) {
-                if !gone(&reopen.spec.socket) {
-                    reopen.start_worker = false;
-                    reopen.spec.request.resume = None;
-                    reopen.spec.request.existing_only = true;
-                } else {
-                    reopen.spec.socket = worker::socket_for(&self.homes, &reopen.spec.request.session_id);
-                }
-            }
+        for reopen in plan(&saved, &running) {
             if reopen.start_worker {
                 self.start_worker(&reopen.spec.socket, &reopen.spec.request.cwd, reopen.spec.state_directory.as_deref());
             }
@@ -501,56 +484,18 @@ impl App {
         }
     }
 
-    /// Reopens a window the Swift app left (`takeover`): on its live worker and session, or, that worker gone, cold
-    /// from its saved conversation in a new session of the app's own, whose worker runs in the Swift worker's state
-    /// folder, where the record is. The session id it runs as; none when skipped or when its window cannot open.
-    pub(crate) fn adopt(&mut self, target: &EventLoopWindowTarget<AppEvent>, entry: takeover::Entry) -> Option<String> {
-        if self.windows.values().any(|win| win.session_id == entry.session_id) {
-            return Some(entry.session_id);
-        }
-        let (state_directory, carry) = (entry.state_directory, entry.draft);
-        if !gone(&entry.socket) {
-            let request = AttachRequest { session_id: entry.session_id.clone(), cwd: entry.cwd, prompt: String::new(), resume: None, existing_only: true };
-            self.open_window(target, Spec { socket: entry.socket, request, frame: None, record_id: entry.record_id, focus: false, desktop: entry.desktop, scroll: None, state_directory, carry, swift_frame: entry.frame, below: None })?;
-            return Some(entry.session_id);
-        }
-        let resume = entry.record_id.as_ref().map(|record| format!("native:{record}"))?;
-        let session_id = uuid::Uuid::new_v4().to_string().to_uppercase();
-        let socket = worker::socket_for(&self.homes, &session_id);
-        self.start_worker(&socket, &entry.cwd, state_directory.as_deref());
-        let request = AttachRequest { session_id: session_id.clone(), cwd: entry.cwd, prompt: String::new(), resume: Some(resume), existing_only: false };
-        self.open_window(target, Spec { socket, request, frame: None, record_id: entry.record_id, focus: false, desktop: entry.desktop, scroll: None, state_directory, carry, swift_frame: entry.frame, below: None })?;
-        Some(session_id)
-    }
-
-    /// Gives windows back at a failed switch: a session on a Swift worker is left to the frontend that takes it next,
-    /// one the app started for it ends here. The sessions given back.
-    pub(crate) fn release(&mut self, sessions: &[&str]) -> Vec<String> {
-        let runtime = self.homes.runtime();
-        let chosen: Vec<(u64, String, bool)> = self.windows.iter().filter(|(_, win)| sessions.contains(&win.session_id.as_str())).map(|(&key, win)| (key, win.session_id.clone(), win.socket.starts_with(&runtime))).collect();
-        for (key, _, own) in &chosen {
-            if *own {
-                self.close_window(*key);
-            } else {
-                self.drop_window(*key);
-            }
-        }
-        chosen.into_iter().map(|(_, session_id, _)| session_id).collect()
-    }
-
     pub(crate) fn new_session(&mut self, target: &EventLoopWindowTarget<AppEvent>, open: Open) -> String {
         let session_id = uuid::Uuid::new_v4().to_string().to_uppercase();
         let socket = worker::socket_for(&self.homes, &session_id);
         self.start_worker(&socket, &open.cwd, None);
         let request = AttachRequest { session_id: session_id.clone(), cwd: open.cwd, prompt: open.prompt, resume: open.resume, existing_only: false };
-        self.open_window(target, Spec { socket, request, frame: None, record_id: None, focus: open.focus, desktop: None, scroll: None, state_directory: None, carry: None, swift_frame: None, below: None });
+        self.open_window(target, Spec { socket, request, frame: None, record_id: None, focus: open.focus, desktop: None, scroll: None, state_directory: None, below: None });
         self.schedule_save();
         session_id
     }
 
-    /// Starts the worker of `socket` in `state`, the app's own state folder when none. The worker the settings file
-    /// names is read again each time: the switch names the Rust worker while the app runs, and moves the default, the
-    /// Swift app's binary, to the Trash.
+    /// Starts the worker of `socket` in `state`, the app's own state folder when none. The settings file is read again
+    /// each time, so the worker it names applies from the next session on.
     fn start_worker(&mut self, socket: &Path, cwd: &str, state: Option<&Path>) {
         let (fresh, _) = settings::read(&self.homes.settings());
         (self.settings.worker, self.settings.worker_arguments) = (fresh.worker, fresh.worker_arguments);
@@ -565,8 +510,7 @@ impl App {
 
     /// The window's key, none when it cannot open.
     fn open_window(&mut self, target: &EventLoopWindowTarget<AppEvent>, spec: Spec) -> Option<u64> {
-        let swift_size = spec.swift_frame.map(|[_, _, width, height]| (width, height));
-        let (width, height) = spec.frame.map(|frame| (frame.width, frame.height)).or(swift_size).or(self.settings.window_size).unwrap_or(WINDOWLESS_SIZE);
+        let (width, height) = spec.frame.map(|frame| (frame.width, frame.height)).or(self.settings.window_size).unwrap_or(WINDOWLESS_SIZE);
         // Built hidden: `placement::show` puts it at its place and order before it is ever on screen.
         let builder = WindowBuilder::new().with_title(title(&spec.request.cwd)).with_inner_size(LogicalSize::new(width, height)).with_min_inner_size(LogicalSize::new(MIN_WINDOW_SIZE.0, MIN_WINDOW_SIZE.1)).with_visible(false).with_focused(spec.focus && !self.windowless);
         let window = match builder.build(target) {
@@ -582,14 +526,11 @@ impl App {
         if let Some(frame) = spec.frame {
             window.set_outer_position(LogicalPosition::new(frame.x, frame.y));
         }
-        if let Some(frame) = spec.swift_frame {
-            placement::set_frame(&window, frame);
-        }
         placement::dress(&window);
         if let (false, Some(mtm)) = (self.windowless, objc2_foundation::MainThreadMarker::new()) {
             match spec.below {
                 Some(number) => placement::show_below(&window, number),
-                None => placement::show(&window, mtm, spec.frame.is_none() && spec.swift_frame.is_none() && self.settings.window_size.is_none(), spec.focus),
+                None => placement::show(&window, mtm, spec.frame.is_none() && self.settings.window_size.is_none(), spec.focus),
             }
         }
         let key = self.next;
@@ -617,7 +558,7 @@ impl App {
             self.handoff_windows.insert(session_id.clone());
         }
         self.keys.insert(window.id(), key);
-        self.windows.insert(key, Win { window, pane, session_id, socket: spec.socket, cwd, record_id: spec.record_id, summary: None, arrived: BTreeMap::new(), titlebar, tasks_shown: Value::Null, progress_shown: Value::Null, progress_samples: Vec::new(), desktop: None, scroll: spec.scroll, state_directory: spec.state_directory, carry: spec.carry });
+        self.windows.insert(key, Win { window, pane, session_id, socket: spec.socket, cwd, record_id: spec.record_id, summary: None, arrived: BTreeMap::new(), titlebar, tasks_shown: Value::Null, progress_shown: Value::Null, progress_samples: Vec::new(), desktop: None, scroll: spec.scroll, state_directory: spec.state_directory });
         self.schedule_publish();
         Some(key)
     }
@@ -842,7 +783,7 @@ impl App {
             Note::Quota if self.windowless => win.pane.to_page(&quota::message(&[])),
             Note::Quota => {
                 let account = win.summary.as_ref().and_then(|summary| summary.account.as_ref());
-                // A stale read shows until the new one arrives, as the Swift popover shows its cache; with none yet, what
+                // A stale read shows until the new one arrives; with none yet, what
                 // reads at once (the sessions' shared reads, the last Antigravity read) does.
                 match &self.quota {
                     Some((at, message)) => {
@@ -884,7 +825,7 @@ impl App {
         self.login_message = message;
     }
 
-    /// Closes window `key`, asking first while its agent or a background task still runs (Swift `windowShouldClose`).
+    /// Closes window `key`, asking first while its agent or a background task still runs.
     fn ask_close(&mut self, key: u64) -> Option<i32> {
         let win = self.windows.get(&key)?;
         let work = win.summary.as_ref().and_then(|summary| confirm::running_work(summary.busy, summary.background_tasks as usize));
@@ -909,7 +850,7 @@ impl App {
         Some(code)
     }
 
-    /// The File menu (Swift `newWindow`, `openProject`, and `performClose:` on the front window).
+    /// The File menu.
     fn menu(&mut self, target: &EventLoopWindowTarget<AppEvent>, action: MenuAction) -> Option<i32> {
         let front = self.focused.filter(|key| self.windows.contains_key(key));
         let cwd = front.map_or_else(|| std::env::var("HOME").unwrap_or_else(|_| "/".into()), |key| self.windows[&key].cwd.clone());
@@ -985,8 +926,7 @@ impl App {
         0
     }
 
-    /// Ends the window's session: the window goes at once, and comes back if the worker cannot save the session
-    /// (Swift `beginClose`).
+    /// Ends the window's session: the window goes at once, and comes back if the worker cannot save the session.
     pub(crate) fn close_window(&mut self, key: u64) -> Option<i32> {
         let win = self.windows.remove(&key)?;
         win.window.set_visible(false);
@@ -1019,7 +959,6 @@ impl App {
 
     fn summarized(&mut self, key: u64, summary: Summary) {
         let Some(win) = self.windows.get_mut(&key) else { return };
-        let attaching = win.summary.is_none();
         let moved = !summary.cwd.is_empty() && summary.cwd != win.cwd;
         if moved {
             win.cwd = summary.cwd.clone();
@@ -1033,14 +972,6 @@ impl App {
         let filed = folder.is_some() && folder != win.state_directory;
         if filed {
             win.state_directory = folder;
-        }
-        // The window file's newer draft goes to the worker at the attach; it is carried once the worker holds it.
-        if let Some((draft, generation)) = win.carry.clone() {
-            if summary.draft_generation >= generation {
-                win.carry = None;
-            } else if attaching {
-                win.pane.tell(Message::Act { action: "checkpoint", params: json!({"draft": draft, "generation": generation}) });
-            }
         }
         let ended = summary.ended;
         let state_changed = win.summary.as_ref().map(|old| old.state) != Some(summary.state);
@@ -1110,12 +1041,9 @@ impl App {
         }
     }
 
-    /// The build `auto-update.sh` has under way, in every window's updating chip (Swift `UpdateBuild`).
+    /// Every window's updating chip.
     fn show_update(&mut self) {
-        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()));
-        let build = update::read(&update::folder(&home), now);
-        let message = if build.is_none() && (self.update_ready || self.successor.is_some()) { update::ready() } else { update::message(build.as_ref(), now) };
+        let message = update::message(self.update_ready || self.successor.is_some());
         if message != self.update_shown {
             for win in self.windows.values() {
                 win.pane.to_page(&message);
@@ -1305,7 +1233,7 @@ impl App {
             return;
         }
         let mut wins: Vec<&Win> = self.windows.values().collect();
-        // Front to back, so the next launch stacks them again as they were (Swift `orderedWindows`).
+        // Front to back, so the next launch stacks them again as they were.
         if let (false, Some(mtm)) = (self.windowless, objc2_foundation::MainThreadMarker::new()) {
             let order = placement::front_to_back(mtm);
             wins.sort_by_key(|win| placement::rank(&order, desktops::window_number(&win.window)));
@@ -1394,8 +1322,8 @@ fn describe(win: &Win, page: Option<Value>) -> Value {
     json!({
         "sessionId": win.session_id, "socket": win.socket, "cwd": win.cwd, "recordID": win.record_id,
         "frame": [frame.x, frame.y, frame.width, frame.height], "visible": win.window.is_visible(), "onScreen": on_screen(&win.window), "desktop": win.desktop,
-        // A snapshot came from the worker: the switch counts a window taken over only then, and once its draft is carried.
-        "attached": win.summary.is_some(), "carried": win.carry.is_none(), "draftGeneration": summary.draft_generation,
+        // A snapshot came from the worker.
+        "attached": win.summary.is_some(), "draftGeneration": summary.draft_generation,
         "state": summary.state, "idle": summary.idle, "taskFile": summary.task_file, "progressFile": summary.progress_file, "prompt": summary.prompt, "threadId": summary.thread_id,
         "name": crate::tasks::name(&summary), "pageDue": win.pane.page_due(),
         "page": page.unwrap_or(Value::Null),

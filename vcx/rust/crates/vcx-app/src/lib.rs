@@ -20,7 +20,6 @@ mod requests;
 mod scroll;
 pub mod settings;
 mod sheet;
-pub mod takeover;
 pub mod tasks;
 mod terminate;
 mod update;

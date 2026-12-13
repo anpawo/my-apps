@@ -66,7 +66,7 @@ impl App {
             return Err("A host window cannot be linked into another session.".into());
         }
         let summary = win.summary.clone().ok_or("Wait for the source session to connect.")?;
-        if summary.draft || win.carry.is_some() {
+        if summary.draft {
             return Err("The source window holds an unsent draft.".into());
         }
         let mut entry = self.saved(win, false);

@@ -1,4 +1,4 @@
-//! The Settings sheet's answer (Swift `Views.settings`): his shared settings as vcx-config draws them, with what the
+//! The Settings sheet's answer: his shared settings as vcx-config draws them, with what the
 //! window's session runs on for the background block.
 
 use serde_json::{Value, json};

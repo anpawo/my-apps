@@ -1,4 +1,4 @@
-//! The task bar (Swift `TaskBoard`): the task of every window of the app, as its agent wrote it to $VCX_TASK_FILE,
+//! The task bar: the task of every window of the app, as its agent wrote it to $VCX_TASK_FILE,
 //! grouped by project; each page gets the list with its own window marked current.
 
 use serde_json::{Value, json};
@@ -6,9 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The agent is asked for at most this many characters; a longer line is cut, as the Swift bar cuts it.
+/// The agent is asked for at most this many characters; a longer line is cut.
 pub const LONGEST_TASK: usize = 40;
-/// How often the task files are read again (Swift `progressTick`).
+/// How often the task files are read again.
 pub const TICK: Duration = Duration::from_secs(2);
 /// The state of a session whose window he closed and that still runs: its card brings the window back.
 pub const DETACHED: &str = "detached";

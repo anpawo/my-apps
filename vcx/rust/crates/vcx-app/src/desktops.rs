@@ -1,8 +1,8 @@
-//! A window's desktop (macOS Space), kept across a restart as Swift `Desktops` keeps it: saved as its place among the
+//! A window's desktop (macOS Space), kept across a restart: saved as its place among the
 //! desktops, left to right and screen after screen, and given back once the reopened windows are all open. A desktop
 //! that no longer exists leaves the window on the desktop in front.
 //! Moving a window needs the bridged operation the Dock is handed: SLSMoveWindowsToManagedSpace moves nothing since
-//! macOS 14.5 (Swift `Desktops.move`, Fleet's Spaces.swift).
+//! macOS 14.5 (as Fleet's `Spaces` does).
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Sel};
@@ -11,7 +11,7 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
 
-/// What `CGSCopySpacesForWindows` is asked for: current, other and user spaces (Swift's 0x7).
+/// What `CGSCopySpacesForWindows` is asked for: current, other and user spaces.
 const ALL_SPACE_KINDS: i32 = 0x7;
 /// A Space of type 0 is a desktop; a fullscreen one no window can join is left out.
 const DESKTOP_TYPE: i64 = 0;
@@ -119,7 +119,7 @@ fn api() -> Option<&'static Api> {
             let address = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
             (!address.is_null()).then_some(address)
         };
-        // SAFETY: the private functions' C signatures, as Swift `Desktops` declares them.
+        // SAFETY: the private functions' C signatures.
         unsafe {
             Some(Api {
                 connection: std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> i32>(find(c"CGSMainConnectionID")?),
@@ -152,7 +152,7 @@ fn bridged() -> Option<&'static Bridged> {
             let class = AnyClass::get(BRIDGED_MOVE)?;
             let init = class.instance_method(sel!(initWithWindows:spaceID:))?.implementation();
             let perform = local_symbol(BRIDGED_PERFORM, SKYLIGHT)?;
-            // SAFETY: the method's and the function's C signatures, as Swift `Desktops` calls them.
+            // SAFETY: the method's and the function's C signatures.
             Some(Bridged { class, init: unsafe { std::mem::transmute::<objc2::runtime::Imp, Initializer>(init) }, perform: unsafe { std::mem::transmute::<*mut c_void, Perform>(perform) } })
         })
         .as_ref()
@@ -220,7 +220,7 @@ unsafe extern "C" {
     fn _dyld_get_image_vmaddr_slide(index: u32) -> isize;
 }
 
-/// A local symbol, which dlsym cannot reach: read from the loaded image's symbol table (Swift `Desktops.symbol`).
+/// A local symbol, which dlsym cannot reach: read from the loaded image's symbol table.
 fn local_symbol(name: &CStr, image: &CStr) -> Option<*mut c_void> {
     // SAFETY: dyld's own image list, read while the images stay loaded (system frameworks are never unloaded); the
     // load commands and the symbol table are walked within the sizes their headers give.

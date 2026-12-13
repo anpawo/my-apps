@@ -1,5 +1,5 @@
-//! Fleet's tile and Watcher's inbox raise a VCX window by posting `com.mr.vcx.focus` with its `sessionId`, which the
-//! Swift app observes (`main.swift`); VCX Rust hears it too, and a session it does not show is left to the other app.
+//! Fleet's tile and Watcher's inbox raise a VCX window by posting `com.mr.vcx.focus` with its `sessionId`; a
+//! session this app does not show is left alone: during an update the app's other build may show it.
 
 use block2::RcBlock;
 use objc2::rc::Retained;
