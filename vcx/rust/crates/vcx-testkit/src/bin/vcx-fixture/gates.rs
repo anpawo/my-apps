@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
 const TEST_STATE: &str = "test-state";
@@ -55,6 +55,16 @@ pub fn state_folder_worker(arguments: &[String]) -> ExitCode {
 fn become_command(command: &[String]) -> ExitCode {
     eprintln!("{}", Command::new(&command[0]).args(&command[1..]).exec());
     ExitCode::FAILURE
+}
+
+/// What VCX asks of `open`, without LaunchServices: starts the app of the bundle windowless, in a session of its own.
+pub fn open_windowless(arguments: &[String]) -> ExitCode {
+    let after = |flag: &str| arguments.iter().position(|argument| argument == flag).map(|at| &arguments[at + 1..]).unwrap();
+    let mut app = Command::new(Path::new(&after("-a")[0]).join("Contents/MacOS/vcx-rust"));
+    app.arg("--windowless").args(after("--args")).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // SAFETY: setsid is async-signal-safe, and nothing else runs in the child before exec.
+    unsafe { app.pre_exec(|| if libc::setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) }) };
+    app.spawn().map_or(ExitCode::FAILURE, |_| ExitCode::SUCCESS)
 }
 
 /// `hold-lock <lock> <taken>`: takes the lock whenever it is free, for a moment, and keeps in `taken` how many times it

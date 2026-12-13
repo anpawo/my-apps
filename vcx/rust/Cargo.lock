@@ -2528,6 +2528,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vcx-bundle"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "vcx-cli",
+ "vcx-config",
+ "vcx-testkit",
+]
+
+[[package]]
 name = "vcx-cli"
 version = "0.1.0"
 dependencies = [
