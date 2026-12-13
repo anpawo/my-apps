@@ -298,7 +298,7 @@ fn moves_its_window_to_the_newly_installed_build_on_the_same_session_when_asked(
         thread::sleep(POLL);
     }
 
-    // SAFETY: the pid is this run's own app, as build-rust.sh --install signals the installed one.
+    // SAFETY: the pid is this run's own app, as cargo bundle --install signals the installed one.
     unsafe { libc::kill(pid as i32, libc::SIGUSR1) };
 
     // The new build binds a fresh control socket once the old one has handed it every window and quit.
@@ -329,7 +329,7 @@ fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none
     let successor = run.root.join("state/successor.sock");
     let ids = |report: &Value| -> Vec<String> { let mut ids: Vec<String> = windows(report).iter().filter_map(|window| window["sessionId"].as_str().map(str::to_owned)).collect(); ids.sort(); ids };
 
-    // SAFETY: the pid is this run's own app, as build-rust.sh --install signals the installed one.
+    // SAFETY: the pid is this run's own app, as cargo bundle --install signals the installed one.
     unsafe { libc::kill(pid as i32, libc::SIGUSR1) };
 
     let deadline = Instant::now() + WAIT;
@@ -418,7 +418,7 @@ fn keeps_its_scroll_details_and_composer_selection_through_a_live_update() {
     let control = vcx_config::Homes::under(&run.root).control();
     let listening = fs::metadata(&control).unwrap().ino();
 
-    // SAFETY: the pid is this run's own app, as build-rust.sh --install signals the installed one.
+    // SAFETY: the pid is this run's own app, as cargo bundle --install signals the installed one.
     unsafe { libc::kill(run.app.as_ref().unwrap().id() as i32, libc::SIGUSR1) };
 
     let deadline = Instant::now() + WAIT;
@@ -465,7 +465,7 @@ fn stays_on_its_build_with_every_window_when_the_new_build_cannot_start() {
     std::os::unix::fs::symlink("/usr/bin/false", &broken).unwrap();
     fs::rename(&broken, &image).unwrap();
 
-    // SAFETY: the pid is this run's own app, as build-rust.sh --install signals the installed one.
+    // SAFETY: the pid is this run's own app, as cargo bundle --install signals the installed one.
     unsafe { libc::kill(run.app.as_ref().unwrap().id() as i32, libc::SIGUSR1) };
 
     let report = run.wait_for(|report| windows(report).len() == 1 && windows(report)[0]["page"]["notice"].as_str().is_some_and(|notice| notice.starts_with("Automatic update paused")));

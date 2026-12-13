@@ -7,7 +7,7 @@ use objc2_foundation::{MainThreadMarker, NSBundle, NSPoint, NSRect, NSSize, NSSt
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
 
-/// `Contents/Resources/VCX.icns`, which build-rust.sh puts there.
+/// `Contents/Resources/VCX.icns`, which vcx-bundle puts there.
 const ICON: &str = "VCX";
 
 fn ns_window(window: &Window) -> Option<&NSWindow> {

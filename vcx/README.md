@@ -25,17 +25,18 @@ and instruction files apply as they do in the terminal; the sidebar lists them.
 
 ## Install
 
-`./build-rust.sh --install` builds the app into `~/Applications/VCX Rust.app` (shown as "Vibe Code X") and puts the
+In `rust/`, `cargo bundle --install` builds the app into `~/Applications/VCX Rust.app` (shown as "Vibe Code X") and puts the
 `vcx` command in `~/.local/bin`. Run again, it upgrades what changed and leaves the rest alone; name a part to upgrade
 only that one:
 
 | Part | What it replaces | What restarts |
 |---|---|---|
 | `page` | the page the windows draw (`rust/template`) | nothing: open windows reload it |
-| `worker` | `vcx-worker`, which holds the sessions, and its scripts | the workers, their sessions and agents kept |
+| `worker` | `vcx-worker`, which holds the sessions | the workers, their sessions and agents kept |
 | `app` | the app, its resources and the `vcx` command | the app, once none of its windows is in sight |
 
 ## Checking it without a window
 
 In `rust/`, `cargo test --workspace` drives the app, its pages and its workers in windows that are never shown, on
-made-up agents; `python3 test_install_parts.py` upgrades each part of an install in a scratch folder.
+made-up agents; `cargo test -p vcx-bundle -- --ignored` upgrades each part of an install in a
+scratch folder.

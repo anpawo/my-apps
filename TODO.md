@@ -6,4 +6,4 @@ VCX holds nothing but Rust, and JS, HTML and CSS for the page (decided 2026-12-1
 - [x] VCX in Rust: the trace and conversation archives (`vcx-archive`)
 - [x] VCX in Rust: background runs on the app's provider modules (`vcx-headless`)
 - [x] VCX in Rust: the tests' made-up agents and the stream recorder (`vcx-fixture`); the router report went with the model router it measured
-- [ ] VCX in Rust: the `vcx` command and the build and install (`rust/launchers`, `build-rust.sh`)
+- [x] VCX in Rust: the `vcx` command and the build and install (`vcx-bundle`)
