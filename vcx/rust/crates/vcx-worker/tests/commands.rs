@@ -101,7 +101,7 @@ fn reports_tokens_usage_repository_catalogs_status_and_help_without_reaching_the
     let status = format!("Provider: Codex · {}\nMode: Bypass / YOLO\nModel: fixture-model\nTokens: Not reported\nUsage: Not reported\nRepository: {repository} · ", meta(state, "account")["name"].as_str().unwrap());
     assert!(shown.iter().any(|notice| notice.starts_with("Directory: ") && notice.ends_with(&status)), "{shown:?}");
     let help = shown.last().unwrap();
-    assert!(help.starts_with("/model · vcx: Choose provider, model, and reasoning effort\n"), "{help}");
+    assert!(help.starts_with("/r · vcx: Answer the next task, quoted above your answer\n/model · vcx: Choose provider, model, and reasoning effort\n"), "{help}");
     assert!(help.contains("\n/cwd · Codex: Use through vcx /dir\n") && help.contains("\n/daybreak · Codex terminal: Unavailable in vcx (Codex terminal action)\n"), "{help}");
     assert_eq!(user_rows(state), 0);
 }
