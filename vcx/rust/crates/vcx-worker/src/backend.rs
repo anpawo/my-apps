@@ -1307,6 +1307,10 @@ impl SessionBackend {
                 Rc::clone(&self).refresh_provider_catalogs().await;
                 Object::new()
             }
+            "searchSaved" => {
+                self.search_saved(text(&params, "query").ok_or("Invalid search payload.")?).await;
+                Object::new()
+            }
             "refreshCatalog" => {
                 self.refresh_catalog().await;
                 Object::new()

@@ -68,6 +68,8 @@ pub enum FromPage {
     Settings,
     /// A shortcut changed in the Keys panel: its keys, its name, or both; an empty one brings the shortcut's own back.
     Shortcut { id: String, keys: Option<String>, name: Option<String> },
+    /// What `/resume <query>` looks for among every saved conversation.
+    SearchSaved { query: String },
     /// The worker action that reads `what` again: `refreshUsage`, `refreshRepository`, `refreshCapabilities`, `refreshCatalog`.
     Refresh { action: &'static str },
     ChooseDirectory,
@@ -125,6 +127,7 @@ pub fn parse(body: &str) -> Option<FromPage> {
         "quota" => Some(FromPage::Quota),
         "settings" => Some(FromPage::Settings),
         "shortcut" => Some(FromPage::Shortcut { id: text("id")?, keys: text("keys"), name: text("name") }),
+        "searchSaved" => Some(FromPage::SearchSaved { query: text("query")? }),
         "refresh" => Some(FromPage::Refresh { action: REFRESHES.iter().find(|(what, _)| Some(*what) == message.get("what").and_then(Value::as_str))?.1 }),
         "chooseDirectory" => Some(FromPage::ChooseDirectory),
         _ => None,

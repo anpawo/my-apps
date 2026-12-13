@@ -353,6 +353,10 @@ impl Pane {
                 self.tell(Message::Act { action: "command", params: json!({"text": text}) });
                 Vec::new()
             }
+            FromPage::SearchSaved { query } => {
+                self.tell(Message::Act { action: "searchSaved", params: json!({"query": query}) });
+                Vec::new()
+            }
             FromPage::Refresh { action } => {
                 self.tell(Message::Act { action, params: json!({}) });
                 Vec::new()

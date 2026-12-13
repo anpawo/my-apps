@@ -240,6 +240,22 @@ fn a_record_never_archived_comes_back_by_the_native_thread_it_holds() {
 }
 
 #[test]
+fn a_resume_search_lists_the_closed_conversations_whose_title_holds_the_words() {
+    let worker = worker("records-search");
+    let mut held = Held::open(&target(&worker));
+    let record = answered_record(&worker, &mut held, "find this one");
+    let title = saved(&worker, &record, |value| value["recentSummary"]["title"].is_string())["recentSummary"]["title"].as_str().unwrap().to_owned();
+    held.lease.perform(&held.peer.client, "close", json!({})).expect("the record is archived and the session closed");
+    let mut next = Held::open(&target(&worker));
+    next.follow(listed(&record));
+
+    next.lease.perform(&next.peer.client, "searchSaved", json!({"query": "no conversation says this"})).expect("the worker searches");
+    next.follow(|state| meta(state, "recent") == &json!([]));
+    next.lease.perform(&next.peer.client, "searchSaved", json!({"query": title.to_uppercase()})).expect("the worker searches");
+    next.follow(listed(&record));
+}
+
+#[test]
 fn fork_says_so_when_codex_returns_no_forked_conversation() {
     let worker = worker("records-fork");
     let mut held = Held::open(&target(&worker));
