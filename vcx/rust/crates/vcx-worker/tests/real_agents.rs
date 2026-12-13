@@ -6,7 +6,7 @@
 //!   VCX_REAL_AGENTS=1 ~/.local/bin/build-stack cargo test -j 2 -p vcx-worker --test real_agents -- --ignored --test-threads 1
 //! The live update starts from `VCX_REAL_OLD_WORKER`, else the worker of the installed `VCX Rust.app`, and updates to
 //! this build. Each worker runs in its own folder under `target/real-run`: its config, state, runtime and temporary
-//! folders are there, his home is his (the agents read their own sign-in), and nothing of the Swift app is touched.
+//! folders are there, his home is his (the agents read their own sign-in), and nothing of the installed app is touched.
 
 use serde_json::{Value, json};
 use std::fs;

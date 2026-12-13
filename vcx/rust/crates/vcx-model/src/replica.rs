@@ -1,7 +1,7 @@
 use crate::state::{Changes, Object, SessionState};
 use std::collections::BTreeMap;
 
-/// Updates kept while an attach is in flight, as the Swift client does.
+/// Updates kept while an attach is in flight.
 const MAX_EARLY_UPDATES: usize = 256;
 
 #[derive(Debug, PartialEq)]

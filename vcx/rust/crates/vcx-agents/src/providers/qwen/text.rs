@@ -1,4 +1,4 @@
-//! What Qwen's turn loop decides from text alone, as the `qwen…` functions of `Agents.swift` do.
+//! What Qwen's turn loop decides from text alone.
 
 use crate::Object;
 use serde_json::{Value, json};

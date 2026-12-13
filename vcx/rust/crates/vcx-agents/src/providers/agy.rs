@@ -1,4 +1,4 @@
-//! `agy acp` answering the requests a session sends `codex app-server`, as `AgyConnection` in `Agy.swift` does.
+//! `agy acp` answering the requests a session sends `codex app-server`.
 //! `AgyStream` reads its lines; this owns the process, the JSON-RPC calls and the running prompt.
 
 mod identity;

@@ -1,6 +1,5 @@
-//! The archive of closed conversations, which the Swift app's `conversation_archive.py` keeps in
-//! `<state>/conversations.sqlite`: the worker runs that script as `ConversationArchive.swift` does, a JSON request on
-//! its stdin. The script moves and prunes provider history, so a test worker reaches it only inside its own folder.
+//! The archive of closed conversations, which `conversation_archive.py` keeps in `<state>/conversations.sqlite`:
+//! the worker runs that script with a JSON request on its stdin. The script moves and prunes provider history, so a test worker reaches it only inside its own folder.
 
 use crate::records::{NativeSource, Object, canonical_archive_root};
 use serde_json::{Value, json};
@@ -44,7 +43,7 @@ impl Native {
         Self { locks: state.join(LOCKS), disabled: confined.is_none(), confined, flag: Some(runtime.join(TEST_FLAG)) }
     }
 
-    /// His worker's: `VCX_NATIVE_LOCK_HOME` names the lease folder, as for the Swift app.
+    /// His worker's: `VCX_NATIVE_LOCK_HOME` names the lease folder.
     pub fn production(state: &Path) -> Self {
         let locks = std::env::var_os(LOCK_VARIABLE).filter(|value| !value.is_empty()).map_or_else(|| state.join(LOCKS), PathBuf::from);
         Self { locks, ..Self::default() }
@@ -73,7 +72,7 @@ pub enum Versions {
 }
 
 impl Versions {
-    /// The Swift `nativeClientVersion`: what the provider prints for `--version`, trimmed; `None` on any failure.
+    /// What the provider prints for `--version`, trimmed; `None` on any failure.
     pub async fn read(&self, provider: Provider, environment: &[(String, String)]) -> Option<String> {
         // Qwen keeps no native history of its own, so it reports no version.
         let name = provider.facts().command?;

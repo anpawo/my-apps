@@ -1,4 +1,4 @@
-//! The command palette's and the sidebar's lists, ported from `Capabilities.swift` and `ClaudeCompatibility.swift`:
+//! The command palette's and the sidebar's lists:
 //! skills, commands, hooks, MCP servers and instruction files, and what a typed skill sends to the agent.
 
 use crate::backend::commands::is_app_command;
@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use vcx_config::Provider;
 
-/// A palette entry in the Swift `ChatCommand`'s shape.
+/// A palette entry.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Command {
     pub name: String,
@@ -82,7 +82,7 @@ pub(crate) fn unavailable(error: &str) -> Vec<String> {
 }
 
 impl Capabilities {
-    /// The Swift `providerSkill` and its send: a Codex skill goes as `$name` with its skill piece, a Claude command
+    /// How a skill is sent: a Codex skill goes as `$name` with its skill piece, a Claude command
     /// Codex lacks as a prompt that runs its file, anything else as `/name`; the chat shows it without its namespace.
     pub fn skill(&self, provider: Provider, source: &str) -> Option<Skill> {
         let (original, argument) = source.split_once(' ').map_or((source, ""), |(original, argument)| (original, argument.trim()));

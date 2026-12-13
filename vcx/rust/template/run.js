@@ -1,10 +1,10 @@
 'use strict';
-// The run panel (Swift `RunPanel`): a shell code block's Run button, or an inline `sudo …`, offers its command above
+// The run panel: a shell code block's Run button, or an inline `sudo …`, offers its command above
 // the composer; once Run is clicked the core runs it on a terminal of its own (run.rs). While that terminal hides its
 // echo, the field is a password field and its line goes to the terminal only, never to the agent.
 (() => {
   const SHELLS = ['bash', 'sh', 'zsh', 'shell', 'console', 'fish', 'terminal'];
-  // Swift: the panel moves up from the bottom with a fade, as the question panel, on .smooth(0.3); reduced motion fades.
+  // The panel moves up from the bottom with a fade, as the question panel; reduced motion fades.
   const SLIDE_MS = 300;
   const SLIDE_EASE = 'cubic-bezier(.25, .1, .25, 1)';
   const QUICK_MS = 100;

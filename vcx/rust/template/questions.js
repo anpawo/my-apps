@@ -1,5 +1,5 @@
 'use strict';
-// The agent's questions for Marius, one at a time above the composer, as the Swift `QuestionPanel`: numbered options,
+// The agent's questions for Marius, one at a time above the composer: numbered options,
 // Cancel, a hidden field for a secret. The page sends the answer; the core hands it to the worker.
 (() => {
   const $ = id => document.getElementById(id);
@@ -29,7 +29,7 @@
     draw();
   }
 
-  // The Swift `questionAnswers`: chosen options in their listed order, then a typed answer.
+  // Chosen options in their listed order, then a typed answer.
   function answers() {
     const result = {};
     request.questions.forEach(asked => {

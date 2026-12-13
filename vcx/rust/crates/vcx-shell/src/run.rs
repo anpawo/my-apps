@@ -1,4 +1,4 @@
-//! The run panel's core (Swift `Run.swift`, `CommandRun`): a command from a reply runs on a pseudo-terminal of its
+//! The run panel's core: a command from a reply runs on a pseudo-terminal of its
 //! own, so sudo and anything else that reads a tty can ask. A line typed while the terminal's echo is off (a password)
 //! goes from the page's password field to the tty only: never to the agent, a log or the disk.
 //!
@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 
-/// The output kept, from its end, as in Swift (`outputLimit`).
+/// The output kept, from its end.
 const OUTPUT_LIMIT: usize = 200_000;
 /// A fixed count, so the dots never tell the password's length.
 const MASK_LENGTH: usize = 8;
@@ -180,7 +180,7 @@ fn stop(id: &str) {
     }
 }
 
-/// Colour and cursor escapes taken out: `ESC [ … final` and `ESC ] … BEL`, as Swift's pattern; any other escape stays.
+/// Colour and cursor escapes taken out: `ESC [ … final` and `ESC ] … BEL`; any other escape stays.
 fn without_escapes(raw: &str) -> String {
     let characters: Vec<char> = raw.chars().collect();
     let mut plain = String::with_capacity(raw.len());

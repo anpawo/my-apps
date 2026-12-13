@@ -1,12 +1,12 @@
 'use strict';
-// Click to copy, as in Swift: a click on the previewed picture copies the image itself (`ImagePreview.copy`), and with
-// ⌘ held a click on a table cell copies its text, a ⌘-double-click the whole row tab-separated (`ProseView.copy`).
+// Click to copy: a click on the previewed picture copies the image itself, and with ⌘ held a click on a table cell
+// copies its text, a ⌘-double-click the whole row tab-separated.
 // Without ⌘ the cells keep their text selection and their links. The page has no clipboard: the core writes it.
 (() => {
-  // Swift `ImagePreview`: the Copied label stays 1.5 s; `ProseView`: the cell's veil 1.2 s.
+  // The Copied label stays 1.5 s, a cell's veil 1.2 s.
   const IMAGE_COPIED_MS = 1500;
   const CELL_COPIED_MS = 1200;
-  // Swift's Copied badge settles from this scale in its 0.25 s ease-out.
+  // The Copied badge settles from this scale in its 0.25 s ease-out.
   const COPIED_SCALE = 0.9;
   const COPIED_FADE_MS = 250;
   const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -19,7 +19,7 @@
       border-radius: 999px; background: rgb(255 255 255 / 0.72); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
       color: var(--ink); font: 500 13px/18px -apple-system, system-ui, sans-serif; pointer-events: none; }
     #preview .copied svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    /* Effect: file name chip that copies on click (template 93), its fill in Swift's green veil. */
+    /* Effect: file name chip that copies on click (template 93), its fill a green veil. */
     .prose :is(td, th, tr) { transition: background-color 250ms ease-out; }
     .prose :is(td, th, tr).copied { background-color: rgb(52 199 89 / 0.18); }
     @media (prefers-reduced-motion: reduce) { .prose :is(td, th, tr) { transition-duration: 100ms; } }
@@ -71,7 +71,7 @@
   const own = row => [...row.cells].filter(cell => !cell.classList.contains('number'));
   // A ⌘-double-click would select the word under it: the copy takes the click instead.
   document.addEventListener('mousedown', event => { if (cellOf(event)) event.preventDefault(); }, true);
-  // Captured first, so a link in the cell is not followed, as the Swift overlay takes the click while ⌘ is down.
+  // Captured first, so a link in the cell is not followed while ⌘ is down.
   document.addEventListener('click', event => {
     const cell = cellOf(event);
     if (!cell) return;

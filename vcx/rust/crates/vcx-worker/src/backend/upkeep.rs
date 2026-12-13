@@ -1,4 +1,4 @@
-//! What the Swift `Session` does around its turns besides showing them: the trace of what the agent sends, cleanup.py
+//! What a session does around its turns besides showing them: the trace of what the agent sends, cleanup.py
 //! after each turn and on close, and a thread open asked again when Codex's workspace routing timed out.
 
 use super::{Object, REQUEST_TIMEOUT, SessionBackend, object};
@@ -12,7 +12,7 @@ use vcx_agents::{Inbound, Kind};
 const ROUTING_TIMEOUT: &str = "workspace routing discovery timed out";
 
 impl SessionBackend {
-    /// `thread/start` or `thread/resume`, asked once more when Codex's workspace routing timed out (Session.swift:631).
+    /// `thread/start` or `thread/resume`, asked once more when Codex's workspace routing timed out.
     pub(super) async fn open_thread(&self, method: &str, params: Value) -> Result<Object, String> {
         match self.request(method, params.clone(), REQUEST_TIMEOUT).await {
             Err(error) if error == ROUTING_TIMEOUT => self.request(method, params, REQUEST_TIMEOUT).await.map(object),
@@ -45,7 +45,7 @@ impl SessionBackend {
         cleanup::run(self.config.cleanup.as_deref(), &self.session.borrow().cwd, force);
     }
 
-    /// The Swift `close`: a forced cleanup of the session's folder, and its trace moved into the database.
+    /// A forced cleanup of the session's folder, and its trace moved into the database.
     pub(super) fn upkeep_on_close(&self) {
         self.clean_disk(true);
         trace::migrate(Path::new(&self.session.borrow().state_directory), true);

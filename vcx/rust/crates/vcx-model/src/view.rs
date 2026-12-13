@@ -219,7 +219,7 @@ fn user_view(data: &Object, view: &mut Object) {
     view.insert("content".into(), Value::Array(content_runs(data)));
 }
 
-/// Pictures pasted together share a run; each is numbered across the message, as the Swift `PictureRow` numbers them.
+/// Pictures pasted together share a run; each is numbered across the message.
 fn content_runs(data: &Object) -> Vec<Value> {
     let mut runs: Vec<Value> = Vec::new();
     let mut number = 0;

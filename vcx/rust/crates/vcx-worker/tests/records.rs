@@ -1,4 +1,4 @@
-//! Saved conversations, as the Swift `Session` keeps them: a record saved under its folder, resumed by a later worker,
+//! Saved conversations: a record saved under its folder, resumed by a later worker,
 //! held by one window at a time, and archived when the window moves on or closes. Only fixtures run, and native
 //! history is on only inside each test worker's own folder: its state, Codex home, locks and archive.
 
@@ -63,7 +63,7 @@ fn listed(record: &str) -> impl Fn(&SessionState) -> bool {
     move |state| meta(state, "recent").as_array().is_some_and(|recent| recent.iter().any(|entry| entry["id"] == id.as_str()))
 }
 
-/// The record's snapshot once `ready` holds, read from where the Swift `save` writes it.
+/// The record's snapshot once `ready` holds.
 fn saved(worker: &RustWorker, record: &str, ready: impl Fn(&Value) -> bool) -> Value {
     let path = snapshot(&state_folder(worker), worker.directory.to_str().unwrap(), record);
     let deadline = Instant::now() + WAIT;
@@ -96,7 +96,7 @@ fn a_saved_conversation_comes_back_with_its_rows_in_a_worker_started_after_a_kil
     let mut held = Held::open(&target(&worker));
     held.follow(listed(&record));
     held.lease.perform(&held.peer.client, "switchThread", json!({"id": format!("native:{record}")})).unwrap();
-    // The record id shows before its rows come back, as in Swift: the restore is over once its answer is in.
+    // The record id shows before its rows come back: the restore is over once its answer is in.
     held.follow(|state| meta(state, "recordID") == record.as_str() && meta(state, "ready") == &json!(true) && meta(state, "changing") == &json!(false) && state.rows.iter().any(|row| row.kind == "assistant"));
 
     let root = canonical_archive_root(&worker.directory).unwrap();

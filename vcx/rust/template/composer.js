@@ -2,9 +2,9 @@
 // The composer: what is typed and attached before a message is sent. Attachments sit in the text as tokens
 // ("[Image #1]", "[Paste #1]", "@src/main.rs") that the native undo stack keeps, and show as chips above it.
 (() => {
-  // Swift's editor: 24 pt for one line, at most 150 pt before it scrolls (`composerMinimumHeight`, `measure`).
+  // The text: 24 pt for one line, at most 150 pt before it scrolls.
   const INPUT_MAX_HEIGHT_PX = 150;
-  // A pasted text this long folds into a chip, as in the Swift composer (`Composer.swift`, `paste(from:)`).
+  // A pasted text this long folds into a chip.
   const PASTE_FOLD_CHARACTERS = 20;
   const DRAFT_SAVE_DELAY_MS = 250;
   // The send flight, as One Text's `fly`: 380 ms on an ease-out of the fourth power; a send waits 5 s for its row.
@@ -15,12 +15,12 @@
   // Until its row is drawn the copy holds the sent text where it was typed, for at most this long before it fades.
   const FLIGHT_HOLD_MS = 400;
   const FLIGHT_HOLD_FADE_MS = 120;
-  // The palette's list: at most 250 pt, and 90 pt short of the transcript's height (Swift `maxListHeight`).
+  // The palette's list: at most 250 pt, and 90 pt short of the transcript's height.
   const PALETTE_LIST_MAX_PX = 250;
   const PALETTE_LIST_MIN_PX = 40;
   const PALETTE_LIST_MARGIN_PX = 90;
   const IMAGE_MAX_BYTES = 32 * 1024 * 1024;
-  // The command palette rises 70 pt as it fades in, as Swift's `.offset(y: 70)` transition.
+  // The command palette rises 70 pt as it fades in.
   const PALETTE_OPEN_MS = 250;
   const PALETTE_OPEN_RISE_PX = 70;
   const PICTURES_SHOW_MS = 250;
@@ -30,13 +30,13 @@
   const NATIVE_NEW_LINE = 'shift+enter';
   // Their values run as soon as they are chosen; the others go into the composer to be read before Return.
   const RUN_AT_ONCE = ['/model ', '/provider ', '/perms ', '/resume '];
-  // Swift runs `/attach <image path>` in the window: the picture becomes a chip in the draft, never a message.
+  // `/attach <image path>` runs in the window: the picture becomes a chip in the draft, never a message.
   const ATTACH_COMMAND = /^\/attach(?:\s+([\s\S]*))?$/;
   // `/r <answer>` is a message, not a command: the next task shown in the chat, quoted, then his answer.
   const REPLY_COMMAND = /^\/r(?:\s+([\s\S]*))?$/i;
   const PROVIDERS = window.vcxProviders.all;
   const anyOf = window.vcxProviders.anyOf;
-  // The commands VCX itself runs, from `Commands.swift` (`appCommands`): name, what it does, takes an argument.
+  // The commands VCX itself runs: name, what it does, takes an argument.
   const APP_COMMANDS = [
     ['r', 'Answer the next task, quoted above your answer', true],
     ['model', 'Choose provider, model, and reasoning effort', true],
@@ -64,7 +64,7 @@
   const post = message => window.ipc.postMessage(JSON.stringify(message));
   const form = $('composer');
   const input = $('input');
-  // Commands, paths and code are typed here: WebKit's smart quotes and corrections would change them (Swift's composer turns them off too).
+  // Commands, paths and code are typed here: WebKit's smart quotes and corrections would change them.
   input.spellcheck = false;
   for (const [name, value] of [['autocorrect', 'off'], ['autocapitalize', 'off'], ['autocomplete', 'off']]) input.setAttribute(name, value);
   const chips = new Map();
@@ -80,7 +80,7 @@
   let imageSerial = 0;
   let flight = null;
   let canRestoreSelection = true;
-  // Swift `savedCommandDraft`: the draft a status chip or a settings row wrote its command over, put back on Escape or
+  // The draft a status chip or a settings row wrote its command over, put back on Escape or
   // once the command ran.
   let savedDraft = null;
   const palette = { kind: '', key: '', start: 0, end: 0, query: '', whole: false, options: [], selected: 0, home: 0, dismissed: '' };
@@ -186,7 +186,7 @@
   // ---- End of effect ----
   packPills(strip, { dur: PILL_GLIDE_MS });
 
-  // Swift's `commandWordPattern`: a "/" word not inside a path or a URL.
+  // A "/" word not inside a path or a URL.
   const COMMAND_WORD = /(?<![\w/:.\-])\/([\w\-]+(?::[\w\-]+)*)(?![\w/\-]|[.:]\w)/g;
   const imageToken = number => `[Image #${number}]`;
   // Shown without brackets, the underline marks them; a no-break space keeps each one on a line and apart from typed text.
@@ -214,7 +214,7 @@
     return highest + 1;
   }
 
-  // The draft as the worker keeps it (`draftContent` in Swift): text, local images, folded pastes.
+  // The draft as the worker keeps it: text, local images, folded pastes.
   function pieces() {
     const text = input.value;
     const out = [];
@@ -236,7 +236,7 @@
     return out;
   }
 
-  // What is sent: a folded paste goes as its text, an image as "[Image #N]" numbered by its place (Swift's `message()`).
+  // What is sent: a folded paste goes as its text, an image as "[Image #N]" numbered by its place.
   function message() {
     let text = '';
     const images = [];
@@ -300,7 +300,7 @@
     updatePalette();
   }
 
-  // Swift's `commandWords`: every command's name and insert without its "/", terminal ones aside.
+  // Every command's name and insert without its "/", terminal ones aside.
   function commandWords() {
     const words = new Set();
     for (const command of catalog()) {
@@ -310,8 +310,8 @@
     return words;
   }
 
-  // A "/word" naming a command takes the purple tint while typed, the grey chip once a blank follows it (Swift's
-  // `highlightCommands` and `CommandChip`); drawn on the layer under the text, never stored in it.
+  // A "/word" naming a command takes the purple tint while typed, the grey chip once a blank follows it;
+  // drawn on the layer under the text, never stored in it.
   function drawMarks() {
     const text = input.value;
     const words = text.includes('/') ? commandWords() : null;
@@ -339,7 +339,7 @@
     marks.scrollTop = input.scrollTop;
   }
 
-  // The draft's pictures as Swift's `PictureView` cards, in their order in the text; a click previews one.
+  // The draft's pictures as cards, in their order in the text; a click previews one.
   function drawPictures() {
     const shown = placed().filter(place => place.chip.kind === 'image');
     const key = shown.map(place => `${place.chip.path}\n${place.chip.preview ? 1 : 0}`).join('\n');
@@ -370,7 +370,7 @@
     }
   }
 
-  // The session cannot take a message, a command aside (Swift's `.disabled` on send).
+  // The session cannot take a message, a command aside.
   function blocked() {
     return (!input.value.startsWith('/') || REPLY_COMMAND.test(input.value)) && (!meta.ready || Boolean(meta.changing));
   }
@@ -414,7 +414,7 @@
     post({ type: 'draft', draft: savedDraft ? savedDraft.pieces : pieces(), generation });
   }
 
-  // Swift `showCommands` and `statusCommand`: a chip keeps even an empty draft, so Escape clears its command.
+  // A chip keeps even an empty draft, so Escape clears its command.
   function showCommands(text, keepEmpty = false) {
     if (!savedDraft && (keepEmpty || input.value !== '')) savedDraft = { text: input.value, chips: [...chips], pieces: pieces() };
     setText(text);
@@ -487,7 +487,7 @@
     replace(at, end, '');
   }
 
-  // The word ending at the caret that starts with `sign`, at the start of the text or after a blank (Swift's `slashWord`).
+  // The word ending at the caret that starts with `sign`, at the start of the text or after a blank.
   function caretWord(sign) {
     const text = input.value;
     const caret = input.selectionEnd;
@@ -529,7 +529,7 @@
   }
   window.vcxCatalog = catalog;
 
-  // Swift's `commandOptions`: exact names first, then names that start with the query, then names and details that hold it.
+  // Exact names first, then names that start with the query, then names and details that hold it.
   function commandOptions(query) {
     if (/^\/r\s/i.test(query)) return replyOptions(query);
     const space = query.indexOf(' ');
@@ -704,7 +704,7 @@
     replace(palette.start, palette.end, `${token} `);
   }
 
-  // Return with the list open runs the command written in full, or else completes the highlighted one (Swift's `typedCommand`).
+  // Return with the list open runs the command written in full, or else completes the highlighted one.
   function enterInPalette() {
     const highlighted = palette.options[palette.selected];
     if (palette.kind === 'file') return choose(highlighted);
@@ -739,7 +739,7 @@
     // An open question card (questions.js) takes the typed text as its answer instead of a new message.
     const answered = Boolean(window.vcxQuestions?.open && text && images.length === 0 && window.vcxQuestions.reply(text));
     if (!answered) {
-      // Swift's `send` there: the worker says why with a notice, and the draft and the edited blocks stay.
+      // The worker says why with a notice, and the draft and the edited blocks stay.
       if (blocked()) return post({ type: 'send', text, images, draft: pieces(), generation });
       const edited = window.vcxCodeEdits?.attach(text) ?? text;
       const sending = window.vcxDrafts?.attach(edited) ?? edited;
@@ -994,7 +994,7 @@
     form.classList.remove('flying');
   }
 
-  // The sent message leaves the composer as its bubble (One Text's `fly`, Swift's `FlyingMessage`): at Return a copy
+  // The sent message leaves the composer as its bubble (One Text's `fly`): at Return a copy
   // takes the composer's place, its frame exactly the composer's and its lines exactly where they were typed, so the
   // composer never shows empty while the worker answers. Once the row is drawn the copy shrinks from that frame to the
   // bubble's, which it tracks every frame while the transcript scrolls and the composer shrinks, its text sliding to
@@ -1047,8 +1047,8 @@
     return ghost;
   }
 
-  // Where the bubble shows in the transcript now, and whether only its last lines fit. Exactly where it stands: Swift
-  // lifted it 28 pt for a scroll that came after, and here the copy landed above the bubble and then dropped onto it.
+  // Where the bubble shows in the transcript now, and whether only its last lines fit. Exactly where it stands: lifted
+  // for a scroll still to come, the copy landed above the bubble and then dropped onto it.
   function landing(bubble) {
     const drawn = bubble.getBoundingClientRect();
     const measured = new DOMRect(drawn.x, drawn.y - (window.vcx?.toRise() ?? 0), drawn.width, drawn.height);
@@ -1201,7 +1201,7 @@
     return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
   }
 
-  // A key typed, or Return, while nothing editable has the focus goes to the composer, as in the Swift window.
+  // A key typed, or Return, while nothing editable has the focus goes to the composer.
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || editable(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === 'Enter') {
@@ -1209,7 +1209,7 @@
       input.focus();
     } else if (event.key.length === 1 && event.key !== ' ') input.focus();
   });
-  // Space and a character typed with Option too (Swift `sendEvent`): Space only focuses, as Return does; the character
+  // Space and a character typed with Option too: Space only focuses, as Return does; the character
   // lands in the composer once it has the focus.
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || editable(event.target) || event.ctrlKey || event.metaKey) return;
@@ -1230,7 +1230,7 @@
     if (text) document.execCommand('insertText', false, text);
   });
   // Image data dragged in with no file (a picture from a browser) reaches the page, not the core, which takes file paths
-  // only: it becomes a picture chip, as a pasted image does (Swift's composer takes .png and .tiff drags).
+  // only: it becomes a picture chip, as a pasted image does.
   const draggedImages = event => [...((event.dataTransfer && event.dataTransfer.files) || [])].filter(file => file.type.startsWith('image/'));
   addEventListener('dragover', event => {
     if (event.dataTransfer && [...event.dataTransfer.types].includes('Files')) event.preventDefault();
@@ -1253,7 +1253,7 @@
   });
   for (const button of form.querySelectorAll('button')) button.addEventListener('mousedown', event => event.preventDefault());
   $('stop').addEventListener('click', () => post({ type: 'stop' }));
-  // Escape with nothing open stops the turn (Swift `onExitCommand`). Whatever is open, its own Escape handler closes it
+  // Escape with nothing open stops the turn. Whatever is open, its own Escape handler closes it
   // and so changes the page: the observer, started before any handler runs, tells the two apart without a list of them.
   const escapeWatch = new MutationObserver(() => {});
   addEventListener('keydown', event => {
@@ -1278,7 +1278,7 @@
     if (!applying) history = null;
     // Typing again goes into the composer under the held copy: it gives way at once.
     if (!applying && flight?.held) { flight.held.remove(); flight.held = null; }
-    // Swift `updateCommands`: text that is no command, typed over the command, goes under the draft it replaced.
+    // Text that is no command, typed over the command, goes under the draft it replaced.
     if (!applying && savedDraft && input.value !== '' && !input.value.startsWith('/')) return void putBackDraft(input.value);
     if (!applying) edited();
   });

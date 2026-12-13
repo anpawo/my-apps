@@ -1,4 +1,4 @@
-//! The Swift `Connectivity`: one watcher per worker process. A wake, a failed connection, a turn the network killed or
+//! One watcher per worker process. A wake, a failed connection, a turn the network killed or
 //! an API retry starts a probe every 10 s; once the internet answers, every session hears it, and the sessions that
 //! lost their agent reconnect only if the network was really down, so a broken setup is not retried in a loop.
 
@@ -20,7 +20,7 @@ const SLEEP_GAP: Duration = Duration::from_secs(30);
 pub const WOKE: &str = "the Mac woke";
 
 pub enum Probe {
-    /// Apple's captive-portal page, as the Swift app reads it.
+    /// Apple's captive-portal page.
     Internet,
     /// A test's network: down while this file exists.
     Flag(PathBuf),
@@ -101,8 +101,8 @@ impl Connectivity {
         }
     }
 
-    /// The Swift app hears `NSWorkspace.didWakeNotification`; a worker sees the wall clock jump past `Instant`, which
-    /// does not count the time the Mac sleeps.
+    /// A worker has no `NSWorkspace` to hear a wake from; it sees the wall clock jump past `Instant`, which does not
+    /// count the time the Mac sleeps.
     async fn watch_sleep(self: Rc<Self>) {
         let (mut wall, mut ran) = (SystemTime::now(), Instant::now());
         loop {

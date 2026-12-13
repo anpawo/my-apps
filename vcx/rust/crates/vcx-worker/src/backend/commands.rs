@@ -1,5 +1,4 @@
-//! The slash commands the worker answers itself, ported from the Swift `Session.command` (Commands.swift): an error
-//! becomes a notice, as the Swift worker shows it, and a command that needs a choice answers the menu to open.
+//! The slash commands the worker answers itself: an error becomes a notice, and a command that needs a choice answers the menu to open.
 
 use super::{Object, SessionBackend, object};
 use crate::fallback;
@@ -23,7 +22,6 @@ const RELEASE_DATE_DIGITS: usize = 8;
 const QUESTION: &str = "item/tool/requestUserInput";
 const CHANGING: &str = "A connection change is already in progress.";
 const NOT_REPORTED: &str = "Not reported";
-/// What Swift shows for a folder outside any repository, until the worker reads repositories.
 const HELP_KEYS: &str = "\nType / to search. ↑/↓ select. Tab completes. Return completes the highlighted command; the next Return runs it. Escape dismisses the popup. Shift+Return adds a line. /vcx:<command> explicitly selects vcx commands.";
 
 /// Each model shortcut with its provider, by name.
@@ -185,7 +183,7 @@ fn unquoted(text: &str) -> &str {
     if quoted { &text[1..text.len() - 1] } else { text }
 }
 
-/// The Swift `resolvedPath`: `~` is his home, a relative path starts at `cwd`, and `.` and `..` are folded away.
+/// `~` is his home, a relative path starts at `cwd`, and `.` and `..` are folded away.
 fn resolved_path(cwd: &str, text: &str) -> PathBuf {
     let text = unquoted(text);
     let expanded = match text.strip_prefix('~') {
@@ -206,7 +204,7 @@ fn resolved_path(cwd: &str, text: &str) -> PathBuf {
 }
 
 impl SessionBackend {
-    /// The `command` action, as the Swift worker answers it: the frontend's own commands are refused, any other
+    /// The `command` action: the frontend's own commands are refused, any other
     /// answers a menu to open or nothing, its error shown as a notice.
     pub(super) async fn command(self: Rc<Self>, text: &str) -> Result<Object, String> {
         if let Some(skill) = self.skill(text) {
@@ -421,7 +419,7 @@ impl SessionBackend {
         self.apply_mode(mode).await.map(|()| None)
     }
 
-    /// The Swift `switchMode`: an agent whose turns carry it takes `mode` with the next one, the others at once; an agent that is not
+    /// An agent whose turns carry their mode takes `mode` with the next one, the others at once; an agent that is not
     /// ready or refuses it is reconnected in it.
     async fn apply_mode(self: &Rc<Self>, mode: &str) -> Result<(), String> {
         let (ready, turn_modes) = {

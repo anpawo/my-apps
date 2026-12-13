@@ -1,4 +1,4 @@
-//! What the transcript shows for one item, ported from `Item` in the Swift `Session.swift`.
+//! What the transcript shows for one item.
 
 use crate::state::Object;
 use serde_json::Value;
@@ -80,7 +80,7 @@ pub fn debate_turns(output: &str) -> Vec<DebateTurn> {
     turns
 }
 
-/// The kind a row is drawn as, ported from `Row.kind` in the Swift `Session.swift`: a lone debate command that emitted
+/// The kind a row is drawn as: a lone debate command that emitted
 /// turns is a debate; reads and edits that only mention a debate script stay activity.
 pub fn row_kind<'a>(stored: &'a str, items: &[&Object]) -> &'a str {
     if !matches!(stored, "activity" | "debate") {

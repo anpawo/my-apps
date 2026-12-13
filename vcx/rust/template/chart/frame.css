@@ -72,7 +72,7 @@ body { font: 13px/1.4 -apple-system, system-ui, Inter, sans-serif; color: #09090
 .vcx-table .sort:hover svg, .vcx-table .sort:focus-visible svg { opacity: .6; }
 .vcx-table th[aria-sort] .sort svg { opacity: .9; }
 @media (prefers-reduced-motion: reduce) { .vcx-table th, .vcx-table td, .vcx-data .tab { transition-duration: 100ms; } }
-/* Headline figures from data (template 20), the same effect as the Swift kit it was taken from. */
+/* Headline figures from data (template 20). */
 .vcx-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 .vcx-tile { min-width: 96px; padding: 8px 12px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fff; transition: background-color 300ms ease-out, border-color 300ms ease-out; }
 .vcx-tile dt { font-size: 12px; line-height: 16px; color: #71717a; }

@@ -1,4 +1,4 @@
-//! What the worker does when the network goes and comes back, as the Swift `Connectivity` and `Session` do: a turn
+//! What the worker does when the network goes and comes back: a turn
 //! the network killed continues, an agent that stopped or could not start reconnects, and a step stuck on a retry sent
 //! while offline restarts. The test worker's network is down while `runtime/offline` exists; only fixtures run.
 

@@ -51,7 +51,7 @@ fn server_change(argument: &str) -> Option<(&'static str, &str)> {
     .filter(|(_, url)| !url.is_empty())
 }
 
-/// An http or https URL with a host and no credentials, as Swift's `URL` check for `/qwen url` reads it.
+/// An http or https URL with a host and no credentials, for `/qwen url`.
 fn valid_ollama_url(text: &str) -> bool {
     let Some((scheme, rest)) = text.split_once("://") else { return false };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();

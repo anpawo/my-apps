@@ -58,7 +58,7 @@ body { display: flex; flex-direction: column; }
 #transcript { --transcript-top: 28px; flex: 1; overflow-y: auto; padding: var(--transcript-top) calc(var(--side-gap) + var(--column-inset)) 12px; }
 #rows, footer > * { width: 100%; max-width: var(--column); margin-inline: auto; }
 #rows { display: flex; flex-direction: column; gap: 24px; }
-/* Swift's empty conversation: the accent sparkle, a bold line and what VCX is for. */
+/* An empty conversation: the accent sparkle, a bold line and what VCX is for. */
 #empty { display: flex; flex-direction: column; align-items: center; gap: 16px; margin: 100px 0 124px; text-align: center; }
 #empty[hidden] { display: none; }
 #empty .sparkle { width: 40px; height: 40px; background: var(--accent); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='0.9' stroke-linejoin='round'%3E%3Cpath d='M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='0.9' stroke-linejoin='round'%3E%3Cpath d='M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10z'/%3E%3C/svg%3E") center / contain no-repeat; }
@@ -72,12 +72,12 @@ body { display: flex; flex-direction: column; }
 
 /* A section: its question stays pinned at the top while its exchange scrolls under it. */
 .turn { display: flex; flex-direction: column; gap: 12px; }
-/* A sticky box stops at the scroller's padding: the question pins to the top edge, as the Swift header does. */
+/* A sticky box stops at the scroller's padding: the question pins to the top edge. */
 .turn > .row.heading { position: sticky; top: calc(-1 * var(--transcript-top)); z-index: 2; }
 /* Another of his questions is in view: this one stays where it was written. */
 .turn > .row.heading.unpinned { position: relative; top: 0; }
 .turn.unanswered { margin-bottom: -16px; }
-/* Once the turn is done, the answer stands 12 px further from the notes above it, easing in as Swift's does. */
+/* Once the turn is done, the answer stands 12 px further from the notes above it, easing in. */
 .turn > .row.final:not(.lead) { margin-top: 0; transition: margin-top 350ms ease-out; }
 .turn > .row.final.settled:not(.lead) { margin-top: 12px; }
 
@@ -89,7 +89,7 @@ body { display: flex; flex-direction: column; }
   transition: box-shadow 200ms ease-out; }
 .bubble.from-agent { background: linear-gradient(rgb(235 56 143 / 0.2), rgb(235 56 143 / 0.2)), var(--page); }
 .bubble.queued { opacity: 0.5; }
-/* Pinned at the top while its exchange scrolls under it, the question casts Swift's shadow. */
+/* Pinned at the top while its exchange scrolls under it, the question casts a shadow. */
 .row.heading.stuck .bubble { box-shadow: 0 4px 24px rgb(0 0 0 / 0.22); }
 .row.heading.stuck { pointer-events: none; }
 .row.heading.stuck .bubble { pointer-events: auto; }
@@ -174,7 +174,7 @@ body { display: flex; flex-direction: column; }
 .prose img[src^="vcx://image/"] { display: block; max-width: 50%; border-radius: 10px; cursor: zoom-in; }
 .prose blockquote { padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
 .prose code, .prose pre { font-size: 12px; }
-/* The recon dashboard's grid table, light, as Swift draws it: a white card, a header bar, every second row banded,
+/* The recon dashboard's grid table, light: a white card, a header bar, every second row banded,
    the row under the pointer veiled, rules between rows only. Too wide, it scrolls sideways with no scrollbar. */
 .prose .table { width: fit-content; max-width: 100%; overflow-x: auto; scrollbar-width: none; border: 1px solid rgb(0 0 0 / 0.12); border-radius: 10px; background: #fff; }
 .prose .table::-webkit-scrollbar { display: none; }
@@ -192,7 +192,7 @@ body { display: flex; flex-direction: column; }
 .prose table.measuring { width: max-content; }
 
 /* The answer lines, each in its own band: the short answer green, Done orange, Next blue, Waiting violet. */
-/* Swift's band: 12 px of colour above and beside the text, 14 below, where descenders read short. */
+/* The band: 12 px of colour above and beside the text, 14 below, where descenders read short. */
 .prose p.answer { padding: 12px 12px 14px; border-radius: 10px; font-weight: 500; }
 .prose p.answer.short { --band: var(--short-band); }
 .prose p.answer.done { --band: var(--done-band); }
@@ -205,7 +205,7 @@ body { display: flex; flex-direction: column; }
 .prose p.answer.task { --band: var(--next-band); border: 1px dashed var(--band); border-radius: var(--card-radius); font-weight: 400; }
 .prose p.answer.task > .task-label { display: block; margin-bottom: 4px; color: var(--band); font-size: 11px; font-weight: 600; }
 
-/* Swift's CodeBlock: a faint card with a hairline, its header band the copy button, the code wrapped. */
+/* A code block: a faint card with a hairline, its header band the copy button, the code wrapped. */
 figure.code { border: 1px solid rgb(0 0 0 / 0.06); border-radius: 12px; background: rgb(0 0 0 / 0.045); overflow: hidden; }
 figure.code > figcaption { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px; background: rgb(0 0 0 / 0.025);
   color: rgb(0 0 0 / 0.6); font-size: 10px; line-height: 18px; cursor: pointer; transition: background-color 120ms ease-out; }
@@ -214,7 +214,7 @@ figure.code > figcaption:active { background: rgb(0 0 0 / 0.125); transition-dur
 figure.code pre { margin: 0; padding: 14px; background: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 figure.code.markdown > .prose { padding: 14px; }
 :where(figure.code) button.copy.b { width: 18px; height: 18px; padding: 0; border: 0; background: none; color: rgb(0 0 0 / 0.6); pointer-events: none; }
-/* The header's other buttons (edit, run) keep Swift's 18 px row. */
+/* The header's other buttons (edit, run) keep the 18 px row. */
 figure.code > figcaption > button.b { height: 18px; }
 figure.code button.copy svg { width: 13px; height: 13px; stroke-width: 1.8; }
 figure.code button.copy .done { width: 19px; height: 19px; stroke-width: 1.2; }
@@ -226,7 +226,7 @@ details > summary { list-style: none; cursor: pointer; user-select: none; }
 details > summary::-webkit-details-marker { display: none; }
 
 .work.sent { border-radius: 12px; background: rgb(0 0 0 / 0.025); overflow: hidden; }
-/* Swift's reactive header: tinted under the pointer, darker and a touch smaller while pressed. */
+/* A reactive header: tinted under the pointer, darker and a touch smaller while pressed. */
 :is(.work.sent, .action) > summary { transition: background-color 120ms ease-out, scale 80ms ease-out; }
 :is(.work.sent, .action) > summary:hover { background: rgb(0 0 0 / 0.05); }
 :is(.work.sent, .action) > summary:active { background: rgb(0 0 0 / 0.1); scale: 0.99; transition-duration: 80ms; }
@@ -274,7 +274,7 @@ details > summary::-webkit-details-marker { display: none; }
 .turn-bubble .speaker { color: rgb(var(--speaker)); font-size: 11px; font-weight: 600; line-height: 1.2; }
 .turn-bubble:not([style]) .speaker { color: rgb(0 0 0 / 0.6); }
 .turn-bubble .waiting { display: flex; align-items: center; gap: 8px; margin: 0; color: rgb(0 0 0 / 0.6); }
-/* A small spinner while the round runs, as Swift's ProgressView. */
+/* A small spinner while the round runs. */
 .waiting .spinner { width: 14px; height: 14px; flex: none; border: 2px solid rgb(0 0 0 / 0.12); border-top-color: rgb(0 0 0 / 0.5); border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -296,7 +296,7 @@ details > summary::-webkit-details-marker { display: none; }
 .peer-line::before { content: "↙ "; }
 .peer-line[data-direction="sent"]::before { content: "↗ "; }
 
-/* Swift's FindBar: a white raised card with a plain field, the count and three small reactive buttons. */
+/* The find bar: a white raised card with a plain field, the count and three small reactive buttons. */
 #find { position: fixed; top: calc(var(--titlebar, 0px) + 10px); right: 24px; z-index: 10; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: #fff;
   box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 2px 6px rgb(0 0 0 / .22); color: rgb(0 0 0 / .6); font-size: 10px; font-weight: 600; }
 #find[hidden] { display: none; }
@@ -329,14 +329,14 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* Back to latest floats just above the footer, whatever the footer holds (a question, the composer's growth). */
 #jump { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 5; display: flex; justify-content: center; pointer-events: none; }
-/* Swift's capsule on ultra-thin glass, raised by a short shadow. */
+/* A capsule on ultra-thin glass, raised by a short shadow. */
 #latest { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; padding: 9px 14px; border: 0; border-radius: 999px; background: rgb(255 255 255 / 0.6);
   -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); box-shadow: 0 2px 6px rgb(0 0 0 / 0.22);
   color: var(--ink); font: 500 12px/16px ui-monospace, "SF Mono", Menlo, monospace; cursor: pointer; pointer-events: auto; }
 #latest svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 #latest[hidden] { display: none; }
 
-/* Swift's QuestionPanel: no card of its own, inside the composer's grey box above the text, sliding up as it comes. */
+/* The question panel: no card of its own, inside the composer's grey box above the text, sliding up as it comes. */
 #question { flex: 0 0 100%; display: flex; flex-direction: column; gap: 10px; margin-bottom: 2px; animation: slide-up 250ms ease-out; }
 #question[hidden] { display: none; }
 @keyframes slide-up { from { opacity: 0; transform: translateY(12px); } }

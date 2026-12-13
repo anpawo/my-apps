@@ -1,6 +1,6 @@
 """A stand-in for `codex app-server` that answers one turn with a tool call and a streamed Markdown answer.
 
-The Swift worker starts it through `--runtime-test --runtime-fixture-command`, so interop tests need no account.
+The worker starts it through `--runtime-test --runtime-fixture-command`, so interop tests need no account.
 With `--history <file>` it also behaves as Codex does across restarts: each thread gets its own id, the prompt comes
 back as a userMessage item, and finished turns are kept in the file for `thread/resume` and `thread/turns/list`.
 A prompt holding `fixture:hold` starts a turn that stays open until `turn/interrupt`; one holding `fixture:approve`

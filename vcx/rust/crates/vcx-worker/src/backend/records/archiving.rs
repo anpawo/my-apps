@@ -1,6 +1,5 @@
-//! Closing a window, ported from the Swift `prepareForClose`, `archiveForClose`, `close` and
-//! `recoverIncompleteArchive`: the record is saved, its agent stopped, then the record and its native history are
-//! sealed into the archive; an archive cut short is put back before the window opens anything else.
+//! Closing a window: the record is saved, its agent stopped, then the record and its native history are sealed into
+//! the archive; an archive cut short is put back before the window opens anything else.
 
 use super::{CHANGING, wait_for_exit};
 use crate::backend::SessionBackend;
@@ -10,7 +9,7 @@ const UNSAVED: &str = "Could not save the current conversation before archiving.
 const RECOVERING: &str = "The previous archive is still being recovered.";
 
 impl SessionBackend {
-    /// The Swift `prepareForClose`: a window closes only between changes, its record saved first.
+    /// A window closes only between changes, its record saved first.
     pub(in crate::backend) fn prepare_for_close(&self) -> Result<(), String> {
         let moving = {
             let records = self.records.borrow();
@@ -26,7 +25,7 @@ impl SessionBackend {
         if self.save() { Ok(()) } else { Err(UNSAVED.into()) }
     }
 
-    /// The Swift `archiveForClose`: once its agent has stopped, the record goes to the archive. One cut short is
+    /// Once its agent has stopped, the record goes to the archive. One cut short is
     /// recovered before this window opens another.
     pub(in crate::backend) async fn archive_for_close(&self) -> Result<(), String> {
         if self.records.borrow().archived_for_close {
@@ -69,7 +68,7 @@ impl SessionBackend {
         Ok(())
     }
 
-    /// The Swift `close`'s part: the record is saved and let go, and its leases once its agent has stopped.
+    /// The record is saved and let go, and its leases once its agent has stopped.
     pub(in crate::backend) fn release_records(&self) {
         self.session.borrow_mut().flush();
         self.save();
@@ -86,7 +85,7 @@ impl SessionBackend {
         }
     }
 
-    /// The Swift `recoverIncompleteArchive`: an archive cut short puts the record and its history back.
+    /// An archive cut short puts the record and its history back.
     pub(in crate::backend) async fn recover_incomplete_archive(&self) -> Result<(), String> {
         let (needed, recovering) = {
             let records = self.records.borrow();

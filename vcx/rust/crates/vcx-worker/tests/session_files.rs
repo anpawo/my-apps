@@ -1,4 +1,4 @@
-//! What the agent is told when its thread opens and the files of its session, as the Swift `Session` gives them:
+//! What the agent is told when its thread opens and the files of its session:
 //! Codex gets his Claude instructions, the guidance and VCX's own instructions with the question tool, and every agent
 //! its own session's Fleet, progress and task files, which the metadata names. Only fixtures run.
 

@@ -4,7 +4,7 @@ use serde_json::Value;
 use vcx_config::provider::{Provider, Subagents};
 use vcx_model::{Object, SessionState, item};
 
-/// Fleet reads the last rows only, and a few items of each (Swift `FleetPresence.publish`).
+/// Fleet reads the last rows only, and a few items of each.
 const PREVIEW_ROWS: usize = 16;
 const PREVIEW_ITEMS: usize = 4;
 const MAX_TEXT_CHARS: usize = 2000;
@@ -22,9 +22,9 @@ pub struct Summary {
     pub state: &'static str,
     /// Ready for a message from another window: nothing runs and nothing changes.
     pub idle: bool,
-    /// What a close or quit warns about (Swift `runningWork`): a turn under way, and background tasks still running.
+    /// What a close or quit warns about: a turn under way, and background tasks still running.
     pub busy: bool,
-    /// The agent exited on purpose (the session closed itself): Swift `status == "Ended"` closes its window.
+    /// The agent exited on purpose (the session closed itself): its window closes.
     pub ended: bool,
     /// No agent ever started (connection failed, no account): nothing runs, so a close loses nothing.
     pub stopped: bool,
@@ -33,7 +33,7 @@ pub struct Summary {
     pub background: Vec<Value>,
     /// The composer holds text or a picture not sent yet, as last checkpointed to the worker.
     pub draft: bool,
-    /// The generation of that draft: a draft newer than it, kept by the Swift app at the switch, is carried over.
+    /// The generation of that draft, as the worker numbers it.
     pub draft_generation: i64,
     /// A permission the agent asked for waits on his answer.
     pub deciding: bool,
@@ -51,7 +51,6 @@ pub struct Summary {
     pub progress_file: Option<String>,
     /// Where the agent writes the task it works on ($VCX_TASK_FILE).
     pub task_file: Option<String>,
-    /// The task bar's word for it (Swift `TaskBoard.state`): working, question or done.
     /// The account the session runs on, as the worker names it: `{id, name, provider, …}`.
     pub account: Option<Value>,
     pub item_subagents: u64,

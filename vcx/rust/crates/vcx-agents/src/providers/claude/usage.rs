@@ -1,4 +1,4 @@
-//! Claude's subscription usage, read as `readClaudeUsage` and `claudeRateLimits` in `Agents.swift` read it: the
+//! Claude's subscription usage: the
 //! profile's OAuth token from the keychain (or its `.credentials.json`), then Anthropic's usage endpoint, turned
 //! into the `rateLimits` Codex reports. curl makes the HTTPS call; the token goes to it on stdin, never as an argument.
 

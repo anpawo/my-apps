@@ -1,4 +1,4 @@
-//! What his Claude folders hold for every provider VCX maps them to, read as `ClaudeCompatibility.swift` does: the
+//! What his Claude folders hold for every provider VCX maps them to: the
 //! instruction files, the commands and the hooks.
 
 use crate::capabilities::{markdown_files, normalize, project_folders, read_json};
@@ -108,7 +108,7 @@ fn hook_summaries(config: &Value, plugin: Option<&str>) -> Vec<String> {
     }).collect()
 }
 
-/// The Swift `claudeHooks`: his settings, each project folder's, vcx's own layered over them, then enabled plugins'.
+/// His settings, each project folder's, vcx's own layered over them, then enabled plugins'.
 pub(crate) fn hooks(claude: &Path, folders: &[PathBuf], flags: &[PathBuf]) -> Vec<String> {
     let mut paths: Vec<PathBuf> = Vec::new();
     let candidates = std::iter::once(claude.join("settings.json")).chain(folders.iter().flat_map(|folder| [".claude/settings.json", ".claude/settings.local.json"].map(|name| folder.join(name)))).chain(flags.iter().cloned());

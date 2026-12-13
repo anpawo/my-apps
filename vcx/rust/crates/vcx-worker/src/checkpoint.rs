@@ -1,5 +1,5 @@
-//! What survives a killed worker: one file per session in `<runtime home>/recovery`, in the Swift worker's format
-//! (`RuntimeRecovery.saveCheckpoint`), so either frontend can reopen the conversation cold.
+//! What survives a killed worker: one file per session in `<runtime home>/recovery`, so the frontend can reopen the
+//! conversation cold.
 
 use serde_json::Value;
 use std::fs::{self, File, OpenOptions};

@@ -1,5 +1,4 @@
-//! The `/resume` list and the saved record a name resolves to, ported from the Swift `refreshCatalog`,
-//! `nativeRecent` and `savedRecord`.
+//! The `/resume` list and the saved record a name resolves to.
 
 use super::{NATIVE_PREFIX, REFRESH_FAILED, Target};
 use crate::backend::{REQUEST_TIMEOUT, SessionBackend, text};
@@ -24,7 +23,7 @@ impl SessionBackend {
         self.holds_record(id) || records::is_open(&self.state_path(), id)
     }
 
-    /// The Swift `refreshCatalog`'s list: saved records not open in a window, then the agent's threads not saved.
+    /// Saved records not open in a window, then the agent's threads not saved.
     pub(in crate::backend) async fn refresh_recent(&self) {
         let cwd = self.session.borrow().cwd.clone();
         let page = match self.request("thread/list", json!({"cwd": cwd, "limit": records::RECENT_LIMIT, "sortKey": "updated_at"}), REQUEST_TIMEOUT).await {
@@ -65,7 +64,7 @@ impl SessionBackend {
         candidates
     }
 
-    /// The Swift `nativeRecent`: the newest saved records with rows, titled by their Fleet label and last answer.
+    /// The newest saved records with rows, titled by their Fleet label and last answer.
     fn native_recent(&self) -> Vec<Value> {
         let mut result = Vec::new();
         let mut seen = HashSet::new();
@@ -92,7 +91,7 @@ impl SessionBackend {
         result
     }
 
-    /// The Swift `savedRecord`: `native:<id>`, `last`, an archived alias, a snapshot's id, or a native thread a
+    /// `native:<id>`, `last`, an archived alias, a snapshot's id, or a native thread a
     /// single snapshot owns. A worker without native history keeps none.
     pub(in crate::backend) async fn saved_record(&self, value: &str) -> Result<Option<Target>, String> {
         if !self.native_history() {

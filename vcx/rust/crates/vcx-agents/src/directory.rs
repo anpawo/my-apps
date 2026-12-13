@@ -1,4 +1,4 @@
-//! The folder a finished `cd` command moved an agent's shell to, as `Directory.swift` reads it.
+//! The folder a finished `cd` command moved an agent's shell to.
 
 use crate::Object;
 use serde_json::Value;

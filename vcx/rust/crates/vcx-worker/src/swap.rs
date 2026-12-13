@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 pub const MANIFEST_VERSION: u64 = 1;
 pub const ADOPT: &str = "--adopt";
 pub const ADOPT_CHECK: &str = "--adopt-check";
-/// Under `--runtime-test`, the image to swap to instead of this worker's own path, as on the Swift worker.
+/// Under `--runtime-test`, the image to swap to instead of this worker's own path.
 const TEST_IMAGE: &str = "VCX_RUNTIME_SWAP_EXECUTABLE";
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const CHECK_POLL: Duration = Duration::from_millis(2);

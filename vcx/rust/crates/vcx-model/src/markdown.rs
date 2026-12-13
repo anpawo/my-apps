@@ -175,7 +175,7 @@ fn address_end(mut url: &str) -> usize {
     }
 }
 
-/// Each table in its card, its rows numbered so Marius can answer "row 3", as Swift's `numberedTable`; a table whose
+/// Each table in its card, its rows numbered so Marius can answer "row 3"; a table whose
 /// first header is already `#` keeps its own numbers.
 fn number_tables(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
     let mut numbered = Vec::with_capacity(events.len());

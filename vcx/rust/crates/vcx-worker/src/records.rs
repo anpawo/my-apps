@@ -1,6 +1,6 @@
-//! Conversations saved as the Swift app saves them, so either app reopens the other's: one snapshot per record in
+//! Saved conversations: one snapshot per record in
 //! `<state>/native/<folder pointer>/<record>.json`, the folder's pointers beside it, a lock per open record and a
-//! lease per open native thread (Session.swift `save`, `claimRecord`; NativeThreadLease.swift; ArchivePath.swift).
+//! lease per open native thread.
 
 mod sha256;
 
@@ -16,7 +16,7 @@ pub type Object = serde_json::Map<String, Value>;
 
 pub const RECORD_OPEN: &str = "This conversation is already open in another window. Use that window, or start a new conversation here.";
 pub const THREAD_OPEN: &str = "This native conversation is already open in another window. Use that window, or start a new conversation here.";
-/// How many saved conversations `/resume` lists, as the Swift `nativeRecentLimit`.
+/// How many saved conversations `/resume` lists.
 pub const RECENT_LIMIT: usize = 40;
 pub const NEW_CONVERSATION: &str = "New conversation";
 const POINTER_DIGITS: usize = 24;
@@ -29,12 +29,12 @@ const ANSWER: &str = "⟶ ";
 const NEXT: &str = "⟶ Next:";
 const WAITING: &str = "⟶ Waiting:";
 
-/// Swift's `UUID(uuidString:)`: the hyphenated form only.
+/// The hyphenated form only.
 pub fn is_uuid(text: &str) -> bool {
     text.len() == UUID_LENGTH && uuid::Uuid::try_parse(text).is_ok()
 }
 
-/// One provider thread a record owns, under the Swift JSON names.
+/// One provider thread a record owns.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NativeSource {
     pub provider: Provider,
@@ -61,7 +61,7 @@ impl NativeSource {
         Self { provider, home, thread_id, path, pending_creation, managed: false, client_version: None, account_id: None }
     }
 
-    /// A source as a record stores it, read as the Swift `init?(_:)` reads one.
+    /// A source as a record stores it.
     pub fn from_json(value: &Value) -> Option<Self> {
         let text = |key: &str| value.get(key).and_then(Value::as_str);
         let flag = |key: &str| value.get(key).and_then(Value::as_bool).unwrap_or(false);
@@ -125,7 +125,7 @@ pub fn canonical_archive_root(directory: &Path) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
-/// The name the Swift `pointer` gives a folder's files: the start of its path's SHA-256.
+/// The name of a folder's files: the start of its path's SHA-256.
 pub fn pointer_stem(conversation_directory: &str) -> String {
     sha256::hex(conversation_directory.as_bytes())[..POINTER_DIGITS].to_owned()
 }
@@ -205,7 +205,7 @@ pub fn lease(directory: &Path, source: &NativeSource) -> Result<File, String> {
     if flock(&file, libc::LOCK_EX) { Ok(file) } else { Err(THREAD_OPEN.into()) }
 }
 
-/// The Swift `lastAnswer`: the last `⟶ ` line of the last answer that has one, without its links' targets or marks.
+/// The last `⟶ ` line of the last answer that has one, without its links' targets or marks.
 pub fn last_answer(rows: &[Value]) -> Option<String> {
     for row in rows.iter().rev().filter(|row| row["kind"] == "assistant") {
         for item in row["items"].as_array().into_iter().flatten().rev() {
@@ -218,7 +218,7 @@ pub fn last_answer(rows: &[Value]) -> Option<String> {
     None
 }
 
-/// `[label](target)` becomes `label`, as the Swift regular expression `\[([^\]]+)\]\([^)]*\)` replaces it.
+/// `[label](target)` becomes `label`.
 fn unlinked(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -243,7 +243,7 @@ fn unlinked(text: &str) -> String {
     out + rest
 }
 
-/// What the Swift `save` titles a record: its name, else its first prompt's first hundred characters.
+/// A record's title: its name, else its first prompt's first hundred characters.
 pub fn title(name: Option<&str>, rows: &[Value]) -> String {
     let prompt = || {
         let row = rows.iter().find(|row| row["kind"] == "user")?;
@@ -274,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn names_a_folders_files_as_the_swift_pointer_does() {
+    fn names_a_folders_files_after_the_hash_of_its_path() {
         let state = Path::new("/state");
 
         let stem = pointer_stem("/Users/fixture/work");

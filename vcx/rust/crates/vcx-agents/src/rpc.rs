@@ -1,8 +1,8 @@
-//! An agent process spoken to over stdio, one JSON message per line, as the Swift `RPC` and `ProviderJSONReader` do.
+//! An agent process spoken to over stdio, one JSON message per line.
 //! Everything here runs on the caller's thread: it must be used inside a tokio `LocalSet`.
 //!
 //! A worker that execs a newer build of itself keeps its agents: `freeze` says what the next image needs (the pid,
-//! the two pipes, the bytes read and not yet parsed) and `adopt` goes on from there, as `RuntimeSwap.swift` does.
+//! the two pipes, the bytes read and not yet parsed) and `adopt` goes on from there.
 
 use crate::process::Process;
 use crate::protocol::{self, Inbound};
@@ -21,7 +21,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 
-/// The longest line read from an agent, as the Swift reader bounds it.
+/// The longest line read from an agent.
 pub const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
 /// A stopped agent gets this long after SIGTERM before its process group is killed.
 const STOP_GRACE: Duration = Duration::from_secs(2);

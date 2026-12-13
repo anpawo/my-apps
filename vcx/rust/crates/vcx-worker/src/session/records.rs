@@ -1,4 +1,4 @@
-//! The session as a saved record holds it, in the Swift `save`'s JSON, and its transcript brought back by `restore`.
+//! The session as a saved record holds it, and its transcript brought back by `restore`.
 
 use super::{Object, Session, new_id, text};
 use crate::{fleet, records};
@@ -33,7 +33,6 @@ impl Session {
         self.rows.iter().map(|row| json!({"kind": row.kind, "items": row.items.iter().filter_map(|id| self.items.get(id)).collect::<Vec<_>>()})).collect()
     }
 
-    /// The record the Swift `save` writes.
     pub fn record(&self, choices: Choices) -> Object {
         let rows = self.saved_rows();
         let title = records::title(self.conversation_name.as_deref(), &rows);
@@ -55,7 +54,7 @@ impl Session {
         record
     }
 
-    /// The Swift `restore`'s transcript: the record's rows replace the session's.
+    /// The record's rows replace the session's.
     pub fn load_rows(&mut self, rows: &[Value]) {
         self.flush();
         self.rows.clear();

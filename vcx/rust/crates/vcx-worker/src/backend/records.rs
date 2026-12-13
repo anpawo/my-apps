@@ -1,6 +1,5 @@
-//! Saved conversations, ported from the Swift `Session` (Session.swift `save`, `restore`, `switchThread`,
-//! `archiveForClose`): the record saved as Swift saves it, its lock and native leases, the `/resume` list, moving to
-//! another record with a rollback, and archiving a record once closed or replaced.
+//! Saved conversations: the record a window saves, its lock and native leases, the `/resume` list, moving to another
+//! record with a rollback, and archiving a record once closed or replaced.
 
 use super::{Object, SessionBackend, text};
 use crate::archive::Archive;
@@ -108,7 +107,7 @@ pub(super) fn agent_group(agent: &Connection) -> Option<i32> {
     agent.freeze()?["agent"]["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok())
 }
 
-/// The Swift `stopForArchive`'s wait: the closed agent's group has left, so none of its files is still open.
+/// Waits until the closed agent's group has left, so none of its files is still open.
 async fn wait_for_exit(group: Option<i32>) -> Result<(), String> {
     let Some(group) = group else { return Ok(()) };
     for _ in 0..STOP_POLLS {
@@ -190,7 +189,7 @@ impl SessionBackend {
         current
     }
 
-    /// The Swift `nativeSource`: where `account`'s provider keeps `thread`.
+    /// Where `account`'s provider keeps `thread`.
     fn native_source(&self, thread: &str, account: &Account, path: Option<String>, pending: bool) -> NativeSource {
         let home = vcx_config::homes::home_directory();
         let joined = |name: &str| home.join(name).to_string_lossy().into_owned();
@@ -214,7 +213,6 @@ impl SessionBackend {
         Ok(())
     }
 
-    /// The Swift `rememberNativeSource`.
     fn remember_source(&self, thread: &str, path: Option<String>, pending: bool, managed: bool) -> Result<(), String> {
         if !self.native_history() {
             return Ok(());
@@ -287,7 +285,7 @@ impl SessionBackend {
         Ok(())
     }
 
-    /// The Swift `save`: the record, its folder's pointer, and earlier snapshots of it in other folders merged away.
+    /// Writes the record and its folder's pointer, and merges away its earlier snapshots in other folders.
     pub(super) fn save(&self) -> bool {
         let skipped = {
             let records = self.records.borrow();
@@ -337,7 +335,7 @@ impl SessionBackend {
         }
     }
 
-    /// The Swift `open`'s bookkeeping once a thread is open: its source, Codex's resume pointer, the record saved.
+    /// Once a thread is open, its source and Codex's resume pointer are kept and the record is saved.
     pub(super) fn thread_opened(&self, resume: Option<&str>) -> Result<(), String> {
         let (thread, path, pointed, state, directory) = {
             let session = self.session.borrow();
@@ -365,7 +363,7 @@ impl SessionBackend {
         }
     }
 
-    /// The start of the Swift `activate`: a closing conversation opens nothing, and a resumed thread is claimed first.
+    /// A closing conversation opens nothing, and a resumed thread is claimed first.
     pub(super) fn before_activation(&self, account: &Account, resume: Option<&str>) -> Result<(), String> {
         let closing = {
             let records = self.records.borrow();
@@ -395,7 +393,7 @@ impl SessionBackend {
         text(params, "resume").filter(|resume| !resume.is_empty() && !checkpointed && self.native_history()).map(str::to_owned)
     }
 
-    /// The Swift `connect(resume:)`: a saved record is restored; a native thread opens on the one profile of its
+    /// A saved record is restored; a native thread opens on the one profile of its
     /// provider, `last` being the folder's Codex thread and a bare session ID found among his transcripts.
     pub(super) async fn resume_named(self: &Rc<Self>, resume: &str) -> Result<(), String> {
         let settings = self.settings();
@@ -425,7 +423,7 @@ impl SessionBackend {
         self.activate_rows(profile, Some(id), None, false).await
     }
 
-    /// The Swift `restoreClaudeTranscript`, for the transcripts chats.py prunes, in their default home only; a test worker never runs his chats.py.
+    /// Brings back a Claude transcript chats.py pruned, in the default home only; a test worker never runs his chats.py.
     pub(super) async fn restore_transcript(&self, id: &str) {
         if self.config.native.flag.is_some() {
             return;

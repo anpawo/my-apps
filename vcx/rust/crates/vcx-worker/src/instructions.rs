@@ -1,6 +1,5 @@
-//! What VCX tells a session's agent when it opens a thread, ported from the Swift `Session.developerInstructions` and
-//! `ClaudeCompatibility`: VCX's own instructions for every provider, and what each provider's module adds to
-//! them.
+//! What VCX tells a session's agent when it opens a thread: VCX's own instructions for every provider, and
+//! what each provider's module adds to them.
 
 use crate::providers;
 use std::path::{Component, Path, PathBuf};

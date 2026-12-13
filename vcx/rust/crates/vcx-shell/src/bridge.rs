@@ -151,7 +151,7 @@ pub fn is_external(href: &str) -> bool {
     EXTERNAL_SCHEMES.iter().any(|scheme| href.starts_with(scheme))
 }
 
-/// What a link opens, as the Swift `LinkText` does: a web page or a mail, or a file on this Mac by its absolute path
+/// What a link opens: a web page or a mail, or a file on this Mac by its absolute path
 /// (`~/` is the home folder). A relative path or another scheme opens nothing, and nor does a file that is not there.
 pub fn target(href: &str, home: Option<&Path>) -> Option<Target> {
     if is_external(href) {
@@ -266,7 +266,7 @@ pub fn focus_terminal_session(id: &str) -> bool {
     true
 }
 
-/// Asks Fleet to bring up the peer session's window, as the Swift `focusPeer` does; a peer that is gone is left alone.
+/// Asks Fleet to bring up the peer session's window; a peer that is gone is left alone.
 pub fn focus_peer(pid: i64, started_at: f64) {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
     if !process_folders(&home).any(|folder| peer_running(pid, started_at, &folder)) {
@@ -289,7 +289,7 @@ pub fn copy(text: &str) {
     }
 }
 
-/// Puts the picture itself on `pasteboard`, as the Swift `ImagePreview` copies it. False when it cannot be read.
+/// Puts the picture itself on `pasteboard`. False when it cannot be read.
 pub fn write_image(pasteboard: &NSPasteboard, path: &Path) -> bool {
     let Some(image) = NSImage::initWithContentsOfFile(NSImage::alloc(), &NSString::from_str(&path.to_string_lossy())) else { return false };
     let Some(tiff) = image.TIFFRepresentation() else { return false };

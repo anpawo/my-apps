@@ -1,4 +1,4 @@
-//! What a window's agent waits on, as the Swift `TaskProgress` reads it. The agent writes one line to
+//! What a window's agent waits on. The agent writes one line to
 //! $VCX_PROGRESS_FILE: "<label>\t<file being written>\t<final bytes>" (a download, any output of known size) or
 //! "<label>\t<start epoch seconds>\t<expected seconds>" (a run of known length), and deletes it when the work ends.
 //! The page's status bar draws it as its progress chip.
@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// How often a window reads its progress file (Swift `progressTick`).
+/// How often a window reads its progress file.
 pub const TICK: Duration = Duration::from_secs(2);
 /// A line left by a session that died is dropped after a day.
 const STALE_AFTER: Duration = Duration::from_secs(86_400);
@@ -113,7 +113,7 @@ fn percent(fraction: f64) -> String {
     format!("{}%", (fraction * 100.0) as i64)
 }
 
-/// Swift `ByteCountFormatter.string(fromByteCount:countStyle: .file)`.
+/// A size in the words the Finder uses, as `ByteCountFormatter`'s file style.
 pub fn bytes(value: f64) -> String {
     let count = value.max(0.0).trunc();
     if count == 0.0 {
@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_bytes_in_the_swift_file_style() {
+    fn counts_bytes_as_the_finder_does() {
         let counts = [0.0, 1.0, 999.0, 1000.0, 1499.0, 1500.0, 999_499.0, 999_500.0, 1_234_567.0, 12_345_678.0, 999_950_000.0, 1_234_567_890.0, 2_900_000_000.0, 12_345_678_901.0, 1.5e12];
 
         let shown: Vec<String> = counts.iter().map(|count| bytes(*count)).collect();

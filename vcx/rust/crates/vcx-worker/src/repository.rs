@@ -1,5 +1,4 @@
-//! The repository footer, as the Swift `refreshRepository` and `refreshPullRequest` read it (Capabilities.swift):
-//! the project's name, its branch and state, the changed files, and its pull request review counts from `gh`.
+//! The repository footer: the project's name, its branch and state, the changed files, and its pull request review counts from `gh`.
 
 use serde_json::Value;
 use std::cell::RefCell;
@@ -63,7 +62,7 @@ fn resolved(path: &str) -> String {
     std::fs::canonicalize(path).map_or_else(|_| path.to_owned(), |path| path.to_string_lossy().into_owned())
 }
 
-/// The file an `Edit`, `Write`, `MultiEdit` or `NotebookEdit` command names, as the Swift `editedPath` reads it.
+/// The file an `Edit`, `Write`, `MultiEdit` or `NotebookEdit` command names.
 pub fn edited_path(command: &str) -> Option<String> {
     let (tool, input) = command.split_once('\n')?;
     if !EDITING_TOOLS.contains(&tool) {

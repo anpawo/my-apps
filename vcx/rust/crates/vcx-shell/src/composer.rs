@@ -15,13 +15,13 @@ const VISIT_LIMIT: usize = 20_000;
 const SKIPPED_FOLDERS: [&str; 8] = [".git", "node_modules", "target", ".build", "dist", "build", "__pycache__", ".venv"];
 /// The page refuses bigger pictures (`IMAGE_MAX_BYTES` in `composer.js`).
 const IMAGE_MAX_BYTES: usize = 32 * 1024 * 1024;
-/// The Rust app's state folder, as `vcx-config` names it (`STATE_VARIABLE`, `STATE_DEFAULT`), which `vcx-shell` does
-/// not depend on; pasted pictures live under it, never in the Swift app's folders.
+/// The app's state folder, as `vcx-config` names it (`STATE_VARIABLE`, `STATE_DEFAULT`), which `vcx-shell` does
+/// not depend on; pasted pictures live under it.
 const STATE_VARIABLE: &str = "VCX_RUST_STATE_HOME";
 const STATE_DEFAULT: &str = ".local/state/vcx-rust";
 const ATTACHMENTS: &str = "attachments";
 const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff"];
-/// What `/attach` says when its argument is not a picture on disk, as Swift does.
+/// What `/attach` says when its argument is not a picture on disk.
 const ATTACH_USAGE: &str = "Use /attach <image path>.";
 
 #[derive(Debug, PartialEq)]
@@ -131,7 +131,7 @@ pub fn dropped(paths: &[PathBuf], cwd: &Path) -> Value {
     json!({"type": "attach", "items": items})
 }
 
-/// `/attach <path>` read as Swift's `resolvedPath`: one pair of quotes off, `~` expanded, relative to `cwd`, `.` and
+/// The path of `/attach <path>`: one pair of quotes off, `~` expanded, relative to `cwd`, `.` and
 /// `..` resolved.
 fn resolved(argument: &str, cwd: &Path) -> PathBuf {
     let quoted = argument.len() >= 2 && ["\"", "'"].iter().any(|quote| argument.starts_with(quote) && argument.ends_with(quote));
