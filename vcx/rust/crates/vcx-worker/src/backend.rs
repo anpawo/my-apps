@@ -54,8 +54,7 @@ pub struct Config {
     pub errors_home: PathBuf,
     /// The process's watch on the network, which every session of it hears.
     pub connectivity: Rc<Connectivity>,
-    /// cleanup.py, run when it exists: the bundle's, or a test's own in its runtime home.
-    pub cleanup: Option<PathBuf>,
+    pub cleanup: crate::cleanup::Cleanup,
     /// Where saved conversations keep their native history, and for a test worker whether they keep any.
     pub native: crate::archive::Native,
     /// Where each agent's provider version is read, for the archive to prune only the history of a verified one.

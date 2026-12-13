@@ -16,8 +16,7 @@ const INTERRUPTED: &str = "Work interrupted.";
 const HOUR: f64 = 3600.0;
 
 fn fixture() -> Vec<String> {
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap();
-    vec!["/usr/bin/python3".into(), agent.to_string_lossy().into_owned()]
+    vcx_testkit::fake(&["codex"])
 }
 
 fn codex(name: &str, settings: Value) -> RustWorker {

@@ -55,7 +55,7 @@ mod tests {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
 
         let read = text(&fixtures.join("picture-words.png"));
-        let other = text(&fixtures.join("fake_agent.py"));
+        let other = text(&fixtures.join("streams/agy-turn.jsonl"));
 
         assert!(read.to_lowercase().contains("atlas"), "{read}");
         assert_eq!(other, "");

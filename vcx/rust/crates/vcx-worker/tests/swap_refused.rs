@@ -23,9 +23,7 @@ fn answer(state: &SessionState) -> &str {
 fn an_update_the_next_image_refuses_leaves_the_worker_as_it_was() {
     // SAFETY: the only test of this binary, so no other thread reads the environment meanwhile.
     unsafe { std::env::set_var("VCX_RUNTIME_SWAP_EXECUTABLE", REFUSING_IMAGE) };
-    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/swap_agent.py");
-    let command = ["/usr/bin/python3".to_owned(), "-I".to_owned(), agent.to_string_lossy().into_owned()];
-    let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), "refused", "codex", &command, &json!({}));
+    let worker = RustWorker::start_provider(Path::new(env!("CARGO_BIN_EXE_vcx-worker")), "refused", "codex", &vcx_testkit::fake(&["streaming"]), &json!({}));
     let target = Target { socket: worker.socket.clone(), directory: worker.directory.clone(), pid: worker.pid() };
     let before = Peer::connect(&target).client.hello().unwrap();
     let mut held = Held::open(&target);

@@ -142,8 +142,7 @@ fn local<F: std::future::Future>(future: F) -> F::Output {
 }
 
 fn fixture() -> Vec<String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fake_agent.py").canonicalize().unwrap();
-    vec!["/usr/bin/python3".into(), path.to_str().unwrap().into()]
+    vcx_testkit::fake(&["codex"])
 }
 
 #[test]
