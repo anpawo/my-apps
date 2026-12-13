@@ -859,7 +859,8 @@ fn retry_template_reads_the_folder_again_and_keeps_the_session_and_unsent_draft(
 
     let after = run.wait_for(|r| drew_turns(&windows(r)[0], 1) && windows(r)[0]["page"]["notice"].is_null());
     assert_eq!(&windows(&after)[0]["sessionId"], id);
-    assert_eq!(evaluate("window.recovered && document.getElementById('input').value === 'unsent'")["result"], "true");
+    // The draft comes back through the worker, which can be after the page drew.
+    run.wait_for(|_| evaluate("window.recovered && document.getElementById('input').value === 'unsent'")["result"] == "true");
 }
 
 #[test]
