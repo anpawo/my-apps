@@ -85,10 +85,11 @@ fn meta(state: &SessionState) -> Value {
     Value::Object(view)
 }
 
-/// The model this session runs, an alias by the id it stands for: the page names it (`template/models.js`).
+/// The model this session runs, an alias by the id it stands for, where a session that never connected holds its
+/// default provider's name: the page names it (`template/models.js`).
 fn model_label(meta: &Object) -> String {
     let model = text(meta, "model").unwrap_or_default();
-    if model.is_empty() || (meta.get("ready") != Some(&Value::Bool(true)) && model == "Codex") {
+    if model.is_empty() || (meta.get("ready") != Some(&Value::Bool(true)) && model == Provider::default().label()) {
         return "Not connected".into();
     }
     meta.get("modelAliases").and_then(|aliases| aliases.get(model)).and_then(Value::as_str).unwrap_or(model).to_owned()

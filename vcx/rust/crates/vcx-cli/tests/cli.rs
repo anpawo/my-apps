@@ -215,7 +215,7 @@ fn prints_version_usage_and_protocol() {
     let protocol = ran(Command::RuntimeProtocol, &context, "");
 
     assert_eq!((version.code, version.out), (ExitCode::SUCCESS, format!("{VERSION}\n")));
-    assert_eq!(help.out, format!("{USAGE}\n"));
+    assert_eq!(help.out, format!("{}\n", *USAGE));
     assert_eq!(protocol.out, format!("{PROTOCOL}\n"));
 }
 

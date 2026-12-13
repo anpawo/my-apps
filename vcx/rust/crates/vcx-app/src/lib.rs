@@ -13,6 +13,7 @@ mod menus;
 pub mod metrics;
 pub mod placement;
 mod progress;
+mod providers;
 mod quota;
 mod relaunch;
 mod requests;

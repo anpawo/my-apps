@@ -1,33 +1,24 @@
-//! The quota popover (Swift `QuotaOverview.read`): the 5-hour and weekly quota of every agent on this Mac, each
-//! Claude account from its usage endpoint, each Codex home from its newest turn, Antigravity from `agy -p /quota`,
-//! and the deep skill's daily web prompts.
+//! The quota popover (Swift `QuotaOverview.read`): the 5-hour and weekly quota of every agent on this Mac, read by each
+//! provider's module, and the deep skill's daily web prompts.
 
+use crate::providers;
 use serde_json::{Value, json};
 use std::fs;
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::path::Path;
 use std::thread;
 use std::time::Duration;
 use vcx_config::{Account, Provider, Settings};
 
-/// Claude's usage endpoint answers HTTP 429 when polled, so a reopened popover within a minute shows the last read.
+/// A usage endpoint can answer HTTP 429 when polled, so a reopened popover within a minute shows the last read.
 pub const CACHE_LIFE: Duration = Duration::from_secs(60);
 /// MAX_PROMPTS_PER_DAY in ~/.claude/skills/deep/ask-web.mjs.
 const WEB_DAILY_CAP: u32 = 25;
 const WEB_SITES: [&str; 4] = ["gemini", "grok", "muse", "meta"];
-const AGY_TIMEOUT: Duration = Duration::from_secs(30);
 const FIVE_HOURS_MINUTES: i64 = 300;
 const WEEK_MINUTES: i64 = 10_080;
-const NO_WINDOW: &str = "–";
-/// The id his settings give the built-in Antigravity.
-const AGY_ACCOUNT: &str = Provider::Agy.name();
-const READING: &str = "Reading…";
-/// `agy -p /quota`'s last output, in the worker's state folder: it takes seconds to run.
-const AGY_FILE: &str = "antigravity-quota.txt";
+pub(crate) const NO_WINDOW: &str = "–";
+pub(crate) const READING: &str = "Reading…";
 const WEEKLY_ZONE: &str = "Europe/Paris";
-const FIXED_PATH: [&str; 6] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
@@ -39,11 +30,11 @@ pub struct Line {
 }
 
 impl Line {
-    fn new(agent: impl Into<String>, five_hour: impl Into<String>, week: impl Into<String>) -> Self {
+    pub(crate) fn new(agent: impl Into<String>, five_hour: impl Into<String>, week: impl Into<String>) -> Self {
         Line { agent: agent.into(), five_hour: five_hour.into(), week: week.into(), account: String::new() }
     }
 
-    fn of(mut self, account: &str) -> Self {
+    pub(crate) fn of(mut self, account: &str) -> Self {
         self.account = account.to_owned();
         self
     }
@@ -62,49 +53,39 @@ pub fn for_window(message: &Value, account: Option<&Value>) -> Value {
     message
 }
 
-/// Reads every line; it blocks for as long as the slowest source, up to Antigravity's timeout. `state` is the worker's
-/// folder, where each account's newest read is shared with the sessions and the last Antigravity read is kept.
+/// What each provider's quota is read from. `state` is the worker's folder, where each account's newest read is shared
+/// with the sessions.
+#[derive(Clone, Copy)]
+pub(crate) struct Sources<'a> {
+    pub settings: &'a Settings,
+    pub accounts: &'a [Account],
+    pub home: &'a Path,
+    pub state: &'a Path,
+    pub now: f64,
+}
+
+/// A provider's lines of the popover.
+pub(crate) trait Quota: Sync {
+    /// What reads at once, with no network and no process run, shown while `read` runs.
+    fn quick(&self, sources: &Sources) -> Vec<Line>;
+    fn read(&self, sources: &Sources) -> Vec<Line>;
+}
+
+/// Reads every line; it blocks for as long as the slowest source.
 pub fn read(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Line> {
-    let agy = thread::spawn({
-        let (home, state) = (home.to_owned(), state.to_owned());
-        move || {
-            let output = run_agy(&home);
-            let lines: Vec<Line> = antigravity(&output, now).into_iter().map(|line| line.of(AGY_ACCOUNT)).collect();
-            // A run that reported nothing leaves the last good one for the next quick read.
-            if lines.iter().any(|line| line.agent != "Antigravity") {
-                let _ = vcx_config::write_private(&state.join(AGY_FILE), output.as_bytes());
-            }
-            lines
-        }
+    let sources = Sources { settings, accounts: &settings.candidates(None), home, state, now };
+    let mut lines: Vec<Line> = thread::scope(|scope| {
+        let running = Provider::ALL.map(|provider| scope.spawn(move || providers::of(provider).read(&sources)));
+        running.into_iter().flat_map(|lines| lines.join().unwrap_or_default()).collect()
     });
-    let accounts = settings.candidates(None);
-    let mut lines = claude_lines(settings, &accounts, home, state, now, true);
-    lines.extend(codex_lines(&accounts, home, state, now));
-    lines.extend(agy.join().unwrap_or_default());
     lines.extend(web_lines(home));
     lines
 }
 
-/// What reads at once, with no network and no agy run: the sessions' shared reads, Codex's rollouts, the last
-/// Antigravity read and the web counts, shown while `read` runs.
 pub fn quick(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Line> {
-    let accounts = settings.candidates(None);
-    let mut lines = claude_lines(settings, &accounts, home, state, now, false);
-    lines.extend(codex_lines(&accounts, home, state, now));
-    let agy: Vec<Line> = fs::read_to_string(state.join(AGY_FILE)).map(|output| antigravity(&output, now)).unwrap_or_default().into_iter().map(|line| line.of(AGY_ACCOUNT)).collect();
-    lines.extend(if agy.is_empty() { vec![Line::new("Antigravity", READING, "")] } else { agy });
+    let sources = Sources { settings, accounts: &settings.candidates(None), home, state, now };
+    let mut lines: Vec<Line> = Provider::ALL.into_iter().flat_map(|provider| providers::of(provider).quick(&sources)).collect();
     lines.extend(web_lines(home));
-    lines
-}
-
-fn codex_lines(accounts: &[Account], home: &Path, state: &Path, now: f64) -> Vec<Line> {
-    let mut lines = Vec::new();
-    for account in accounts.iter().filter(|account| account.provider == Provider::Codex) {
-        let codex_home = account.home.as_ref().map_or_else(|| home.join(account.provider.facts().home), PathBuf::from);
-        let name = account_name("Codex", account);
-        let newest = [codex_rate_limits(&codex_home), vcx_config::usage::read(state, &account.id)].into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1));
-        lines.push(newest.map_or_else(|| Line::new(&name, "No Codex turn yet", ""), |(rate, _)| line(&name, &rate, now)).of(&account.id));
-    }
     lines
 }
 
@@ -113,50 +94,13 @@ fn web_lines(home: &Path) -> [Line; 4] {
     WEB_SITES.map(|site| web(site, web_count(home, site, &today)))
 }
 
-/// A session's read younger than `CACHE_LIFE` and holding both windows stands for the endpoint, which answers HTTP 429
-/// when polled; a fresh read is shared back, and a failed one falls back on the last shared read.
-fn claude_lines(settings: &Settings, accounts: &[Account], home: &Path, state: &Path, now: f64, ask: bool) -> Vec<Line> {
-    let claude: Vec<&Account> = accounts.iter().filter(|account| account.provider == Provider::Claude).collect();
-    let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return Vec::new() };
-    runtime.block_on(async {
-        let mut lines = Vec::new();
-        for account in claude {
-            let name = account_name("Claude", account);
-            let shared = vcx_config::usage::read(state, &account.id);
-            // The usage the keychain login reports is another account's: only what its own turns reported is shown.
-            if settings.account_token_ending(&account.id).is_some() {
-                lines.push(shared.map_or_else(|| Line::new(&name, NO_WINDOW, NO_WINDOW), |(rate, _)| line(&name, &rate, now)).of(&account.id));
-                continue;
-            }
-            let whole = |rate: &Value| ["primary", "secondary"].iter().all(|key| rate.get(*key).is_some());
-            if let Some((rate, _)) = shared.as_ref().filter(|(rate, at)| !ask || now - at < CACHE_LIFE.as_secs_f64() && whole(rate)) {
-                lines.push(line(&name, rate, now).of(&account.id));
-                continue;
-            }
-            if !ask {
-                lines.push(Line::new(&name, READING, "").of(&account.id));
-                continue;
-            }
-            let usage = vcx_agents::claude::usage::read_usage(account.home.as_deref().map(Path::new), &home.join(".claude")).await;
-            lines.push(match (usage.and_then(|usage| vcx_agents::claude::usage::rate_limits(&usage)), shared) {
-                (Ok(rate), _) => {
-                    vcx_config::usage::record(state, &account.id, &rate, now);
-                    line(&name, &rate, now)
-                }
-                (Err(_), Some((rate, _))) => line(&name, &rate, now),
-                (Err(problem), None) => Line::new(&name, problem.replace("Usage unavailable: ", ""), ""),
-            }.of(&account.id));
-        }
-        lines
-    })
-}
-
-fn account_name(agent: &str, account: &Account) -> String {
+pub(crate) fn account_name(account: &Account) -> String {
+    let agent = account.provider.label();
     if account.name.is_empty() || account.name.starts_with("Default ") { agent.to_owned() } else { format!("{agent} · {}", account.name) }
 }
 
 /// `primary`/`secondary` windows as the worker reports them: `usedPercent`, `windowDurationMins`, `resetsAt`.
-fn line(agent: &str, rate: &Value, now: f64) -> Line {
+pub(crate) fn line(agent: &str, rate: &Value, now: f64) -> Line {
     let text = |minutes: i64| {
         let window = ["primary", "secondary"].iter().filter_map(|key| rate.get(key)).find(|window| window["windowDurationMins"].as_i64() == Some(minutes));
         match window.and_then(|window| window["usedPercent"].as_f64().map(|used| (used, window["resetsAt"].as_f64()))) {
@@ -167,7 +111,7 @@ fn line(agent: &str, rate: &Value, now: f64) -> Line {
     Line::new(agent, text(FIVE_HOURS_MINUTES), text(WEEK_MINUTES))
 }
 
-fn quota(used: f64, reset: Option<f64>, weekly: bool, now: f64) -> String {
+pub(crate) fn quota(used: f64, reset: Option<f64>, weekly: bool, now: f64) -> String {
     let percent = used.round() as i64;
     let Some(reset) = reset else { return format!("{percent}%") };
     // A window whose reset has passed starts again from zero.
@@ -181,79 +125,6 @@ fn quota(used: f64, reset: Option<f64>, weekly: bool, now: f64) -> String {
         [(minutes / 60, "h"), (minutes % 60, "m")].iter().filter(|(count, _)| *count > 0).map(|(count, unit)| format!("{count}{unit}")).collect()
     };
     format!("{percent}% - reset {}", if countdown.is_empty() { "0m" } else { &countdown })
-}
-
-/// Codex writes its plan windows into each turn's token_count event; the newest rollout holds the latest, read with
-/// the time that rollout was last written.
-fn codex_rate_limits(home: &Path) -> Option<(Value, f64)> {
-    let mut folder = home.join("sessions");
-    for _ in 0..3 {
-        let newest = fs::read_dir(&folder).ok()?.filter_map(|entry| entry.ok()?.file_name().into_string().ok()).filter(|name| !name.starts_with('.')).max()?;
-        folder.push(newest);
-    }
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(&folder).ok()?.filter_map(|entry| {
-        let path = entry.ok()?.path();
-        (path.extension()? == "jsonl").then(|| (fs::metadata(&path).and_then(|meta| meta.modified()).unwrap_or(std::time::UNIX_EPOCH), path))
-    }).collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
-    files.iter().find_map(|(modified, path)| {
-        let text = fs::read_to_string(path).ok()?;
-        text.lines().rev().filter(|line| line.contains("\"rate_limits\"")).find_map(|line| {
-            let event: Value = serde_json::from_str(line).ok()?;
-            let limits = event.pointer("/payload/rate_limits")?;
-            let mut rate = serde_json::Map::new();
-            for key in ["primary", "secondary"] {
-                let Some(used) = limits[key]["used_percent"].as_f64() else { continue };
-                rate.insert(key.into(), json!({"usedPercent": used, "windowDurationMins": limits[key]["window_minutes"].as_i64().unwrap_or(0), "resetsAt": limits[key]["resets_at"].as_f64()}));
-            }
-            let at = modified.duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
-            (!rate.is_empty()).then_some((Value::Object(rate), at))
-        })
-    })
-}
-
-/// `agy -p /quota`'s output, empty when it cannot run or outlives its timeout.
-fn run_agy(home: &Path) -> String {
-    let inherited = std::env::var("PATH").unwrap_or_default();
-    let local = home.join(".local/bin").to_string_lossy().into_owned();
-    let path: Vec<&str> = inherited.split(':').chain([local.as_str()]).chain(FIXED_PATH).filter(|entry| !entry.is_empty()).collect();
-    let mut command = Command::new("/usr/bin/env");
-    command.args(["agy", "-p", "/quota"]).env("PATH", path.join(":")).current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let Ok(mut child) = command.spawn() else { return String::new() };
-    let (finished, timed_out) = mpsc::channel::<()>();
-    let pid = child.id() as i32;
-    let watchdog = thread::spawn(move || {
-        if timed_out.recv_timeout(AGY_TIMEOUT) == Err(mpsc::RecvTimeoutError::Timeout) {
-            // SAFETY: kill has no memory preconditions; the child is not reaped before the wait below.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
-        }
-    });
-    let mut output = String::new();
-    if let Some(mut stdout) = child.stdout.take() {
-        let _ = stdout.read_to_string(&mut output);
-    }
-    let _ = finished.send(());
-    let _ = watchdog.join();
-    let _ = child.wait();
-    output
-}
-
-/// One tab-separated row per model group: name, window, percent remaining, reset (ISO 8601). Only Gemini's: the
-/// Claude and GPT models it also serves have their own lines.
-fn antigravity(output: &str, now: f64) -> Vec<Line> {
-    let lines: Vec<Line> = output.lines().filter_map(|row| {
-        let fields: Vec<&str> = row.split('\t').map(str::trim).collect();
-        if !fields[0].to_lowercase().starts_with("gemini") {
-            return None;
-        }
-        let remaining: f64 = fields.get(2)?.replace('%', "").parse().ok()?;
-        let reset = fields.get(3)?.parse::<jiff::Timestamp>().ok().map(|at| at.as_second() as f64);
-        let text = quota(100.0 - remaining, reset, true, now);
-        let weekly = fields[1].to_lowercase().contains("week");
-        let agent = format!("Antigravity · {}", fields[0].replace(" models", "").replace(" Models", ""));
-        Some(if weekly { Line::new(agent, NO_WINDOW, text) } else { Line::new(agent, text, NO_WINDOW) })
-    }).collect();
-    if lines.is_empty() { vec![Line::new("Antigravity", "Not reported", "")] } else { lines }
 }
 
 /// The deep skill counts its own prompts per site and day, apart from the websites' quotas.
@@ -292,33 +163,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_codex_limits_from_the_newest_rollout() {
-        let home = std::env::temp_dir().join(format!("vcx-app-quota-{}", std::process::id()));
-        let (old, new) = (home.join("sessions/2026/11/24"), home.join("sessions/2026/11/25"));
-        fs::create_dir_all(&old).unwrap();
-        fs::create_dir_all(&new).unwrap();
-        fs::write(old.join("a.jsonl"), r#"{"payload":{"rate_limits":{"primary":{"used_percent":99,"window_minutes":300}}}}"#).unwrap();
-        let event = r#"{"payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":22.0,"window_minutes":300,"resets_at":5000000000},"secondary":null}}}"#;
-        fs::write(new.join("b.jsonl"), format!("{event}\n{{\"payload\":{{}}}}\n")).unwrap();
-
-        let rate = codex_rate_limits(&home);
-
-        fs::remove_dir_all(&home).unwrap();
-        assert_eq!(rate.map(|(rate, _)| rate), Some(json!({"primary": {"usedPercent": 22.0, "windowDurationMins": 300, "resetsAt": 5_000_000_000.0}})));
-        assert_eq!(codex_rate_limits(Path::new("/nonexistent")), None);
-    }
-
-    #[test]
-    fn reads_only_antigravitys_gemini_groups_and_says_when_it_reported_nothing() {
-        let output = "Gemini Models\tWeekly Limit Remaining\t12%\t2100-01-03T08:05:00Z\nClaude and GPT models\t5 Hour Limit\t40%\t2100-01-01T02:00:00Z\nnoise\n";
-
-        let lines = antigravity(output, NOW);
-
-        assert_eq!(lines, [Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05")]);
-        assert_eq!(antigravity("", NOW), [Line::new("Antigravity", "Not reported", "")]);
-    }
-
-    #[test]
     fn counts_the_web_prompts_of_the_day_against_the_daily_cap() {
         let home = std::env::temp_dir().join(format!("vcx-app-quota-web-{}", std::process::id()));
         fs::create_dir_all(home.join(".local/state/grok-web")).unwrap();
@@ -337,12 +181,12 @@ mod tests {
         fs::create_dir_all(&state).unwrap();
         let settings = Settings::parse(br#"{"accounts": [{"id": "work", "name": "Default Claude", "provider": "claude", "enabled": true}]}"#).unwrap();
         vcx_config::usage::record(&state, "work", &json!({"primary": {"usedPercent": 4.0, "windowDurationMins": 300}}), NOW - 3_600.0);
-        fs::write(state.join(AGY_FILE), "Gemini Models\tWeekly Limit Remaining\t12%\t2100-01-03T08:05:00Z\n").unwrap();
+        fs::write(state.join(providers::agy::LAST_OUTPUT), "Gemini Models\tWeekly Limit Remaining\t12%\t2100-01-03T08:05:00Z\n").unwrap();
 
         let lines = quick(&settings, &home, &state, NOW);
 
         fs::remove_dir_all(&home).unwrap();
-        assert_eq!(lines[..2], [Line::new("Claude", "4%", NO_WINDOW).of("work"), Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05").of(AGY_ACCOUNT)]);
+        assert_eq!(lines[..2], [Line::new("Claude", "4%", NO_WINDOW).of("work"), Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05").of("agy")]);
     }
 
     #[test]
@@ -365,6 +209,6 @@ mod tests {
     fn names_an_account_unless_it_is_the_default_one() {
         let account = |name: &str| Account { id: "a".into(), name: name.into(), provider: Provider::Claude, home: None, enabled: true };
 
-        assert_eq!([account_name("Claude", &account("Default Claude")), account_name("Claude", &account("Work"))], ["Claude", "Claude · Work"]);
+        assert_eq!([account_name(&account("Default Claude")), account_name(&account("Work"))], ["Claude", "Claude · Work"]);
     }
 }

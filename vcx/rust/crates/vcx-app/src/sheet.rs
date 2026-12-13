@@ -15,7 +15,9 @@ pub fn message(settings: &Settings, account: Option<&Value>, home: &str, now: f6
         let signed_in = provider.and_then(|provider| vcx_agents::identity::signed_in(provider, account["home"].as_str().map(Path::new), Path::new(home)));
         account["signedIn"] = json!(signed_in);
     }
-    page["agy"] = json!({"signedIn": vcx_agents::identity::signed_in(Provider::Agy, None, Path::new(home))});
+    for provider in Provider::ALL.into_iter().filter(|provider| provider.built_in() && vcx_agents::identity::reader(*provider).is_some()) {
+        page[provider.name()]["signedIn"] = json!(vcx_agents::identity::signed_in(provider, None, Path::new(home)));
+    }
     page["home"] = json!(home);
     page["account"] = json!(field("name"));
     page["accountId"] = json!(field("id"));

@@ -54,7 +54,7 @@ pub struct Summary {
     /// The task bar's word for it (Swift `TaskBoard.state`): working, question or done.
     /// The account the session runs on, as the worker names it: `{id, name, provider, …}`.
     pub account: Option<Value>,
-    pub codex_subagents: u64,
+    pub item_subagents: u64,
     /// (kind, text) with Fleet's kinds: user, tool, assistant.
     pub preview: Vec<(&'static str, String)>,
 }
@@ -67,7 +67,7 @@ impl Summary {
         let provider = self.account.as_ref()?.get("provider")?.as_str()?;
         let subagents = match Provider::named(provider).map(|provider| provider.facts().subagents) {
             Some(Subagents::Background) => self.background.iter().filter(|task| task["kind"] == "local_agent" || task["agent"].is_string()).count() as u64,
-            Some(Subagents::Items) => self.codex_subagents,
+            Some(Subagents::Items) => self.item_subagents,
             Some(Subagents::None) | None => 0,
         };
         Some((provider, 1 + subagents))
@@ -120,7 +120,7 @@ pub fn of(state: &SessionState) -> Summary {
         progress_file: text(meta, "progressFile").filter(|file| !file.is_empty()),
         task_file: text(meta, "taskFile").filter(|file| !file.is_empty()),
         account: meta.get("account").filter(|account| account.is_object()).cloned(),
-        codex_subagents: meta.get("codexSubagents").and_then(Value::as_u64).unwrap_or_default(),
+        item_subagents: meta.get("codexSubagents").and_then(Value::as_u64).unwrap_or_default(),
         preview: preview(state),
     }
 }
