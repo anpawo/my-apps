@@ -3,7 +3,6 @@
 # Put at ~/.local/bin/vcx by vcx/build-rust.sh --install.
 app="$HOME/Applications/VCX Rust.app"
 binary="$app/Contents/MacOS/vcx-rust"
-terminal="$HOME/self/my-apps/vcx"
 background=-g
 for argument in "$@"; do
   case "$argument" in
@@ -12,14 +11,6 @@ for argument in "$@"; do
   esac
 done
 case "$1" in
-  --terminal)
-    shift
-    if [ ! -x "$terminal/.venv/bin/python" ]; then
-      python3 -m venv "$terminal/.venv" || exit 1
-      "$terminal/.venv/bin/python" -m pip install -r "$terminal/requirements.txt" || exit 1
-    fi
-    exec "$terminal/.venv/bin/python" "$terminal/terminal.py" "$@"
-    ;;
   ''|--cwd|-C|--resume|-r|--focus|--) ;;
   # Every other flag is a command the binary answers here (--sessions, --send…), or refuses with its reason.
   -*) exec "$binary" "$@" ;;

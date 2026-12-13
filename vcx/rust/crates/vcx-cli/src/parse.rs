@@ -152,7 +152,6 @@ fn app(arguments: &[String], cwd: &Path) -> Result<Command, String> {
 
 fn unknown(flag: &str) -> String {
     match flag {
-        "--terminal" => "--terminal is not taken here: the old terminal interface stays `vcx --terminal`.".into(),
         "--from" => "--from is not taken here: `--from` goes with `--send`.".into(),
         _ => format!("Unknown option: {flag}"),
     }

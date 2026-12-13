@@ -187,11 +187,8 @@ fn takes_every_documented_flag() {
 }
 
 #[test]
-fn says_where_the_terminal_interface_and_a_lone_from_belong() {
-    let refusal = |flag: &str| parse(&words(&[flag]), Path::new("/")).unwrap_err();
-
-    assert!(refusal("--terminal").contains("`vcx --terminal`"));
-    assert!(refusal("--from").contains("`--send`"));
+fn says_where_a_lone_from_belongs() {
+    assert!(parse(&words(&["--from"]), Path::new("/")).unwrap_err().contains("`--send`"));
 }
 
 #[test]
