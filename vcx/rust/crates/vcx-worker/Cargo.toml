@@ -14,12 +14,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 uuid.workspace = true
 vcx-agents = { path = "../vcx-agents" }
+vcx-archive = { path = "../vcx-archive" }
 vcx-config = { path = "../vcx-config" }
 vcx-model.workspace = true
 vcx-proto.workspace = true
 tokio = { version = "1.54", default-features = false, features = ["rt", "net", "process", "io-util", "sync", "time", "signal"] }
 
 [dev-dependencies]
+rusqlite.workspace = true
 vcx-conformance = { path = "../vcx-conformance" }
 vcx-model.workspace = true
 vcx-proto.workspace = true

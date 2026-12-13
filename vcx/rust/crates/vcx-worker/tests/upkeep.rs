@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 use vcx_conformance::Target;
 use vcx_conformance::peer::Held;
@@ -20,7 +19,6 @@ const POLL: Duration = Duration::from_millis(20);
 /// Stands in for cleanup.py: each run adds its arguments to `cleanup.log` beside it.
 const RECORDER: &str = "import json, os, sys\nwith open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cleanup.log'), 'a') as log:\n    log.write(json.dumps(sys.argv[1:]) + '\\n')\n";
 const ROUTING_TIMEOUT_FLAG: &str = "routing-timeout";
-const ARCHIVED: &str = "import sqlite3, sys\nfor (payload,) in sqlite3.connect(sys.argv[1]).execute('SELECT payload FROM events'):\n    sys.stdout.buffer.write(payload)\n";
 const LONG_PROMPT: usize = 5000;
 
 fn codex(name: &str) -> RustWorker {
@@ -58,6 +56,14 @@ fn cleanup_runs(runtime: &Path) -> Vec<Value> {
     fs::read_to_string(runtime.join("cleanup.log")).unwrap_or_default().lines().map(|line| serde_json::from_str(line).unwrap()).collect()
 }
 
+/// The trace lines in the database; none while the migration has not made their table yet.
+fn archived(database: &Path) -> rusqlite::Result<String> {
+    let database = rusqlite::Connection::open_with_flags(database, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut query = database.prepare("SELECT payload FROM events")?;
+    let lines = query.query_map([], |row| row.get::<_, Vec<u8>>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(String::from_utf8_lossy(&lines.concat()).into_owned())
+}
+
 /// Every trace line in the state folder, wherever the migration has it: the trace files or the database.
 fn traced(state: &Path) -> Vec<Value> {
     let mut text = String::new();
@@ -69,8 +75,7 @@ fn traced(state: &Path) -> Vec<Value> {
     }
     let database = state.join("conversations.sqlite");
     if database.exists() {
-        let output = Command::new("/usr/bin/python3").args(["-I", "-c", ARCHIVED]).arg(&database).output().unwrap();
-        text += &String::from_utf8_lossy(&output.stdout);
+        text += &archived(&database).unwrap_or_default();
     }
     text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
 }

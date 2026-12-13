@@ -3,6 +3,8 @@
 //! serde_json cannot do this without `preserve_order` and `arbitrary_precision`, which would change every crate of
 //! the workspace through feature unification.
 
+mod python;
+
 use std::fmt::Write as _;
 
 const MAX_DEPTH: usize = 128;
@@ -10,13 +12,14 @@ const MAX_DEPTH: usize = 128;
 const EXPONENT_FROM: f64 = 1e16;
 const EXPONENT_BELOW: f64 = 1e-4;
 
-/// How the file is written: compact with escaped slashes (`{"a":"x\/y"}`), or as `background.py` writes it
-/// (`{"a": "x/y"}`, ASCII only).
+/// How the file is written: compact with escaped slashes (`{"a":"x\/y"}`), as `background.py` writes it
+/// (`{"a": "x/y"}`, ASCII only), or as Python does with `ensure_ascii=False`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Style {
     #[default]
     Compact,
     Python,
+    PythonUnicode,
 }
 
 #[derive(Debug, Clone)]
@@ -126,6 +129,18 @@ impl From<i64> for Json {
     }
 }
 
+impl From<Vec<Json>> for Json {
+    fn from(items: Vec<Json>) -> Self {
+        Json::Array(items)
+    }
+}
+
+impl<const N: usize> From<[(&str, Json); N]> for Json {
+    fn from(entries: [(&str, Json); N]) -> Self {
+        Json::Object(entries.into_iter().map(|(key, value)| (Text::new(key), value)).collect())
+    }
+}
+
 impl Json {
     /// A finite number; JSON has no other.
     pub fn number(value: f64) -> Option<Json> {
@@ -220,7 +235,7 @@ impl Json {
     fn write_into(&self, out: &mut String, style: Style) {
         let (comma, colon) = match style {
             Style::Compact => (",", ":"),
-            Style::Python => (", ", ": "),
+            Style::Python | Style::PythonUnicode => (", ", ": "),
         };
         match self {
             Json::Null => out.push_str("null"),
@@ -264,7 +279,7 @@ impl Document {
 
     pub fn parse(bytes: &[u8]) -> Result<Document, String> {
         let text = std::str::from_utf8(bytes).map_err(|_| "The file is not UTF-8.".to_owned())?;
-        let mut parser = Parser { text, at: 0, spaced: None, escaped_slash: false };
+        let mut parser = Parser { text, at: 0, spaced: None, escaped_slash: false, python: false };
         parser.blank();
         let lead = text[..parser.at].to_owned();
         let root = parser.value(0)?;
@@ -290,6 +305,10 @@ impl Document {
 
 /// Python's `repr`, minus its `.0` in the compact style.
 pub fn format_float(value: f64, style: Style) -> String {
+    if !value.is_finite() {
+        // As Python writes it: only a file of Python's can hold one.
+        return if value.is_nan() { "NaN" } else if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
+    }
     let size = value.abs();
     if size >= EXPONENT_FROM || (size != 0.0 && size < EXPONENT_BELOW) {
         let text = format!("{value:e}");
@@ -299,7 +318,7 @@ pub fn format_float(value: f64, style: Style) -> String {
         return format!("{mantissa}e{sign}{:02}", exponent.abs());
     }
     let text = format!("{value}");
-    if style == Style::Python && !text.contains('.') { text + ".0" } else { text }
+    if style != Style::Compact && !text.contains('.') { text + ".0" } else { text }
 }
 
 fn write_text(out: &mut String, text: &Text, style: Style) {
@@ -339,6 +358,8 @@ struct Parser<'a> {
     /// Whether the first `:` of the file is followed by a space.
     spaced: Option<bool>,
     escaped_slash: bool,
+    /// Reads what Python's `json.loads` reads and keeps no text of the file (`python.rs`).
+    python: bool,
 }
 
 impl Parser<'_> {
@@ -365,7 +386,7 @@ impl Parser<'_> {
     }
 
     fn value(&mut self, depth: usize) -> Result<Json, String> {
-        if depth > MAX_DEPTH {
+        if depth > if self.python { python::MAX_DEPTH } else { MAX_DEPTH } {
             return self.fail("Nested too deep");
         }
         self.blank();
@@ -376,6 +397,8 @@ impl Parser<'_> {
             Some(b't') => self.literal("true", Json::Bool(true)),
             Some(b'f') => self.literal("false", Json::Bool(false)),
             Some(b'n') => self.literal("null", Json::Null),
+            Some(b'N' | b'I') if self.python => self.constant(),
+            Some(b'-') if self.python && self.text[self.at..].starts_with("-I") => self.constant(),
             Some(b'-' | b'0'..=b'9') => self.number(),
             _ => self.fail("Expected a value"),
         }
@@ -409,7 +432,10 @@ impl Parser<'_> {
                 self.spaced = Some(self.peek() == Some(b' '));
             }
             let value = self.value(depth + 1)?;
-            entries.push((key, value));
+            match entries.iter_mut().find(|(known, _)| self.python && *known == key) {
+                Some((_, slot)) => *slot = value,
+                None => entries.push((key, value)),
+            }
             self.blank();
             match self.peek() {
                 Some(b',') => self.at += 1,
@@ -476,7 +502,8 @@ impl Parser<'_> {
                 return self.fail("Expected an exponent");
             }
         }
-        Ok(Json::Number(Number::Raw(self.text[start..self.at].to_owned())))
+        let text = &self.text[start..self.at];
+        Ok(Json::Number(if self.python { python::number(text) } else { Number::Raw(text.to_owned()) }))
     }
 
     fn hex(&mut self) -> Result<u32, String> {
@@ -496,9 +523,10 @@ impl Parser<'_> {
                 None => return self.fail("Unterminated string"),
                 Some(b'"') => {
                     value.push_str(&self.text[plain..self.at]);
-                    let raw = self.text[start..self.at].to_owned();
+                    let raw = &self.text[start..self.at];
                     self.at += 1;
-                    return Ok(Text { value, raw: Some(raw) });
+                    let raw = if self.python { python::broken_text(raw, &value) } else { Some(raw.to_owned()) };
+                    return Ok(Text { value, raw });
                 }
                 Some(byte) if byte < 0x20 => return self.fail("Control character in a string"),
                 Some(b'\\') => {
@@ -530,6 +558,9 @@ impl Parser<'_> {
 
     fn unicode(&mut self) -> Result<char, String> {
         let unit = self.hex()?;
+        if self.python && (0xD800..0xE000).contains(&unit) && !self.completes(unit) {
+            return Ok(char::REPLACEMENT_CHARACTER);
+        }
         let code = if (0xD800..0xDC00).contains(&unit) {
             if !self.text[self.at..].starts_with("\\u") {
                 return self.fail("Lone surrogate");
