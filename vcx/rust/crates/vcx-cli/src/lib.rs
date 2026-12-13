@@ -14,6 +14,7 @@
 //!   `--strict-mcp-config`, `--disable-slash-commands`, `--no-session-persistence`, `--dangerously-skip-permissions`,
 //!   `--restricted`, `--verbose`, `--include-partial-messages`, `--cwd`.
 
+pub mod chart;
 pub mod commands;
 pub mod control;
 pub mod fleet;

@@ -1,8 +1,7 @@
-//! What a session does around its turns besides showing them: the trace of what the agent sends, cleanup.py
+//! What a session does around its turns besides showing them: the trace of what the agent sends, the disk cleanup
 //! after each turn and on close, and a thread open asked again when Codex's workspace routing timed out.
 
 use super::{Object, REQUEST_TIMEOUT, SessionBackend, object};
-use crate::cleanup;
 use crate::session::Effect;
 use crate::trace;
 use serde_json::{Value, json};
@@ -32,7 +31,7 @@ impl SessionBackend {
         }
     }
 
-    /// cleanup.py after a turn of this conversation ends, unless a usage limit moves its prompt to another account.
+    /// The disk cleanup after a turn of this conversation ends, unless a usage limit moves its prompt to another account.
     pub(super) fn after_inbound(&self, message: &Inbound, effects: &[Effect]) {
         let Inbound::Event(event) = message else { return };
         let ours = event.thread_id.as_ref().is_none_or(|thread| self.session.borrow().thread_id.as_ref() == Some(thread));
@@ -42,7 +41,7 @@ impl SessionBackend {
     }
 
     fn clean_disk(&self, force: bool) {
-        cleanup::run(self.config.cleanup.as_deref(), &self.session.borrow().cwd, force);
+        self.config.cleanup.start(&self.session.borrow().cwd, force);
     }
 
     /// A forced cleanup of the session's folder, and its trace moved into the database.

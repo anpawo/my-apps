@@ -2,7 +2,7 @@
 //! so tests read what the user would see.
 
 use crate::parse::{Command, USAGE};
-use crate::{control, fleet};
+use crate::{chart, control, fleet};
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -16,7 +16,7 @@ pub const VERSION: &str = concat!("vcx-rust ", env!("CARGO_PKG_VERSION"), " (VCX
 pub const PROTOCOL: u32 = 1;
 const PYTHON: &str = "/usr/bin/python3";
 const BACKGROUND_VARIABLE: &str = "VCX_RUST_BACKGROUND";
-const USAGE_CODE: u8 = 2;
+pub const USAGE_CODE: u8 = 2;
 
 /// What a command reads besides its words.
 pub struct Context {
@@ -69,7 +69,7 @@ pub fn run(command: Command, context: &Context, stdin: &mut dyn Read, out: &mut 
             .and_then(|answer| say(out, &answer["tasks"].to_string())),
         Command::UnlinkSession { id } => session_action(context, json!({"unlinkSession": {"id": id}}), out),
         Command::Background(arguments) => background(context, &arguments).and_then(|process| Err(exec(process))),
-        Command::Chart(arguments) => chart(context, &arguments).and_then(|process| Err(exec(process))),
+        Command::Chart(arguments) => return chart::run(&context.homes.chart_pages(), &arguments, out, err),
         Command::App { .. } => {
             let _ = writeln!(err, "vcx-rust: the app opens windows itself.");
             return ExitCode::from(USAGE_CODE);
@@ -148,13 +148,6 @@ pub fn background(context: &Context, arguments: &[String]) -> Result<Process, St
 fn resource(name: &str) -> Option<PathBuf> {
     let executable = std::env::current_exe().ok()?;
     Some(executable.parent()?.parent()?.join("Resources").join(name))
-}
-
-fn chart(context: &Context, arguments: &[String]) -> Result<Process, String> {
-    let script = resource("chart_csv.py").filter(|script| script.is_file()).ok_or("chart_csv.py is missing from this build.")?;
-    let mut process = Process::new(PYTHON);
-    process.arg(script).arg(context.homes.chart_pages()).args(arguments);
-    Ok(process)
 }
 
 fn exec(mut process: Process) -> String {

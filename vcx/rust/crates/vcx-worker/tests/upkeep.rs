@@ -1,5 +1,5 @@
-//! What a session does around its turns: cleanup.py after each turn and forced on close
-//! (a test's own script in the worker's runtime home, never his), the trace of its prompts and agent events in its
+//! What a session does around its turns: the disk cleanup after each turn and forced on
+//! close (a test worker only notes it in its runtime home), the trace of its prompts and agent events in its
 //! state folder, and a thread open asked again when Codex's workspace routing timed out. Only fixtures run.
 
 use serde_json::{Value, json};
@@ -17,8 +17,6 @@ use vcx_worker::{cleanup, trace};
 const PRIVATE: u32 = 0o700;
 const WAIT: Duration = Duration::from_secs(15);
 const POLL: Duration = Duration::from_millis(20);
-/// Stands in for cleanup.py: each run adds its arguments to `cleanup.log` beside it.
-const RECORDER: &str = "import json, os, sys\nwith open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cleanup.log'), 'a') as log:\n    log.write(json.dumps(sys.argv[1:]) + '\\n')\n";
 const ROUTING_TIMEOUT_FLAG: &str = "routing-timeout";
 const ARCHIVED: &str = "import sqlite3, sys\nfor (payload,) in sqlite3.connect(sys.argv[1]).execute('SELECT payload FROM events'):\n    sys.stdout.buffer.write(payload)\n";
 const LONG_PROMPT: usize = 5000;
@@ -55,7 +53,7 @@ fn eventually<T>(what: &str, read: impl Fn() -> Option<T>) -> T {
 }
 
 fn cleanup_runs(runtime: &Path) -> Vec<Value> {
-    fs::read_to_string(runtime.join("cleanup.log")).unwrap_or_default().lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+    fs::read_to_string(runtime.join(cleanup::TEST_LOG)).unwrap_or_default().lines().map(|line| serde_json::from_str(line).unwrap()).collect()
 }
 
 /// Every trace line in the state folder, wherever the migration has it: the trace files or the database.
@@ -79,7 +77,6 @@ fn traced(state: &Path) -> Vec<Value> {
 fn cleanup_runs_on_the_sessions_folder_after_each_turn_and_forced_on_close() {
     let worker = codex("cleanup");
     let runtime = runtime(&worker);
-    fs::write(runtime.join(cleanup::TEST_SCRIPT), RECORDER).unwrap();
     let mut held = held(&worker);
     let cwd = meta(held.replica.state().unwrap(), "cwd");
 

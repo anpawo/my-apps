@@ -34,7 +34,7 @@ const ALLOWED: [(&str, &str, &str); 19] = [
     ("rust/crates/vcx-shell/src/outbox.rs", ".claude/skills/checker/checker.mjs", "his checker skill, in that shared folder"),
     ("rust/crates/vcx-config/src/history.rs", "\"CLAUDE_PID\"", "set by the session around VCX, which his history import would take for its caller"),
     ("conversation_archive.py", "'CLAUDE_PID'", "set by the session around VCX, which his history import would take for its caller"),
-    ("cleanup.py", "claude", "Claude Code's folder in /tmp, kept whichever agent the cleaner runs for"),
+    ("rust/crates/vcx-worker/src/cleanup/sweeps.rs", "KEPT", "Claude Code's folder in /tmp, kept whichever agent the cleaner runs for"),
 ];
 
 #[test]
