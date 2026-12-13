@@ -28,27 +28,28 @@
   const PILL_GLIDE_MS = 300;
   // The one new-line shortcut the text area carries out by itself; any other is typed in for it.
   const NATIVE_NEW_LINE = 'shift+enter';
-  const PROVIDERS = ['claude', 'codex', 'qwen', 'agy'];
   // Their values run as soon as they are chosen; the others go into the composer to be read before Return.
   const RUN_AT_ONCE = ['/model ', '/provider ', '/perms ', '/resume '];
   // Swift runs `/attach <image path>` in the window: the picture becomes a chip in the draft, never a message.
   const ATTACH_COMMAND = /^\/attach(?:\s+([\s\S]*))?$/;
   // `/r <answer>` is a message, not a command: the next task shown in the chat, quoted, then his answer.
   const REPLY_COMMAND = /^\/r(?:\s+([\s\S]*))?$/i;
+  const PROVIDERS = window.vcxProviders.all;
+  const anyOf = window.vcxProviders.anyOf;
   // The commands VCX itself runs, from `Commands.swift` (`appCommands`): name, what it does, takes an argument.
   const APP_COMMANDS = [
     ['r', 'Answer the next task, quoted above your answer', true],
-    ['model', 'Choose provider, model, and reasoning effort', true], ['codex', 'Switch to Codex and its newest model', false],
-    ['fable', 'Switch to Claude Fable', false], ['opus', 'Switch to Claude Opus', false],
+    ['model', 'Choose provider, model, and reasoning effort', true],
+    ...PROVIDERS.flatMap(({ shortcuts }) => shortcuts.map(shortcut => [...shortcut, false])).sort(([a], [b]) => a < b ? -1 : 1),
     ['account', 'Use, enable, disable, or rename a subscription account', true], ['perms', 'Choose bypass / YOLO or ask for approval', true],
     ['dir', 'Change the working directory', true], ['window', 'Open another window, optionally in a directory', false],
     ['new', 'Start a new conversation; current work stays saved', false], ['clear', 'Start a new conversation', false],
-    ['resume', 'Choose a saved conversation', true], ['fork', 'Branch the current Codex conversation', false],
-    ['rename', 'Name the current conversation', true], ['plan', 'Use Codex plan mode; off returns to implementation', true],
+    ['resume', 'Choose a saved conversation', true], ['fork', `Branch the current ${anyOf(({ forks }) => forks)} conversation`, false],
+    ['rename', 'Name the current conversation', true], ['plan', `Use ${anyOf(({ planMode }) => planMode)} plan mode; off returns to implementation`, true],
     ['effort', 'Set reasoning effort for the active model', true], ['reconnect', 'Reconnect the current conversation', false],
     ['stop', 'Interrupt the current response', false], ['settings', 'Show configuration and available settings commands', false],
-    ['login', 'Add a Claude or Codex subscription, or cancel sign-in', true],
-    ['qwen', 'Configure url, proxy, or model', true], ['hooks', 'List provider hooks; add reload to refresh', false],
+    ['login', `Add a ${anyOf(({ signIn }) => signIn)} subscription, or cancel sign-in`, true],
+    ...PROVIDERS.filter(({ settingsCommand }) => settingsCommand).map(({ settingsCommand }) => [...settingsCommand, true]), ['hooks', 'List provider hooks; add reload to refresh', false],
     ['skills', 'List provider skills; add reload to refresh', false], ['mcp', 'List Model Context Protocol servers; add reload to refresh', false],
     ['instructions', 'List discovered instruction files', false], ['tokens', 'Show reported token and context usage', false],
     ['usage', 'Refresh subscription usage', false], ['repo', 'Show repository and branch', false], ['status', 'Show the current session', false],
@@ -512,8 +513,7 @@
   }
 
   function provider() {
-    const label = (meta.providerLabel || '').toLowerCase();
-    return label.startsWith('antigravity') ? 'agy' : PROVIDERS.find(name => label.startsWith(name)) || label;
+    return window.vcxProviders.nameOf(meta);
   }
 
   function catalog() {
@@ -521,7 +521,7 @@
     for (const command of meta.providerCommands || []) {
       if (command && typeof command.name === 'string') commands.push({ name: command.name, detail: command.detail || '', source: command.source || meta.providerLabel || '', insert: command.insert || command.name, options: command.options || [] });
     }
-    if (['claude', 'codex'].includes(provider())) {
+    if (window.vcxProviders.of(meta)?.compacts) {
       commands.push({ name: '/compact', detail: 'Compact the current context', source: meta.providerLabel, insert: '/compact' });
       commands.push({ name: '/review', detail: 'Review uncommitted changes or custom instructions', source: meta.providerLabel, insert: '/review ' });
     }
@@ -576,7 +576,7 @@
         choices = ((meta.modelEfforts || {})[meta.model] || []).map(effort => option(effort, 'Reasoning effort', '', effort === meta.effort));
         break;
       case '/login':
-        choices = ['claude', 'codex', 'cancel'].map(value => option(value, value === 'cancel' ? 'Cancel sign-in' : 'Sign in with subscription'));
+        choices = [...PROVIDERS.filter(({ signIn }) => signIn).map(({ name }) => name), 'cancel'].map(value => option(value, value === 'cancel' ? 'Cancel sign-in' : 'Sign in with subscription'));
         break;
       case '/resume':
         choices = (meta.recent || []).filter(saved => saved && saved.id).map(saved => option(saved.id, '', saved.title || saved.id));
@@ -597,7 +597,7 @@
     const args = argument.split(' ');
     const efforts = model => (meta.modelEfforts || {})[model] || [];
     if (args.length === 1) {
-      return PROVIDERS.filter(name => !argument || name.includes(argument)).map(name => option(`${name} `, `Choose ${name === 'agy' ? 'an Antigravity' : `a ${name[0].toUpperCase()}${name.slice(1)}`} model`, name === 'agy' ? 'Antigravity' : `${name[0].toUpperCase()}${name.slice(1)}`, name === provider()));
+      return PROVIDERS.filter(({ name }) => !argument || name.includes(argument)).map(({ name, label }) => option(`${name} `, `Choose ${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label} model`, label, name === provider()));
     }
     const [chosen, model, effort = ''] = args;
     if (chosen !== provider() && chosen !== 'auto') return [];
