@@ -19,6 +19,7 @@
   <div id="empty"><span class="sparkle" aria-hidden="true"></span><p class="title">Vibe Code X</p><p class="subtitle">A clear space to build with all your agents.</p></div>
   <div id="rows" aria-live="polite"></div>
 </main>
+<ul id="notice" role="list" aria-label="Session errors and connection status" aria-live="polite" hidden></ul>
 <div id="side-right">
 <aside id="session-steps" aria-labelledby="session-steps-heading">
   <h2 id="session-steps-heading"><span>Tasks</span><span id="session-steps-count"></span></h2>
@@ -44,7 +45,6 @@
 <footer>
   <div id="jump"><button type="button" id="latest" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></svg><span>Back to latest</span></button></div>
   <div id="status"><span id="dot"></span><span id="status-text">Starting</span></div>
-  <p id="notice" role="status" hidden></p>
   <form id="composer">
     <section id="question" aria-live="polite" hidden></section>
     <textarea id="input" rows="1" placeholder="Ask anything · / commands…" aria-label="Message"></textarea>

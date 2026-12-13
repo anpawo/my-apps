@@ -1286,8 +1286,9 @@
   input.addEventListener('select', updatePalette);
   input.addEventListener('click', updatePalette);
   input.addEventListener('keyup', event => (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') && !palette.kind && updatePalette());
-  window.addEventListener('pagehide', () => saveTimer && save());
+  const flushDraft = () => saveTimer && save();
+  window.addEventListener('pagehide', flushDraft);
 
-  window.composer = { receive, showCommands, restoreSelection, ride, FLIGHT_HOLD_MS };
+  window.composer = { receive, showCommands, restoreSelection, ride, FLIGHT_HOLD_MS, flushDraft };
   input.focus();
 })();

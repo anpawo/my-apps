@@ -13,6 +13,7 @@
   const WEEKLY_RESET = /(% wk) - (reset .+?)(?= - |$)/;
   const POPOVER_GAP_PX = 6;
   const DIALOG_POP_MS = 100;
+  const NOTICE_SPRING = { duration: 350, easing: 'cubic-bezier(.2, .9, .25, 1)' };
   const TITLE_MIN_PX = 12;
   // Qwen and agy report no plan usage, so the bar shows no Usage chip for them.
   const UNMETERED = ['qwen', 'agy'];
@@ -54,6 +55,8 @@
     check: '<path d="M20 6 9 17l-5-5"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     close: '<path d="M18 6 6 18M6 6l12 12"/>',
+    warning: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/>',
+    retry: '<path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7"/>',
     link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     sparkles: '<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.13 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/><path d="M20 3v4M22 5h-4M4 17v2M5 18H3"/>',
     command: '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>',
@@ -106,7 +109,7 @@
 
   const $ = id => document.getElementById(id);
   const post = message => window.ipc.postMessage(JSON.stringify(message));
-  const state = { meta: {}, rows: new Map(), order: [], notes: { link: '', problem: '' }, progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
+  const state = { meta: {}, rows: new Map(), order: [], progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
   const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null, adding: false, editing: null, ask: null, motions: null };
   // The shortcut picked in the Keys panel, which of its two halves is being changed ('keys' or 'name'), and why the
   // keys just pressed were refused.
@@ -386,7 +389,6 @@
     status.before(permission);
     status.before(loginPanel());
     status.after(note);
-    $('notice').classList.add('pill');
     const tasks = make('section');
     tasks.id = 'tasks';
     const header = make('header');
@@ -1909,14 +1911,60 @@
     node.querySelector('.foot button').textContent = login.signingIn ? 'Cancel' : 'Dismiss';
   }
 
-  // The connection's state and the last problem are told apart, so one clearing does not hide the other.
-  function drawNotice() {
-    const shownText = [state.notes.link, state.notes.problem].filter(Boolean).join(' ');
-    const notice = $('notice');
-    notice.textContent = shownText;
-    notice.hidden = !shownText;
-    notice.classList.toggle('f-red', !!state.notes.problem);
-    notice.classList.toggle('f-orange', !state.notes.problem);
+  function noticeCard(kind, text, message) {
+    const card = make('li', kind);
+    const symbol = make('span', 'symbol');
+    symbol.innerHTML = icon(kind === 'connection' ? 'link' : 'warning');
+    const body = make('div', 'message');
+    body.append(make('strong', '', text));
+    if (message.detail && kind !== 'connection') body.append(make('p', '', message.detail));
+    if (message.folder) body.append(make('code', '', message.folder));
+    if (message.errors?.length) {
+      const errors = make('ul');
+      for (const error of message.errors) errors.append(make('li', '', error));
+      body.append(errors);
+    }
+    if (message.retryTemplate) {
+      const retry = button('b b-default sm', '', () => {
+        retry.disabled = true;
+        retry.textContent = 'Retrying…';
+        window.composer.flushDraft();
+        post({ type: 'retryTemplate' });
+      });
+      retry.innerHTML = icon('retry') + 'Retry template';
+      body.append(retry);
+    }
+    const dismiss = button('b b-ghost icon sm', '', () => {
+      card.remove();
+      $('notice').hidden = !$('notice').childElementCount;
+    });
+    dismiss.ariaLabel = 'Dismiss ' + text;
+    dismiss.innerHTML = icon('close');
+    card.append(symbol, body, dismiss);
+    return card;
+  }
+
+  function showNotice(message) {
+    const list = $('notice');
+    const link = message.type === 'link';
+    const kind = link ? 'connection' : message.retryTemplate ? 'template' : 'problem';
+    const text = link ? (message.state === 'connected' ? '' : message.detail) : message.text;
+    const before = new Map([...list.children].map(c => [c, c.getBoundingClientRect().top]));
+    for (const c of before.keys()) {
+      if (c.classList.contains(kind) && (kind !== 'problem' || c.querySelector('strong').textContent === text)) c.remove();
+    }
+    if (!text) {
+      if (!link) list.querySelectorAll('.problem').forEach(c => c.remove());
+      list.hidden = !list.childElementCount;
+      return;
+    }
+    const card = noticeCard(kind, text, message);
+    list.hidden = false;
+    list.prepend(card);
+    list.scrollTop = 0;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    card.animate({ scale: [0.95, 1], opacity: [0, 1] }, NOTICE_SPRING);
+    for (const [c, top] of before) if (c.isConnected) c.animate({ translate: [`0 ${top - c.getBoundingClientRect().top}px`, '0 0'] }, NOTICE_SPRING);
   }
 
   // Swift `updateTitle`: the folder, then the app's name; the core puts it on the window.
@@ -1945,8 +1993,7 @@
         state.order = message.order.filter(id => state.rows.has(id));
         for (const id of [...state.rows.keys()]) if (!message.order.includes(id)) state.rows.delete(id);
       }
-    } else if (message.type === 'link') state.notes.link = message.state === 'connected' ? '' : message.detail || '';
-    else if (message.type === 'notice') state.notes.problem = message.text || '';
+    } else if (message.type === 'link' || message.type === 'notice') showNotice(message);
     else if (message.type === 'progress') state.progress = message.label ? message : null;
     else if (message.type === 'update') state.update = message.words ? message : null;
     else if (message.type === 'tasks') state.tasks = message.entries || [];
@@ -1982,7 +2029,6 @@
     drawBar();
     drawPermission();
     drawTasks();
-    drawNotice();
     drawTitle();
     drawSession();
     drawSettings();
@@ -1999,7 +2045,7 @@
     const cards = [...$('tasks').querySelectorAll('.card:not([data-ghost])')];
     return {
       status: text('status-text'), tone: $('status').dataset.tone, doing: text('status-doing'), actions: text('status-actions'), elapsed: text('status-elapsed'), note: text('status-note'),
-      chips: bar, title: document.title, notice: text('notice'), popover: popover && { kind: popover, text: $('popover').innerText },
+      chips: bar, title: document.title, notice: [...$('notice').children].map(c => c.textContent).join(' ') || null, popover: popover && { kind: popover, text: $('popover').innerText },
       permission: card.hidden ? null : { request: card.dataset.request, text: card.innerText, disabled: [...card.querySelectorAll('button')].filter(node => node.disabled).map(node => node.dataset.decision) },
       tasks: cards.map(node => ({ text: node.textContent, state: node.dataset.state, current: node.hasAttribute('aria-current') })),
       groups: [...$('tasks').querySelectorAll('.bar-head:not([data-ghost])')].map(node => node.textContent),
@@ -2055,10 +2101,7 @@
     const node = event.target.closest?.('.react');
     if (node) node.style.setProperty('--press', String(Math.max(PRESS_SCALE_MIN, 1 - PRESS_SHRINK_PX / Math.max(node.offsetWidth, 1))));
   }, true);
-  document.addEventListener('vcx:sent', () => {
-    state.notes.problem = '';
-    drawNotice();
-  });
+  document.addEventListener('vcx:sent', () => showNotice({ type: 'notice', text: '' }));
   document.addEventListener('keydown', event => {
     if (window.vcxKeys.is(event, 'settings')) {
       event.preventDefault();

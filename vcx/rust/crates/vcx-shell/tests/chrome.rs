@@ -976,6 +976,22 @@ fn repaints_the_task_cards_in_place_when_only_a_state_changes(page: &Page) -> Re
     same(&page.eval("document.getElementById('tasks').scrollTop")?, json!(120), "the task bar scroll")
 }
 
+fn centers_distinct_errors_over_the_chat_until_dismissed(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    for text in ["First problem", "Another problem", "Another problem"] {
+        page.deliver(json!({"type": "notice", "text": text}))?;
+    }
+    page.settle()?;
+
+    let boxes = page.eval("['notice', 'transcript'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.x + r.width/2), Math.round(r.y + r.height/2)] })")?;
+    let errors = page.eval("[...document.querySelectorAll('#notice > li strong')].map(node => node.textContent)")?;
+    page.click("#notice .b-ghost")?;
+
+    same(&boxes[0], boxes[1].clone(), "the list and chat centers")?;
+    same(&errors, json!(["Another problem", "First problem"]), "one card per distinct error")?;
+    same(&page.dump()?["notice"], json!("First problem"), "the undismissed error")
+}
+
 fn tells_the_link_and_the_last_problem_apart(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
 
@@ -1792,7 +1808,7 @@ fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), Stri
     same(&json!(page.posted("send")), json!([]), "nothing is sent")
 }
 
-const TESTS: [(&str, Test); 94] = [
+const TESTS: [(&str, Test); 95] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
@@ -1855,6 +1871,7 @@ const TESTS: [(&str, Test); 94] = [
     ("keeps the task bar scrolled where it was when a card brings up its window", keeps_the_task_bar_scrolled_where_it_was_when_a_card_brings_up_its_window),
     ("changes the task list of a hidden window without motion", changes_the_task_list_of_a_hidden_window_without_motion),
     ("repaints the task cards in place when only a state changes", repaints_the_task_cards_in_place_when_only_a_state_changes),
+    ("centers distinct errors over the chat until dismissed", centers_distinct_errors_over_the_chat_until_dismissed),
     ("tells the link and the last problem apart", tells_the_link_and_the_last_problem_apart),
     ("counts what the session loaded on its cards", counts_what_the_session_loaded_on_its_cards),
     ("opens a capability list and narrows it to what is typed", opens_a_capability_list_and_narrows_it_to_what_is_typed),

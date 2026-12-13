@@ -831,6 +831,38 @@ fn copy_folder(from: &Path, to: &Path) {
 const PAGE_MARK: &str = "document.querySelector('meta[name=vcx-page]')?.content ?? 'none'";
 
 #[test]
+fn retry_template_reads_the_folder_again_and_keeps_the_session_and_unsent_draft() {
+    let Some(worker) = rust_worker() else { return eprintln!("skipped: build vcx-worker first") };
+    let mut run = Run::on("retry", &worker);
+    // Missing at launch, so no file watcher can recover this page on the button's behalf.
+    let page = run.root.join("template");
+    let settings = run.root.join("config/settings.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+    config["template"] = json!(page);
+    fs::write(settings, config.to_string()).unwrap();
+    run.start(&["--cwd", run.folder("retry").to_str().unwrap(), "keep this turn"]);
+    let before = run.wait_for(|r| windows(r).first().is_some_and(|w| drew_turns(w, 1) && w["page"]["notice"].is_string()));
+    let id = &windows(&before)[0]["sessionId"];
+    let evaluate = |script: &str| run.ask(&json!({"evaluate": {"to": id, "script": script}})).unwrap();
+    let click = "document.querySelector('#notice .b-default').click()";
+
+    evaluate(click);
+    run.wait_for(|r| windows(r)[0]["page"]["notice"].as_str().is_some_and(|text| text.contains("Could not reload")));
+    copy_folder(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../template"), &page);
+    let script = page.join("app.js");
+    let good = fs::read_to_string(&script).unwrap();
+    fs::remove_file(&script).unwrap();
+    evaluate(click);
+    run.wait_for(|r| windows(r)[0]["page"]["notice"].as_str().is_some_and(|text| text.contains("Could not load app.js")));
+    fs::write(script, good + "\nwindow.recovered = true;").unwrap();
+    evaluate(&format!("const field = document.getElementById('input'); field.value = 'unsent'; field.dispatchEvent(new Event('input')); {click}"));
+
+    let after = run.wait_for(|r| drew_turns(&windows(r)[0], 1) && windows(r)[0]["page"]["notice"].is_null());
+    assert_eq!(&windows(&after)[0]["sessionId"], id);
+    assert_eq!(evaluate("window.recovered && document.getElementById('input').value === 'unsent'")["result"], "true");
+}
+
+#[test]
 fn shows_the_installed_page_and_reloads_it_in_place_when_the_folder_changes() {
     let Some(mut run) = Run::new("page") else { return };
     let page = vcx_config::Homes::under(&run.root).page();

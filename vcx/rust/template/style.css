@@ -368,7 +368,6 @@ footer { padding: 8px calc(var(--side-gap) + var(--column-inset)) 20px; }
 #dot.busy { background: var(--busy); animation: pulse 1.2s ease-in-out infinite; }
 #dot.attention { background: var(--attention); }
 @keyframes pulse { 50% { opacity: 0.35; } }
-#notice { margin-top: 0; margin-bottom: 8px; padding: 6px 12px; border-radius: 10px; background: #fff4e0; font-size: 12px; }
 
 #chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 11px; }
 .chip { padding: 2px 9px; border-radius: 9px; background: var(--panel); white-space: nowrap; }
