@@ -2,6 +2,7 @@
 //! reads its lines; this owns the process, the control requests and the watches.
 
 pub mod catalog;
+mod background;
 mod hooks;
 mod identity;
 mod image;
@@ -13,6 +14,7 @@ mod transcripts;
 pub mod usage;
 
 use self::stream::{ClaudePaths, ClaudeStream};
+use crate::background::Background;
 use crate::connection::{AgentConnection, SignedIn};
 use crate::process::{Launch, Line, Lines};
 use crate::rpc::{AgentError, Incoming};
@@ -560,6 +562,7 @@ pub type Connection = Rc<ClaudeConnection>;
 impl AgentConnection for Rc<ClaudeConnection> {
     const SIGNED_IN: Option<SignedIn> = Some(identity::signed_in);
     const FROZEN_DURING_TURN: bool = false;
+    const BACKGROUND: Option<&'static Background> = Some(&background::BACKGROUND);
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Answer> {
         ClaudeConnection::request(self, method, params, timeout)

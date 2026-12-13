@@ -12,7 +12,8 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::UnboundedReceiver;
-use vcx_agents::qwen::{QwenConnection, QwenOptions, STEP_LIMIT};
+use vcx_agents::background::Failure;
+use vcx_agents::qwen::{Ensure, QwenConnection, QwenOptions, STEP_LIMIT};
 use vcx_agents::{Connection, Inbound, Incoming, Kind, TurnStatus};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -114,7 +115,7 @@ fn options(ollama: &Ollama, mode: &str) -> QwenOptions {
         mode: mode.into(),
         cwd: "/tmp".into(),
         environment: Some(environment),
-        wake: None,
+        ensure: None,
         home,
         step_limit: STEP_LIMIT,
     }
@@ -278,36 +279,53 @@ fn fails_an_openai_turn_whose_stream_closes_before_its_finish_reason() {
     });
 }
 
+const BUSY: &str = "Qwen is not used: a benchmark runs on the PC, so the PC stays free for research.";
+const STOPPED: &str = "Qwen is unavailable: the PC is on, but its Qwen server is stopped.";
+
 #[test]
 fn hands_the_turn_on_like_a_usage_limit_while_the_pc_runs_research() {
     run(async {
         let server = ollama(openai_answers(), false).await;
         let mut options = options(&server, "bypass");
-        let reason = "Qwen is not used: a benchmark runs on the PC, so the PC stays free for research.";
-        options.wake = Some(vec!["/bin/sh".into(), "-c".into(), format!("echo '{reason}'; exit 3")]);
+        options.ensure = Some(Ensure { settings: PathBuf::new(), check: |_| Err(Failure::Busy(BUSY.into())) });
         let (qwen, mut incoming) = QwenConnection::start(options).await.unwrap();
         let connection = Connection::Qwen(qwen);
 
         connection.request("turn/start", input(), TIMEOUT).await.unwrap();
         let (seen, _) = until_turn_ends(&connection, &mut incoming, true).await;
 
-        assert!(seen.iter().any(|message| matches!(message, Inbound::Event(event) if matches!(&event.kind, Kind::Warning { message: Some(message) } if message.starts_with(reason)))));
+        assert!(seen.iter().any(|message| matches!(message, Inbound::Event(event) if matches!(&event.kind, Kind::Warning { message: Some(message) } if message.starts_with(BUSY)))));
         let Some(Inbound::Event(event)) = seen.last() else { panic!() };
-        assert_eq!(event.raw["params"]["turn"]["error"], json!({"message": reason, "codexErrorInfo": "usageLimitExceeded"}));
+        assert_eq!(event.raw["params"]["turn"]["error"], json!({"message": BUSY, "codexErrorInfo": "usageLimitExceeded"}));
         assert!(server.bodies.borrow().is_empty(), "no request reaches the PC");
     });
 }
 
 #[test]
-fn refuses_to_connect_with_the_reason_the_check_printed() {
+fn refuses_to_connect_with_the_reason_the_check_gave() {
     run(async {
         let server = ollama(openai_answers(), false).await;
         let mut options = options(&server, "bypass");
-        let reason = "Qwen is unavailable: the PC is on, but its Qwen server is stopped.";
-        options.wake = Some(vec!["/bin/sh".into(), "-c".into(), format!("echo '{reason}'; exit 1")]);
+        options.ensure = Some(Ensure { settings: PathBuf::new(), check: |_| Err(Failure::Unavailable(STOPPED.into())) });
 
         let outcome = QwenConnection::start(options).await;
 
-        assert_eq!(outcome.err().map(|error| error.to_string()).as_deref(), Some(reason));
+        assert_eq!(outcome.err().map(|error| error.to_string()).as_deref(), Some(STOPPED));
+    });
+}
+
+#[test]
+fn a_connection_frozen_with_its_old_check_command_is_still_checked() {
+    run(async {
+        let server = ollama(openai_answers(), false).await;
+        let (unchecked, _incoming) = QwenConnection::start(options(&server, "bypass")).await.unwrap();
+        let mut frozen = unchecked.freeze().unwrap();
+
+        let (without, _) = QwenConnection::adopt(&frozen, None).unwrap();
+        frozen["options"]["wake"] = json!(["/usr/bin/python3", "/app/background.py", "--ensure-qwen"]);
+        let (checked, _) = QwenConnection::adopt(&frozen, None).unwrap();
+
+        let checks = [without, checked].map(|connection| connection.freeze().unwrap()["options"]["ensure"].is_string());
+        assert_eq!(checks, [false, true]);
     });
 }

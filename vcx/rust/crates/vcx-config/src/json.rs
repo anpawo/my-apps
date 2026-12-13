@@ -3,6 +3,9 @@
 //! serde_json cannot do this without `preserve_order` and `arbitrary_precision`, which would change every crate of
 //! the workspace through feature unification.
 
+mod python;
+
+pub use python::decoded;
 use std::fmt::Write as _;
 
 const MAX_DEPTH: usize = 128;
@@ -304,33 +307,36 @@ pub fn format_float(value: f64, style: Style) -> String {
 
 fn write_text(out: &mut String, text: &Text, style: Style) {
     out.push('"');
-    if let Some(raw) = &text.raw {
-        out.push_str(raw);
-    } else {
-        for character in text.value.chars() {
-            match character {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '/' if style == Style::Compact => out.push_str("\\/"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                '\u{8}' => out.push_str("\\b"),
-                '\u{c}' => out.push_str("\\f"),
-                c if (c as u32) < 0x20 => {
-                    let _ = write!(out, "\\u{:04x}", c as u32);
-                }
-                c if style == Style::Python && !(' '..='~').contains(&c) => {
-                    let mut units = [0u16; 2];
-                    for unit in c.encode_utf16(&mut units) {
-                        let _ = write!(out, "\\u{unit:04x}");
-                    }
-                }
-                c => out.push(c),
-            }
-        }
+    match &text.raw {
+        Some(raw) => out.push_str(raw),
+        None => escape(out, &text.value, style),
     }
     out.push('"');
+}
+
+fn escape(out: &mut String, text: &str, style: Style) {
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '/' if style == Style::Compact => out.push_str("\\/"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c if style == Style::Python && !(' '..='~').contains(&c) => {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
+            }
+            c => out.push(c),
+        }
+    }
 }
 
 struct Parser<'a> {

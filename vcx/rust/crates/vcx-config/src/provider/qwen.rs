@@ -3,9 +3,6 @@ mod settings;
 use super::{ContextWindow, Environment, Facts, Features, SettingsCommand, Subagents};
 pub use settings::{HOSTS, MODEL, PC_MODELS, PC_SERVICES, PROXY, Qwen, URL};
 
-/// Run through `background.py`.
-pub const ENSURE_FLAG: &str = "--ensure-qwen";
-
 pub(super) const FACTS: Facts = Facts {
     name: "qwen",
     label: "Qwen",
@@ -43,8 +40,6 @@ pub(super) const FACTS: Facts = Facts {
     pruned_by_chats: false,
     transcript: None,
     processes: None,
-    headless: true,
-    ensure_flag: Some(ENSURE_FLAG),
     debate_script: Some("ask-qwen.sh"),
     probe_models: false,
     shortcuts: &[],

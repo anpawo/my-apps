@@ -82,8 +82,6 @@ pub(super) const FACTS: Facts = Facts {
     pruned_by_chats: true,
     transcript: Some(has_transcript),
     processes: Some(".claude/sessions"),
-    headless: true,
-    ensure_flag: None,
     debate_script: None,
     probe_models: false,
     shortcuts: &[

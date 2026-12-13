@@ -70,8 +70,6 @@ pub(super) const FACTS: Facts = Facts {
     pruned_by_chats: false,
     transcript: None,
     processes: None,
-    headless: true,
-    ensure_flag: None,
     debate_script: Some("ask-codex.sh"),
     probe_models: true,
     shortcuts: &[Shortcut { command: "codex", detail: "Switch to Codex and its newest model", model: None }],
