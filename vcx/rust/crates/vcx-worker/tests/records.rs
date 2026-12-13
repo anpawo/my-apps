@@ -223,6 +223,23 @@ fn a_restored_record_killed_after_a_new_turn_comes_back_on_its_live_files() {
 }
 
 #[test]
+fn a_record_never_archived_comes_back_by_the_native_thread_it_holds() {
+    let mut worker = worker("records-by-thread");
+    let mut held = Held::open(&target(&worker));
+    let record = answered_record(&worker, &mut held, "find me by thread");
+    let thread = saved(&worker, &record, |value| value["threadId"].is_string())["threadId"].as_str().unwrap().to_owned();
+    drop(held);
+    worker.restart_after_kill();
+
+    let mut request = request_for(&target(&worker), &session_id());
+    request.resume = Some(thread);
+    let mut reopened = Held::attach(vcx_conformance::peer::Peer::greeted(&target(&worker)), &request);
+    reopened.follow(|state| meta(state, "ready") == &json!(true) && meta(state, "changing") == &json!(false) && state.rows.iter().any(|row| row.kind == "assistant"));
+
+    assert_eq!(meta(reopened.replica.state().unwrap(), "recordID"), &json!(record));
+}
+
+#[test]
 fn fork_says_so_when_codex_returns_no_forked_conversation() {
     let worker = worker("records-fork");
     let mut held = Held::open(&target(&worker));

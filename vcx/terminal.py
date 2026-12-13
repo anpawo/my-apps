@@ -275,7 +275,7 @@ class TerminalApp(App):
         self.resume_id = resume
         self.initial_prompt = initial_prompt
         self.client = client or CodexClient()
-        self.state_dir = Path(state_dir or Path.home() / ".local/state/vcx")
+        self.state_dir = Path(state_dir or Path.home() / ".local/state/vcx-rust/worker")
         self.offline = offline
         self.thread_id = None
         self.turn_id = None

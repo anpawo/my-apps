@@ -12,7 +12,7 @@ import time
 SCRIPT = Path(__file__).resolve().parents[1] / 'background.py'
 HOME = Path.home()
 CONFIG = Path(os.environ.get('VCX_CONFIG_HOME', HOME / 'Library/Application Support/VCX'))
-STATE = Path(os.environ.get('VCX_STATE_HOME', HOME / '.local/state/vcx'))
+STATE = Path(os.environ.get('VCX_STATE_HOME', HOME / '.local/state/vcx-rust/worker'))
 AUTH_TIMEOUT_SECONDS = 10
 UNKNOWN_OUTCOME = 'Outcome unknown: do not repeat without checking.'
 CHILD = None

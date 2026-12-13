@@ -604,9 +604,8 @@ def read_dispatch(request):
 def notify_history(path, record_id=None):
     home = Path.home()
     state = home / '.local/state'
-    roots = (state / 'vcx', state / 'vcx-rust/worker')
     script = home / 'self/my-setup/macos/dream/dream.py'
-    if not any(path.is_relative_to(root) for root in roots) or not script.is_file():
+    if not path.is_relative_to(state / 'vcx-rust/worker') or not script.is_file():
         return
     args = [str(path)] + ([record_id] if record_id else [])
     environment = dict(os.environ)
