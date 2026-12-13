@@ -468,7 +468,7 @@ impl ClaudeConnection {
                 Ok(Value::Object(result))
             }
             "account/rateLimits/read" => {
-                if self.options.environment.iter().flatten().any(|(key, _)| key == crate::token::VARIABLE) {
+                if self.options.environment.iter().flatten().any(|(key, _)| key == vcx_config::provider::claude::TOKEN_VARIABLE) {
                     return Err(failure("Usage unavailable: this account runs on a token."));
                 }
                 let usage = crate::claude_usage::read_usage(self.options.profile.as_deref(), &self.options.paths.config).await.map_err(failure)?;

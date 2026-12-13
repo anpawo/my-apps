@@ -1,21 +1,20 @@
-//! A Claude account that runs on a pasted OAuth token (`claude setup-token` makes one) instead of a sign-in: the token
-//! lives in his keychain under the account's id and reaches Claude as `CLAUDE_CODE_OAUTH_TOKEN`.
+//! An account that runs on a pasted subscription token (`Login::token`) instead of a sign-in: the token lives in his
+//! keychain under the account's id and reaches the provider as `Token::variable`.
 
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+use vcx_config::provider::Token;
 
-pub const VARIABLE: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 const SECURITY: &str = "/usr/bin/security";
 const SERVICE: &str = "VCX account token";
-const PREFIX: &str = "sk-ant-oat";
 const ENDING_SHOWN: usize = 4;
 const KEYCHAIN_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(10);
 
-/// A subscription's OAuth token only: an API key (`sk-ant-api…`) is metered and never taken.
-pub fn valid(token: &str) -> bool {
-    token.starts_with(PREFIX) && token.len() > PREFIX.len() + ENDING_SHOWN && plain(token)
+/// A subscription's own token only: an API key is metered and never taken.
+pub fn valid(kind: &Token, token: &str) -> bool {
+    token.starts_with(kind.prefix) && token.len() > kind.prefix.len() + ENDING_SHOWN && plain(token)
 }
 
 /// What tells two tokens apart in the Settings sheet.
@@ -25,9 +24,9 @@ pub fn ending(token: &str) -> String {
 
 /// Kept under `account`, replacing the one it had. The token goes to `security` on its input, never as an argument
 /// another process could read.
-pub fn store(account: &str, token: &str) -> Result<(), String> {
-    if !valid(token) || !plain(account) {
-        return Err("This is not a Claude subscription token: run claude setup-token and paste what it prints.".into());
+pub fn store(kind: &Token, account: &str, token: &str) -> Result<(), String> {
+    if !valid(kind, token) || !plain(account) {
+        return Err(kind.refused.into());
     }
     let failed = |error: std::io::Error| format!("Cannot save the token in the keychain: {error}.");
     let mut security = Command::new(SECURITY).arg("-i").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(failed)?;
@@ -35,17 +34,17 @@ pub fn store(account: &str, token: &str) -> Result<(), String> {
     security.stdin.take().expect("stdin was piped").write_all(line.as_bytes()).map_err(failed)?;
     finished(security);
     // `security -i` exits 0 whatever its command did: only reading the token back says it is there.
-    if read(account).as_deref() == Some(token) { Ok(()) } else { Err("Cannot save the token in the keychain.".into()) }
+    if read(kind, account).as_deref() == Some(token) { Ok(()) } else { Err("Cannot save the token in the keychain.".into()) }
 }
 
 /// The token `account` runs on, if it was added with one.
-pub fn read(account: &str) -> Option<String> {
+pub fn read(kind: &Token, account: &str) -> Option<String> {
     if !plain(account) {
         return None;
     }
     let security = Command::new(SECURITY).args(["find-generic-password", "-s", SERVICE, "-a", account, "-w"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let token = finished(security)?;
-    Some(token.trim().to_owned()).filter(|token| valid(token))
+    Some(token.trim().to_owned()).filter(|token| valid(kind, token))
 }
 
 /// Takes `account`'s token out of his keychain when the account is deleted; one added by a sign-in has none there.
@@ -90,11 +89,13 @@ fn finished(mut child: Child) -> Option<String> {
 mod tests {
     use super::*;
 
+    const KIND: Token = Token { variable: "TOKEN", prefix: "sk-ant-oat", refused: "Not a token." };
+
     #[test]
     fn takes_a_subscription_token_and_no_api_key() {
         let tokens = ["sk-ant-oat01-abc_DEF-123", "sk-ant-api03-abc_DEF-123", "sk-ant-oat01-abc\" -a x", "sk-ant-oat", ""];
 
-        let taken = tokens.map(valid);
+        let taken = tokens.map(|token| valid(&KIND, token));
 
         assert_eq!(taken, [true, false, false, false, false]);
     }
@@ -108,9 +109,9 @@ mod tests {
 
     #[test]
     fn refuses_to_store_what_is_not_a_token_or_an_account_id() {
-        let refused = [store("ACCOUNT-1", "sk-ant-api03-abc_DEF-123"), store("an account", "sk-ant-oat01-abc_DEF-123")];
+        let refused = [store(&KIND, "ACCOUNT-1", "sk-ant-api03-abc_DEF-123"), store(&KIND, "an account", "sk-ant-oat01-abc_DEF-123")];
 
         assert!(refused.iter().all(Result::is_err));
-        assert_eq!(read("an account"), None);
+        assert_eq!(read(&KIND, "an account"), None);
     }
 }

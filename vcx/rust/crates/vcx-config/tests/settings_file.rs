@@ -8,7 +8,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 use vcx_config::homes::home_directory;
 use vcx_config::json::Json;
-use vcx_config::{Account, Provider, Qwen, SettingsFile, Style};
+use vcx_config::provider::qwen::Qwen;
+use vcx_config::{Account, Provider, SettingsFile, Style};
 
 const SWIFT: &[u8] = include_bytes!("fixtures/swift-settings.json");
 const PYTHON: &[u8] = include_bytes!("fixtures/python-settings.json");

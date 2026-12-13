@@ -4,7 +4,7 @@
 
 use crate::homes::{private_folder, write_private, PRIVATE_FILE};
 use crate::json::{Document, Json, Style};
-use crate::provider::Provider;
+use crate::provider::{Provider, Servers};
 use std::fs;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -15,64 +15,28 @@ pub const DEFAULT_MODE: &str = "bypass";
 const TOKEN_ENDING: &str = "tokenEnding";
 /// The model a login's windows open on; none (or empty) is the provider's own default.
 const ACCOUNT_MODEL: &str = "model";
-/// What he changed on a connection that is no login, by id (`qwen`, `agy`, or the URL of a Qwen server he added):
-/// `{"name": "Work Gemini", "enabled": false, "removed": true}`, each key only once he set it. `accounts` holds his
+/// What he changed on a connection that is no login, by id (a built-in provider's name, or the URL of a server he added):
+/// `{"name": "Work", "enabled": false, "removed": true}`, each key only once he set it. `accounts` holds his
 /// logins alone.
 const CONNECTIONS: &str = "connections";
-pub const QWEN_URL: &str = "http://100.100.151.8:8087/v1/chat/completions";
-pub const QWEN_PROXY: &str = "socks5h://127.0.0.1:1056";
-pub const QWEN_MODEL: &str = "qwen4-35b-a3b";
-/// The PC's models and the server each is on: Qwen4 35B A3B NVFP4 on extensa (`qwen4 start`, the default: it is the
-/// one worth the PC's GPU), Qwen3.6 with MTP on llama-server, and the weaker 9B abliterated one on Ollama.
-pub const QWEN_PC_MODELS: [(&str, &str); 3] =
-    [(QWEN_MODEL, QWEN_URL), ("qwen3.6-35b-a3b", "http://100.100.151.8:8080/v1/chat/completions"), ("qwen3.5-9b-abl", "http://100.100.151.8:11434/api/chat")];
-/// The PC's model servers, in the order the model menu lists them: name, base URL, and the shape it answers in
-/// (`openai` `/v1/models` and `/v1/chat/completions`, or `ollama` `/api/tags` and `/api/chat`). What each one serves is
-/// asked of it, never kept here.
-pub const QWEN_PC_SERVICES: [(&str, &str, &str); 4] = [
-    ("extensa", "http://100.100.151.8:8087", "openai"),
-    ("llama-server", "http://100.100.151.8:8080", "openai"),
-    ("gemma", "http://100.100.151.8:8090", "openai"),
-    ("ollama", "http://100.100.151.8:11434", "ollama"),
-];
-/// The `/qwen` host: the PC through the tailnet's SOCKS (on the server of its model); the Mac runs no model.
-pub const QWEN_HOSTS: [(&str, &str, &str); 1] = [("pc", QWEN_URL, QWEN_PROXY)];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     pub id: String,
     pub name: String,
     pub provider: Provider,
-    /// The provider's home (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`); none for the default one.
+    /// The provider's home (`Login::variable`); none for the default one.
     pub home: Option<String>,
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Qwen {
-    pub url: String,
-    pub proxy: String,
-    pub model: String,
-    pub wake: bool,
-    /// His own endpoints (`/qwen server add`), asked beside the PC's services for the models they serve.
-    pub servers: Vec<String>,
-}
-
-impl Qwen {
-    /// `pc`, or `custom` for any other endpoint.
-    pub fn host(&self) -> &'static str {
-        let on_pc = |name: &str| name == "pc" && QWEN_PC_MODELS.iter().any(|(_, url)| *url == self.url);
-        QWEN_HOSTS.iter().find(|(name, url, proxy)| (*url == self.url || on_pc(name)) && *proxy == self.proxy).map_or("custom", |host| host.0)
-    }
-}
-
-/// The PC server `model` is on, or the default one for a model it does not serve.
-fn pc_url(model: &str) -> &'static str {
-    QWEN_PC_MODELS.iter().find(|(name, _)| *name == model).map_or(QWEN_URL, |(_, url)| url)
+/// The providers he can add servers to.
+fn servers() -> impl Iterator<Item = (Provider, &'static Servers)> {
+    Provider::ALL.into_iter().filter_map(|provider| Some((provider, provider.facts().servers.as_ref()?)))
 }
 
 impl Account {
-    fn new(id: &str, name: &str, provider: Provider) -> Self {
+    pub(crate) fn new(id: &str, name: &str, provider: Provider) -> Self {
         Account { id: id.into(), name: name.into(), provider, home: None, enabled: true }
     }
 
@@ -140,7 +104,7 @@ impl Settings {
         self.document.root.set(key, value);
     }
 
-    fn text(&self, key: &str, default: &str) -> String {
+    pub(crate) fn text(&self, key: &str, default: &str) -> String {
         self.get(key).and_then(Json::as_str).unwrap_or(default).to_owned()
     }
 
@@ -203,12 +167,12 @@ impl Settings {
         true
     }
 
-    /// Takes the account or connection out of his settings; returns whether it was there. A Qwen server leaves his
-    /// list; a built-in one has nothing to leave, so it is kept as removed, without what he had changed on it.
+    /// Takes the account or connection out of his settings; returns whether it was there. A server he added
+    /// leaves his list; a built-in one has nothing to leave, so it is kept as removed, without what he had changed on it.
     pub fn remove_account(&mut self, id: &str) -> bool {
         if self.connects(id) {
             let mut left = Json::default();
-            if !self.remove_qwen_server(id) {
+            if !servers().any(|(_, servers)| (servers.remove)(self, id)) {
                 left.set("removed", Json::from(true));
             }
             self.connection_values().set(id, left);
@@ -237,16 +201,16 @@ impl Settings {
         removed
     }
 
-    /// Whether `id` is a connection that is no login: Qwen, agy, or a Qwen server he added.
+    /// Whether `id` is a connection that is no login: a built-in provider, or a server he added.
     fn connects(&self, id: &str) -> bool {
-        Provider::named(id).is_some_and(Provider::built_in) || self.qwen().servers.iter().any(|url| url == id)
+        Provider::named(id).is_some_and(Provider::built_in) || servers().any(|(_, servers)| (servers.listed)(self).iter().any(|url| url == id))
     }
 
     fn kept(&self, id: &str, key: &str) -> Option<&Json> {
         self.get(CONNECTIONS)?.get(id)?.get(key)
     }
 
-    fn kept_enabled(&self, id: &str) -> bool {
+    pub(crate) fn kept_enabled(&self, id: &str) -> bool {
         self.kept(id, "enabled").and_then(Json::as_bool).unwrap_or(true)
     }
 
@@ -269,7 +233,7 @@ impl Settings {
         true
     }
 
-    /// Qwen or agy: one account each unless he deleted it, under the name and state he gave it or its own.
+    /// A built-in provider: one account each unless he deleted it, under the name and state he gave it or its own.
     fn built_in(&self, provider: Provider) -> Vec<Account> {
         let id = provider.name();
         if self.kept(id, "removed").and_then(Json::as_bool) == Some(true) {
@@ -279,16 +243,14 @@ impl Settings {
         vec![Account { enabled: self.kept_enabled(id), ..Account::new(id, given.unwrap_or(provider.label()), provider) }]
     }
 
-    /// Everything the Accounts tab has a block for: his logins, Qwen and agy, then his Qwen servers, each under its URL.
+    /// Everything the Accounts tab has a block for: his logins and the built-in providers, then the servers he added, each
+    /// under its URL.
     pub fn connections(&self) -> Vec<Account> {
-        let servers = self.qwen().servers;
-        let named = |url: &String| Account { enabled: self.kept_enabled(url), ..Account::new(url, self.kept(url, "name").and_then(Json::as_str).unwrap_or(url), Provider::Qwen) };
-        self.ordered().into_iter().chain(servers.iter().map(named)).collect()
-    }
-
-    /// His Qwen servers left enabled: the ones asked for the models they serve.
-    pub fn enabled_qwen_servers(&self) -> Vec<String> {
-        self.qwen().servers.into_iter().filter(|url| self.kept_enabled(url)).collect()
+        let added = servers().flat_map(|(provider, servers)| {
+            let named = move |url: String| Account { enabled: self.kept_enabled(&url), ..Account::new(&url, self.kept(&url, "name").and_then(Json::as_str).unwrap_or(&url), provider) };
+            (servers.listed)(self).into_iter().map(named)
+        });
+        self.ordered().into_iter().chain(added).collect()
     }
 
     /// The end of the token an account was added with, shown in place of a login's email; the token itself is in
@@ -337,74 +299,6 @@ impl Settings {
         Ok(())
     }
 
-    pub fn qwen(&self) -> Qwen {
-        Qwen {
-            url: self.text("qwenURL", QWEN_URL),
-            proxy: self.text("qwenProxy", QWEN_PROXY),
-            model: self.text("qwenModel", QWEN_MODEL),
-            wake: self.get("qwenWake").and_then(Json::as_bool).unwrap_or(false),
-            servers: self.get("qwenServers").and_then(Json::as_array).map(|list| list.iter().filter_map(Json::as_str).map(str::to_owned).collect()).unwrap_or_default(),
-        }
-    }
-
-    /// Writes only the fields that differ, so an untouched field keeps its bytes.
-    pub fn set_qwen(&mut self, qwen: &Qwen) {
-        let current = self.qwen();
-        if qwen.url != current.url {
-            self.set("qwenURL", Json::from(qwen.url.as_str()));
-        }
-        if qwen.proxy != current.proxy {
-            self.set("qwenProxy", Json::from(qwen.proxy.as_str()));
-        }
-        if qwen.model != current.model {
-            self.set("qwenModel", Json::from(qwen.model.as_str()));
-        }
-        if qwen.wake != current.wake {
-            self.set("qwenWake", Json::from(qwen.wake));
-        }
-        if qwen.servers != current.servers {
-            self.set("qwenServers", Json::Array(qwen.servers.iter().map(|url| Json::from(url.as_str())).collect()));
-        }
-    }
-
-    /// Adds `url` to his own Qwen servers; false when it is already one, so `/qwen server add` can say so.
-    pub fn add_qwen_server(&mut self, url: &str) -> bool {
-        let current = self.qwen();
-        if current.servers.iter().any(|server| server == url) {
-            return false;
-        }
-        let servers = current.servers.iter().cloned().chain([url.to_owned()]).collect();
-        self.set_qwen(&Qwen { servers, ..current });
-        true
-    }
-
-    /// Takes `url` out of his own Qwen servers; false when it is not one.
-    pub fn remove_qwen_server(&mut self, url: &str) -> bool {
-        let current = self.qwen();
-        if !current.servers.iter().any(|server| server == url) {
-            return false;
-        }
-        let servers = current.servers.iter().filter(|server| *server != url).cloned().collect();
-        self.set_qwen(&Qwen { servers, ..current });
-        true
-    }
-
-    /// Points Qwen at `pc`; returns whether the host is known.
-    pub fn set_qwen_host(&mut self, host: &str) -> bool {
-        let Some((_, url, proxy)) = QWEN_HOSTS.iter().find(|(name, _, _)| *name == host) else { return false };
-        let current = self.qwen();
-        let url = if host == "pc" { pc_url(&current.model) } else { url };
-        self.set_qwen(&Qwen { url: url.into(), proxy: (*proxy).into(), ..current });
-        true
-    }
-
-    /// Picks `model`; on the PC, Qwen moves to the server that model is on.
-    pub fn set_qwen_model(&mut self, model: &str) {
-        let current = self.qwen();
-        let url = if current.host() == "pc" && QWEN_PC_MODELS.iter().any(|(name, _)| *name == model) { pc_url(model).to_owned() } else { current.url.clone() };
-        self.set_qwen(&Qwen { url, model: model.to_owned(), ..current });
-    }
-
     /// His fallback order, as account ids (`fallbackOrder`); none until he reorders them in Settings.
     pub fn fallback_order(&self) -> Vec<String> {
         let Some(ids) = self.get("fallbackOrder").and_then(Json::as_array) else { return Vec::new() };
@@ -415,7 +309,7 @@ impl Settings {
         self.set("fallbackOrder", Json::Array(ids.iter().map(|id| Json::from(id.as_str())).collect()));
     }
 
-    /// Every account, disabled ones and the built-in Qwen and agy he kept included, in his fallback order; one the order
+    /// Every account, disabled ones and the built-in ones he kept included, in his fallback order; one the order
     /// does not name comes after those it names, in the Swift app's order (`Provider::ALL`, then the file's).
     pub fn ordered(&self) -> Vec<Account> {
         let accounts = self.accounts();
@@ -428,15 +322,15 @@ impl Settings {
         all
     }
 
-    /// The enabled accounts to try for `provider` (none for `auto`, his order alone): the provider's own first, then the
-    /// Claude and Codex ones, each in his fallback order.
+    /// The enabled accounts to try for `provider` (none for `auto`, his order alone): the provider's own first, then those
+    /// a fallback may pick (`Facts::fallback`), each in his fallback order.
     pub fn candidates(&self, provider: Option<Provider>) -> Vec<Account> {
         let (mut first, others): (Vec<Account>, Vec<Account>) = self.enabled().into_iter().partition(|account| Some(account.provider) == provider);
         first.extend(others.into_iter().filter(|account| account.provider.facts().fallback));
         first
     }
 
-    /// Every enabled account, the built-in Qwen and agy included, in his fallback order.
+    /// Every enabled account, the built-in ones included, in his fallback order.
     pub fn enabled(&self) -> Vec<Account> {
         self.ordered().into_iter().filter(|account| account.enabled).collect()
     }
@@ -474,17 +368,19 @@ impl Settings {
             let after = self.limit(&account.id).filter(|reset| *reset > now);
             serde_json::json!({"id": account.id, "name": account.name, "provider": account.provider.name(), "enabled": account.enabled, "availableAfter": after})
         }).collect();
-        let qwen = self.qwen();
         let connections = self.get(CONNECTIONS).map(Json::to_value).filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
-        serde_json::json!({
+        let mut page = serde_json::json!({
             "type": "settings",
             "provider": self.default_provider(),
             "mode": self.mode(),
             "accounts": accounts,
             "fallbackOrder": order,
             "connections": connections,
-            "qwen": {"host": qwen.host(), "url": qwen.url, "proxy": qwen.proxy, "model": qwen.model, "wake": qwen.wake, "servers": qwen.servers},
-        })
+        });
+        for (provider, shown) in Provider::ALL.into_iter().filter_map(|provider| Some((provider, provider.facts().settings_page?))) {
+            page[provider.name()] = shown(self);
+        }
+        page
     }
 
     /// The candidates whose limit has passed at `now` (seconds since 1970).
@@ -581,6 +477,7 @@ impl Drop for Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider::qwen::{MODEL, PROXY, Qwen, URL};
 
     #[test]
     fn keeps_a_changed_shortcut_until_its_own_keys_and_name_come_back() {
@@ -608,7 +505,7 @@ mod tests {
         assert_eq!(page["accounts"][0]["availableAfter"], 2000.0);
         assert!(page["accounts"][1]["availableAfter"].is_null());
         assert_eq!((page["accounts"][1]["provider"].as_str(), page["accounts"][1]["enabled"].as_bool()), (Some("codex"), Some(true)));
-        assert_eq!(page["qwen"], serde_json::json!({"host": "custom", "url": "http://localhost:11434/api/chat", "proxy": "", "model": QWEN_MODEL, "wake": false, "servers": []}));
+        assert_eq!(page["qwen"], serde_json::json!({"host": "custom", "url": "http://localhost:11434/api/chat", "proxy": "", "model": MODEL, "wake": false, "servers": []}));
     }
 
     #[test]
@@ -638,42 +535,12 @@ mod tests {
     }
 
     #[test]
-    fn moves_qwen_to_the_pc_server_of_the_model_picked() {
-        let mut settings = Settings::parse(b"").unwrap();
-
-        settings.set_qwen_model("qwen3.5-9b-abl");
-        let small = settings.qwen();
-        settings.set_qwen_model(QWEN_MODEL);
-
-        assert_eq!((small.url.as_str(), small.host()), ("http://100.100.151.8:11434/api/chat", "pc"));
-        assert_eq!((settings.qwen().url.as_str(), settings.qwen().model.as_str()), (QWEN_URL, QWEN_MODEL));
-    }
-
-    #[test]
-    fn keeps_a_custom_endpoint_when_a_model_is_picked() {
-        let mut settings = Settings::parse(br#"{"qwenURL":"http:\/\/box:9000\/api\/chat"}"#).unwrap();
-
-        settings.set_qwen_model("qwen3.5-9b-abl");
-
-        assert_eq!((settings.qwen().url.as_str(), settings.qwen().host()), ("http://box:9000/api/chat", "custom"));
-    }
-
-    #[test]
-    fn points_the_pc_host_at_the_server_of_the_current_model() {
-        let mut settings = Settings::parse(br#"{"qwenURL":"http:\/\/localhost:11434\/api\/chat","qwenProxy":"","qwenModel":"qwen3.5-9b-abl"}"#).unwrap();
-
-        settings.set_qwen_host("pc");
-
-        assert_eq!((settings.qwen().url.as_str(), settings.qwen().proxy.as_str()), ("http://100.100.151.8:11434/api/chat", QWEN_PROXY));
-    }
-
-    #[test]
     fn gives_the_swift_defaults_for_an_empty_file() {
         let settings = Settings::parse(b"").unwrap();
 
         assert_eq!((settings.default_provider().as_str(), settings.mode().as_str()), ("auto", "bypass"));
         assert_eq!(settings.accounts(), default_accounts());
-        assert_eq!(settings.qwen(), Qwen { url: QWEN_URL.into(), proxy: QWEN_PROXY.into(), model: QWEN_MODEL.into(), wake: false, servers: Vec::new() });
+        assert_eq!(settings.qwen(), Qwen { url: URL.into(), proxy: PROXY.into(), model: MODEL.into(), wake: false, servers: Vec::new() });
         assert_eq!(settings.qwen().host(), "pc");
         assert!(settings.limits().is_empty());
     }
@@ -755,24 +622,6 @@ mod tests {
     }
 
     #[test]
-    fn renames_disables_and_deletes_a_qwen_server_he_added_like_an_account() {
-        const SERVER: &str = "http://10.0.0.5:9000";
-        let mut settings = Settings::parse(br#"{"mode":"bypass"}"#).unwrap();
-        assert!(settings.add_qwen_server(SERVER));
-
-        let changed = (settings.set_account_name(SERVER, "Lab"), settings.set_account_enabled(SERVER, false));
-        let (shown, asked) = (settings.connections().pop(), settings.enabled_qwen_servers());
-        let removed = (settings.remove_account(SERVER), settings.remove_account(SERVER));
-
-        assert_eq!(changed, (true, true));
-        assert_eq!(shown, Some(Account { enabled: false, ..Account::new(SERVER, "Lab", Provider::Qwen) }));
-        assert!(asked.is_empty());
-        assert_eq!(removed, (true, false));
-        assert!(settings.qwen().servers.is_empty());
-        assert_eq!(settings.page(0.0)["connections"][SERVER], serde_json::json!({}));
-    }
-
-    #[test]
     fn removes_an_account_and_leaves_the_others_as_they_were() {
         let mut settings = Settings::parse(br#"{"mode":"bypass"}"#).unwrap();
 
@@ -781,17 +630,6 @@ mod tests {
         assert_eq!(removed, (true, false));
         assert_eq!(settings.accounts(), [default_accounts()[1].clone()]);
         assert!(settings.ordered().iter().all(|account| account.id != "claude-default"));
-    }
-
-    #[test]
-    fn names_a_qwen_endpoint_off_the_pc_custom_and_refuses_a_mac_host() {
-        let mut settings = Settings::default();
-
-        assert!(settings.set_qwen_host("pc"));
-        let pc = settings.qwen().host();
-        settings.set_qwen(&Qwen { url: "http://localhost:11434/api/chat".into(), ..settings.qwen() });
-
-        assert_eq!((pc, settings.qwen().host(), settings.set_qwen_host("mac")), ("pc", "custom", false));
     }
 
     #[test]

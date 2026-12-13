@@ -9,13 +9,11 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use vcx_config::provider::Login;
+use vcx_config::provider::{Login, Token, names_a_profile, withheld};
 use vcx_config::{Account, Provider, SettingsFile};
 
 /// The panel shows the end of what the login printed (Swift keeps the last 16 KB).
 const KEPT_OUTPUT: usize = 16384;
-/// A subscription is what he pays for: an inherited, metered API key must never be used instead.
-const METERED_KEYS: [&str; 4] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"];
 const FIXED_PATH: [&str; 6] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 const STARTED: &str = "Complete sign-in in your browser.";
 pub(crate) const ADDED: &str = "Account added. Enable the accounts to use for fallback.";
@@ -115,7 +113,7 @@ fn link_his_setup(provider: Provider, login: &Login, home: &Path, profile: &Path
 }
 
 fn environment(login: &Login, home: &Path, profile: &Path) -> Vec<(String, String)> {
-    let mut environment: Vec<(String, String)> = std::env::vars().filter(|(key, _)| !key.starts_with("CLAUDE") && !METERED_KEYS.contains(&key.as_str()) && key != "PATH" && key != "CODEX_HOME").collect();
+    let mut environment: Vec<(String, String)> = std::env::vars().filter(|(key, _)| !withheld(key) && !names_a_profile(key) && key != "PATH").collect();
     let inherited = std::env::var("PATH").unwrap_or_default();
     let mut path: Vec<String> = Vec::new();
     for entry in inherited.split(':').map(str::to_owned).chain(std::iter::once(home.join(".local/bin").to_string_lossy().into_owned())).chain(FIXED_PATH.map(str::to_owned)) {
@@ -141,18 +139,18 @@ fn next_name(settings: &vcx_config::Settings, provider: Provider) -> String {
     format!("{} account {number}", provider.label())
 }
 
-/// A Claude account that runs on `token` in place of a sign-in: the token goes to his keychain, the account to his
-/// settings with only the token's end.
-pub fn add_token(settings: &SettingsFile, token: &str) -> Result<(), String> {
+/// An account of `provider` that runs on `token` in place of a sign-in: the token goes to his keychain, the account to
+/// his settings with only the token's end.
+pub fn add_token(settings: &SettingsFile, provider: Provider, kind: &Token, token: &str) -> Result<(), String> {
     let id = uuid::Uuid::new_v4().to_string().to_uppercase();
-    vcx_agents::token::store(&id, token)?;
-    add_token_account(settings, &id, &vcx_agents::token::ending(token))
+    vcx_agents::token::store(kind, &id, token)?;
+    add_token_account(settings, provider, &id, &vcx_agents::token::ending(token))
 }
 
-/// It has no folder of its own: it reads his default Claude setup and sessions, on another login.
-fn add_token_account(settings: &SettingsFile, id: &str, ending: &str) -> Result<(), String> {
+/// It has no folder of its own: it reads the provider's default setup and sessions, on another login.
+fn add_token_account(settings: &SettingsFile, provider: Provider, id: &str, ending: &str) -> Result<(), String> {
     settings.update(|settings| {
-        settings.add_account(&Account { id: id.to_owned(), name: next_name(settings, Provider::Claude), provider: Provider::Claude, home: None, enabled: true });
+        settings.add_account(&Account { id: id.to_owned(), name: next_name(settings, provider), provider, home: None, enabled: true });
         settings.set_account_token_ending(id, ending);
     }).map(drop)
 }
@@ -262,7 +260,7 @@ mod tests {
         let folder = scratch("token");
         let file = SettingsFile::new(folder.join("shared"));
 
-        add_token_account(&file, "T1", "-123").unwrap();
+        add_token_account(&file, Provider::Claude, "T1", "-123").unwrap();
 
         let settings = file.load().unwrap();
         let added = settings.accounts().into_iter().find(|account| account.id == "T1").unwrap();

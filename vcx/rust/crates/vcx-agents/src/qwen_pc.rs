@@ -44,13 +44,13 @@ enum Shape {
     Ollama,
 }
 
-/// `current` (the endpoint this window talks to), every service in `vcx_config::settings::QWEN_PC_SERVICES`, then each
+/// `current` (the endpoint this window talks to), every service in `vcx_config::provider::qwen::PC_SERVICES`, then each
 /// of `added`, all asked at once through `proxy`. A service that does not answer is reported as such rather than
 /// failing: the PC may be off, or run only some of them.
 pub async fn discover(proxy: &str, current: &str, added: &[String]) -> Report {
     let via = http::proxy(proxy).ok().flatten();
     let mut targets: Vec<(String, String, Option<Shape>)> = vec![(name_for(current), current.to_owned(), None)];
-    for (name, base, api) in vcx_config::settings::QWEN_PC_SERVICES {
+    for (name, base, api) in vcx_config::provider::qwen::PC_SERVICES {
         targets.push((name.to_owned(), base.to_owned(), Some(shape_of(api))));
     }
     for url in added {
@@ -118,7 +118,7 @@ fn base_of(url: &str) -> String {
 /// of what he added.
 fn name_for(url: &str) -> String {
     let base = base_of(url);
-    vcx_config::settings::QWEN_PC_SERVICES.iter().find(|(_, service, _)| base_of(service) == base).map_or_else(|| name_of(url), |(name, _, _)| (*name).to_owned())
+    vcx_config::provider::qwen::PC_SERVICES.iter().find(|(_, service, _)| base_of(service) == base).map_or_else(|| name_of(url), |(name, _, _)| (*name).to_owned())
 }
 
 /// The name a menu shows for a server he added: its host and port, without the shape's path.

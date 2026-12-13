@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
-use vcx_config::settings::QWEN_HOSTS;
+use vcx_config::provider::qwen;
 use vcx_config::provider::Catalog;
 use vcx_config::{Provider, Settings, SettingsFile};
 
@@ -521,7 +521,7 @@ impl SessionBackend {
         let value = if given == "none" { "" } else { given };
         let refusal = match key {
             "model" if value.is_empty() => Some("Model names cannot be empty."),
-            "host" if !QWEN_HOSTS.iter().any(|(host, _, _)| *host == value) => Some("Use /qwen host pc."),
+            "host" if !qwen::HOSTS.iter().any(|(host, _, _)| *host == value) => Some("Use /qwen host pc."),
             "url" if !valid_ollama_url(value) => Some("Enter an HTTP or HTTPS Ollama URL without credentials."),
             "server" if !server_change(value).is_some_and(|(_, url)| valid_ollama_url(url)) => Some("Use /qwen server add <url> or /qwen server remove <url>."),
             "proxy" if !value.is_empty() && !matches!(vcx_agents::http::proxy(value), Ok(Some(_))) => Some("Use socks5://host:port without credentials, or none."),
