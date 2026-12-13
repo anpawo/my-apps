@@ -544,7 +544,7 @@
       const waiting = make('p', 'waiting');
       if (item.status === 'inProgress') waiting.append(make('span', 'spinner'));
       waiting.append(text);
-      debate.append(turnBubble({ speaker: 'claude' }, waiting));
+      debate.append(turnBubble({ speaker: window.vcxProviders.host().name }, waiting));
     }
     return debate;
   }

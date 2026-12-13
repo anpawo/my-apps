@@ -3,13 +3,11 @@
   'use strict';
 
   // The Swift `debateColor`: a speaker of a debate keeps its colour in every round, one without a line here is grey.
-  const COLORS = { claude: '199, 97, 56', codex: '10, 122, 102', qwen: '51, 97, 209', agy: '133, 77, 199', gemini: '209, 64, 128' };
+  const COLORS = { ...Object.fromEntries(window.vcxProviders.all.map(({ name, color }) => [name, color])), gemini: '209, 64, 128' };
   // The words that name a model's maker: left out once another word names the model ("gpt-6.3-astra" is Astra 6.3).
-  const MAKERS = ['claude', 'codex', 'gpt'];
+  const MAKERS = window.vcxProviders.all.flatMap(({ makers }) => makers);
   const ACRONYMS = ['gpt'];
   const NOT_CONNECTED = 'Not connected';
-  // How the quota's lines (vcx-app's quota.rs) start for a speaker; a website's line is called as the speaker itself.
-  const QUOTA_AGENTS = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
 
   const capitalized = word => ACRONYMS.includes(word.toLowerCase()) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
 
@@ -28,19 +26,21 @@
 
   // A turn whose script gave no model id ("qwen", "gemini web") goes by its speaker.
   function speaker(turn, meta) {
-    if (turn.speaker === 'claude') return own(meta, 'Claude');
+    const host = window.vcxProviders.host();
+    if (turn.speaker === host.name) return own(meta, host.label);
     return /\d/.test(turn.model) ? name(turn.model) : [capitalized(turn.speaker), turn.model].filter(Boolean).join(' ');
   }
 
-  // The quota line a debate's turn counts against, among those that could be read; none for a local model.
+  // The quota line a debate's turn counts against, among those that could be read; none for a local model. The lines
+  // (vcx-app's quota.rs) start with a provider's label; a website's line is called as the speaker itself.
   function quota(turn, meta, lines) {
-    const agent = QUOTA_AGENTS[turn.speaker], website = speaker(turn, meta);
+    const agent = window.vcxProviders.named(turn.speaker)?.label, website = speaker(turn, meta);
     return lines.find(line => /^\d/.test(line.week) && (agent ? line.agent === agent || line.agent.startsWith(`${agent} · `) : line.agent === website));
   }
 
   // The model a round still running asks, read from its script ("ask-qwen.sh").
   function asked(command) {
-    return capitalized(/ask-([a-z]+)\.sh/.exec(command)?.[1] || 'codex');
+    return capitalized(/ask-([a-z]+)\.sh/.exec(command)?.[1] || window.vcxProviders.default().name);
   }
 
   window.vcxModels = { COLORS, name, own, speaker, quota, asked };

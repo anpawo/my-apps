@@ -15,11 +15,8 @@
   const DIALOG_POP_MS = 100;
   const NOTICE_SPRING = { duration: 350, easing: 'cubic-bezier(.2, .9, .25, 1)' };
   const TITLE_MIN_PX = 12;
-  // Qwen and agy report no plan usage, so the bar shows no Usage chip for them.
-  const UNMETERED = ['qwen', 'agy'];
   // Swift `statusBar`: the update comes in from the left, the pull request from the right.
   const CHIP_SIDES = { update: -1, pullRequest: 1, agents: 1 };
-  const AGENT_LABELS = { claude: 'Claude', codex: 'GPT', agy: 'Agy', qwen: 'Qwen' };
   const CHIP_SLIDE_MS = 280;
   // Swift `HoverPress`: a press pulls a button's edges in by this much, never under this scale.
   const PRESS_SHRINK_PX = 6;
@@ -31,7 +28,7 @@
   const TONE_FILLS = { busy: '#b4a5e7', pending: '#e28e4f', off: '#afb2b7', ready: '#88cb9e' };
   const COLORS = {
     directory: 'rgb(71 92 179)', model: 'rgb(173 46 115)', mode: 'rgb(191 38 38)', tokens: 'rgb(33 99 171)',
-    pullRequest: 'rgb(107 64 179)', ready: 'rgb(26 115 46)', uncommitted: 'rgb(173 46 97)', unpushed: 'rgb(140 92 20)', plain: 'rgb(0 0 0 / 0.6)',
+    pullRequest: 'rgb(107 64 179)', ready: 'rgb(26 115 46)', agents: 'rgb(10, 122, 102)', uncommitted: 'rgb(173 46 97)', unpushed: 'rgb(140 92 20)', plain: 'rgb(0 0 0 / 0.6)',
   };
   // Fleet's session tints (Swift `SessionState.tint`); fresh has no hue there, grey on this white panel.
   const TASK_COLORS = { working: 'rgb(255 89 82)', ready: 'rgb(61 209 89)', waiting: 'rgb(69 158 255)', failed: 'rgb(255 158 38)', pending: 'rgb(179 122 255)',
@@ -82,11 +79,6 @@
   const SETTINGS_LABELS = { Instructions: 'MD Files' };
   // What a settings click changed is read back once the worker has written it.
   const READ_BACK_MS = 400;
-  const QWEN_HOSTS = { pc: 'Windows PC' };
-  // The providers `/login` signs a subscription in to; every other one is a local model or needs no account.
-  const SIGN_IN_PROVIDERS = ['claude', 'codex'];
-  // The connections VCX comes with, by id: deleted, each is brought back from Add.
-  const BUILT_IN = { qwen: 'Qwen', agy: 'Antigravity' };
   // Swift `SettingsPopup`'s own figure: the conversation a new turn is handed.
   const RECENT_KB = 48;
   const MS_PER_SECOND = 1000;
@@ -436,14 +428,8 @@
     return panel;
   }
 
-  // Antigravity's commands name it agy, as the composer's `provider`.
-  function provider(meta) {
-    const label = meta.provider || (meta.providerLabel || '').toLowerCase();
-    return label.startsWith('antigravity') ? 'agy' : label;
-  }
-
   function effectiveEffort(meta) {
-    return meta.effort || meta.defaultEffort || (meta.modelDefaultEfforts || {})[meta.model] || (provider(meta) === 'qwen' ? 'off' : null);
+    return meta.effort || meta.defaultEffort || (meta.modelDefaultEfforts || {})[meta.model] || window.vcxProviders.of(meta)?.fallbackEffort || null;
   }
 
   // Until the provider reports its model, the effort read from settings may belong to another model.
@@ -484,7 +470,7 @@
   }
 
   function showsUsage(meta) {
-    return !UNMETERED.includes(provider(meta)) && !!meta.usage;
+    return window.vcxProviders.of(meta)?.usage !== false && !!meta.usage;
   }
 
   function usageChip(meta) {
@@ -608,7 +594,7 @@
   // The turns the other models took in this conversation's debates.
   function debateTurns() {
     return state.order.map(id => state.rows.get(id)).filter(row => row && row.kind === 'debate')
-      .flatMap(row => row.items.flatMap(item => item.turns || [])).filter(turn => turn.speaker !== 'claude');
+      .flatMap(row => row.items.flatMap(item => item.turns || [])).filter(turn => turn.speaker !== window.vcxProviders.host().name);
   }
 
   // Each other model that spoke in this conversation's debates, by name, at its last turn.
@@ -668,8 +654,9 @@
     if (meta.activeMode && meta.activeMode !== 'bypass') list.push({ kind: 'mode', text: 'ask', color: COLORS.mode });
     const counts = state.agentCounts || {};
     if (Object.values(counts).reduce((total, count) => total + count, 0) > 1) {
-      const text = Object.entries(AGENT_LABELS).filter(([id]) => counts[id]).map(([id, label]) => `${counts[id]} ${label}`).join(', ');
-      if (text) list.push({ kind: 'agents', text, color: debateColor('codex') });
+      // The local ones come last.
+      const listed = [...window.vcxProviders.all].sort((a, b) => a.local - b.local).filter(({ name }) => counts[name]);
+      if (listed.length) list.push({ kind: 'agents', text: listed.map(({ name, short }) => `${counts[name]} ${short}`).join(', '), color: COLORS.agents });
     }
     if (!others.length) list.push(tokens, ...(usage ? [usage] : []));
     if (meta.branch) list.push({ kind: 'repo', text: repositoryLabel(meta), color: repositoryColor(meta) });
@@ -948,8 +935,6 @@
     drawPopover();
   }
 
-  const MODEL_PROVIDERS = [['claude', 'Claude'], ['codex', 'Codex'], ['qwen', 'Qwen'], ['agy', 'Antigravity']];
-
   // Swift `statusCommand`: the permission chip opens the composer's palette on its command.
   function statusCommand(text) {
     popover = null;
@@ -984,7 +969,7 @@
   // listed while it is the one in use), the command picking one (it keeps the effort in use when the model has it, else
   // its default) and the efforts of the model in use.
   function modelOffer(listed) {
-    const meta = state.meta, current = provider(meta);
+    const meta = state.meta, current = window.vcxProviders.nameOf(meta);
     const catalog = listed === current ? meta : (meta.providerModels || {})[listed] || {};
     const aliases = catalog.modelAliases || {}, defaults = catalog.modelDefaultEfforts || {}, effortsOf = id => (catalog.modelEfforts || {})[id] || (catalog.modelEfforts || {})[aliases[id]] || [];
     const all = catalog.models || [], latest = catalog.latestModels || all;
@@ -1002,14 +987,14 @@
   // Every provider, model and effort as a click away, so no command is typed: a provider lists its models (the last ones
   // any session saw) and picking one switches the session.
   function modelPanel() {
-    const meta = state.meta, current = provider(meta), listed = previewed || current, offer = modelOffer(listed);
+    const meta = state.meta, current = window.vcxProviders.nameOf(meta), listed = previewed || current, offer = modelOffer(listed);
     const choice = (label, chosen, action) => {
       const node = button('choice', label, action);
       node.setAttribute('aria-pressed', String(chosen));
       return node;
     };
     const providers = make('div', 'choices');
-    providers.append(...MODEL_PROVIDERS.map(([name, label]) => choice(label, name === listed, () => {
+    providers.append(...window.vcxProviders.all.map(({ name, label }) => choice(label, name === listed, () => {
       previewed = name;
       drawPopover();
     })));
@@ -1017,7 +1002,7 @@
     if (!offer.models.length && listed === current) panel.push(make('p', 'loading', 'Loading…'));
     else if (!offer.models.length) {
       // No session has listed this provider's models yet: they come once it runs.
-      const label = MODEL_PROVIDERS.find(([name]) => name === listed)[1];
+      const { label } = window.vcxProviders.named(listed);
       const row = choice('', false, () => post({ type: 'command', text: `/model ${listed}` }));
       row.classList.add('model-row');
       row.append(make('span', 'name', `Switch to ${label}`));
@@ -1576,7 +1561,7 @@
   }
 
   function login(account, known) {
-    const signIn = SIGN_IN_PROVIDERS.includes(account.provider);
+    const signIn = window.vcxProviders.named(account.provider)?.signIn;
     return { ...account, provider: capitalized(account.provider), side: weekUsage(account.id), used: account.id === known.accountId, told: [
       signIn && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
       account.model && fact('Default model', window.vcxModels.name(account.model)),
@@ -1594,18 +1579,15 @@
       ...models.map(id => [window.vcxModels.name(offer.resolved(id) || id), id === set, `/account model ${account.id} ${id}`])]);
   }
 
-  // A subscription like Claude's or Codex's, on the login agy itself keeps; none once he deleted it.
-  function antigravity(known) {
-    const own = kept(known, 'agy');
-    if (own.removed) return [];
-    const model = { id: 'agy', provider: 'agy', model: own.model };
-    return [{ id: 'agy', name: own.name || BUILT_IN.agy, provider: BUILT_IN.agy, enabled: own.enabled !== false, side: weekUsage('agy'), told: [fact('Account', (known.agy || {}).signedIn || 'Not signed in'), own.model && fact('Default model', window.vcxModels.name(own.model))].filter(Boolean), settings: [defaultModel(model)] }];
+  // What a provider's own blocks and rows are made of (`connections` and `add` in its file).
+  function kit() {
+    return { meta: state.meta || {}, kept, fact, entry, choice, act, weekUsage, defaultModel };
   }
 
   function accountSettings() {
     const known = state.settings;
     if (!known) return waiting('Reading the accounts…');
-    const parts = [...(known.accounts || []).map(account => login(account, known)), ...localModels(known), ...antigravity(known)].map(connection);
+    const parts = [...(known.accounts || []).map(account => login(account, known)), ...window.vcxProviders.all.flatMap(provider => provider.connections(known, kit()))].map(connection);
     if (state.login) parts.push(signInStatus(state.login));
     parts.push(addConnection());
     return parts;
@@ -1624,56 +1606,21 @@
     ]);
   }
 
-  // The host and port of a URL, as a connection is named.
-  function authority(url) {
-    const rest = String(url).split('://').slice(1).join('://');
-    return rest.split(/[/?#]/)[0] || String(url);
-  }
-
-  // Only the local models he has: the endpoint Qwen talks to (Qwen itself, unless he deleted it) and the servers he
-  // added, each with the state of its service. The PC's other services stay out of the sheet until he adds one.
-  function localModels(known) {
-    const qwen = known.qwen || {}, meta = state.meta || {}, live = provider(meta) === 'qwen';
-    // A window that does not run Qwen shows what its last Qwen window read (`providerModels`, remembered per provider).
-    const read = live ? meta : ((meta.providerModels || {}).qwen || {});
-    const base = url => String(url).replace(/\/(v1\/chat\/completions|api\/chat)$/, '').replace(/\/+$/, '');
-    const servers = qwen.servers || [];
-    const mine = kept(known, 'qwen').removed ? '' : base(qwen.url || '');
-    const services = (read.modelServices || []).filter(service => service && service.url);
-    // The endpoint Qwen is set to has its block even before any window read what it serves.
-    if (mine && !services.some(service => base(service.url) === mine)) services.unshift({ name: authority(qwen.url), url: qwen.url, answering: false, models: [], unread: true });
-    for (const url of servers) {
-      if (!services.some(service => base(service.url) === base(url))) services.push({ name: authority(url), url, answering: false, models: [], unread: true });
-    }
-    return services.filter(service => base(service.url) === mine || servers.some(url => base(url) === base(service.url))).map(service => {
-      const used = base(service.url) === mine;
-      // Qwen is the endpoint it runs on; another server goes by the URL he added it under.
-      const id = used ? 'qwen' : servers.find(url => base(url) === base(service.url)), own = kept(known, id);
-      const told = [fact('Endpoint', service.url, true)];
-      // The model is the model pill's to set: the block only tells which one runs.
-      if (used) told.push(fact('Proxy', qwen.proxy || 'None'), fact('Model', qwen.model || ''));
-      const settings = used ? [entry('Endpoint', { value: service.url }, url => url && url !== service.url && `/qwen url ${url}`),
-        entry('Proxy', { value: qwen.proxy || '', placeholder: 'None' }, proxy => `/qwen proxy ${proxy || 'none'}`)] : [choice('Endpoint', 'Use this one', () => act(`/qwen url ${service.url}`))];
-      const side = used ? 'In use' : service.answering ? 'Answering' : service.unread ? 'Not read yet' : 'No answer';
-      return { id, name: own.name || `${BUILT_IN.qwen} · ${service.name}`, provider: BUILT_IN.qwen, enabled: own.enabled !== false, side, told, settings };
-    });
-  }
-
-  // The one way in, under everything: a subscription (Claude or Codex) by sign-in, Claude by a token, a local model
-  // behind a URL, or Qwen or Antigravity again once he deleted it.
+  // The one way in, under everything: a subscription by sign-in or by a token, a local model behind a URL, or a
+  // connection VCX comes with again once he deleted it.
   function addConnection() {
+    const providers = window.vcxProviders.all, subscriptions = providers.filter(({ signIn }) => signIn);
     if (!sheet.adding) {
-      return part('Add', [choice('Add model or connection', 'Claude, Codex or a local URL', () => {
+      return part('Add', [choice('Add model or connection', `${subscriptions.map(({ label }) => label).join(', ')} or a local URL`, () => {
         sheet.adding = true;
         redrawSettings();
       })]);
     }
     return part('Add', [
-      choice('Claude account', 'Subscription sign-in', () => act('/login claude')),
-      choice('Codex account', 'Subscription sign-in', () => act('/login codex')),
-      entry('Claude token', { placeholder: 'What claude setup-token prints', verb: 'Add', secret: true }, token => token && `/login claude ${token}`),
-      entry('Local model', { placeholder: 'URL of a service to talk to', verb: 'Add' }, url => url && `/qwen server add ${url}`),
-      ...Object.entries(BUILT_IN).filter(([id]) => kept(state.settings || {}, id).removed).map(([id, name]) => choice(name, 'Built into VCX', () => act(`/account add ${id}`))),
+      ...subscriptions.map(({ name, label }) => choice(`${label} account`, 'Subscription sign-in', () => act(`/login ${name}`))),
+      ...subscriptions.filter(({ tokenHint }) => tokenHint).map(({ name, label, tokenHint }) => entry(`${label} token`, { placeholder: tokenHint, verb: 'Add', secret: true }, token => token && `/login ${name} ${token}`)),
+      ...providers.flatMap(provider => provider.add(kit())),
+      ...providers.filter(({ name, signIn }) => !signIn && kept(state.settings || {}, name).removed).map(({ name, label }) => choice(label, 'Built into VCX', () => act(`/account add ${name}`))),
       choice('Cancel', '', () => {
         sheet.adding = false;
         redrawSettings();
@@ -1703,7 +1650,7 @@
     const known = state.settings;
     if (!known || !known.fallbackOrder) return waiting('Reading the accounts…');
     // What a fallback may pick: his enabled Claude and Codex accounts. The rest runs only in a window set to it.
-    const chained = account => account.enabled && SIGN_IN_PROVIDERS.includes(account.provider);
+    const chained = account => account.enabled && window.vcxProviders.named(account.provider)?.signIn;
     const place = (account, index) => {
       const row = make('div', 'place'), item = make('div', 'item'), week = fallbackUsage(account), ranked = index !== undefined;
       item.dataset.id = account.id;
@@ -1757,10 +1704,10 @@
   function backgroundJobs() {
     const known = state.settings || {}, meta = state.meta, account = known.account || 'the account';
     const running = meta.backgroundTasks || 0;
-    // Only Claude reports what it left running and starts a turn when one ends.
-    const tasks = provider(meta) === 'claude'
-      ? [job('Agent background tasks', running ? `${running} running` : 'None running', `Commands and subagents Claude left running after its reply. Subagents keep spending ${account}'s tokens; when either finishes, Claude starts a turn by itself.`)]
-      : [part('', [make('p', 'about', 'Nothing in this window: only Claude leaves work running after its reply.')])];
+    const own = window.vcxProviders.of(meta);
+    const tasks = own?.leavesWork
+      ? [job('Agent background tasks', running ? `${running} running` : 'None running', `Commands and subagents ${own.label} left running after its reply. Subagents keep spending ${account}'s tokens; when either finishes, ${own.label} starts a turn by itself.`)]
+      : [part('', [make('p', 'about', `Nothing in this window: only ${window.vcxProviders.anyOf(({ leavesWork }) => leavesWork)} leaves work running after its reply.`)])];
     return [
       part('', [make('p', 'about', 'Work VCX starts without a prompt from you. Each one spends tokens on the account named.')]),
       ...tasks,

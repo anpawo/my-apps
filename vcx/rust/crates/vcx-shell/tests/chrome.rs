@@ -27,6 +27,8 @@ use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
 use tao::event_loop::{EventLoop, EventLoopBuilder};
 use tao::window::{Window, WindowBuilder};
+use vcx_config::provider::{Provider, Subagents};
+use vcx_config::each_provider;
 use vcx_model::{SessionState, view};
 use wry::{BackgroundThrottlingPolicy, WebView, WebViewBuilder};
 
@@ -568,6 +570,39 @@ fn names_every_models_id_by_one_rule(page: &Page) -> Result<(), String> {
 
     same(&names, json!(["Opus 5.5", "Fable 5.2", "Sonnet 5", "Haiku 4.5", "Sol 6.2", "Sol 6.2", "GPT 6.2", "Gemini 3.8 Flash High", "Astra 6.3", "Codex"]), "the names")?;
     same(&speakers, json!(["Astra 6.3", "Gemini 3.8 Flash High", "Gemini web", "Meta AI web", "Qwen"]), "the speakers")
+}
+
+/// Each provider with its page file: one without its file stops this test from building.
+macro_rules! page_files {
+    ($($(#[$attribute:meta])* $variant:ident => $module:ident),+ $(,)?) => {
+        const PAGE_FILES: &[(Provider, &str, &str)] = &[$((Provider::$variant, concat!("providers/", stringify!($module), ".js"), include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../template/providers/", stringify!($module), ".js")))),+];
+    };
+}
+
+each_provider!(page_files);
+
+fn knows_each_provider_as_the_app_does(page: &Page) -> Result<(), String> {
+    let index = std::fs::read_to_string(repo("template/index.html")).map_err(|error| error.to_string())?;
+    let loaded: Vec<Option<usize>> = PAGE_FILES.iter().map(|(_, file, _)| index.find(&format!("<script src=\"{file}\">"))).collect();
+    let stated: Vec<Value> = Provider::ALL.into_iter().map(|provider| {
+        let facts = provider.facts();
+        json!({"name": facts.name, "label": facts.label, "isDefault": provider == Provider::default(), "signIn": facts.login.is_some(), "token": provider.token().is_some(),
+            "fallbackEffort": facts.fallback_effort, "compacts": facts.features.compact || facts.features.slash_commands, "forks": facts.features.fork, "planMode": facts.features.turn_modes,
+            "leavesWork": facts.subagents == Subagents::Background, "shortcuts": facts.shortcuts.iter().map(|own| json!([own.command, own.detail])).collect::<Vec<_>>(),
+            "settingsCommand": facts.settings_command.as_ref().map(|own| json!([own.command, own.detail]))})
+    }).collect();
+
+    let drawn = page.eval("window.vcxProviders.all.map(({ name, label, isDefault, signIn, tokenHint, fallbackEffort, compacts, forks, planMode, leavesWork, shortcuts, settingsCommand }) => ({ name, label, isDefault, signIn, token: tokenHint !== null, fallbackEffort, compacts, forks, planMode, leavesWork, shortcuts, settingsCommand }))")?;
+
+    check(loaded.iter().all(Option::is_some) && loaded.is_sorted(), format!("index.html loads each provider's file, in their order: {loaded:?}"))?;
+    same(&drawn, Value::Array(stated), "the providers")
+}
+
+fn refuses_a_provider_that_leaves_a_piece_out(page: &Page) -> Result<(), String> {
+    let refused = page.eval("(() => { try { const { color, ...rest } = window.vcxProviders.all[0]; window.vcxProviders.add({ ...rest, name: 'fifth', extra: 1 }); return null; } catch (error) { return error.message; } })()")?;
+
+    same(&refused, json!("providers/fifth.js: missing, mistyped or unknown: extra, color"), "the refusal")?;
+    same(&page.eval("window.vcxProviders.all.length")?, json!(Provider::ALL.len()), "the providers kept")
 }
 
 fn picker_snapshot() -> Value {
@@ -1808,7 +1843,7 @@ fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), Stri
     same(&json!(page.posted("send")), json!([]), "nothing is sent")
 }
 
-const TESTS: [(&str, Test); 95] = [
+const TESTS: [(&str, Test); 97] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
@@ -1845,6 +1880,8 @@ const TESTS: [(&str, Test); 95] = [
     ("rows each model of a debate with its effort, tokens and usage", rows_each_model_of_a_debate_with_its_effort_tokens_and_usage),
     ("opens the pickers from the first row of a debate", opens_the_pickers_from_the_first_row_of_a_debate),
     ("names every model's id by one rule", names_every_models_id_by_one_rule),
+    ("knows each provider as the app does", knows_each_provider_as_the_app_does),
+    ("refuses a provider that leaves a piece out", refuses_a_provider_that_leaves_a_piece_out),
     ("opens a model picker from the model chip with the one in use marked", opens_a_model_picker_from_the_model_chip_with_the_one_in_use_marked),
     ("lists each kind's newest model only and keeps an older one in use", lists_each_kinds_newest_model_only_and_keeps_an_older_one_in_use),
     ("changes the model with a click keeping an effort it has", changes_the_model_with_a_click_keeping_an_effort_it_has),
