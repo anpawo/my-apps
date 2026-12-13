@@ -19,6 +19,12 @@ cp background.py "$app/Contents/Resources/background.py"
 cp cleanup.py "$app/Contents/Resources/cleanup.py"
 cp conversation_archive.py "$app/Contents/Resources/conversation_archive.py"
 cp trace_archive.py "$app/Contents/Resources/trace_archive.py"
+# One module per provider, read by conversation_archive.py and background.py.
+for package in histories headless; do
+    rm -rf "$app/Contents/Resources/$package"
+    mkdir "$app/Contents/Resources/$package"
+    cp "$package"/*.py "$app/Contents/Resources/$package/"
+done
 cp Resources/Info.plist "$app/Contents/Info.plist"
 # Shown as "VCX Swift" beside the Rust app; macOS takes a localized name only while the file name matches CFBundleDisplayName.
 ditto Resources/en.lproj "$app/Contents/Resources/en.lproj"

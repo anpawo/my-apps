@@ -18,7 +18,9 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / 'build-rust.sh'
 TEMPLATE = HERE / 'template'
 FIXTURE = HERE / 'fixtures/fake_agent.py'
-WORKER_SCRIPTS = ('cleanup.py', 'trace_archive.py', 'conversation_archive.py')
+WORKER_SCRIPTS = ('cleanup.py', 'trace_archive.py', 'conversation_archive.py',
+                  *sorted(f'histories/{path.name}' for path in (HERE.parent / 'histories').glob('*.py')))
+HEADLESS_SCRIPTS = ('background.py', *sorted(f'headless/{path.name}' for path in (HERE.parent / 'headless').glob('*.py')))
 WAIT = 60
 POLL = 0.2
 SOCKET_WAIT = 30
@@ -144,6 +146,11 @@ class Parts(unittest.TestCase):
         shipped = [(self.bundle / 'Contents/Resources' / name).read_bytes() for name in WORKER_SCRIPTS]
 
         self.assertEqual(shipped, [(HERE.parent / name).read_bytes() for name in WORKER_SCRIPTS])
+
+    def test_the_app_part_ships_the_scripts_a_background_run_reads_from_its_resources(self):
+        shipped = [(self.bundle / 'Contents/Resources' / name).read_bytes() for name in HEADLESS_SCRIPTS]
+
+        self.assertEqual(shipped, [(HERE.parent / name).read_bytes() for name in HEADLESS_SCRIPTS])
 
     def verify_signature(self):
         check = subprocess.run(['codesign', '--verify', '--deep', '--strict', str(self.bundle)], capture_output=True, text=True)

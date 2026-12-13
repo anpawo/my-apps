@@ -14,11 +14,16 @@ import time
 import uuid
 import zlib
 
+# Byte code written beside the bundled script would break the bundle's signature.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import histories
+from histories.paths import rooted_path, validate_ancestors
+
 BUSY_SECONDS = 30
 MAX_RECENT = 40
 CHUNK_BYTES = 1024 * 1024
 ADAPTER_REVISION = 1
-MAX_CODEX_HEADER_BYTES = 8 * CHUNK_BYTES
 MAX_CLIENT_VERSION_LENGTH = 256
 APPLICATION_ID = 0x56435841
 SCHEMA_VERSION = 1
@@ -44,14 +49,6 @@ CREATE TABLE IF NOT EXISTS provider_verifications (provider TEXT PRIMARY KEY, ad
 CREATE TABLE IF NOT EXISTS aliases (alias TEXT NOT NULL, conversation_id BLOB NOT NULL REFERENCES conversations(id),
  PRIMARY KEY(alias,conversation_id));
 """
-
-
-def validate_ancestors(path):
-    path = Path(os.path.abspath(path))
-    for ancestor in [path, *path.parents]:
-        if ancestor.is_symlink():
-            raise ValueError("Symlink archive path is unsafe")
-    return path
 
 
 def validate_owned_file(path, descriptor=None, allowed_links=(1,)):
@@ -140,15 +137,6 @@ def identifier(value):
     return uuid.UUID(value).bytes
 
 
-def rooted_path(path, root):
-    base = validate_ancestors(Path(root).resolve())
-    candidate = Path(os.path.abspath(path))
-    for ancestor in [candidate, *candidate.parents]:
-        if ancestor.resolve() == base:
-            return validate_ancestors(base / candidate.relative_to(ancestor))
-    raise ValueError("Artifact is outside its native history root")
-
-
 def locator(path, roots):
     for name, base in sorted(roots.items(), key=lambda pair: len(pair[1]), reverse=True):
         try:
@@ -160,9 +148,7 @@ def locator(path, roots):
 
 
 def source_identity(source):
-    provider = source["provider"]
-    if provider not in ["claude", "codex", "agy", "qwen"]:
-        raise ValueError("Unsupported native history provider")
+    provider = histories.named(source["provider"]).name
     native = str(uuid.UUID(source["threadId"].split(":", 1)[-1]))
     home = str(validate_ancestors(Path(source["home"]).resolve()))
     return provider, home, native
@@ -181,55 +167,13 @@ def sources(record, homes):
     return list(result.values())
 
 
-def validate_codex_source(path, native_id):
-    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    with os.fdopen(descriptor, "rb") as source:
-        info = os.fstat(source.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-            raise ValueError("Unsafe native history source")
-        header = source.readline(MAX_CODEX_HEADER_BYTES + 1)
-    validate_codex_header(header, native_id)
-
-
-def validate_codex_header(header, native_id):
-    if len(header) > MAX_CODEX_HEADER_BYTES:
-        raise ValueError("Codex history identity header exceeds validation limit")
-    metadata = json.loads(header)
-    if metadata.get("type") != "session_meta" or str(uuid.UUID(metadata["payload"]["id"])) != native_id:
-        raise ValueError("Codex history identity does not match its source")
-
-
 def native_files(source, allow_missing=False):
     provider, home, native_id = source_identity(source)
     home = Path(home)
-    if provider == "claude":
-        mains = list((home / "projects").glob("*/" + native_id + ".jsonl"))
-        files = mains[:]
-        for main in mains:
-            files.extend(p for p in main.with_suffix("").rglob("*") if p.is_file())
-        files.extend(p for p in (home / "file-history" / native_id).rglob("*") if p.is_file())
-    elif provider == "codex":
-        mains = [p for folder in ["sessions", "archived_sessions"]
-                 for p in (home / folder).rglob("*" + native_id + ".jsonl")]
-        files = mains[:]
-        if source.get("nativeHistoryPath"):
-            current = rooted_path(source["nativeHistoryPath"], home)
-            if not current.is_relative_to(home) or current.suffix != ".jsonl":
-                raise ValueError("Unsafe Codex history hint")
-            if current.is_file():
-                files.append(current)
-                mains.append(current)
-        for main in set(mains):
-            validate_codex_source(main, native_id)
-    elif provider == "agy":
-        mains = [home / "conversations" / (native_id + ".db")]
-        mains = [p for p in mains if p.is_file()]
-        files = mains[:]
-        files.extend(Path(str(p) + suffix) for p in mains for suffix in ["-wal", "-shm", "-journal"]
-                     if Path(str(p) + suffix).is_file())
-        files.extend(p for p in (home / "brain" / native_id).rglob("*") if p.is_file())
-    else:
+    found = histories.named(provider).files(home, native_id, source.get("nativeHistoryPath"))
+    if found is None:
         return []
+    mains, files = found
     if not mains and not allow_missing and not source.get("pendingCreation", False):
         raise ValueError("Native history is missing; source files kept")
     if any(not validate_ancestors(p).resolve().is_relative_to(home) for p in files):
@@ -261,15 +205,15 @@ def read_file(path):
     return data, stat.S_IMODE(before.st_mode)
 
 
-def capture_file(path, native_id=None):
+def capture_file(path, check=None):
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     digest, compressor = hashlib.sha256(), zlib.compressobj()
     with os.fdopen(descriptor, "rb") as source, tempfile.TemporaryFile() as compressed:
         before = os.fstat(source.fileno())
         if not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid():
             raise ValueError("Unsafe archive source")
-        if native_id is not None:
-            validate_codex_header(source.readline(MAX_CODEX_HEADER_BYTES + 1), native_id)
+        if check is not None:
+            check(source)
             source.seek(0)
         for chunk in iter(lambda: source.read(CHUNK_BYTES), b""):
             digest.update(chunk)
@@ -365,7 +309,7 @@ def archive(connection, request):
     data, _ = read_file(record_path)
     value = json.loads(data)
     value["nativeSources"] = sources(value, request.get("homes", {}))
-    roots, files, owners, codex_ids = {"state": request["state"]}, [record_path], {}, {}
+    roots, files, owners, checks = {"state": request["state"]}, [record_path], {}, {}
     for source in value["nativeSources"]:
         roots[root_name(source, request.get("homes", {}))] = source["home"]
         # A thread whose agent never wrote history (the window moved to another provider first) has nothing to lose;
@@ -374,8 +318,8 @@ def archive(connection, request):
         discovered = native_files(source, allow_missing=captured is None)
         files.extend(discovered)
         owners.update((path.resolve(), source_key(source)) for path in discovered)
-        if source["provider"] == "codex":
-            codex_ids.update((path.resolve(), source_identity(source)[2]) for path in discovered)
+        check = histories.named(source["provider"]).identity_check(source_identity(source)[2])
+        checks.update((path.resolve(), check) for path in discovered)
     log_root = Path(request["state"]).resolve() / "logs"
     log = log_root / (str(uuid.UUID(bytes=key)).upper() + ".log")
     if log.exists():
@@ -388,7 +332,7 @@ def archive(connection, request):
                            (key, zlib.compress(json.dumps(value).encode()), int(time.time() * 1000), value["threadId"], "sealed", json.dumps(recent_summary(value))))
         connection.execute("DELETE FROM artifacts WHERE conversation_id=?", (key,))
         for path in sorted(set(files)):
-            digest, payload, mode, mtime_ns = capture_file(path, native_id=codex_ids.get(path.resolve()))
+            digest, payload, mode, mtime_ns = capture_file(path, check=checks.get(path.resolve()))
             connection.execute("INSERT OR IGNORE INTO blobs VALUES (?,?)", (digest, payload))
             root, relative = locator(path, roots)
             connection.execute("INSERT INTO artifacts (conversation_id,root,path,hash,mode,mtime_ns,source_key) VALUES (?,?,?,?,?,?,?)", (key, root, relative, digest, mode, mtime_ns, owners.get(path.resolve(), "")))
@@ -423,7 +367,7 @@ def cleanup_paths(connection, key, request, value):
         paths = [Path(request["state"]).resolve(), *[Path(s["home"]).resolve() for s in value["nativeSources"]]]
         if not base.name.startswith("vcx-archive-check-") or not all(p.is_relative_to(base) for p in paths):
             raise ValueError("Unsafe synthetic fixture override")
-        verified.update(["claude", "codex", "agy", "qwen"])
+        verified.update(history.name for history in histories.HISTORIES)
     providers = set(request.get("pruneProviders", [])) & verified
     entries = connection.execute("SELECT root,path,hash,source_key FROM artifacts WHERE conversation_id=?", (key,)).fetchall()
     # A sealed manifest remains authoritative after an interrupted unlink.
@@ -685,8 +629,8 @@ def dispatch(request):
     with database(request["state"]) as connection:
         action = request["action"]
         if action == "certifyProvider":
-            provider = request["provider"]
-            if provider not in ["claude", "codex", "agy", "qwen"] or request["adapterRevision"] != ADAPTER_REVISION:
+            provider = histories.named(request["provider"]).name
+            if request["adapterRevision"] != ADAPTER_REVISION:
                 raise ValueError("Unsupported provider adapter certification")
             version = request.get("clientVersion", "")
             if not isinstance(version, str) or not version.strip() or len(version) > MAX_CLIENT_VERSION_LENGTH:
