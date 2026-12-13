@@ -1147,6 +1147,7 @@ impl SessionBackend {
 
     /// `send`, for a skill also with its piece, its prompt showing the skill as it was typed.
     async fn send_as(self: Rc<Self>, text: &str, images: &[String], draft: Option<Vec<Value>>, generation: Option<i64>, retry: bool, skill: Option<Skill>) -> Result<Object, String> {
+        let started = std::time::Instant::now();
         let prepared = if retry { Prepared::Ready } else { self.prepare_turn().await };
         if matches!(prepared, Prepared::Refused) {
             self.schedule();
@@ -1188,14 +1189,14 @@ impl SessionBackend {
             let consumed = generation.unwrap_or(self.session.borrow().draft_generation);
             self.consumed_generation.set(self.consumed_generation.get().max(consumed));
         }
-        match self.request(outgoing.method, outgoing.params.clone(), REQUEST_TIMEOUT).await {
+        match self.request(outgoing.method, outgoing.params.clone(), sending::reply_budget(started.elapsed())).await {
             Ok(result) => {
                 if !recalled.is_empty() {
                     let cwd = PathBuf::from(&self.session.borrow().cwd);
                     let sections = recalled.iter().filter_map(|rule| Some((rule.clone(), recall::section(rule, &cwd, &self.config.errors_home)?))).collect();
                     self.session.borrow_mut().recalled(&outgoing.id, &recalled, sections);
                 }
-                self.session.borrow_mut().send_succeeded(&result);
+                self.session.borrow_mut().send_succeeded(&outgoing.id, &result);
                 self.prompt_delivered();
                 let stopping = self.session.borrow().stop_requested;
                 if stopping {

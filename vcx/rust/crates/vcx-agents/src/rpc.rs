@@ -38,6 +38,10 @@ pub struct AgentError {
 }
 
 impl AgentError {
+    pub fn timeout(method: &str) -> Self {
+        Self::new(format!("The agent did not answer {method} in time."))
+    }
+
     fn new(message: impl Into<String>) -> Self {
         Self { message: message.into(), code: None }
     }
@@ -155,7 +159,7 @@ impl Agent {
             Ok(Err(_)) => Err(AgentError::new("The agent disconnected.")),
             Err(_) => {
                 self.inner.pending.borrow_mut().remove(&id);
-                Err(AgentError::new(format!("The agent did not answer {method} in time.")))
+                Err(AgentError::timeout(method))
             }
         }
     }
