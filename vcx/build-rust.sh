@@ -48,6 +48,12 @@ identity=-
 [[ "$(security find-identity -v -p codesigning)" != *"Shot Self-Signed"* ]] || identity="Shot Self-Signed"
 sign() { perl -e 'alarm 60; exec @ARGV' codesign --force --sign "$identity" "$1"; }
 
+python_package() {
+    rm -rf "$app/Contents/Resources/$1"
+    mkdir "$app/Contents/Resources/$1"
+    cp "$1"/*.py "$app/Contents/Resources/$1/"
+}
+
 # Cargo unifies features across the packages it is given: a worker built without the app is another binary (syn and
 # bitflags features differ), which would recompile shared crates and replace an unchanged part. Both packages are
 # always given, and --bin picks what is built.
@@ -70,10 +76,12 @@ if (( ${#binaries[@]} )); then
         for script in cleanup.py trace_archive.py conversation_archive.py; do
             cp "$script" "$app/Contents/Resources/$script"
         done
+        python_package histories
     fi
     if named app; then
         cp rust/target/release/vcx-rust "$app/Contents/MacOS/vcx-rust"
         cp background.py "$app/Contents/Resources/background.py"
+        python_package headless
         cp chart_csv.py "$app/Contents/Resources/chart_csv.py"
         rm -rf "$app/Contents/Resources/template"
         ditto rust/template "$app/Contents/Resources/template"

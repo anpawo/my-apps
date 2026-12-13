@@ -179,7 +179,7 @@ console.log(JSON.stringify({status: result.status, out: result.out, options: res
     def test_stream_timeout_applies_before_stdout_eof(self):
         start = time.monotonic()
         with self.assertRaises(subprocess.TimeoutExpired):
-            bg.command([sys.executable, '-c', 'import time; print("ready", flush=True); time.sleep(1.5)'],
+            bg.tools.command([sys.executable, '-c', 'import time; print("ready", flush=True); time.sleep(1.5)'],
                        timeout=0.1, on_line=lambda _: None)
         self.assertLess(time.monotonic() - start, 1)
 
@@ -206,12 +206,12 @@ print('ready', flush=True)
 os._exit(0)
 '''
         def receive(_):
-            os.waitid(os.P_PID, bg.CHILD.pid, os.WEXITED | os.WNOWAIT)
+            os.waitid(os.P_PID, bg.tools.CHILD.pid, os.WEXITED | os.WNOWAIT)
             if cancelled:
                 bg.stop(signal.SIGTERM, None)
         try:
             with self.assertRaises(SystemExit if cancelled else subprocess.TimeoutExpired) as context:
-                bg.command([sys.executable, '-c', parent, child, str(ready), str(release)], timeout=0.2, on_line=receive)
+                bg.tools.command([sys.executable, '-c', parent, child, str(ready), str(release)], timeout=0.2, on_line=receive)
             if cancelled:
                 self.assertEqual(context.exception.code, 128 + signal.SIGTERM)
             pid = int(ready.read_text())

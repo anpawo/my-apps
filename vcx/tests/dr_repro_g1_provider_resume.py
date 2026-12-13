@@ -21,8 +21,8 @@ with tempfile.TemporaryDirectory() as folder:
     def no_spawn(*a, **k):
         raise AssertionError('a real process was about to start: ' + repr(a[:1]))
 
-    with patch.object(bg, 'HOME', home), patch.object(bg, 'CONFIG', home / 'config'), patch.object(bg, 'STATE', home / 'state'), \
-            patch.object(bg, 'command', fake_command), patch.object(bg.subprocess, 'Popen', no_spawn):
+    with patch.object(bg.tools, 'HOME', home), patch.object(bg.tools, 'CONFIG', home / 'config'), patch.object(bg.tools, 'STATE', home / 'state'), \
+            patch.object(bg.tools, 'command', fake_command), patch.object(bg.subprocess, 'Popen', no_spawn):
         runner = bg.Runner(bg.options(['-p', '--cwd', str(home), '--provider', 'codex', '--resume', THREAD]))
         try:
             runner.turn([{'type': 'text', 'text': 'continue'}])
