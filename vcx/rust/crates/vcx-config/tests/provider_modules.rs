@@ -10,15 +10,14 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../");
 /// Each provider's own modules, the crates that only run tests, and a module's tests kept in a file of their own.
 const OUTSIDE: [&str; 6] = ["/src/providers/", "/vcx-config/src/provider/", "/template/providers/", "/vcx-testkit/", "/vcx-conformance/", "/tests.rs"];
 /// The Python folders that hold one module per provider.
-const PYTHON_LAYERS: [&str; 2] = ["headless", "histories"];
+const PYTHON_LAYERS: [&str; 1] = ["headless"];
 const CODE: [&str; 6] = ["rs", "js", "css", "html", "py", "sh"];
 
 /// Lines of shared code that may name a provider: the file, the text that excuses the line, and why it stays. An empty
 /// text excuses the whole file.
-const ALLOWED: [(&str, &str, &str); 19] = [
+const ALLOWED: [(&str, &str, &str); 18] = [
     ("rust/crates/vcx-config/src/provider.rs", "=> codex", "the one list of providers"),
     ("headless/__init__.py", "codex, qwen", "the same list for background runs, compared below"),
-    ("histories/__init__.py", "codex, qwen", "the same list for the archive, compared below"),
     ("rust/template/index.html", "<script src=\"providers/", "the same list for the page, compared by vcx-shell's chrome tests"),
     ("rust/crates/vcx-agents/src/protocol.rs", "codexErrorInfo", "a key of the protocol every adapter translates into, which is Codex's"),
     ("rust/crates/vcx-worker/src/session/view.rs", "\"codexSubagents\"", "a key of the page protocol"),
@@ -33,7 +32,7 @@ const ALLOWED: [(&str, &str, &str); 19] = [
     ("rust/crates/vcx-worker/src/recall.rs", "claude", "GateGuard and the ERRORS files of that shared folder"),
     ("rust/crates/vcx-shell/src/outbox.rs", ".claude/skills/checker/checker.mjs", "his checker skill, in that shared folder"),
     ("rust/crates/vcx-config/src/history.rs", "\"CLAUDE_PID\"", "set by the session around VCX, which his history import would take for its caller"),
-    ("conversation_archive.py", "'CLAUDE_PID'", "set by the session around VCX, which his history import would take for its caller"),
+    ("background.py", "'CLAUDE_PID'", "set by the session around VCX, which his history import would take for its caller"),
     ("cleanup.py", "claude", "Claude Code's folder in /tmp, kept whichever agent the cleaner runs for"),
 ];
 
@@ -59,14 +58,12 @@ fn shared_code_names_no_provider() {
 }
 
 #[test]
-fn background_runs_and_the_archive_hold_every_provider_as_its_facts_tell_it() {
+fn background_runs_hold_every_provider_as_its_facts_tell_it() {
     let headless = python("from headless import PROVIDERS\nprint(*(f'{p.name} {p.label} {p.ensure_flag}' for p in PROVIDERS), sep='\\n')");
-    let histories = python("from histories import HISTORIES\nprint(*(h.name for h in HISTORIES), sep='\\n')");
 
     let runs = Provider::ALL.into_iter().filter(|provider| provider.facts().headless);
     let facts: Vec<String> = runs.map(|provider| format!("{} {} {}", provider.name(), provider.label(), provider.facts().ensure_flag.unwrap_or("None"))).collect();
     assert_eq!(headless, facts);
-    assert_eq!(histories, Provider::ALL.map(|provider| provider.name().to_owned()));
 }
 
 #[test]
