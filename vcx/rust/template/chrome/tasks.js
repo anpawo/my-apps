@@ -1,0 +1,68 @@
+// The task bar: every session, by project.
+
+import { $, make } from '../dom.js';
+import { shown, state } from './state.js';
+
+const TASK_STATES = { working: 'working', ready: 'ready', waiting: 'waiting for you', failed: 'needs attention', pending: 'background agents running', fresh: 'new',
+  detached: 'window closed, still running' };
+// Fleet's session tints; fresh has no hue there, grey on this white panel.
+const TASK_COLORS = { working: 'rgb(255 89 82)', ready: 'rgb(61 209 89)', waiting: 'rgb(69 158 255)', failed: 'rgb(255 158 38)', pending: 'rgb(179 122 255)',
+  fresh: 'rgb(150 150 150)', detached: 'rgb(150 150 150)' };
+
+// Projects in the order their first window opened, each keeping its windows' order.
+function groups(entries) {
+  const order = [];
+  for (const entry of entries) if (!order.includes(entry.group)) order.push(entry.group);
+  return order.map(group => ({ group, entries: entries.filter(entry => entry.group === group) }));
+}
+
+// Fleet's sub-cards: inside a project, each sub-project's windows under its name, the project's own windows first.
+function subgroups(entries) {
+  const order = [''];
+  for (const entry of entries) if (!order.includes(entry.sub || '')) order.push(entry.sub || '');
+  return order.map(sub => ({ sub, entries: entries.filter(entry => (entry.sub || '') === sub) })).filter(part => part.entries.length);
+}
+
+function taskCard(entry) {
+  const card = make('button', 'card');
+  card.type = 'button';
+  card.dataset.card = entry.id;
+  card.dataset.id = entry.id;
+  card.append(make('span', 'name'));
+  paintCard(card, entry);
+  return card;
+}
+
+function paintCard(card, entry) {
+  const name = card.querySelector('.name');
+  card.dataset.state = entry.state;
+  card.style.setProperty('--full', TASK_COLORS[entry.state]);
+  card.toggleAttribute('aria-current', Boolean(entry.current));
+  card.setAttribute('aria-label', `${entry.task}, ${TASK_STATES[entry.state]}`);
+  if (name.textContent !== entry.task) name.textContent = entry.task;
+}
+
+export function drawTasks() {
+  const entries = (state.tasks || []).filter(entry => TASK_STATES[entry.state]);
+  const signature = JSON.stringify(entries);
+  if (signature === shown.tasks) return;
+  shown.tasks = signature;
+  const tasks = $('tasks'), bar = tasks.querySelector('.bar');
+  // The same cards in the same places (a state, a name or the current window changed): they are repainted where
+  // they stand, so the bar keeps its nodes, its scroll and its scroll bar instead of being rebuilt under the pointer.
+  const places = JSON.stringify(entries.map(entry => [entry.id, entry.group, entry.sub || '']));
+  if (places === shown.taskPlaces) {
+    for (const entry of entries) paintCard(bar.querySelector(`.card[data-id="${CSS.escape(entry.id)}"]:not([data-ghost])`), entry);
+    return;
+  }
+  shown.taskPlaces = places;
+  tasks.querySelector('header .count').textContent = entries.length ? String(entries.length) : '';
+  const grouped = groups(entries);
+  bar.replaceChildren(...grouped.map(group => {
+    const section = make('section', 'bar-group');
+    if (grouped.length > 1) section.append(make('h2', 'bar-head', group.group.split('/').filter(Boolean).pop() || 'Uncategorized'));
+    section.append(...subgroups(group.entries).flatMap(part => [...(part.sub ? [make('div', 'bar-sub', part.sub)] : []), ...part.entries.map(taskCard)]));
+    return section;
+  }));
+  bar.hidden = !entries.length;
+}

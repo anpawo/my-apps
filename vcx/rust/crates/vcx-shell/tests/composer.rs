@@ -399,6 +399,8 @@ fn takes_off_with_the_lines_he_typed_and_the_chat_where_it_was(page: &Page) -> R
         page.deliver(full(json!({"ready": true}), json!([user_row("u0", "Before", json!([])), answer])))?;
         page.eval(&format!("(document.execCommand('insertText', false, {}), null)", json!(text)))?;
         page.value(text)?;
+        // The chat follows the grown composer a frame later.
+        page.wait("the chat to follow the composer", |page| page.eval("(() => { const t = document.getElementById('transcript'); return t.scrollHeight - t.clientHeight - t.scrollTop <= 1; })()").ok() == Some(json!(true)))?;
         let before = page.eval("Math.round(document.querySelector('[data-row=a0]').getBoundingClientRect().bottom)")?;
 
         page.press(Key::Return, NONE)?;
