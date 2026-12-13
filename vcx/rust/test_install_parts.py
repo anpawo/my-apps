@@ -118,17 +118,20 @@ class Parts(unittest.TestCase):
         except (TypeError, KeyError, ValueError):
             return None
 
+    def running(self, path):
+        return [line.split(None, 1)[0] for line in subprocess.run(['ps', '-axo', 'pid=,comm='], capture_output=True, text=True).stdout.splitlines()
+                if line.split(None, 1)[1:] == [str(path)]]
+
     def image(self, path):
         """The inode of the executable a running process of `path` was started from, and its pid."""
-        pids = [line.split(None, 1)[0] for line in subprocess.run(['ps', '-axo', 'pid=,comm='], capture_output=True, text=True).stdout.splitlines()
-                if line.split(None, 1)[1:] == [str(path)]]
+        pids = self.running(path)
         self.assertEqual(len(pids), 1, f'{path} runs as {pids}')
         fields = subprocess.run(['lsof', '-a', '-p', pids[0], '-d', 'txt', '-F', 'in'], capture_output=True, text=True).stdout.splitlines()
         inode = next(fields[at - 1][1:] for at, field in enumerate(fields) if field == 'n' + str(path.resolve()))
         return int(pids[0]), int(inode)
 
     def state(self):
-        """What a part's upgrade may change: each running image and the app's control socket (a new one after an exec)."""
+        """What a part's upgrade may change: each running image and the app's control socket (a new one once a new build took over)."""
         self.window()
         return {'app': self.image(self.frontend), 'worker': self.image(self.worker), 'control': self.control.stat().st_ino}
 
@@ -219,7 +222,7 @@ class Parts(unittest.TestCase):
         self.assertEqual((self.state(), self.window()[1]), (before, session))
         self.verify_signature()
 
-    def test_an_app_install_replaces_and_relaunches_only_the_app(self):
+    def test_an_app_install_hands_the_window_to_the_new_app_and_leaves_the_workers(self):
         before, session = self.state(), self.window()[1]
         # A byte inside the code, not after it: removing the signature would also drop a byte appended at the end.
         replace(self.frontend, self.frontend.read_bytes().replace(b'Cannot find the installed build', b'Cannot find the installed buile', 1))
@@ -232,8 +235,10 @@ class Parts(unittest.TestCase):
         self.assertIn('app: replaced', result.stdout)
         self.assertIn(f'updating app {before["app"][0]}', result.stdout)
         self.assertNotIn('updating worker', result.stdout)
-        after = self.wait(self.state, lambda state: state['control'] != before['control'])
-        self.assertEqual(after['app'][0], before['app'][0])
+        self.wait(lambda: self.running(self.frontend), lambda pids: len(pids) == 1 and int(pids[0]) != before['app'][0])
+        after = self.state()
+        self.assertEqual(after['app'][1], self.frontend.stat().st_ino)
+        self.assertNotEqual(after['control'], before['control'])
         self.assertEqual((after['worker'], self.window()[1]), (before['worker'], session))
         self.assertFalse(cache.exists())
         self.verify_signature()
