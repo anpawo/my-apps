@@ -23,7 +23,7 @@ pub(crate) struct Own;
 
 fn wake_command() -> Option<Vec<String>> {
     let helper = std::env::current_exe().ok()?.parent()?.join(WAKE_HELPER);
-    helper.exists().then(|| vec!["/usr/bin/python3".to_owned(), helper.to_string_lossy().into_owned(), "--ensure-qwen".to_owned()])
+    helper.exists().then(|| vec!["/usr/bin/python3".to_owned(), helper.to_string_lossy().into_owned(), vcx_config::provider::qwen::ENSURE_FLAG.to_owned()])
 }
 
 async fn connect(start: Start<'_>) -> Result<Started, String> {

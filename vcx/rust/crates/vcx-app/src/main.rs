@@ -18,7 +18,7 @@ fn main() -> ExitCode {
     let command = match vcx_cli::parse(&arguments, &cwd) {
         Ok(command) => command,
         Err(problem) => {
-            eprintln!("vcx-rust: {problem}\n{}", vcx_cli::USAGE);
+            eprintln!("vcx-rust: {problem}\n{}", *vcx_cli::USAGE);
             return ExitCode::from(USAGE_CODE);
         }
     };

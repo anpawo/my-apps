@@ -4,21 +4,27 @@ use crate::state::Object;
 use serde_json::Value;
 use std::path::Path;
 use std::borrow::Cow;
+use vcx_config::Provider;
 
 /// Tool output shown in the transcript; the complete output stays in the provider's own history.
 const MAX_OUTPUT_CHARS: usize = 16_384;
 const FILE_INPUT_KEYS: [&str; 2] = ["file_path", "notebook_path"];
 const SUMMARY_INPUT_KEYS: [&str; 5] = ["description", "pattern", "url", "query", "skill"];
 
-/// The scripts that run a round between models from a session; their output holds each turn after a
-/// `<<debate <speaker> [model] [effort=<level>] [tokens=<count>]>>` line.
-pub const DEBATE_SCRIPTS: [&str; 7] = ["ask-codex.sh", "ask-qwen.sh", "ask-agy.sh", "ask-gemini.sh", "ask-grok.sh", "ask-muse.sh", "ask-meta.sh"];
+/// The scripts that ask a model's website, which VCX does not run, for its turn of a round between models.
+const WEB_DEBATE_SCRIPTS: [&str; 4] = ["ask-gemini.sh", "ask-grok.sh", "ask-muse.sh", "ask-meta.sh"];
 /// The item of a round its script handed to VCX whole, in `text`: a command's output can be cut, redirected or read late.
 pub const DEBATE_ROUND: &str = "debateRound";
 const DEBATE_HEAD: &str = "<<debate ";
 const DEBATE_TAIL: &str = ">>";
 const DEBATE_EFFORT: &str = "effort=";
 const DEBATE_TOKENS: &str = "tokens=";
+
+/// The scripts that run a round between models from a session; their output holds each turn after a
+/// `<<debate <speaker> [model] [effort=<level>] [tokens=<count>]>>` line.
+pub fn debate_scripts() -> impl Iterator<Item = &'static str> {
+    Provider::ALL.into_iter().filter_map(|provider| provider.facts().debate_script).chain(WEB_DEBATE_SCRIPTS)
+}
 
 #[derive(Debug, Default, PartialEq)]
 pub struct DebateTurn {
@@ -86,7 +92,7 @@ pub fn row_kind<'a>(stored: &'a str, items: &[&Object]) -> &'a str {
     }
     let command = text(item, "command").unwrap_or_default();
     if !command.match_indices("ask-").any(|(start, _)| {
-        DEBATE_SCRIPTS.iter().any(|script| command[start..].starts_with(script))
+        debate_scripts().any(|script| command[start..].starts_with(script))
     }) {
         return stored;
     }

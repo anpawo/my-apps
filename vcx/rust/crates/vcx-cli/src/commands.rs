@@ -9,7 +9,7 @@ use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, ExitCode};
-use vcx_config::Homes;
+use vcx_config::{Homes, Provider};
 
 pub const VERSION: &str = concat!("vcx-rust ", env!("CARGO_PKG_VERSION"), " (VCX Rust)");
 /// The control socket's version, as the Swift `--runtime-protocol` prints its own.
@@ -30,8 +30,9 @@ pub struct Context {
 
 impl Context {
     pub fn from_env() -> Self {
-        let claude = std::env::var("CLAUDE_CODE_SESSION_ID").ok().filter(|id| !id.is_empty()).map(|id| format!("claude:{id}"));
-        let threads = claude.into_iter().chain(std::env::var("VCX_THREAD_ID").ok()).filter(|thread| !thread.is_empty()).collect();
+        let set = |variable: &str| std::env::var(variable).ok().filter(|value| !value.is_empty());
+        let own = Provider::ALL.into_iter().filter_map(|provider| Some(provider.native_thread(&set(provider.facts().environment.thread?)?)));
+        let threads = own.chain(set("VCX_THREAD_ID")).collect();
         let background = std::env::var_os(BACKGROUND_VARIABLE).map(PathBuf::from);
         Self { homes: Homes::from_env(), threads, background, home: vcx_config::homes::home_directory() }
     }
@@ -40,7 +41,7 @@ impl Context {
 /// Runs `command`; `App` is the app's own and answers a usage error here.
 pub fn run(command: Command, context: &Context, stdin: &mut dyn Read, out: &mut dyn Write, err: &mut dyn Write) -> ExitCode {
     let result = match command {
-        Command::Help => say(out, USAGE),
+        Command::Help => say(out, &USAGE),
         Command::Version => say(out, VERSION),
         Command::RuntimeProtocol => say(out, &PROTOCOL.to_string()),
         Command::Sessions => sessions(context, out),

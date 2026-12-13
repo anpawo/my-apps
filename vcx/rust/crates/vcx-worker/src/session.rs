@@ -761,7 +761,7 @@ impl Session {
         if unread < self.rows.len() {
             self.group = (unread > 0 && self.rows[unread - 1].kind == "activity").then(|| self.rows[unread - 1].id.clone());
         }
-        let debate = kind == item::DEBATE_ROUND || kind == "commandExecution" && item::DEBATE_SCRIPTS.iter().any(|script| text(&data, "command").unwrap_or_default().contains(script));
+        let debate = kind == item::DEBATE_ROUND || kind == "commandExecution" && item::debate_scripts().any(|script| text(&data, "command").unwrap_or_default().contains(script));
         if OWN_ROW_ITEMS.contains(&kind.as_str()) || debate {
             self.group = None;
             let row_kind = match kind.as_str() {

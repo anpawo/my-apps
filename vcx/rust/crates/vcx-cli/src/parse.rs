@@ -1,12 +1,24 @@
 //! The words of the command line, as the Swift `vcx` takes them.
 
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use vcx_config::Provider;
 
-pub const USAGE: &str = "usage: vcx-rust [--cwd FOLDER] [--resume [ID]] [--focus] [--windowless] [--] [PROMPT…]
+pub static USAGE: LazyLock<String> = LazyLock::new(usage);
+
+/// The providers `taken` keeps, as the usage lists them after `auto`.
+fn choices(taken: fn(&Provider) -> bool) -> String {
+    std::iter::once("auto").chain(Provider::ALL.into_iter().filter(taken).map(Provider::name)).collect::<Vec<_>>().join("|")
+}
+
+fn usage() -> String {
+    let (every, headless) = (choices(|_| true), choices(|provider| provider.facts().headless));
+    let ensure: String = Provider::ALL.into_iter().filter_map(|provider| provider.facts().ensure_flag).map(|flag| format!("{flag} | ")).collect();
+    format!("usage: vcx-rust [--cwd FOLDER] [--resume [ID]] [--focus] [--windowless] [--] [PROMPT…]
        vcx-rust --sessions
        vcx-rust --send <window id or name> [--from <window id or name>] <message… | ->
        vcx-rust --set-dir <window id or name | self> <folder>
-       vcx-rust --set-model <window id or name | self> [auto|claude|codex|qwen|agy] [model] [effort]
+       vcx-rust --set-model <window id or name | self> [{every}] [model] [effort]
        vcx-rust --close <window id or name>
        vcx-rust --link-session <source window id> <host window id or self>
        vcx-rust --start-linked <host window id or self> <folder> <prompt… | ->
@@ -14,10 +26,17 @@ pub const USAGE: &str = "usage: vcx-rust [--cwd FOLDER] [--resume [ID]] [--focus
        vcx-rust --tasks <window id or name | self>
        vcx-rust --unlink-session <linked session id>
        vcx-rust --chart CSV --time COLUMN --series COLUMN [--series COLUMN] [--title TITLE] [--scale linear|log]
-       vcx-rust -p [--provider auto|claude|codex|qwen] [--output-format text|json|stream-json] [PROMPT…]
-       vcx-rust --ensure-qwen | --runtime-protocol | --version | --help";
-/// The flags that start `background.py` instead of a window, as the Swift launcher picks them.
-pub const BACKGROUND: [&str; 4] = ["-p", "--print", "--headless", "--ensure-qwen"];
+       vcx-rust -p [--provider {headless}] [--output-format text|json|stream-json] [PROMPT…]
+       vcx-rust {ensure}--runtime-protocol | --version | --help")
+}
+
+/// The flags that start `background.py` instead of a window, as the Swift launcher picks them, beside the providers'
+/// `ensure_flag`.
+const BACKGROUND: [&str; 3] = ["-p", "--print", "--headless"];
+
+fn background(argument: &str) -> bool {
+    BACKGROUND.contains(&argument) || Provider::ALL.into_iter().any(|provider| provider.facts().ensure_flag == Some(argument))
+}
 
 /// Swift `vcx` flags the Rust command line does not take, each with where it went.
 pub const ELSEWHERE: [(&str, &str); 44] = {
@@ -136,7 +155,7 @@ pub fn parse(arguments: &[String], cwd: &Path) -> Result<Command, String> {
         },
         _ => {}
     }
-    if arguments.iter().any(|argument| BACKGROUND.contains(&argument.as_str())) {
+    if arguments.iter().any(|argument| background(argument)) {
         return Ok(Command::Background(arguments.to_vec()));
     }
     for (flag, command) in [("--runtime-protocol", Command::RuntimeProtocol), ("--version", Command::Version), ("--help", Command::Help)] {
@@ -222,7 +241,7 @@ fn set_dir(arguments: &[String], cwd: &Path) -> Result<Command, String> {
 fn set_model(arguments: &[String]) -> Result<Command, String> {
     let usage = || "--set-model needs a window, then a provider, a model or both, and an effort if wanted.".to_owned();
     let (to, rest) = arguments.split_first().ok_or_else(usage)?;
-    let provider = rest.first().filter(|word| *word == "auto" || vcx_config::Provider::named(word).is_some()).cloned();
+    let provider = rest.first().filter(|word| *word == "auto" || Provider::named(word).is_some()).cloned();
     let rest = &rest[usize::from(provider.is_some())..];
     let allowed = if provider.is_some() { 0..=2 } else { 1..=2 };
     if !allowed.contains(&rest.len()) {

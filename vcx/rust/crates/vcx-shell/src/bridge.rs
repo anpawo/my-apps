@@ -11,6 +11,7 @@ use std::num::NonZeroU32;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use vcx_config::Provider;
 
 const TEMPLATE_ORIGIN: &str = "vcx://template/";
 const EXTERNAL_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
@@ -18,10 +19,8 @@ const FILE_SCHEME: &str = "file://";
 const OPEN: &str = "/usr/bin/open";
 const VIEWER_BUNDLE: &str = "com.mr.viewer";
 const PBCOPY: &str = "/usr/bin/pbcopy";
-/// Under the home folder: Fleet raises any session's window or terminal tab by its Claude process.
+/// Under the home folder: Fleet raises any session's window or terminal tab by its agent's process.
 const FLEET: &str = "Applications/Fleet.app/Contents/MacOS/Fleet";
-/// Under the home folder: one file per running Claude process, named after its pid.
-const CLAUDE_SESSIONS: &str = ".claude/sessions";
 /// Where the core serves a picture the user attached; the rest of the address is its name in `vcx_model::assets`.
 pub(crate) const IMAGE_ORIGIN: &str = "vcx://image/";
 /// Files a click would run rather than show: they are only revealed in the Finder.
@@ -29,9 +28,9 @@ const RUNNABLE_EXTENSIONS: [&str; 16] = ["app", "command", "tool", "sh", "bash",
 const EXECUTABLE_BITS: u32 = 0o111;
 /// What the page may ask the worker to read again, and the worker action that does it.
 const REFRESHES: [(&str, &str); 5] = [("usage", "refreshUsage"), ("repository", "refreshRepository"), ("capabilities", "refreshCapabilities"), ("catalog", "refreshCatalog"), ("providers", "refreshProviders")];
-/// A session a chart may reopen: a window id, a Claude session id or `native:<record>`, never a path or an option.
+/// A session a chart may reopen: a window id, an agent's session id or `native:<record>`, never a path or an option.
 const MAX_SESSION_CHARS: usize = 120;
-/// How Claude Code names a process started in a terminal, not by an SDK client such as VCX's worker.
+/// How `Facts::processes` names one started in a terminal, not by an SDK client such as VCX's worker.
 const TERMINAL_ENTRYPOINT: &str = "cli";
 
 #[derive(Debug, PartialEq)]
@@ -61,7 +60,7 @@ pub enum FromPage {
     Title { text: String },
     /// Another window's card in the task bar, and how far the clicked bar is scrolled.
     Focus { id: String, scroll: f64 },
-    /// The line of a message to or from another session: its Claude process and when that started.
+    /// The line of a message to or from another session: its agent's process and when that started.
     FocusPeer { pid: i64, started_at: f64 },
     /// A chart's `vcx.open`: the session to bring up or resume, and the folder it resumes in.
     Reopen { session: String, cwd: String },
@@ -230,7 +229,7 @@ pub fn open(target: &Target) {
     }
 }
 
-/// Whether `pid` is still the Claude process that started at `started_at`, not a later one that reused its pid.
+/// Whether `pid` is still the agent's process that started at `started_at`, not a later one that reused its pid.
 pub fn peer_running(pid: i64, started_at: f64, sessions: &Path) -> bool {
     // SAFETY: signal 0 only asks whether the process exists.
     let alive = i32::try_from(pid).is_ok_and(|pid| unsafe { libc::kill(pid, 0) } == 0);
@@ -242,7 +241,7 @@ fn is_session(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_SESSION_CHARS && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':'))
 }
 
-/// The running terminal Claude process of session `id`, as `(pid, startedAt)`: VCX's own Claude processes are left
+/// The running terminal process of session `id`, as `(pid, startedAt)`: those VCX's own workers started are left
 /// out, their window is found by its thread instead.
 pub fn terminal_session(id: &str, sessions: &Path) -> Option<(i64, f64)> {
     std::fs::read_dir(sessions).ok()?.flatten().find_map(|file| {
@@ -255,10 +254,14 @@ pub fn terminal_session(id: &str, sessions: &Path) -> Option<(i64, f64)> {
     })
 }
 
-/// Brings up the terminal running Claude session `id`; false when no terminal runs it.
+fn process_folders(home: &Path) -> impl Iterator<Item = PathBuf> {
+    Provider::ALL.into_iter().filter_map(|provider| provider.facts().processes).map(|folder| home.join(folder))
+}
+
+/// Brings up the terminal running session `id`; false when no terminal runs it.
 pub fn focus_terminal_session(id: &str) -> bool {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    let Some((pid, started_at)) = terminal_session(id, &home.join(CLAUDE_SESSIONS)) else { return false };
+    let Some((pid, started_at)) = process_folders(&home).find_map(|folder| terminal_session(id, &folder)) else { return false };
     focus_peer(pid, started_at);
     true
 }
@@ -266,7 +269,7 @@ pub fn focus_terminal_session(id: &str) -> bool {
 /// Asks Fleet to bring up the peer session's window, as the Swift `focusPeer` does; a peer that is gone is left alone.
 pub fn focus_peer(pid: i64, started_at: f64) {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    if !peer_running(pid, started_at, &home.join(CLAUDE_SESSIONS)) {
+    if !process_folders(&home).any(|folder| peer_running(pid, started_at, &folder)) {
         return;
     }
     if let Err(error) = Command::new(home.join(FLEET)).arg("--focus").arg(pid.to_string()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
