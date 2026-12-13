@@ -560,7 +560,7 @@ fn reattaches_a_running_session_even_without_its_window_list() {
 }
 
 /// The worker gone too: a new one is started on the window's socket and the window comes back in its folder. Which
-/// conversation it resumes is `app::plan`'s test: a test worker keeps none here.
+/// conversation it resumes is `app::restoring::plan`'s test: a test worker keeps none here.
 #[test]
 fn starts_a_new_worker_for_a_saved_window_whose_worker_ended_too() {
     let mut run = Run::new("cold");

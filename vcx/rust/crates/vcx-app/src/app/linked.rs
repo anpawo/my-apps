@@ -86,7 +86,7 @@ impl App {
         self.start_worker(&socket, cwd, None);
         let entry = Saved {
             session_id: id.clone(), socket, cwd: cwd.into(), frame: None, record_id: None, state_directory: None,
-            desktop: None, closing: false, scroll: None, detached: Some(super::title(cwd)),
+            desktop: None, closing: false, scroll: None, detached: Some(super::opening::title(cwd)),
             linked_to: Some(self.windows[&host].session_id.clone()), opening_prompt: Some(prompt.into()),
         };
         self.connect_linked(entry)?;
@@ -96,7 +96,7 @@ impl App {
     }
 
     pub(super) fn restore_linked(&mut self, entry: Saved) {
-        if entry.opening_prompt.is_some() && super::gone(&entry.socket) {
+        if entry.opening_prompt.is_some() && super::restoring::gone(&entry.socket) {
             self.start_worker(&entry.socket, &entry.cwd, entry.state_directory.as_deref());
         }
         if let Err(problem) = self.connect_linked(entry.clone()) {
