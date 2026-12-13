@@ -2,7 +2,7 @@
 //! its history in Ollama's shape, translated here on the way out and back.
 
 use crate::Object;
-use crate::shape::new_id;
+use crate::shape::{new_id, object};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
@@ -74,6 +74,21 @@ pub fn error_message(body: &[u8]) -> Option<String> {
     let text = error.as_str().or_else(|| error["message"].as_str())?;
     let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     (!line.is_empty()).then(|| line.chars().take(ERROR_SHOWN).collect())
+}
+
+/// The message of a non-streamed answer, from either API, in Ollama's shape.
+pub fn reply(response: &Value) -> Option<Object> {
+    let Some(message) = response.pointer("/choices/0/message") else { return response["message"].as_object().cloned() };
+    let content = message["content"].as_str().unwrap_or_default();
+    let mut reply = object(json!({"role": "assistant", "content": content}));
+    let calls: Vec<Value> = message["tool_calls"].as_array().into_iter().flatten().map(|call| {
+        let arguments = call["function"]["arguments"].as_str().and_then(|text| serde_json::from_str::<Value>(text).ok()).filter(Value::is_object);
+        json!({"id": call["id"], "function": {"name": call["function"]["name"], "arguments": arguments.unwrap_or_else(|| json!({}))}})
+    }).collect();
+    if !calls.is_empty() {
+        reply.insert("tool_calls".into(), calls.into());
+    }
+    Some(reply)
 }
 
 /// The text of a non-streamed answer.
@@ -150,7 +165,6 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shape::object;
 
     #[test]
     fn tells_the_openai_path_from_ollamas() {
@@ -174,6 +188,20 @@ mod tests {
         assert_eq!(sent[1]["tool_calls"][0]["function"]["arguments"], r#"{"command":"ls"}"#);
         assert_eq!(sent[2], json!({"role": "tool", "tool_call_id": "a", "content": "Exit: 0"}));
         assert_eq!(sent[3]["tool_call_id"], sent[1]["tool_calls"][1]["id"]);
+    }
+
+    #[test]
+    fn reads_a_whole_answer_of_either_api_in_one_shape() {
+        let call = |arguments: &str| json!({"id": "c1", "type": "function", "function": {"name": "run_command", "arguments": arguments}});
+        let openai = json!({"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [call(r#"{"command": "ls"}"#), call("{cut")]}}]});
+        let ollama = json!({"message": {"role": "assistant", "content": "done"}});
+
+        let (calls, said) = (reply(&openai).unwrap(), reply(&ollama).unwrap());
+
+        assert_eq!(calls["content"], "");
+        assert_eq!(calls["tool_calls"][0], json!({"id": "c1", "function": {"name": "run_command", "arguments": {"command": "ls"}}}));
+        assert_eq!(calls["tool_calls"][1]["function"]["arguments"], json!({}));
+        assert_eq!((said["content"].as_str(), reply(&json!({"done": true}))), (Some("done"), None));
     }
 
     #[test]

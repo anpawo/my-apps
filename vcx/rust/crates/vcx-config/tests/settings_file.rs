@@ -1,10 +1,10 @@
-//! `settings.json` in its compact style and as `background.py` writes it, read and written back on copies in scratch folders.
-//! The fixtures hold a compact file with the same keys, order and spelling as his, and one written by `background.py`'s
-//! `mark_limit`, with made-up accounts.
+//! `settings.json` in its compact style and in the one Python wrote, read and written back on copies in scratch folders.
+//! The fixtures hold a compact file with the same keys, order and spelling as his, and one a Python
+//! background run left after it marked a limit, with made-up accounts.
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use vcx_config::homes::home_directory;
 use vcx_config::json::Json;
@@ -13,8 +13,7 @@ use vcx_config::{Account, Provider, SettingsFile, Style};
 
 const COMPACT: &[u8] = include_bytes!("fixtures/compact-settings.json");
 const PYTHON: &[u8] = include_bytes!("fixtures/python-settings.json");
-const BACKGROUND: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../background.py");
-/// How long the Python side holds the lock; the Rust write must wait it out.
+/// How long the other writer holds the lock; a write must wait it out.
 const HELD: Duration = Duration::from_millis(600);
 const WRITERS: usize = 8;
 
@@ -43,16 +42,6 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-
-/// What `background.py`'s own `preferences()` reads from the folder.
-fn python_preferences(folder: &Path) -> serde_json::Value {
-    let program = format!(
-        "import importlib.util, json, sys\nspec = importlib.util.spec_from_file_location('background', {BACKGROUND:?})\nmodule = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(module)\nprint(json.dumps(module.preferences()))"
-    );
-    let output = Command::new("/usr/bin/python3").args(["-I", "-c", &program]).env("VCX_CONFIG_HOME", folder).env("VCX_STATE_HOME", folder.join("state")).output().unwrap();
-    assert!(output.status.success(), "background.py could not read the settings");
-    serde_json::from_slice(&output.stdout).unwrap()
 }
 
 #[test]
@@ -112,7 +101,7 @@ fn changes_only_the_limit_it_sets_and_keeps_a_key_it_does_not_know() {
 }
 
 #[test]
-fn writes_a_new_account_and_limit_that_background_py_reads() {
+fn writes_a_new_account_and_limit_in_the_style_of_the_file() {
     let scratch = Scratch::new(Some(COMPACT));
     let account = Account { id: "A1".into(), name: "Third/é".into(), provider: Provider::Codex, home: Some("/tmp/codex home".into()), enabled: true };
 
@@ -121,50 +110,43 @@ fn writes_a_new_account_and_limit_that_background_py_reads() {
         settings.set_limit("A1", 1764000000.0).unwrap();
     }).unwrap();
 
-    let preferences = python_preferences(&scratch.0);
-    assert!(String::from_utf8(scratch.bytes()).unwrap().contains(r#"{"id":"A1","name":"Third\/é","provider":"codex","home":"\/tmp\/codex home","enabled":true}"#));
-    assert_eq!(preferences["accounts"][3]["home"], "/tmp/codex home");
-    assert_eq!(preferences["limits"]["A1"], 1764000000);
-    assert_eq!(preferences["defaultProvider"], "claude");
-}
-
-#[test]
-fn reads_what_background_py_marks_as_limited() {
-    let scratch = Scratch::new(Some(COMPACT));
-    let program = format!(
-        "import importlib.util\nspec = importlib.util.spec_from_file_location('background', {BACKGROUND:?})\nmodule = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(module)\nmodule.mark_limit({{'id': 'claude-default'}})"
-    );
-    let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
-
-    let status = Command::new("/usr/bin/python3").args(["-I", "-c", &program]).env("VCX_CONFIG_HOME", &scratch.0).env("VCX_STATE_HOME", scratch.0.join("state")).status().unwrap();
-
+    let written = String::from_utf8(scratch.bytes()).unwrap();
     let settings = scratch.file().load().unwrap();
-    assert!(status.success());
-    assert_eq!(settings.style(), Style::Python);
-    assert!(settings.limit("claude-default").unwrap() > before);
-    assert!(settings.available(Some(Provider::Claude), before).iter().all(|account| account.id != "claude-default"));
+    assert!(written.contains(r#"{"id":"A1","name":"Third\/é","provider":"codex","home":"\/tmp\/codex home","enabled":true}"#));
+    assert_eq!(settings.accounts()[3].home.as_deref(), Some("/tmp/codex home"));
+    assert!(written.contains(r#""A1":1764000000"#) && !written.contains("1764000000.0"), "{written}");
+    assert_eq!(settings.default_provider(), "claude");
 }
 
 #[test]
-fn waits_for_the_lock_background_py_holds() {
+fn a_limited_account_rests_until_its_limit_passes() {
+    let scratch = Scratch::new(Some(PYTHON));
+    let reset = scratch.file().update(|settings| settings.set_limit("claude-default", 1764000000.5).unwrap()).unwrap().limit("claude-default").unwrap();
+    let settings = scratch.file().load().unwrap();
+
+    let rests = [reset - 1.0, reset + 1.0].map(|now| settings.available(Some(Provider::Claude), now).iter().all(|account| account.id != "claude-default"));
+
+    assert_eq!((settings.style(), rests), (Style::Python, [true, false]));
+}
+
+#[test]
+fn waits_for_the_lock_another_writer_holds() {
     let scratch = Scratch::new(Some(COMPACT));
-    let program = format!("import fcntl, sys, time\nlock = open(sys.argv[1], 'a')\nfcntl.flock(lock, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep({})", HELD.as_secs_f64());
-    let mut holder = Command::new("/usr/bin/python3")
-        .args(["-I", "-c", &program])
-        .arg(scratch.0.join("settings.lock"))
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut line = String::new();
-    std::io::BufRead::read_line(&mut std::io::BufReader::new(holder.stdout.take().unwrap()), &mut line).unwrap();
+    let lock = fs::File::create(scratch.0.join("settings.lock")).unwrap();
+    let (held, holds) = mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        lock.lock().unwrap();
+        held.send(()).unwrap();
+        std::thread::sleep(HELD);
+    });
+    holds.recv().unwrap();
     let start = Instant::now();
 
     scratch.file().update(|settings| settings.set_mode("default")).unwrap();
 
     let waited = start.elapsed();
-    holder.wait().unwrap();
-    assert_eq!(line.trim(), "held");
-    assert!(waited >= HELD / 2, "the write went through while background.py held the lock ({waited:?})");
+    holder.join().unwrap();
+    assert!(waited >= HELD / 2, "the write went through while another writer held the lock ({waited:?})");
     assert_eq!(scratch.file().load().unwrap().mode(), "default");
 }
 

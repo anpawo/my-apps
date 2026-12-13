@@ -1,6 +1,7 @@
-//! The archive of closed conversations, which `conversation_archive.py` keeps in `<state>/conversations.sqlite`:
-//! the worker runs that script with a JSON request on its stdin. The script moves and prunes provider history, so a test worker reaches it only inside its own folder.
+//! The archive of closed conversations in `<state>/conversations.sqlite` (the `vcx-archive` crate), asked in a process
+//! of its own (`apart.rs`). It moves and prunes provider history, so a test worker reaches it only inside its own folder.
 
+use crate::apart;
 use crate::records::{NativeSource, Object, canonical_archive_root};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -10,8 +11,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use vcx_config::Provider;
 
 pub const FAILED: &str = "Could not archive or restore the conversation. Existing history has been retained.";
-const SCRIPT: &str = "conversation_archive.py";
-const PYTHON: &str = "/usr/bin/python3";
 
 /// A test worker keeps native history only while this file exists in its runtime home.
 pub const TEST_FLAG: &str = "native-history";
@@ -101,12 +100,6 @@ impl Versions {
     }
 }
 
-/// The bundled script (`<App>.app/Contents/Resources`, beside the worker's `MacOS` folder), else the repository's.
-fn script() -> PathBuf {
-    let bundled = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("../Resources").join(SCRIPT))).filter(|path| path.is_file());
-    bundled.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(SCRIPT))
-}
-
 /// The archive of one state folder.
 pub struct Archive<'a> {
     pub state: &'a Path,
@@ -127,7 +120,8 @@ impl Archive<'_> {
         };
         request.insert("action".into(), json!(action));
         request.insert("state".into(), json!(self.state));
-        let mut child = tokio::process::Command::new(PYTHON).arg(script()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|_| FAILED.to_owned())?;
+        let command = apart::command(apart::ARCHIVE).map_err(|_| FAILED.to_owned())?;
+        let mut child = tokio::process::Command::from(command).stdout(Stdio::piped()).kill_on_drop(true).spawn().map_err(|_| FAILED.to_owned())?;
         let mut input = child.stdin.take().ok_or(FAILED)?;
         input.write_all(&serde_json::to_vec(&request).unwrap_or_default()).await.map_err(|_| FAILED.to_owned())?;
         drop(input);
@@ -162,7 +156,7 @@ impl Archive<'_> {
         Ok(paths.get("paths").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect())
     }
 
-    /// Seals the record at `path` and its native history into the archive. The script deletes a provider's files
+    /// Seals the record at `path` and its native history into the archive. It deletes a provider's files
     /// only when `versions` names the version it verified for that provider and the owned source was written by it.
     pub async fn archive(&self, path: &Path, sources: &[NativeSource], owned: &[NativeSource], versions: &Object) -> Result<(), String> {
         let listed = |sources: &[NativeSource]| sources.iter().map(NativeSource::json).collect::<Vec<_>>();
@@ -206,10 +200,5 @@ mod tests {
 
         assert!(outside.disabled && outside.confined.is_none());
         assert!(!inside.disabled && inside.confined == canonical_archive_root(&temporary).ok());
-    }
-
-    #[test]
-    fn finds_the_repository_script_outside_an_app_bundle() {
-        assert!(script().is_file(), "{}", script().display());
     }
 }

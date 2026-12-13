@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc;
 use std::thread;
-use vcx_cli::commands::{PROTOCOL, VERSION, background};
+use vcx_cli::commands::{PROTOCOL, VERSION};
 use vcx_cli::{Command, Context, Open, USAGE, parse, run};
 use vcx_config::Homes;
 
@@ -15,7 +15,7 @@ const FLAGS: &[&str] = &[
     "--focus", "-p", "--print", "--headless", "--ensure-qwen", "--send", "--set-model", "--set-dir", "--close", "--sessions",
     "--version", "--help", "--runtime-protocol", "--cwd", "-C", "--resume", "-r", "--",
 ];
-/// `background.py`'s own flags, which follow a `-p`.
+/// A background run's own flags, which follow a `-p`.
 const BACKGROUND_FLAGS: &[&str] = &[
     "--provider", "--codex", "--fork-session", "--session-id", "--session-id-format", "--model", "--output-format",
     "--input-format", "--system-prompt", "--append-system-prompt", "--append-system-prompt-file", "--json-schema", "--tools",
@@ -37,7 +37,7 @@ fn scratch() -> PathBuf {
 }
 
 fn context(root: &Path) -> Context {
-    Context { homes: Homes::under(root), threads: vec!["claude:caller-thread".into()], background: None, home: root.to_path_buf() }
+    Context { homes: Homes::under(root), threads: vec!["claude:caller-thread".into()], home: root.to_path_buf() }
 }
 
 /// The app's control socket, answering `answer` once and handing over what it was asked.
@@ -150,7 +150,7 @@ fn set_model_takes_a_provider_a_model_or_both_then_an_effort() {
 }
 
 #[test]
-fn hands_print_headless_and_ensure_qwen_to_background_py_untouched() {
+fn hands_print_headless_and_ensure_qwen_to_a_background_run_untouched() {
     for flag in ["-p", "--print", "--headless", "--ensure-qwen"] {
         let line = words(&["--provider", "codex", flag, "--output-format", "json", "say hi"]);
 
@@ -161,7 +161,7 @@ fn hands_print_headless_and_ensure_qwen_to_background_py_untouched() {
 }
 
 #[test]
-fn passes_every_background_py_flag_through_with_print() {
+fn passes_every_background_flag_through_with_print() {
     for &flag in BACKGROUND_FLAGS {
         let line = words(&["-p", flag, "value"]);
 
@@ -334,29 +334,4 @@ fn says_no_app_runs_when_the_socket_does_not_answer() {
     let sent = ran(Command::Send { to: "x".into(), from: None, text: "hi".into() }, &context(&root), "");
 
     assert_eq!(sent.err, "vcx-rust: No VCX Rust app is running.\n");
-}
-
-#[test]
-fn runs_background_py_with_its_words_in_the_rust_worker_folders() {
-    let root = scratch();
-    let script = root.join("background.py");
-    fs::write(&script, "import json, os, sys\nprint(json.dumps({'words': sys.argv[1:], 'config': os.environ['VCX_CONFIG_HOME'], 'state': os.environ['VCX_STATE_HOME'], 'runtime': os.environ['VCX_RUNTIME_HOME']}))\n").unwrap();
-    let context = Context { background: Some(script), ..context(&root) };
-    let line = words(&["-p", "--provider", "qwen", "--output-format", "json", "say hi"]);
-
-    let output = background(&context, &line).unwrap().output().unwrap();
-
-    let seen: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let homes = &context.homes;
-    assert_eq!(seen, json!({"words": line, "config": homes.worker_config(), "state": homes.worker_state(), "runtime": homes.runtime}));
-}
-
-#[test]
-fn says_background_py_is_missing() {
-    let root = scratch();
-    let context = Context { background: Some(root.join("missing.py")), ..context(&root) };
-
-    let ran = ran(Command::Background(words(&["-p", "hi"])), &context, "");
-
-    assert_eq!((ran.code, ran.err), (ExitCode::FAILURE, "vcx-rust: background.py is missing from this build.\n".to_owned()));
 }

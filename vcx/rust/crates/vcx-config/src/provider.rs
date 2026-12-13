@@ -43,10 +43,6 @@ pub struct Facts {
     pub transcript: Option<fn(&Path, &str) -> bool>,
     /// Under his home: one file per running process of it, named after its pid, with its session and when it started.
     pub processes: Option<&'static str>,
-    /// Whether `vcx -p` runs it.
-    pub headless: bool,
-    /// The `vcx` flag that starts what serves it and tells whether it is ready.
-    pub ensure_flag: Option<&'static str>,
     /// His script that asks it for its turn of a round between models.
     pub debate_script: Option<&'static str>,
     /// Whether a window running another provider starts a throwaway agent of it to read its models for the Settings

@@ -1,6 +1,7 @@
 //! Provider adapters for the runtime worker. Each reads its agent's stream into typed events and keeps the message
 //! each came from, so the session can show what it does not type yet.
 
+pub mod background;
 pub mod capabilities;
 pub mod connection;
 pub mod directory;

@@ -11,6 +11,7 @@ jiff = "0.2"
 serde_json.workspace = true
 sha2 = "0.10"
 vcx-config = { path = "../vcx-config" }
+vcx-headless = { path = "../vcx-headless" }
 
 [dev-dependencies]
 uuid.workspace = true

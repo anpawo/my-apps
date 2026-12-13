@@ -1538,16 +1538,6 @@ fn the_vcx_command_reopens_a_closed_window_from_its_record() {
     assert_eq!((&windows(&after)[0]["cwd"], &windows(&after)[0]["recordID"]), (&json!(project), &json!(record)));
 }
 
-#[test]
-fn hands_print_mode_to_the_background_runner_with_its_own_homes() {
-    let run = Run::new("print");
-    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../background.py");
-
-    let printed = run.command().env("VCX_RUST_BACKGROUND", runner).args(["-p", "--help"]).output().unwrap();
-
-    assert!(printed.status.success() && text(&printed).contains("usage: vcx -p"), "{}", text(&printed));
-}
-
 /// The measure the design rests on: thirteen windows in one process, two turns each, with the threads, memory and
 /// delay from a worker revision to the page drawing it. Run with `--ignored --nocapture`.
 #[test]

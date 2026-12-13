@@ -1,5 +1,5 @@
-//! The folders. His settings (`settings.json`, accounts) are shared with `background.py`; the app's state is its
-//! own, apart from `~/.local/state/vcx`, where a `background.py` started on its own keeps its state.
+//! The folders. His settings (`settings.json`, accounts) keep the place they had before the app was Rust; its state is
+//! its own.
 //!
 //! `VCX_STATE_HOME` and `VCX_RUNTIME_HOME` name a worker's own folders, and the app hands them to the worker it
 //! starts; the app itself answers to `VCX_RUST_*`, so a worker's folders leaking into an agent's shell never redirect
@@ -28,7 +28,7 @@ const GROUP_OR_OTHER: u32 = 0o077;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Homes {
-    /// His settings, shared with `background.py`: `settings.json`, `settings.lock`, `claude-settings.json`, `Accounts/`.
+    /// His settings: `settings.json`, `settings.lock`, `claude-settings.json`, `Accounts/`.
     pub shared: PathBuf,
     /// The Rust app's own settings.
     pub config: PathBuf,
@@ -76,7 +76,7 @@ impl Homes {
         self.runtime.clone()
     }
 
-    /// His `settings.json`, under the lock `background.py` takes too.
+    /// His `settings.json`, under the lock every writer takes.
     pub fn shared_settings(&self) -> crate::SettingsFile {
         crate::SettingsFile::new(&self.shared)
     }
@@ -102,7 +102,7 @@ impl Homes {
         self.state.join("worker")
     }
 
-    /// The worker's and `background.py`'s `VCX_CONFIG_HOME`: his shared settings, so an
+    /// The worker's `VCX_CONFIG_HOME`, and a background run's: his shared settings, so an
     /// account one window or `vcx -p` finds rested is rested for all. Each writes under `settings.lock`.
     pub fn worker_config(&self) -> PathBuf {
         self.shared.clone()
