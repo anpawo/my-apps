@@ -177,17 +177,12 @@ class Launcher(unittest.TestCase):
         self.assertEqual(windows[0]['cwd'], str(project))
         self.assertEqual(windows[0]['recordID'], record)
 
-    def test_hands_a_background_run_to_the_binary_and_the_terminal_interface_to_its_script(self):
-        python = self.home / 'self/my-apps/vcx/.venv/bin/python'
-        echo = '#!/bin/sh\nprintf "%s\\n" "$0" "$@"\n'
-        self.script(self.bundle / 'vcx-rust', echo)
-        self.script(python, echo)
+    def test_hands_a_background_run_to_the_binary(self):
+        self.script(self.bundle / 'vcx-rust', '#!/bin/sh\nprintf "%s\\n" "$0" "$@"\n')
 
         background = self.vcx('-p', 'hello', '--model', 'opus')
-        terminal = self.vcx('--terminal', '--help')
 
         self.assertEqual(background.stdout.splitlines(), [str(self.bundle / 'vcx-rust'), '-p', 'hello', '--model', 'opus'])
-        self.assertEqual(terminal.stdout.splitlines(), [str(python), str(self.home / 'self/my-apps/vcx/terminal.py'), '--help'])
 
 
 def ask(path, body):

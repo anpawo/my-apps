@@ -1,5 +1,5 @@
 //! The folders. His settings (`settings.json`, accounts) are shared with `background.py`; the app's state is its
-//! own, apart from `~/.local/state/vcx`, where `terminal.py` and `background.py` started on their own keep theirs.
+//! own, apart from `~/.local/state/vcx`, where a `background.py` started on its own keeps its state.
 //!
 //! `VCX_STATE_HOME` and `VCX_RUNTIME_HOME` name a worker's own folders, and the app hands them to the worker it
 //! starts; the app itself answers to `VCX_RUST_*`, so a worker's folders leaking into an agent's shell never redirect
