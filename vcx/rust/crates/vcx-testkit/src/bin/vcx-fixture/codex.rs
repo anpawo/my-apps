@@ -46,6 +46,7 @@ const PENDING: &str = "fixture:pending:";
 const QUEUED: &str = "fixture:queued";
 const PENDING_POLL: Duration = Duration::from_millis(20);
 const ROUTING_TIMEOUT_FLAG: &str = "routing-timeout";
+const HOLD_USAGE_FLAG: &str = "hold-usage";
 const ENVIRONMENT: &str = "fixture-environment";
 
 struct Agent {
@@ -100,8 +101,11 @@ fn event(method: &str, thread: &str, mut parameters: Value) {
 impl Agent {
     fn respond(self: &Arc<Self>, message: &Value) {
         let (method, parameters) = (text(&message["method"]), &message["params"]);
+        if method == "account/rateLimits/read" && take_flag(HOLD_USAGE_FLAG) {
+            return;
+        }
         let opens = matches!(method.as_str(), "thread/start" | "thread/resume");
-        if opens && routing_timed_out() {
+        if opens && take_flag(ROUTING_TIMEOUT_FLAG) {
             send(&json!({"id": message["id"], "error": {"code": -32603, "message": "workspace routing discovery timed out"}}));
             return;
         }
@@ -197,6 +201,6 @@ fn opened_as_asked(method: &str, mut result: Value, parameters: &Value) -> Value
     result
 }
 
-fn routing_timed_out() -> bool {
-    std::env::var_os("VCX_RUNTIME_HOME").is_some_and(|runtime| std::fs::remove_file(Path::new(&runtime).join(ROUTING_TIMEOUT_FLAG)).is_ok())
+fn take_flag(name: &str) -> bool {
+    std::env::var_os("VCX_RUNTIME_HOME").is_some_and(|runtime| std::fs::remove_file(Path::new(&runtime).join(name)).is_ok())
 }

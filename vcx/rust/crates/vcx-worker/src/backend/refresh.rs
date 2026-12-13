@@ -19,14 +19,15 @@ impl SessionBackend {
     /// Claude's usage is read once per connection and when asked, its turns' own reports
     /// keeping it current.
     pub(super) async fn refresh_usage(self: &Rc<Self>, force: bool) {
-        let reading = self.session.borrow_mut().begin_usage_refresh(force, fallback::now());
+        let started = fallback::now();
+        let reading = self.session.borrow_mut().begin_usage_refresh(force, started);
         self.schedule();
         if !reading {
             return;
         }
         let generation = self.generation.get();
         let read = self.request("account/rateLimits/read", json!({}), REQUEST_TIMEOUT).await;
-        if self.generation.get() != generation {
+        if self.closed.get() || self.generation.get() != generation || self.session.borrow().last_usage_refresh != started {
             return;
         }
         self.session.borrow_mut().usage_loading = false;
