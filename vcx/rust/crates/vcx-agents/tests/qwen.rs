@@ -291,7 +291,7 @@ fn hands_the_turn_on_like_a_usage_limit_while_the_pc_runs_research() {
         connection.request("turn/start", input(), TIMEOUT).await.unwrap();
         let (seen, _) = until_turn_ends(&connection, &mut incoming, true).await;
 
-        assert!(seen.iter().any(|message| matches!(message, Inbound::Event(event) if matches!(&event.kind, Kind::Warning { message } if message.starts_with(reason)))));
+        assert!(seen.iter().any(|message| matches!(message, Inbound::Event(event) if matches!(&event.kind, Kind::Warning { message: Some(message) } if message.starts_with(reason)))));
         let Some(Inbound::Event(event)) = seen.last() else { panic!() };
         assert_eq!(event.raw["params"]["turn"]["error"], json!({"message": reason, "codexErrorInfo": "usageLimitExceeded"}));
         assert!(server.bodies.borrow().is_empty(), "no request reaches the PC");

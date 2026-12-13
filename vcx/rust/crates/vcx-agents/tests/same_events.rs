@@ -159,7 +159,7 @@ fn shows_a_hook_system_message_as_a_warning() {
     let inbound = events(stream.receive(line.as_object().unwrap()));
 
     let shown: Vec<String> = inbound.into_iter().filter_map(|message| match message {
-        Inbound::Event(Event { kind: Kind::Warning { message }, .. }) => Some(message),
+        Inbound::Event(Event { kind: Kind::Warning { message }, .. }) => message,
         _ => None,
     }).collect();
     assert_eq!(shown, ["ERRORS.md outgrew its room"]);

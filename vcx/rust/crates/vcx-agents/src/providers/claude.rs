@@ -4,7 +4,12 @@
 pub mod catalog;
 mod hooks;
 mod identity;
+mod image;
+mod models;
+mod requests;
 pub mod stream;
+mod subscription;
+mod transcripts;
 pub mod usage;
 
 use self::stream::{ClaudePaths, ClaudeStream};
@@ -26,15 +31,11 @@ use tokio::sync::{mpsc, oneshot};
 pub const FIRST_EVENT_TIMEOUT: Duration = Duration::from_secs(120);
 /// A claude hung on an API request ignores the interrupt too, so a stop unanswered by then ends its process.
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(10);
-const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(15);
-const QUICK_CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(20);
-const RELOAD_TIMEOUT: Duration = Duration::from_secs(10);
 const REMOTE_CONTROL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Remote Control's "Session creation failed" is now and then a one-off on Anthropic's side, so it is tried again.
 const REMOTE_CONTROL_WAITS: [u64; 3] = [0, 5, 20];
-const IMAGE_LIMIT: usize = 20 * 1024 * 1024;
 /// An idle claude holds 200 to 300 MB (28 windows: 6.1 GB, 30/11/2026), so one quiet this long is stopped and the
 /// next prompt starts it again with `--resume`, as Docker's resource saver stops an idle VM.
 pub const SLEEP_AFTER: Duration = Duration::from_secs(20 * 60);
@@ -92,7 +93,7 @@ impl ClaudeConnection {
     /// with the first prompt or catalog read.
     pub async fn start(options: ClaudeOptions) -> Result<(Rc<Self>, mpsc::UnboundedReceiver<Incoming>), AgentError> {
         if options.command.is_none() {
-            signed_in(options.environment.as_deref()).await?;
+            subscription::check(options.environment.as_deref()).await?;
         }
         let stream = ClaudeStream::new(&options.cwd, &options.mode, options.paths.clone());
         Ok(Self::new(options, stream))
@@ -245,7 +246,7 @@ impl ClaudeConnection {
             .map(str::to_owned).into();
         arguments.push(if stream.mode == "bypass" { "bypassPermissions" } else { "default" }.into());
         arguments.push("--allow-dangerously-skip-permissions".into());
-        arguments.push(if resume && saved(&id, &self.options.paths.config, &stream.initial_directory, self.options.profile.is_none() && self.options.command.is_none()) { "--resume" } else { "--session-id" }.into());
+        arguments.push(if resume && transcripts::saved(&id, &self.options.paths.config, &stream.initial_directory, self.options.profile.is_none() && self.options.command.is_none()) { "--resume" } else { "--session-id" }.into());
         arguments.push(id);
         if !["", "Claude"].contains(&stream.model.as_str()) {
             arguments.extend(["--model".to_owned(), stream.model.clone()]);
@@ -263,7 +264,7 @@ impl ClaudeConnection {
     fn launch(self: &Rc<Self>, resume: bool) -> Result<(), AgentError> {
         let arguments = self.arguments(resume);
         let (cwd, id) = { let stream = self.stream.borrow(); (stream.initial_directory.clone(), stream.session_id().to_owned()) };
-        carry(&self.options.paths.config, &cwd, crate::process::standing(Path::new(&cwd)), &id);
+        transcripts::carry(&self.options.paths.config, &cwd, crate::process::standing(Path::new(&cwd)), &id);
         let launch = Launch { command: &arguments, cwd: Path::new(&cwd), environment: self.options.environment.as_deref(), log: self.options.log.as_deref() };
         let (process, lines) = Lines::spawn(launch).map_err(|error| failure(format!("Cannot start Claude: {error}")))?;
         self.emit("vcx/launch", json!({"arguments": arguments, "pid": process.pid}));
@@ -380,8 +381,8 @@ impl ClaudeConnection {
         }
         let mut result = self.initialize().await?;
         let models: Vec<Value> = result.get("models").and_then(Value::as_array).cloned().unwrap_or_default();
-        let configured = configured_model(&[self.options.settings.clone().unwrap_or_default(), self.options.paths.config.join("settings.json")]);
-        let resolved = start_model(&models, configured.as_deref());
+        let configured = models::configured_model(&[self.options.settings.clone().unwrap_or_default(), self.options.paths.config.join("settings.json")]);
+        let resolved = models::start_model(&models, configured.as_deref());
         if let Some(resolved) = resolved.clone().filter(|_| self.stream.borrow().model == "Claude") {
             self.stream.borrow_mut().model = resolved.clone();
             self.emit("vcx/model", json!({"model": resolved}));
@@ -406,130 +407,12 @@ impl ClaudeConnection {
             if piece["type"] == "text" {
                 content.push(json!({"type": "text", "text": piece["text"].as_str().unwrap_or_default()}));
             } else if let Some(path) = piece["path"].as_str() {
-                let (data, media) = image(path)?;
+                let (data, media) = image::read(path)?;
                 use base64::Engine;
                 content.push(json!({"type": "image", "source": {"type": "base64", "media_type": media, "data": base64::engine::general_purpose::STANDARD.encode(data)}}));
             }
         }
         Ok(content)
-    }
-
-    pub async fn request(self: &Rc<Self>, method: &str, params: Value, _timeout: Duration) -> Answer {
-        let params = obj(Some(&params));
-        let thread_answer = |connection: &Self| {
-            let stream = connection.stream.borrow();
-            Ok(json!({"thread": {"id": stream.thread}, "model": stream.model}))
-        };
-        match method {
-            "initialize" => Ok(json!({})),
-            "thread/start" => {
-                *self.developer_instructions.borrow_mut() = text(&params, "developerInstructions").unwrap_or_default().to_owned();
-                self.stream.borrow_mut().mode = mode(text(&params, "approvalPolicy"));
-                thread_answer(self)
-            }
-            "thread/resume" => {
-                if let Some(instructions) = text(&params, "developerInstructions") {
-                    *self.developer_instructions.borrow_mut() = instructions.to_owned();
-                }
-                if let Some(approval) = text(&params, "approvalPolicy") {
-                    self.stream.borrow_mut().mode = mode(Some(approval));
-                }
-                let id = text(&params, "threadId").ok_or_else(|| failure("Missing Claude conversation ID."))?.to_owned();
-                if let Some(model) = text(&params, "model") {
-                    if self.running() {
-                        let settings = match params.get("effort") {
-                            Some(effort) => json!({"subtype": "apply_flag_settings", "settings": {"model": model, "effortLevel": effort}}),
-                            None => json!({"subtype": "set_model", "model": model}),
-                        };
-                        self.control_result(settings, CONTROL_TIMEOUT).await?;
-                    }
-                    self.stream.borrow_mut().model = model.to_owned();
-                }
-                self.stream.borrow_mut().thread = id;
-                self.resumed.set(true);
-                thread_answer(self)
-            }
-            "thread/turns/list" => Ok(json!({"data": []})),
-            "thread/list" => Ok(json!({})),
-            "model/list" => Ok(json!({"data": model_list(&self.catalog().await?)})),
-            "vcx/catalog" => {
-                let mut result = self.catalog().await?;
-                // An asleep claude keeps the lists it last read rather than waking up for a menu.
-                if !self.running() {
-                    return Ok(Value::Object(result));
-                }
-                // initialize lists skills as at launch; reload_skills rereads only the user's and project's from disk.
-                if let Ok(fresh) = self.control_result(json!({"subtype": "reload_skills"}), RELOAD_TIMEOUT).await {
-                    if let Some(skills) = fresh.get("skills").and_then(Value::as_array) {
-                        let commands = result.get("commands").and_then(Value::as_array).cloned().unwrap_or_default();
-                        result.insert("commands".into(), stream::reloaded_commands(&commands, skills).into());
-                        self.stream.borrow_mut().metadata = Some(result.clone());
-                    }
-                }
-                let servers = match self.control_result(json!({"subtype": "mcp_status"}), RELOAD_TIMEOUT).await {
-                    Ok(status) => status.get("mcpServers").or_else(|| status.get("mcp_servers")).cloned().unwrap_or(Value::Null),
-                    Err(error) => json!([{"name": "MCP status", "status": error.message}]),
-                };
-                result.insert("mcp_servers".into(), servers);
-                Ok(Value::Object(result))
-            }
-            "account/rateLimits/read" => {
-                if self.options.environment.iter().flatten().any(|(key, _)| key == vcx_config::provider::claude::TOKEN_VARIABLE) {
-                    return Err(failure("Usage unavailable: this account runs on a token."));
-                }
-                let usage = usage::read_usage(self.options.profile.as_deref(), &self.options.paths.config).await.map_err(failure)?;
-                Ok(json!({"rateLimits": usage::rate_limits(&usage).map_err(failure)?}))
-            }
-            "turn/start" | "turn/steer" => self.turn(method == "turn/steer", &params).await,
-            "turn/interrupt" => {
-                {
-                    let mut stream = self.stream.borrow_mut();
-                    stream.stopped = true;
-                    stream.sending_now = false;
-                }
-                self.first_event.set(self.first_event.get() + 1);
-                self.control(json!({"subtype": "interrupt"}))?;
-                self.watch_stop();
-                Ok(json!({}))
-            }
-            "vcx/sendNow" => {
-                self.stream.borrow_mut().sending_now = true;
-                let request = json!({"subtype": "interrupt", "send_now": true, "message_uuid": text(&params, "id").unwrap_or_default()});
-                let result = self.control_result(request, QUICK_CONTROL_TIMEOUT).await;
-                // "delivering": the turn takes the prompt in and goes on; only "stopped" ends it with a result to absorb.
-                if result.as_ref().map_or(true, |result| text(result, "send_now") != Some("stopped")) {
-                    self.stream.borrow_mut().sending_now = false;
-                }
-                result.map(Value::Object)
-            }
-            "vcx/mode" => {
-                let value: String = if text(&params, "mode") == Some("bypass") { "bypass" } else { "ask" }.into();
-                let native = if value == "bypass" { "bypassPermissions" } else { "default" };
-                let mut result = Object::new();
-                if self.running() {
-                    result = self.control_result(json!({"subtype": "set_permission_mode", "mode": native}), CONTROL_TIMEOUT).await?;
-                    if let Some(metadata) = self.stream.borrow_mut().metadata.as_mut() {
-                        metadata.insert("current_permission_mode".into(), native.into());
-                    }
-                }
-                self.stream.borrow_mut().mode = value;
-                Ok(Value::Object(result))
-            }
-            // Claude drops a prompt only while it waits in its queue; once the turn took it in, it answers cancelled: false.
-            "vcx/unsend" => {
-                let id = text(&params, "id").ok_or_else(|| failure("Missing message ID."))?.to_owned();
-                let result = self.control_result(json!({"subtype": "cancel_async_message", "message_uuid": id}), QUICK_CONTROL_TIMEOUT).await?;
-                if result.get("cancelled") == Some(&Value::Bool(true)) {
-                    let mut stream = self.stream.borrow_mut();
-                    stream.pending_users.retain(|pending| *pending != id);
-                    stream.notes.remove(&id);
-                }
-                Ok(Value::Object(result))
-            }
-            "thread/compact/start" => Err(failure("Claude manages context compaction automatically.")),
-            "review/start" => Err(failure("Ask Claude to review your changes in a message.")),
-            _ => Err(failure(format!("Unsupported Claude action: {method}"))),
-        }
     }
 
     async fn turn(self: &Rc<Self>, steering: bool, params: &Object) -> Answer {
@@ -711,145 +594,4 @@ impl AgentConnection for Rc<ClaudeConnection> {
     fn close(&self) {
         ClaudeConnection::close(self)
     }
-}
-
-fn mode(approval: Option<&str>) -> String {
-    if approval == Some("never") { "bypass" } else { "ask" }.into()
-}
-
-/// The `model` of the first settings file that names one, in Claude's own order: the `--settings` file, then the profile's.
-fn configured_model(files: &[PathBuf]) -> Option<String> {
-    files.iter().find_map(|file| serde_json::from_slice::<Value>(&std::fs::read(file).ok()?).ok()?.get("model")?.as_str().map(str::to_owned))
-}
-
-/// What a session without `--model` runs: the configured model, since the catalog's "default" is the account's and
-/// ignores the settings (it read Opus 5.5 while every session started on Fable).
-fn start_model(models: &[Value], configured: Option<&str>) -> Option<String> {
-    let named = |name: &str| models.iter().find(|model| model["value"] == name || model["resolvedModel"] == name);
-    configured.and_then(named).or_else(|| named("default")).and_then(|model| model["resolvedModel"].as_str()).map(str::to_owned)
-}
-
-/// Claude's catalog models in the shape of Codex's `model/list`, with the efforts each one takes.
-pub fn model_list(catalog: &Object) -> Vec<Value> {
-    catalog.get("models").and_then(Value::as_array).into_iter().flatten().filter_map(|model| {
-        let id = model["value"].as_str()?;
-        let mut entry = json!({"id": id, "model": id, "displayName": model["displayName"].as_str().unwrap_or(id)});
-        if model["supportsEffort"] == true {
-            let efforts: Vec<Value> = model["supportedEffortLevels"].as_array().into_iter().flatten().map(|level| json!({"reasoningEffort": level})).collect();
-            entry["supportedReasoningEfforts"] = efforts.into();
-        }
-        Some(entry)
-    }).collect()
-}
-
-/// Whether Claude keeps a transcript of this conversation, so the process can `--resume` it. A closed session's
-/// transcript of the default profile is deleted once his chats archive (my-setup's `macos/dream/chats.py`) holds it
-/// exact, so it is written back first, into the folder Claude reads for `cwd`: the archive's own path is where the
-/// session first ran, which a moved project no longer is (29/11: ~/self/trading became ~/self/money/trading).
-pub fn saved(id: &str, config: &Path, cwd: &str, restore: bool) -> bool {
-    if restore {
-        let archive = Path::new(&std::env::var("HOME").unwrap_or_default()).join("self/my-setup/macos/dream/chats.py");
-        let _ = std::process::Command::new("/usr/bin/python3").arg("-I").arg(archive).args(["restore", id]).arg(transcript(config, cwd, id))
-            .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
-    }
-    std::fs::read_dir(config.join("projects")).into_iter().flatten().flatten().any(|project| project.path().join(format!("{id}.jsonl")).exists())
-}
-
-/// Claude keeps a folder's sessions under `projects/` in the folder's path with each character but a letter or digit
-/// as a dash.
-pub fn transcript(config: &Path, cwd: &str, id: &str) -> PathBuf {
-    let folder: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    config.join("projects").join(folder).join(format!("{id}.jsonl"))
-}
-
-/// Claude resumes only the sessions kept under the folder it starts in, so a session whose folder is gone has its
-/// transcript copied under the folder it starts in instead; a copy already there is the newer one and stays.
-fn carry(config: &Path, cwd: &str, folder: &Path, id: &str) {
-    let (from, to) = (transcript(config, cwd, id), transcript(config, &folder.to_string_lossy(), id));
-    if from != to && from.exists() && !to.exists() {
-        let _ = to.parent().map(std::fs::create_dir_all);
-        let _ = std::fs::copy(from, to);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_session_whose_folder_is_gone_resumes_from_the_closest_folder_still_there() {
-        let root = std::env::temp_dir().join(format!("vcx-carry-{}", std::process::id()));
-        let (config, gone) = (root.join("config"), root.join("work/deleted/app"));
-        std::fs::create_dir_all(root.join("work")).unwrap();
-        let saved = transcript(&config, &gone.to_string_lossy(), "s1");
-        std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
-        std::fs::write(&saved, "conversation").unwrap();
-
-        let folder = crate::process::standing(&gone);
-        carry(&config, &gone.to_string_lossy(), folder, "s1");
-
-        assert_eq!(folder, root.join("work"));
-        assert_eq!(std::fs::read_to_string(transcript(&config, &folder.to_string_lossy(), "s1")).unwrap(), "conversation");
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn a_transcript_goes_into_the_project_folder_claude_reads_for_the_working_directory() {
-        let config = Path::new("/Users/mr/.claude");
-
-        let path = transcript(config, "/Users/mr/.paperclip/money/trading", "68cb1430");
-
-        assert_eq!(path, Path::new("/Users/mr/.claude/projects/-Users-mr--paperclip-money-trading/68cb1430.jsonl"));
-    }
-
-    #[test]
-    fn a_new_session_shows_the_configured_model_not_the_account_default() {
-        let models = [json!({"value": "default", "resolvedModel": "claude-opus-5-5"}), json!({"value": "fable", "resolvedModel": "claude-fable-5-2"})];
-
-        let shown = [Some("fable"), Some("claude-fable-5-2"), Some("unknown"), None].map(|configured| start_model(&models, configured));
-
-        assert_eq!(shown.map(Option::unwrap), ["claude-fable-5-2", "claude-fable-5-2", "claude-opus-5-5", "claude-opus-5-5"]);
-    }
-
-    #[test]
-    fn a_token_account_counts_as_a_subscription_and_an_api_key_does_not() {
-        let methods = ["claude.ai", "oauth_token", "api_key"];
-
-        let accepted = methods.map(|method| subscription(&json!({"loggedIn": true, "authMethod": method})));
-
-        assert_eq!(accepted, [true, true, false]);
-    }
-}
-
-/// PNG, JPEG, GIF or WebP as Claude takes them; other formats would need a conversion the worker cannot make.
-pub fn image(path: &str) -> Result<(Vec<u8>, &'static str), AgentError> {
-    let data = std::fs::read(path).map_err(|error| failure(format!("Cannot read the image: {error}")))?;
-    if data.len() > IMAGE_LIMIT {
-        return Err(failure("Image is larger than 20 MB. Use a smaller image."));
-    }
-    let media = match data.as_slice() {
-        [0x89, b'P', b'N', b'G', ..] => "image/png",
-        [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
-        [b'G', b'I', b'F', b'8', ..] => "image/gif",
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
-        _ => return Err(failure("This file is not a supported image.")),
-    };
-    Ok((data, media))
-}
-
-async fn signed_in(environment: Option<&[(String, String)]>) -> Result<(), AgentError> {
-    let mut command = tokio::process::Command::new("/usr/bin/env");
-    command.args(["claude", "auth", "status", "--json"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
-    if let Some(environment) = environment {
-        command.env_clear().envs(environment.iter().map(|(key, value)| (key, value)));
-    }
-    let refused = || failure("Sign in with a Claude subscription in Settings. vcx does not use API-key billing.");
-    let output = tokio::time::timeout(AUTH_TIMEOUT, command.output()).await.map_err(|_| refused())?.map_err(|_| refused())?;
-    let status: Value = serde_json::from_slice(&output.stdout).map_err(|_| refused())?;
-    if subscription(&status) { Ok(()) } else { Err(refused()) }
-}
-
-/// A sign-in reports `claude.ai`; an account added with a `claude setup-token` token reports `oauth_token`.
-fn subscription(status: &Value) -> bool {
-    status["loggedIn"] == true && matches!(status["authMethod"].as_str(), Some("claude.ai" | "oauth_token"))
 }
