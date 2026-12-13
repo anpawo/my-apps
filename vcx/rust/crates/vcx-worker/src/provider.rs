@@ -11,12 +11,11 @@ use vcx_agents::claude::{ClaudeConnection, ClaudeOptions};
 use vcx_agents::claude_stream::ClaudePaths;
 use vcx_agents::qwen::{self, QwenConnection, QwenOptions};
 use vcx_agents::{Agent, AgentError, Connection, Incoming};
+use vcx_config::provider::{Token, withheld};
 use vcx_config::{Account, Provider, Settings};
 
 const CODEX: [&str; 2] = ["codex", "app-server"];
 const UNSET: [&str; 3] = ["PWD", "OLDPWD", "SHLVL"];
-/// A subscription is what he pays for: an inherited, metered API key must never be used instead.
-const METERED_KEYS: [&str; 4] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"];
 const FIXED_PATH: [&str; 6] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 const BUILD_QUEUE: &str = ".local/lib/build-stack/bin";
 const LOG_LIMIT: u64 = 1024 * 1024;
@@ -50,20 +49,20 @@ fn profile(account: &Account, home: &Path) -> Option<(&'static str, String)> {
 /// The agent's environment; `fleet` is its session's Fleet file.
 pub fn environment(account: &Account, home: &Path, fleet: &str) -> Vec<(String, String)> {
     let mut environment = environment_from(std::env::vars().collect(), account, home, fleet);
-    if on_default_claude_login(account, home) {
-        environment.extend(vcx_agents::token::read(&account.id).map(|token| (vcx_agents::token::VARIABLE.to_owned(), token)));
+    if let Some(kind) = default_login_token(account, home) {
+        environment.extend(vcx_agents::token::read(kind, &account.id).map(|token| (kind.variable.to_owned(), token)));
     }
     environment
 }
 
-/// An account added with a token has no login of its own: Claude takes the token over the default login's. A resumed
-/// conversation names the default home outright (07/12: Sam's window then ran on his own login and its limit).
-fn on_default_claude_login(account: &Account, home: &Path) -> bool {
-    account.provider.facts().login.as_ref().is_some_and(|login| login.token) && profile(account, home).is_none()
+/// An account added with a token has no login of its own: the provider takes the token over the default login's. A
+/// resumed conversation names the default home outright (07/12: Sam's window then ran on his own login and its limit).
+fn default_login_token(account: &Account, home: &Path) -> Option<&'static Token> {
+    account.provider.token().filter(|_| profile(account, home).is_none())
 }
 
-fn has_token(environment: &[(String, String)]) -> bool {
-    environment.iter().any(|(key, _)| key == vcx_agents::token::VARIABLE)
+fn has_token(account: &Account, environment: &[(String, String)]) -> bool {
+    account.provider.token().is_some_and(|token| environment.iter().any(|(key, _)| key == token.variable))
 }
 
 /// `inherited` is the worker's own environment: a Fleet file there belongs to another session.
@@ -71,7 +70,7 @@ fn environment_from(inherited: Vec<(String, String)>, account: &Account, home: &
     let inherited_path: String = inherited.iter().find(|(key, _)| key == "PATH").map(|(_, value)| value.clone()).unwrap_or_default();
     let mut environment: Vec<(String, String)> = inherited
         .into_iter()
-        .filter(|(key, _)| !key.starts_with("CLAUDE") && !UNSET.contains(&key.as_str()) && !METERED_KEYS.contains(&key.as_str()))
+        .filter(|(key, _)| !withheld(key) && !UNSET.contains(&key.as_str()))
         .filter(|(key, _)| key != "PATH" && !fleet::VARIABLES.contains(&key.as_str()))
         .collect();
     let queue = home.join(BUILD_QUEUE);
@@ -149,7 +148,7 @@ pub async fn connect(start: Start<'_>) -> Result<(Connection, UnboundedReceiver<
     match start.account.provider {
         Provider::Claude => {
             // Without its token, a token account would run on the default login, its usage and limit included.
-            if start.settings.account_token_ending(&start.account.id).is_some() && !has_token(&environment) {
+            if start.settings.account_token_ending(&start.account.id).is_some() && !has_token(start.account, &environment) {
                 return Err(format!("The token of {} could not be read from the keychain: add it again in Settings > Accounts.", start.account.name));
             }
             let profile = profile(start.account, &home).map(|(_, profile)| PathBuf::from(profile));
@@ -227,7 +226,7 @@ mod tests {
 
         let environment = environment(&account, home, "");
 
-        assert!(environment.iter().all(|(key, _)| !METERED_KEYS.contains(&key.as_str()) && key != "CLAUDE_CONFIG_DIR"));
+        assert!(environment.iter().all(|(key, _)| !withheld(key)));
         assert!(environment.iter().any(|(key, value)| key == "PATH" && value.split(':').any(|entry| entry == "/usr/bin")));
     }
 
@@ -237,7 +236,7 @@ mod tests {
         let resumed = Account { id: "T1".into(), name: "Sam's Claude".into(), provider: Provider::Claude, home: Some("/Users/fixture/.claude".into()), enabled: true };
         let profiled = Account { home: Some("/Users/fixture/.claude-work".into()), ..resumed.clone() };
 
-        let takes = [&resumed, &profiled].map(|account| on_default_claude_login(account, home));
+        let takes = [&resumed, &profiled].map(|account| default_login_token(account, home).is_some());
 
         assert_eq!(takes, [true, false]);
     }

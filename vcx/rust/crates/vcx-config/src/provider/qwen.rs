@@ -1,11 +1,7 @@
-use super::{ContextWindow, Facts, Features, Subagents};
-use crate::Settings;
+mod settings;
 
-/// Its endpoint, proxy, model and the servers he left enabled.
-fn start_settings(settings: &Settings) -> Vec<String> {
-    let qwen = settings.qwen();
-    [qwen.url, qwen.proxy, qwen.model].into_iter().chain(settings.enabled_qwen_servers()).collect()
-}
+use super::{ContextWindow, Environment, Facts, Features, Subagents};
+pub use settings::{HOSTS, MODEL, PC_MODELS, PC_SERVICES, PROXY, Qwen, URL};
 
 pub(super) const FACTS: Facts = Facts {
     name: "qwen",
@@ -43,5 +39,8 @@ pub(super) const FACTS: Facts = Facts {
     usage_rate_limited: false,
     rests_when_spent: false,
     pruned_by_chats: false,
-    start_settings: Some(start_settings),
+    environment: Environment { metered: &[], prefix: None },
+    servers: Some(settings::SERVERS),
+    settings_page: Some(settings::page),
+    start_settings: Some(settings::start),
 };

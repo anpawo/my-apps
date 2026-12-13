@@ -10,8 +10,8 @@ use vcx_config::Provider;
 #[derive(Debug, PartialEq)]
 pub enum Local {
     SignIn(Provider),
-    /// A Claude account added from a pasted subscription token.
-    AddToken(String),
+    /// An account added from a pasted subscription token.
+    AddToken(Provider, String),
     CancelSignIn,
     DismissSignIn,
     Window(PathBuf),
@@ -52,9 +52,15 @@ fn login_command(argument: &str) -> Local {
         ("cancel", "", _) => Local::CancelSignIn,
         ("dismiss", "", _) => Local::DismissSignIn,
         (_, "", Some((provider, _))) => Local::SignIn(provider),
-        (_, token, Some((_, login))) if login.token => Local::AddToken(token.to_owned()),
-        _ => Local::Notice("Use /login claude, /login codex, /login claude <token> or /login cancel.".into()),
+        (_, token, Some((provider, login))) if login.token.is_some() => Local::AddToken(provider, token.to_owned()),
+        _ => Local::Notice(login_usage()),
     }
+}
+
+fn login_usage() -> String {
+    let signed = Provider::ALL.into_iter().filter(|provider| !provider.built_in()).map(|provider| format!("/login {provider}"));
+    let pasted = Provider::ALL.into_iter().filter(|provider| provider.token().is_some()).map(|provider| format!("/login {provider} <token>"));
+    format!("Use {} or /login cancel.", signed.chain(pasted).collect::<Vec<_>>().join(", "))
 }
 
 /// `~` is his home, a relative path the session's folder.
@@ -81,8 +87,8 @@ pub(crate) fn run(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, key: 
                 Err(problem) => app.windows.get_mut(&key)?.pane.note(problem),
             }
         }
-        Local::AddToken(token) => {
-            let added = login::add_token(&app.homes.shared_settings(), &token);
+        Local::AddToken(provider, token) => {
+            let added = login::add_token(&app.homes.shared_settings(), provider, provider.token()?, &token);
             app.show_login(login::message(&added.map_or_else(|problem| problem, |()| login::ADDED.to_owned()), false));
         }
         Local::CancelSignIn => {
@@ -140,7 +146,7 @@ mod tests {
 
         let commands = [read("/login claude  sk-ant-oat01-abc "), read("/login codex sk-ant-oat01-abc")];
 
-        assert_eq!(commands[0], Local::AddToken("sk-ant-oat01-abc".into()));
+        assert_eq!(commands[0], Local::AddToken(Provider::Claude, "sk-ant-oat01-abc".into()));
         assert!(matches!(commands[1], Local::Notice(_)));
     }
 

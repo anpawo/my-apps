@@ -1,11 +1,7 @@
-//! The providers VCX runs. Each is one module that fills in `Facts` whole: a provider is added by its module and one
-//! line in `providers!`, and a fact added to `Facts` does not build until every provider states it. Their names are
-//! strings only where they are read or written: his settings, records, frozen states and the page protocol.
-
-mod agy;
-mod claude;
-mod codex;
-mod qwen;
+//! The providers VCX runs. Each is one module that fills in `Facts` whole: a provider is added by its line in
+//! `each_provider!` and its module in every layer that reads the list (`providers/<name>.rs`), and none of them builds
+//! until it states every piece. Their names are strings only where they are read or written: his settings, records,
+//! frozen states and the page protocol.
 
 use crate::Settings;
 use std::fmt;
@@ -42,6 +38,12 @@ pub struct Facts {
     pub rests_when_spent: bool,
     /// Whether his `chats.py` deletes its closed transcripts, which a resume writes back first.
     pub pruned_by_chats: bool,
+    /// What it reads from the environment, withheld from everything VCX starts.
+    pub environment: Environment,
+    /// The servers he can add to it, each a connection of its own in his settings.
+    pub servers: Option<Servers>,
+    /// What the Settings sheet draws of its own settings, sent under its name.
+    pub settings_page: Option<fn(&Settings) -> serde_json::Value>,
     /// The settings its connection starts from: a change to them reconnects it. None: none of his settings start it.
     pub start_settings: Option<fn(&Settings) -> Vec<String>>,
 }
@@ -57,8 +59,31 @@ pub struct Login {
     pub sign_in: &'static [&'static str],
     /// What a new profile links from his default folder: his settings, instructions and skills.
     pub linked: &'static [&'static str],
-    /// Whether an account can run on a token in place of a sign-in, over the default login.
-    pub token: bool,
+    /// The pasted token an account can run on in place of a sign-in, over the default login.
+    pub token: Option<Token>,
+}
+
+/// A subscription's own token: never an API key, which is metered.
+pub struct Token {
+    /// The variable that hands it to the provider.
+    pub variable: &'static str,
+    pub prefix: &'static str,
+    /// What he is told when he pastes anything else.
+    pub refused: &'static str,
+}
+
+pub struct Environment {
+    /// A subscription is what he pays for: an inherited, metered API key must never be used instead.
+    pub metered: &'static [&'static str],
+    /// What its own variables start with: those of the agent VCX was started from belong to that agent.
+    pub prefix: Option<&'static str>,
+}
+
+pub struct Servers {
+    /// Their URLs, in the order he added them.
+    pub listed: fn(&Settings) -> Vec<String>,
+    /// Returns whether the URL was one of them.
+    pub remove: fn(&mut Settings, &str) -> bool,
 }
 
 /// The actions each adapter answers instead of refusing, as their Swift request switches do.
@@ -136,16 +161,26 @@ pub enum ContextWindow {
     Unknown,
 }
 
-/// Declares the providers once: the enum, `ALL` and the one match that reaches each module.
+/// The one list of providers, in the Swift app's fallback order. Each layer hands it a macro that takes
+/// `Variant => module` lines, declares the modules and reaches them through one match.
+#[macro_export]
+macro_rules! each_provider {
+    ($layer:ident) => {
+        // Codex is the default: a bare thread id is its, and a session is Codex's until its account is known.
+        $layer! { Claude => claude, #[default] Codex => codex, Qwen => qwen, Agy => agy }
+    };
+}
+
 macro_rules! providers {
     ($($(#[$attribute:meta])* $variant:ident => $module:ident),+ $(,)?) => {
+        $(pub mod $module;)+
+
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
         pub enum Provider {
             $($(#[$attribute])* $variant),+
         }
 
         impl Provider {
-            /// In the Swift app's fallback order.
             pub const ALL: [Provider; [$(stringify!($variant)),+].len()] = [$(Self::$variant),+];
 
             pub const fn facts(self) -> &'static Facts {
@@ -157,8 +192,7 @@ macro_rules! providers {
     };
 }
 
-// Codex is the default: a bare thread id is its, and a session is Codex's until its account is known.
-providers!(Claude => claude, #[default] Codex => codex, Qwen => qwen, Agy => agy);
+each_provider!(providers);
 
 impl Provider {
     pub fn named(name: &str) -> Option<Self> {
@@ -184,10 +218,25 @@ impl Provider {
         if self.facts().thread_prefixed { format!("{self}:{thread}") } else { thread.to_owned() }
     }
 
+    /// The token an account of it can run on in place of a sign-in.
+    pub fn token(self) -> Option<&'static Token> {
+        self.facts().login.as_ref()?.token.as_ref()
+    }
+
     /// A built-in connection: one account under its own name, never in his saved list.
     pub const fn built_in(self) -> bool {
         self.facts().login.is_none()
     }
+}
+
+/// Whether an inherited `variable` is kept from what VCX starts: any provider's metered key, or a variable of its own.
+pub fn withheld(variable: &str) -> bool {
+    Provider::ALL.into_iter().map(|provider| &provider.facts().environment).any(|environment| environment.metered.contains(&variable) || environment.prefix.is_some_and(|prefix| variable.starts_with(prefix)))
+}
+
+/// Whether `variable` names a provider's profile folder.
+pub fn names_a_profile(variable: &str) -> bool {
+    Provider::ALL.into_iter().filter_map(|provider| provider.facts().login.as_ref()).any(|login| login.variable == variable)
 }
 
 impl fmt::Display for Provider {
@@ -229,6 +278,16 @@ mod tests {
         assert_eq!(names, ["claude", "codex", "qwen", "agy"]);
         assert_eq!(names.map(|name| Provider::named(name).unwrap()), Provider::ALL);
         assert_eq!((Provider::named("auto"), serde_json::to_value(Provider::Agy).unwrap()), (None, serde_json::json!("agy")));
+    }
+
+    #[test]
+    fn withholds_every_metered_key_and_claude_variable_and_no_other() {
+        let variables = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "CLAUDE_CONFIG_DIR", "CLAUDECODE", "CODEX_HOME", "PATH"];
+
+        let kept: Vec<&str> = variables.into_iter().filter(|variable| !withheld(variable)).collect();
+
+        assert_eq!(kept, ["CODEX_HOME", "PATH"]);
+        assert_eq!(variables.into_iter().filter(|variable| names_a_profile(variable)).collect::<Vec<_>>(), ["CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
     }
 
     #[test]

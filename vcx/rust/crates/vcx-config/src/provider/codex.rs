@@ -1,4 +1,4 @@
-use super::{Catalog, ContextWindow, Facts, Features, Login, Subagents, claude};
+use super::{Catalog, ContextWindow, Environment, Facts, Features, Login, Subagents, claude};
 
 // shortcut: Codex 0.166.0's built-ins, as Commands.swift lists them; refresh it with the Claude CLI reference.
 const NAMES: &str = "model presets daybreak ide permissions keymap vim setup-default-sandbox experimental approve memories skills import hooks review rename new archive delete resume fork worktree app init compact config recap plan voice goal agents side btw copy export raw tui diff mention status daemon warnings cd pwd usage debug-config title statusline theme pets mcp apps plugins logout quit exit feedback ps stop clear subagents cwd pet clean";
@@ -22,7 +22,7 @@ pub(super) const FACTS: Facts = Facts {
         passes_default: true,
         sign_in: &["codex", "login", "--device-auth"],
         linked: &["config.toml", "AGENTS.md", "skills", "plugins"],
-        token: false,
+        token: None,
     }),
     fallback: true,
     thread_prefixed: false,
@@ -55,5 +55,8 @@ pub(super) const FACTS: Facts = Facts {
     usage_rate_limited: false,
     rests_when_spent: true,
     pruned_by_chats: false,
+    environment: Environment { metered: &["OPENAI_API_KEY", "CODEX_API_KEY"], prefix: None },
+    servers: None,
+    settings_page: None,
     start_settings: None,
 };

@@ -25,10 +25,8 @@ const EXIT_NOT_RUN: i32 = 127;
 const EXIT_SIGNALLED: i32 = 128;
 const ESCAPE: char = '\u{1b}';
 const BELL: char = '\u{7}';
-/// The agent's environment as Swift's `agentEnvironment` leaves it for a command: no Claude variables, no shell state,
-/// no metered API key.
-const DROPPED_VARIABLES: [&str; 7] = ["PWD", "OLDPWD", "SHLVL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"];
-const DROPPED_PREFIX: &str = "CLAUDE";
+/// The shell state a command never inherits, beside what the providers withhold (`withheld`).
+const DROPPED_VARIABLES: [&str; 3] = ["PWD", "OLDPWD", "SHLVL"];
 
 /// Hands a message to the page that asked, from any thread.
 pub type Emit = Arc<dyn Fn(Value) + Send + Sync>;
@@ -83,7 +81,7 @@ pub fn handle(message: &Value, cwd: &Path, emit: Emit) -> bool {
 fn environment() -> Vec<CString> {
     let kept = std::env::vars_os().filter(|(name, _)| {
         let name = name.to_string_lossy();
-        !name.starts_with(DROPPED_PREFIX) && !DROPPED_VARIABLES.contains(&name.as_ref()) && name != "TERM"
+        !vcx_config::provider::withheld(&name) && !DROPPED_VARIABLES.contains(&name.as_ref()) && name != "TERM"
     });
     let pairs = kept.map(|(name, value)| [name.as_bytes(), b"=", value.as_bytes()].concat());
     pairs.chain([b"TERM=dumb".to_vec()]).filter_map(|pair| CString::new(pair).ok()).collect()

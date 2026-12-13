@@ -1,4 +1,4 @@
-use super::{ContextWindow, Facts, Features, Subagents};
+use super::{ContextWindow, Environment, Facts, Features, Subagents};
 
 pub(super) const FACTS: Facts = Facts {
     name: "agy",
@@ -36,5 +36,8 @@ pub(super) const FACTS: Facts = Facts {
     usage_rate_limited: false,
     rests_when_spent: false,
     pruned_by_chats: false,
+    environment: Environment { metered: &[], prefix: None },
+    servers: None,
+    settings_page: None,
     start_settings: None,
 };

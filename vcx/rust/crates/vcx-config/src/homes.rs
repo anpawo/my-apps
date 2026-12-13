@@ -83,11 +83,6 @@ impl Homes {
         crate::SettingsFile::new(&self.shared)
     }
 
-    /// Layered over his Claude settings in VCX sessions only.
-    pub fn claude_settings(&self) -> PathBuf {
-        self.shared.join("claude-settings.json")
-    }
-
     /// Where a sign-in made in VCX keeps its provider home.
     pub fn accounts(&self) -> PathBuf {
         self.shared.join("Accounts")
