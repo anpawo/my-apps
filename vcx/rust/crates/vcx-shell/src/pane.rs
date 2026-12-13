@@ -22,9 +22,10 @@ use tao::window::Window;
 use vcx_model::view::CONTRACT_VERSION;
 use wry::{BackgroundThrottlingPolicy, DragDropEvent, WebView, WebViewBuilder, WebViewBuilderExtDarwin};
 
-/// How long a freshly loaded page has to report ready before the last template that worked comes back.
+/// A cold WebKit process can take longer to create the document than the template gets to start.
+const WEBKIT_WAIT: Duration = Duration::from_secs(6);
 const READY_WAIT: Duration = Duration::from_secs(3);
-const LAST_GOOD: &str = "Showing the last template that worked.";
+const MAX_STARTUP_ERRORS: usize = 12;
 /// What VCX runs itself, never the worker, which refuses them (Swift `RuntimeSession`'s frontend verbs).
 const FRONTEND_COMMANDS: [&str; 9] = ["/window", "/settings", "/login", "/attach", "/preview", "/quit", "/exit", "/details", "/focus"];
 
@@ -32,7 +33,8 @@ const FRONTEND_COMMANDS: [&str; 9] = ["/window", "/settings", "/login", "/attach
 pub type Emit = Arc<dyn Fn(PaneEvent) + Send + Sync>;
 
 pub enum PaneEvent {
-    FromPage(String),
+    FromPage(u64, String),
+    Dropped(Vec<String>),
     Session(Output),
     TemplateEdited,
     ReadyDeadline(u64),
@@ -97,10 +99,11 @@ pub struct Pane {
     emit: Emit,
     /// Counts page loads, so a ready deadline knows which load it was set for.
     load: u64,
+    startup: Startup,
     ready: bool,
     /// Counts style swaps: each one needs an address the web view has not fetched yet.
     styles: u64,
-    notice: Option<String>,
+    notices: Vec<Value>,
     quiet: bool,
     feeds: chart::Feeds,
     progress: Progress,
@@ -134,17 +137,19 @@ impl Pane {
             }
             _ => None,
         };
-        let notice = problem.map(|problem| format!("{problem} Showing the built-in template."));
         let to_page = emit.clone();
         let feeds = chart::Feeds::new(Arc::new(move |script| to_page(PaneEvent::Script(script))));
         let alive = Arc::new(());
         tick_progress(Arc::downgrade(&alive), emit.clone());
         let front = front::watch(&webview, &bridge::deliver(&json!({"type": "windowKey"})));
-        let pane = Self {
-            webview, store, session: Some(session), emit, load: 0, ready: false, styles: 0, notice, quiet: options.quiet, feeds,
+        let mut pane = Self {
+            webview, store, session: Some(session), emit, load: 0, startup: Startup::new(), ready: false, styles: 0, notices: Vec::new(), quiet: options.quiet, feeds,
             progress: Progress::default(), progress_file: None, progress_shown: Value::Null, cwd: PathBuf::new(), hold_pages: false, page_due: false, _alive: alive, _watcher: watcher, _front: front,
         };
-        pane.after_ready_wait();
+        if let Some(problem) = problem {
+            pane.template_problem("Could not load the template", format!("{problem} Showing the built-in template."));
+        }
+        pane.after_ready_wait(READY_WAIT);
         Ok(pane)
     }
 
@@ -181,11 +186,19 @@ impl Pane {
 
     pub fn on(&mut self, event: PaneEvent) -> Vec<Note> {
         match event {
-            PaneEvent::FromPage(body) if self.feeds.handle(&body) => Vec::new(),
-            PaneEvent::FromPage(body) => bridge::parse(&body).map(|message| self.from_page(message)).unwrap_or_default(),
+            PaneEvent::Dropped(paths) => self.from_page(FromPage::Composer(json!({"type": "dropped", "paths": paths}))),
+            PaneEvent::FromPage(load, body) => {
+                if self.feeds.handle(&body) { return Vec::new(); }
+                match bridge::parse(&body) {
+                    // A late ready from the timed-out page must never confirm its replacement.
+                    Some(FromPage::Ready { .. } | FromPage::DocumentStarted | FromPage::StartupError(_) | FromPage::RetryTemplate) if load != self.load => Vec::new(),
+                    Some(message) => self.from_page(message),
+                    None => Vec::new(),
+                }
+            }
             PaneEvent::Session(output) => self.from_session(output),
             PaneEvent::TemplateEdited => self.template_edited(),
-            PaneEvent::ReadyDeadline(load) if load == self.load && !self.ready => self.fall_back("The template's page did not start."),
+            PaneEvent::ReadyDeadline(load) if load == self.load && !self.ready => self.check_startup(),
             PaneEvent::ReadyDeadline(_) => Vec::new(),
             PaneEvent::Script(script) => {
                 self.evaluate(&script);
@@ -236,11 +249,28 @@ impl Pane {
 
     fn from_page(&mut self, message: FromPage) -> Vec<Note> {
         match message {
+            FromPage::DocumentStarted => {
+                self.startup.document.get_or_insert_with(Instant::now);
+                Vec::new()
+            }
             FromPage::Ready { contract } if contract == u64::from(CONTRACT_VERSION) => {
                 self.page_ready();
                 Vec::new()
             }
-            FromPage::Ready { contract } => self.fall_back(&format!("The template's page speaks contract {contract}; this build speaks contract {CONTRACT_VERSION}.")),
+            FromPage::Ready { contract } => self.fall_back("Incompatible template", &format!("“{}” uses contract {contract}. VCX requires {CONTRACT_VERSION}.", self.template_name())),
+            FromPage::StartupError(text) => {
+                let errors = &mut self.startup.errors;
+                if !self.ready && errors.len() < MAX_STARTUP_ERRORS && !errors.contains(&text) {
+                    errors.push(text);
+                }
+                Vec::new()
+            }
+            FromPage::RetryTemplate if !self.ready || self.store.folder().is_none() => Vec::new(),
+            FromPage::RetryTemplate => {
+                let Err(problem) = self.store.retry() else { return self.load_due_page() };
+                self.template_problem("Could not reload the template", problem);
+                Vec::new()
+            }
             FromPage::Send { text, images, draft, generation, .. } if images.is_empty() && is_frontend(&text) => {
                 if let (Some(draft), Some(generation)) = (draft, generation) {
                     self.tell(Message::Act { action: "checkpoint", params: json!({"draft": draft, "generation": generation}) });
@@ -349,8 +379,9 @@ impl Pane {
     fn page_ready(&mut self) {
         self.ready = true;
         self.store.confirm();
-        if let Some(text) = self.notice.take() {
-            self.to_page(&json!({"type": "notice", "text": text}));
+        self.startup.errors.clear();
+        for notice in std::mem::take(&mut self.notices) {
+            self.to_page(&notice);
         }
         self.tell(Message::PageReady);
     }
@@ -373,11 +404,22 @@ impl Pane {
 
     /// Shows a notice now, or once the page is ready.
     pub fn note(&mut self, text: String) {
+        self.notice(json!({"type": "notice", "text": text}));
+    }
+
+    fn notice(&mut self, message: Value) {
         if self.ready {
-            self.to_page(&json!({"type": "notice", "text": text}));
+            self.to_page(&message);
         } else {
-            self.notice = Some(text);
+            self.notices.push(message);
         }
+    }
+
+    fn template_problem(&mut self, title: &str, detail: String) {
+        self.notice(json!({
+            "type": "notice", "text": title, "detail": detail, "folder": self.store.folder(),
+            "errors": self.startup.errors, "retryTemplate": self.store.folder().is_some()
+        }));
     }
 
     /// Runs `script` in the page and hands its result, as the web view encodes it, to `then`.
@@ -402,7 +444,7 @@ impl Pane {
                 Vec::new()
             }
             Err(problem) => {
-                self.note(format!("{problem} {LAST_GOOD}"));
+                self.template_problem("Could not apply the template edit", format!("{problem} Kept the current page."));
                 Vec::new()
             }
         }
@@ -414,27 +456,41 @@ impl Pane {
         self.feeds.stop_all();
         self.tell(Message::PageGone);
         self.load += 1;
-        if let Err(error) = self.webview.load_url(template::HOME) {
+        self.startup = Startup::new();
+        if let Err(error) = self.webview.load_url(&format!("{}?load={}", template::HOME, self.load)) {
             eprintln!("vcx: the page could not be reloaded: {error}");
         }
-        self.after_ready_wait();
+        self.after_ready_wait(READY_WAIT);
         vec![Note::Reloading]
     }
 
-    fn after_ready_wait(&self) {
+    fn check_startup(&mut self) -> Vec<Note> {
+        let remaining = self.startup.remaining(Instant::now());
+        if !remaining.is_zero() {
+            self.after_ready_wait(remaining);
+            return Vec::new();
+        }
+        let name = self.template_name();
+        if self.startup.document.is_none() {
+            return self.fall_back(&format!("WebKit did not open “{name}” within {} s", WEBKIT_WAIT.as_secs()), "The page did not reach its startup script.");
+        }
+        self.fall_back(&format!("“{name}” did not start within {} s", READY_WAIT.as_secs()), "The page opened but did not report that it was ready in time.")
+    }
+
+    fn after_ready_wait(&self, wait: Duration) {
         let (emit, load) = (self.emit.clone(), self.load);
         thread::spawn(move || {
-            thread::sleep(READY_WAIT);
+            thread::sleep(wait);
             emit(PaneEvent::ReadyDeadline(load));
         });
     }
 
-    fn fall_back(&mut self, reason: &str) -> Vec<Note> {
+    fn fall_back(&mut self, title: &str, reason: &str) -> Vec<Note> {
         if !self.store.revert() {
-            eprintln!("vcx: {reason} There is no earlier template to return to.");
+            eprintln!("vcx: {title}. {reason} There is no earlier template to return to.");
             return Vec::new();
         }
-        self.notice = Some(format!("{reason} {LAST_GOOD}"));
+        self.template_problem(title, format!("{reason} VCX restored the last working page."));
         self.reload()
     }
 
@@ -474,6 +530,23 @@ impl Pane {
     }
 }
 
+struct Startup {
+    requested: Instant,
+    document: Option<Instant>,
+    errors: Vec<String>,
+}
+
+impl Startup {
+    fn new() -> Self {
+        Self { requested: Instant::now(), document: None, errors: Vec::new() }
+    }
+
+    fn remaining(&self, now: Instant) -> Duration {
+        let deadline = self.document.map_or(self.requested + WEBKIT_WAIT, |start| start + READY_WAIT);
+        deadline.saturating_duration_since(now)
+    }
+}
+
 fn tick_progress(alive: Weak<()>, emit: Emit) {
     thread::spawn(move || {
         while alive.upgrade().is_some() {
@@ -494,7 +567,8 @@ fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit, titlebar: f64) -> 
         .with_custom_protocol(template::SCHEME.into(), move |_, request| files.respond(request.uri().host(), request.uri().path()))
         .with_ipc_handler(move |request| {
             if bridge::is_template(&request.uri().to_string()) {
-                from_page(PaneEvent::FromPage(request.into_body()));
+                let load = request.uri().query().and_then(|query| query.strip_prefix("load=")?.parse().ok()).unwrap_or_default();
+                from_page(PaneEvent::FromPage(load, request.into_body()));
             }
         })
         .with_drag_drop_handler(move |event| match event {
@@ -505,7 +579,7 @@ fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit, titlebar: f64) -> 
             DragDropEvent::Over { .. } => carrying_files.get(),
             DragDropEvent::Drop { paths, .. } if carrying_files.replace(false) => {
                 let paths: Vec<String> = paths.iter().map(|path| path.to_string_lossy().into_owned()).collect();
-                dropped(PaneEvent::FromPage(json!({"type": "dropped", "paths": paths}).to_string()));
+                dropped(PaneEvent::Dropped(paths));
                 true
             }
             _ => carrying_files.replace(false),
@@ -516,6 +590,7 @@ fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit, titlebar: f64) -> 
         // A window that is covered or on another desktop keeps following its session at full speed.
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_on_web_content_process_terminate_handler(move || crashed(PaneEvent::PageCrashed))
+        .with_initialization_script(include_str!("startup.js"))
         .with_initialization_script(format!("document.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--titlebar', '{titlebar}px'))"))
         .with_url(template::HOME)
         // wry's default activates the app at every build: each window a new build took over during an update pulled
@@ -538,6 +613,22 @@ pub fn is_frontend(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_webkit_launch_leaves_the_template_its_full_startup_time() {
+        const OBSERVED_LAUNCH: Duration = Duration::from_millis(3327);
+        let mut startup = Startup::new();
+        let opened = startup.requested + OBSERVED_LAUNCH;
+
+        let waiting = startup.remaining(startup.requested + READY_WAIT);
+        let expired = startup.remaining(startup.requested + WEBKIT_WAIT);
+        startup.document = Some(opened);
+
+        assert!(!waiting.is_zero());
+        assert!(expired.is_zero());
+        assert_eq!(startup.remaining(opened), READY_WAIT);
+        assert!(startup.remaining(opened + READY_WAIT).is_zero());
+    }
 
     #[test]
     fn keeps_the_app_commands_from_the_worker() {

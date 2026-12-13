@@ -166,6 +166,10 @@ fn returns_to_the_built_in_template_when_the_folder_one_never_starts() {
 
     assert_eq!(report["template"], "VCX default");
     assert!(report["notice"].as_str().unwrap().contains("did not start"), "{}", report["notice"]);
+    let html = report["html"].as_str().unwrap();
+    for detail in ["broken edit", "3 s", "app.js:1", "a broken edit", "Retry template"] {
+        assert!(html.contains(detail), "missing {detail} in {}", report["notice"]);
+    }
     assert_eq!(kinds(&report).len(), DEMO_ROWS);
 }
 

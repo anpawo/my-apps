@@ -36,7 +36,10 @@ const TERMINAL_ENTRYPOINT: &str = "cli";
 
 #[derive(Debug, PartialEq)]
 pub enum FromPage {
+    DocumentStarted,
     Ready { contract: u64 },
+    StartupError(String),
+    RetryTemplate,
     /// The draft and its generation let the worker drop the saved draft this message came from.
     Send { text: String, images: Vec<String>, draft: Option<Value>, generation: Option<i64> },
     /// The worker takes an Escape stop before any output as taking the prompt back into the composer.
@@ -87,7 +90,10 @@ pub fn parse(body: &str) -> Option<FromPage> {
     let text = |key: &str| message.get(key).and_then(Value::as_str).map(str::to_owned);
     let number = |key: &str| message.get(key).and_then(Value::as_u64);
     match message.get("type")?.as_str()? {
+        "documentStarted" => Some(FromPage::DocumentStarted),
         "ready" => Some(FromPage::Ready { contract: number("contract")? }),
+        "startupError" => Some(FromPage::StartupError(text("text")?)),
+        "retryTemplate" => Some(FromPage::RetryTemplate),
         "send" => {
             let images = match message.get("images") {
                 None => Vec::new(),

@@ -45,9 +45,25 @@ body #find { right: calc(var(--side-width) + 24px); }
 #status-elapsed { font-variant-numeric: tabular-nums; }
 #status-note { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
 
-#notice.pill { display: block; width: fit-content; max-width: 100%; padding: 2px 12px; border-radius: 999px; background-color: var(--fill);
-  font-size: 12px; line-height: 18px; white-space: normal; }
-#notice[hidden] { display: none; }
+/* Animated list, centered within the transcript's grid cell so the composer stays put. */
+#notice:not([hidden]) { grid-area: 1 / 2; place-self: center; z-index: 5; width: min(100%, 580px); max-height: 100%; min-height: 0;
+  display: grid; gap: 16px; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 24px; list-style: none; }
+body:has(#notice:not([hidden])) #empty { visibility: hidden; }
+#notice > li { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 18px 48px 18px 18px; min-width: 0;
+  border: 1px solid var(--box-edge); border-radius: 16px; background: color-mix(in srgb, var(--box-fill) 96%, transparent);
+  backdrop-filter: blur(12px); box-shadow: var(--lift), inset 0 -20px 80px -20px #ffffff1f; transform-origin: top center; }
+#notice .symbol { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 11px;
+  background: #f9e3df; color: #b13126; }
+#notice .connection .symbol { color: #97550c; background: #faebcd; }
+#notice .symbol svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#notice .message { align-self: center; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+#notice strong { font: 600 15px/21px var(--text-font); }
+#notice p { margin: 5px 0 0; color: #494845; font: 13px/19px var(--text-font); }
+#notice code { display: block; margin-top: 8px; color: #69635a; font: 12px/17px var(--code-font); }
+#notice ul { padding-left: 18px; margin: 10px 0 0; color: #922f25; font: 12px/18px var(--code-font); }
+#notice .b.b-ghost { position: absolute; top: 10px; right: 10px; color: #69635a; }
+#notice .b.b-ghost:hover { background-color: rgb(0 0 0 / .06); }
+#notice .b-default { margin-top: 14px; }
 
 /* The status bar, as the Swift window drew it: each chip's words in its colour on that colour at 8 % over white, small
    corners, no border, lifted by a soft shadow, in 10.5 px monospaced type. */
@@ -281,7 +297,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 @media (prefers-reduced-motion: reduce) { :is(#session-steps-list, #todos-list) :is(li, button) { transition: none; } }
 /* ---- Effect: button in the dashboard's variants. Copy from here ---- */
 /* Nested under the panel, so the composer's own .b buttons keep their look. */
-:is(#session, #settings) {
+:is(#session, #settings, #notice) {
   /* The recon dashboard's button (ui/button.tsx) on its dark theme: 32 px tall, radius 10, 14 px medium, an icon 16 px.
      Under the pointer its fill steps up; pressed, it sinks 1 px; with the keyboard, a blue ring. Greyed out at half. */
   .b { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 10px;

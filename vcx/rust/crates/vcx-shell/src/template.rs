@@ -143,6 +143,17 @@ impl Store {
         self.current.read().unwrap().clone()
     }
 
+    pub fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
+    }
+
+    /// Even identical files need a fresh page after a timeout. Keep the confirmed copy for another fallback.
+    pub fn retry(&self) -> Result<(), String> {
+        let folder = self.folder().ok_or("No template folder configured.")?;
+        *self.next.lock().unwrap() = Some(Arc::new(Template::load(folder)?));
+        Ok(())
+    }
+
     /// Reads the folder again. A folder that cannot be loaded changes nothing. A style change applies at once; a page
     /// change waits for `promote`, and an edit back to the page on screen drops the one waiting.
     pub fn reload(&self) -> Result<Change, String> {
