@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -115,12 +115,11 @@ impl ChartFixture {
     }
 
     fn generate(&self, source: &Path, scale: &str) -> Result<String, String> {
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../chart_csv.py");
-        let output = Command::new("/usr/bin/python3").arg(script).arg(&self.0).arg(source)
-            .args(["--time", "date", "--series", "Close", "--series", "Benchmark", "--title", "CSV chart", "--scale", scale])
-            .output().map_err(|error| error.to_string())?;
-        check(output.status.success(), String::from_utf8_lossy(&output.stderr))?;
-        String::from_utf8(output.stdout).map_err(|error| error.to_string())
+        let arguments = [&source.to_string_lossy(), "--time", "date", "--series", "Close", "--series", "Benchmark", "--title", "CSV chart", "--scale", scale].map(str::to_owned);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        vcx_cli::chart::run(&self.0.join("pages"), &arguments, &mut out, &mut err);
+        check(err.is_empty(), String::from_utf8_lossy(&err))?;
+        String::from_utf8(out).map_err(|error| error.to_string())
     }
 }
 
@@ -144,7 +143,7 @@ impl Page {
         let (mut store, problem) = template::Store::open(Some(&template_folder()));
         assert!(problem.is_none(), "{problem:?}");
         let fixture = ChartFixture::new();
-        store.chart_pages = Some(fixture.0.clone());
+        store.chart_pages = Some(fixture.0.join("pages"));
         let posts = Arc::new(Mutex::new(Vec::new()));
         let received = posts.clone();
         let (sender, scripts) = mpsc::channel();
