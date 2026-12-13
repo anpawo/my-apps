@@ -11,6 +11,22 @@ use vcx_config::Account;
 /// Claude answers its queue controls at once; a longer wait means the prompt already went.
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(5);
 
+// Leave the worker time to return the send receipt before the window raises its own timeout.
+const RECEIPT_MARGIN: Duration = Duration::from_secs(5);
+
+pub(super) fn reply_budget(elapsed: Duration) -> Duration {
+    vcx_proto::client::REQUEST_TIMEOUT.saturating_sub(RECEIPT_MARGIN + elapsed)
+}
+
+#[test]
+fn late_ack_leaves_time_for_the_worker_to_answer_after_prompt_preparation() {
+    let preparation = Duration::from_secs(8);
+
+    let deadline = preparation + reply_budget(preparation);
+
+    assert!(deadline < vcx_proto::client::REQUEST_TIMEOUT);
+}
+
 pub(super) enum Prepared {
     /// The prompt must not go.
     Refused,

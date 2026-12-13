@@ -20,6 +20,7 @@ use vcx_model::item;
 pub type Object = serde_json::Map<String, Value>;
 
 mod records;
+mod delivery;
 pub use records::Choices;
 
 /// Tool output kept in the session; the complete output stays in the provider's history.
@@ -230,6 +231,7 @@ pub struct Session {
     rows: Vec<Row>,
     items: HashMap<String, Object>,
     seen: HashSet<String>,
+    deliveries: HashMap<String, delivery::Delivery>,
     group: Option<String>,
     deltas: Vec<(String, String)>,
     turn_prompt: Option<String>,
@@ -908,6 +910,9 @@ impl Session {
                 self.flush();
                 self.show(&data);
                 if text(&data, "type") == Some("userMessage") {
+                    if let Some(id) = text(&data, "clientId").or_else(|| text(&data, "id")) {
+                        self.confirm_delivery(id);
+                    }
                     self.place_hooks();
                 }
                 if !started {
@@ -1380,6 +1385,7 @@ impl Session {
         content.extend(images.iter().map(|path| json!({"type": "localImage", "path": path})));
         let sent_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_secs_f64());
         self.seen.insert(id.clone());
+        self.deliveries.insert(id.clone(), delivery::Delivery::Sending);
         self.group = None;
         if !retry {
             let mut item = json!({"id": id, "type": "userMessage", "content": content, "sentAt": sent_at}).as_object().cloned().unwrap_or_default();
@@ -1453,32 +1459,11 @@ impl Session {
         params
     }
 
-    pub fn send_succeeded(&mut self, result: &Value) {
-        self.injected_context.clear();
-        self.project_note = None;
+    pub fn send_succeeded(&mut self, id: &str, result: &Value) {
+        self.confirm_delivery(id);
         if self.busy && self.turn_id.is_none() {
             self.turn_id = result.get("turn").and_then(|turn| turn.get("id")).and_then(Value::as_str).map(str::to_owned);
         }
-    }
-
-    /// The prompt did not reach the agent: its row goes, its text comes back into the draft.
-    pub fn send_failed(&mut self, outgoing: &Outgoing, message: &str) {
-        if let Some(row) = self.rows.iter().find(|row| row.items.first() == Some(&outgoing.id)).map(|row| row.id.clone()) {
-            self.remove_row(&row);
-        }
-        self.seen.remove(&outgoing.id);
-        if !outgoing.was_busy && self.turn_id.is_none() {
-            self.busy = false;
-        }
-        let mut restored = outgoing.saved_draft.clone();
-        if !restored.is_empty() && !self.draft.is_empty() {
-            restored.push(json!({"type": "text", "text": "\n"}));
-        }
-        restored.extend(self.draft.iter().cloned());
-        self.set_draft(restored, self.draft_generation + RESTORED_DRAFT_LEAP);
-        self.needs_attention = !self.busy;
-        self.notice(&format!("Prompt was not sent: {message}"));
-        self.status = if self.busy { "Working…" } else { "Send failed" }.into();
     }
 
     /// Codex can acknowledge turn/start before it accepts interrupts for that turn.
@@ -1833,8 +1818,8 @@ mod tests {
     #[test]
     fn repeated_escape_waits_for_the_turn_to_start_and_interrupts_it_once() {
         let mut session = opened();
-        session.begin_send("hi", &[], None, None, false).unwrap();
-        session.send_succeeded(&json!({"turn": {"id": "U"}}));
+        let outgoing = session.begin_send("hi", &[], None, None, false).unwrap();
+        session.send_succeeded(&outgoing.id, &json!({"turn": {"id": "U"}}));
 
         let early = session.begin_stop("Escape key");
         let started = session.event(&event(json!({"method": "turn/started", "params": {"threadId": "T", "turn": {"id": "U"}}})));
