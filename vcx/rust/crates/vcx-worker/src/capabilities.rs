@@ -5,7 +5,7 @@ use crate::instructions::{agy_instruction_paths, agy_workspace_folders};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
-use vcx_agents::capabilities::{self as agent, Catalog, Provider, hook_summary};
+use vcx_agents::capabilities::{Catalog, Provider, hook_summary};
 use vcx_config::Account;
 
 /// How deep `@` imports are followed from an instruction file, as Claude Code does.
@@ -101,7 +101,7 @@ fn unavailable(error: &str) -> Vec<String> {
 impl Capabilities {
     /// Claude's `vcx/catalog` (`applyClaudeCatalog`); returns the permission mode it reports.
     pub fn claude_catalog(&mut self, catalog: &Value) -> Option<String> {
-        let read = agent::claude_catalog(catalog);
+        let read = vcx_agents::claude::catalog::read(catalog);
         if let Some(commands) = catalog["commands"].as_array() {
             self.provider_commands = commands.iter().flat_map(|entry| {
                 let detail = entry["description"].as_str().unwrap_or("Claude command");

@@ -5,15 +5,15 @@ mod common;
 
 use common::*;
 use serde_json::json;
-use vcx_agents::agy_stream::AgyStream;
-use vcx_agents::claude_stream::ClaudeStream;
+use vcx_agents::agy::stream::AgyStream;
+use vcx_agents::claude::stream::ClaudeStream;
 use vcx_agents::hooks::Fed;
 use vcx_agents::shape::Effect;
-use vcx_agents::{Event, Inbound, Kind, Object, TurnStatus, codex};
+use vcx_agents::{Event, Inbound, Kind, Object, TurnStatus, protocol};
 
 #[test]
 fn reads_the_recorded_codex_turn_into_the_shared_steps() {
-    let inbound: Vec<Inbound> = received("codex-turn.jsonl").into_iter().map(codex::parse).collect();
+    let inbound: Vec<Inbound> = received("codex-turn.jsonl").into_iter().map(protocol::parse).collect();
 
     let steps = steps(&inbound);
 
@@ -59,7 +59,7 @@ fn reads_an_agy_turn_into_the_shared_steps_and_asks_before_the_command() {
                 Effect::Resolve { request_id, outcome } if request_id == "4" => effects.extend(stream.finish_turn(&turn, outcome.as_ref().map_err(String::as_str))),
                 Effect::Event(event) if event.contains_key("id") => {
                     let id = event["id"].as_str().unwrap().to_owned();
-                    asked = Some(codex::parse(event));
+                    asked = Some(protocol::parse(event));
                     for reply in stream.respond(&id, json!({"decision": "accept"}).as_object().unwrap()) {
                         match reply {
                             Effect::Write(line) => answer = Some(line),
@@ -236,7 +236,7 @@ fn keeps_a_user_only_skill_that_reload_skills_leaves_out() {
     let launched = [json!({"name": "sm", "description": "Shorten (user)"}), json!({"name": "ck", "description": "Old (user)"}), json!({"name": "help", "description": "Help"})];
     let fresh = [json!({"name": "ck", "description": "Commit (user)"}), json!({"name": "new", "description": "New (user)"})];
 
-    let commands = vcx_agents::claude_stream::reloaded_commands(&launched, &fresh);
+    let commands = vcx_agents::claude::stream::reloaded_commands(&launched, &fresh);
 
     let listed: Vec<(&str, &str)> = commands.iter().map(|c| (c["name"].as_str().unwrap(), c["description"].as_str().unwrap())).collect();
     assert_eq!(listed, [("sm", "Shorten (user)"), ("help", "Help"), ("ck", "Commit (user)"), ("new", "New (user)")]);

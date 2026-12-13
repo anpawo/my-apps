@@ -4,8 +4,10 @@
 
 use crate::Object;
 use crate::directory::shell_directory;
-use crate::hooks::{CallHooks, Fed};
+use super::hooks::{self, CallHooks};
+use crate::hooks::Fed;
 use crate::notes::Notes;
+use crate::protocol::usage_limit;
 use crate::shape::{Effect, int, new_id, now, number, obj, object, pretty, suffix, text};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -390,7 +392,7 @@ impl ClaudeStream {
         if text(request, "subtype") == Some(HOOK_CALLBACK) {
             let prompt = request.get("input").and_then(|input| input["prompt"].as_str()).unwrap_or_default();
             let answer = self.notes.answer(prompt);
-            self.hook_fed(Fed::claude_reply("UserPromptSubmit", None, &answer), out);
+            self.hook_fed(hooks::reply("UserPromptSubmit", None, &answer), out);
             out.push(Effect::Write(object(json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": answer}}))));
             return;
         }
@@ -690,21 +692,6 @@ pub fn reloaded_commands(commands: &[Value], fresh: &[Value]) -> Vec<Value> {
     let names: Vec<&str> = kept.iter().filter_map(|c| c.get("name").and_then(Value::as_str)).collect();
     let added: Vec<Value> = fresh.iter().filter(|c| local(c) && !names.contains(&c.get("name").and_then(Value::as_str).unwrap_or_default())).cloned().collect();
     kept.into_iter().chain(added).collect()
-}
-
-/// A failed turn's error object holds the provider's own words ("not your usage limit"); only its codes are read.
-pub fn usage_limit(value: &Object) -> bool {
-    let error = value.get("error");
-    let code = error.and_then(|e| e.get("codexErrorInfo")).filter(|v| !v.is_null())
-        .or_else(|| value.get("codexErrorInfo"))
-        .or_else(|| error.filter(|e| !e.is_object()))
-        .or_else(|| value.get("subtype"));
-    let text = match code {
-        Some(Value::String(text)) => text.to_lowercase(),
-        Some(other) => other.to_string().to_lowercase(),
-        None => String::new(),
-    };
-    ["usagelimitexceeded", "usage_limit", "usage limit"].iter().any(|word| text.contains(word))
 }
 
 /// SendMessage names a peer by its ListAgents name, maybe followed by " [ref]", or by its uds:/…/<pid>.sock address.

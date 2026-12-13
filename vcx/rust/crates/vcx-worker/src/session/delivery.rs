@@ -73,7 +73,7 @@ impl Session {
 mod tests {
     use super::super::{Outgoing, Session};
     use serde_json::json;
-    use vcx_agents::{Inbound, codex};
+    use vcx_agents::{Inbound, protocol};
 
     const TIMEOUT: &str = "The agent did not answer turn/start in time.";
 
@@ -89,7 +89,7 @@ mod tests {
         let item = json!({"type": "userMessage", "id": format!("echo-{client}"), "clientId": client, "content": [{"type":"text","text":"hi"}]});
         for method in ["item/started", "item/completed"] {
             let message = json!({"method": method, "params": {"threadId": "T", "item": item}});
-            let Inbound::Event(event) = codex::parse(message.as_object().unwrap().clone()) else { panic!() };
+            let Inbound::Event(event) = protocol::parse(message.as_object().unwrap().clone()) else { panic!() };
             session.event(&event);
         }
     }

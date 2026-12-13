@@ -11,7 +11,7 @@ const WAIT: Duration = Duration::from_secs(20);
 
 fn stream(name: &str) -> Vec<Inbound> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/streams").join(name);
-    std::fs::read(path).unwrap().split(|byte| *byte == b'\n').filter(|line| !line.is_empty()).map(vcx_agents::codex::parse_line).collect()
+    std::fs::read(path).unwrap().split(|byte| *byte == b'\n').filter(|line| !line.is_empty()).map(vcx_agents::protocol::parse_line).collect()
 }
 
 fn events(messages: &[Inbound]) -> Vec<&Event> {

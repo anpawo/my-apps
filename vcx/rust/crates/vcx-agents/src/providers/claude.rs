@@ -1,12 +1,19 @@
 //! `claude -p` in stream-json, answering the requests a session sends `codex app-server`, as `ClaudeConnection` in
 //! `Agents.swift` does. `ClaudeStream` reads its lines; this owns the process, the control requests and the watches.
 
-use crate::claude_stream::{ClaudePaths, ClaudeStream};
-use crate::connection::AgentConnection;
+pub mod catalog;
+mod hooks;
+mod identity;
+pub mod stream;
+pub mod usage;
+
+use self::stream::{ClaudePaths, ClaudeStream};
+use crate::capabilities::Catalog;
+use crate::connection::{AgentConnection, SignedIn};
 use crate::process::{Launch, Line, Lines};
 use crate::rpc::{AgentError, Incoming};
 use crate::shape::{Effect, obj, object, text};
-use crate::{Object, codex, notes};
+use crate::{Object, notes, protocol};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -23,7 +30,9 @@ pub const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(15);
 const QUICK_CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
-const CATALOG_TIMEOUT: Duration = Duration::from_secs(20);
+const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(20);
+/// The catalog waits for `initialize` first.
+const CATALOG_TIMEOUT: Duration = Duration::from_secs(25);
 const RELOAD_TIMEOUT: Duration = Duration::from_secs(10);
 const REMOTE_CONTROL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Remote Control's "Session creation failed" is now and then a one-off on Anthropic's side, so it is tried again.
@@ -209,7 +218,7 @@ impl ClaudeConnection {
     fn apply(&self, effects: Vec<Effect>) {
         for effect in effects {
             match effect {
-                Effect::Event(message) => drop(self.events.send(Incoming::Message(codex::parse(message)))),
+                Effect::Event(message) => drop(self.events.send(Incoming::Message(protocol::parse(message)))),
                 Effect::Write(line) => drop(self.write(&line)),
                 Effect::Resolve { request_id, outcome } => {
                     if let Some(waiter) = self.waiting.borrow_mut().remove(&request_id) {
@@ -349,7 +358,7 @@ impl ClaudeConnection {
     }
 
     async fn initialize(&self) -> Result<Object, AgentError> {
-        let result = self.control_result(json!({"subtype": "initialize", "hooks": notes::hooks()}), CATALOG_TIMEOUT).await?;
+        let result = self.control_result(json!({"subtype": "initialize", "hooks": notes::hooks()}), INITIALIZE_TIMEOUT).await?;
         self.hooked.set(true);
         Ok(result)
     }
@@ -456,7 +465,7 @@ impl ClaudeConnection {
                 if let Ok(fresh) = self.control_result(json!({"subtype": "reload_skills"}), RELOAD_TIMEOUT).await {
                     if let Some(skills) = fresh.get("skills").and_then(Value::as_array) {
                         let commands = result.get("commands").and_then(Value::as_array).cloned().unwrap_or_default();
-                        result.insert("commands".into(), crate::claude_stream::reloaded_commands(&commands, skills).into());
+                        result.insert("commands".into(), stream::reloaded_commands(&commands, skills).into());
                         self.stream.borrow_mut().metadata = Some(result.clone());
                     }
                 }
@@ -471,8 +480,8 @@ impl ClaudeConnection {
                 if self.options.environment.iter().flatten().any(|(key, _)| key == vcx_config::provider::claude::TOKEN_VARIABLE) {
                     return Err(failure("Usage unavailable: this account runs on a token."));
                 }
-                let usage = crate::claude_usage::read_usage(self.options.profile.as_deref(), &self.options.paths.config).await.map_err(failure)?;
-                Ok(json!({"rateLimits": crate::claude_usage::rate_limits(&usage).map_err(failure)?}))
+                let usage = usage::read_usage(self.options.profile.as_deref(), &self.options.paths.config).await.map_err(failure)?;
+                Ok(json!({"rateLimits": usage::rate_limits(&usage).map_err(failure)?}))
             }
             "turn/start" | "turn/steer" => self.turn(method == "turn/steer", &params).await,
             "turn/interrupt" => {
@@ -666,8 +675,10 @@ impl ClaudeConnection {
     }
 }
 
+pub type Connection = Rc<ClaudeConnection>;
+
 impl AgentConnection for Rc<ClaudeConnection> {
-    const KIND: &'static str = vcx_config::Provider::Claude.name();
+    const SIGNED_IN: Option<SignedIn> = Some(identity::signed_in);
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Answer> {
         ClaudeConnection::request(self, method, params, timeout)
@@ -685,6 +696,10 @@ impl AgentConnection for Rc<ClaudeConnection> {
     /// Claude hears a declined permission, whatever the session's error.
     fn reject(&self, id: &Value, _code: i64, _message: &str) -> Result<(), AgentError> {
         ClaudeConnection::reject(self, id)
+    }
+
+    async fn catalog(&self, _thread: &str) -> Result<Catalog, AgentError> {
+        Ok(catalog::read(&ClaudeConnection::request(self, "vcx/catalog", json!({}), CATALOG_TIMEOUT).await?))
     }
 
     fn freeze(&self) -> Option<Value> {

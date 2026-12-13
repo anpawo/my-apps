@@ -3,9 +3,9 @@
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use vcx_agents::claude_stream::ClaudePaths;
+use vcx_agents::claude::stream::ClaudePaths;
 use vcx_agents::shape::Effect;
-use vcx_agents::{Inbound, Kind, Object, Stream, codex};
+use vcx_agents::{Inbound, Kind, Object, Stream, protocol};
 
 pub const PROJECT: &str = "/tmp/vcx-fixture/project";
 
@@ -23,7 +23,7 @@ pub fn received(name: &str) -> Vec<Object> {
 
 pub fn events(effects: Vec<Effect>) -> Vec<Inbound> {
     effects.into_iter().filter_map(|effect| match effect {
-        Effect::Event(message) => Some(codex::parse(message)),
+        Effect::Event(message) => Some(protocol::parse(message)),
         _ => None,
     }).collect()
 }

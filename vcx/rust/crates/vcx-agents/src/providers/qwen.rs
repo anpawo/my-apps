@@ -1,14 +1,18 @@
-//! Qwen on an Ollama server (`/api/chat`, streamed NDJSON) or an OpenAI-compatible one (`qwen_openai`), driven step by step with one `run_command` tool and
+//! Qwen on an Ollama server (`/api/chat`, streamed NDJSON) or an OpenAI-compatible one (`openai`), driven step by step with one `run_command` tool and
 //! turned into the Codex app-server events a session handles, as `QwenConnection` in `Agents.swift` does.
 
-use crate::connection::AgentConnection;
+mod openai;
+pub mod pc;
+mod text;
+
+use self::pc::PcModel;
+use self::text::{SHOWN_OUTPUT_LIMIT, TOOL_OUTPUT_LIMIT, WINDOW};
+use crate::capabilities::Catalog;
+use crate::connection::{AgentConnection, SignedIn};
 use crate::http::{self, Endpoint};
-use crate::qwen_openai;
-use crate::qwen_pc::{self, PcModel};
-use crate::qwen_text::{self, SHOWN_OUTPUT_LIMIT, TOOL_OUTPUT_LIMIT, WINDOW};
 use crate::rpc::{AgentError, Incoming};
 use crate::shape::{new_id, now, obj, object, text};
-use crate::{Object, codex, directory};
+use crate::{Object, directory, notes, protocol};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -202,7 +206,7 @@ impl QwenConnection {
     }
 
     fn send(&self, message: Value) {
-        let _ = self.events.send(Incoming::Message(codex::parse(object(message))));
+        let _ = self.events.send(Incoming::Message(protocol::parse(object(message))));
     }
 
     fn emit(&self, method: &str, mut params: Value) {
@@ -239,7 +243,7 @@ impl QwenConnection {
             }
             "model/list" => {
                 // What the PC's services and his own put out, plus the model in use when none of them reports it.
-                let report = qwen_pc::discover(&self.options.proxy, &self.url(), &self.options.servers).await;
+                let report = pc::discover(&self.options.proxy, &self.url(), &self.options.servers).await;
                 let mut models = report.models;
                 let current = self.state.borrow().model.clone();
                 if !models.iter().any(|served| served.id == current) {
@@ -284,7 +288,7 @@ impl QwenConnection {
         let (current, project) = {
             let mut state = self.state.borrow_mut();
             let project = (state.messages.len() == 1)
-                .then(|| qwen_text::project(qwen_text::strip_recall(&said), &state.cwd, &self.options.home))
+                .then(|| self::text::project(notes::strip_recall(&said), &state.cwd, &self.options.home))
                 .flatten()
                 .and_then(|project| directory::working_directory(&project, &self.options.cwd));
             state.messages.push(user.clone());
@@ -344,7 +348,7 @@ impl QwenConnection {
                 let light: Vec<Object> = state.messages.iter().map(|message| message.iter().filter(|(key, _)| *key != "images").map(|(k, v)| (k.clone(), v.clone())).collect()).collect();
                 (state.context_tokens, serde_json::to_vec(&light).map_or(0, |bytes| bytes.len()))
             };
-            if qwen_text::needs_compaction(tokens, bytes, self.window()) {
+            if self::text::needs_compaction(tokens, bytes, self.window()) {
                 self.step("Compacting context", self.compact(endpoint, proxy)).await?;
             }
             number += 1;
@@ -368,7 +372,7 @@ impl QwenConnection {
                     (None, "run_command", Some(command)) => {
                         commands.push(command.to_owned());
                         // Without a step cap, a looping model in bypass mode would go on forever, each loop being fast.
-                        if qwen_text::repeats(&commands) {
+                        if self::text::repeats(&commands) {
                             pause = Some(format!("I issued the same command three times in a row, so I stopped instead of running it again:\n\n```\n{command}\n```\n\nShould I continue? Reply to resume where I stopped, or tell me what to try instead."));
                             "Not run: this is the third identical command in a row. VCX paused the task to ask the user.".to_owned()
                         } else {
@@ -395,7 +399,7 @@ impl QwenConnection {
         if self.window.borrow().as_ref().is_some_and(|(known, served, _)| *known == url && *served == model) {
             return;
         }
-        if let Some(size) = qwen_pc::context_window(&url, &model, proxy).await {
+        if let Some(size) = pc::context_window(&url, &model, proxy).await {
             *self.window.borrow_mut() = Some((url, model, size));
         }
     }
@@ -457,17 +461,17 @@ impl QwenConnection {
     }
 
     fn openai(&self) -> bool {
-        qwen_openai::is_openai(&self.url())
+        openai::is_openai(&self.url())
     }
 
     fn chat_body(&self, mut body: Object, messages: Option<Vec<Object>>) -> Vec<u8> {
         let state = self.state.borrow();
-        let mut outgoing = qwen_text::history(messages.as_deref().unwrap_or(&state.messages), self.window() * 5 / 2);
+        let mut outgoing = self::text::history(messages.as_deref().unwrap_or(&state.messages), self.window() * 5 / 2);
         let system = format!("{}\n{}", text(&state.messages[0], "content").unwrap_or_default(), state.developer_instructions);
         outgoing[0].insert("content".into(), system.into());
         if self.openai() {
             let stream = body.get("stream") == Some(&Value::Bool(true));
-            return serde_json::to_vec(&qwen_openai::body(&state.model, &outgoing, stream, body.remove("tools"))).unwrap_or_default();
+            return serde_json::to_vec(&openai::body(&state.model, &outgoing, stream, body.remove("tools"))).unwrap_or_default();
         }
         body.insert("model".into(), state.model.clone().into());
         body.insert("messages".into(), serde_json::to_value(outgoing).unwrap_or_default());
@@ -485,7 +489,7 @@ impl QwenConnection {
             let mut response = http::post_json(endpoint, proxy, &body).await.map_err(|error| error.to_string())?;
             let answer = response.all().await.map_err(|error| error.to_string())?;
             let answer: Value = serde_json::from_slice(&answer).map_err(|_| "Qwen returned no summary.".to_owned())?;
-            let text = if self.openai() { qwen_openai::answer(&answer) } else { answer.pointer("/message/content").and_then(Value::as_str) };
+            let text = if self.openai() { openai::answer(&answer) } else { answer.pointer("/message/content").and_then(Value::as_str) };
             let text = text.filter(|_| response.status == 200).ok_or("Qwen returned no summary.")?;
             let summary = text.rsplit("</think>").next().unwrap_or(text).trim().to_owned();
             if summary.is_empty() { Err("Qwen returned an empty summary.".to_owned()) } else { Ok(summary) }
@@ -494,7 +498,7 @@ impl QwenConnection {
         match outcome {
             Ok((request, summary)) => {
                 let mut state = self.state.borrow_mut();
-                state.messages = qwen_text::compacted(&state.messages, &request, &summary);
+                state.messages = self::text::compacted(&state.messages, &request, &summary);
                 state.context_tokens = 0;
             }
             Err(error) => self.emit("warning", json!({"message": format!("Qwen could not compact its context ({error}); its oldest messages will be dropped instead.")})),
@@ -507,12 +511,12 @@ impl QwenConnection {
         let unreachable = |error: std::io::Error| format!("Qwen is unreachable ({error}). Check Settings and the remote machine.");
         let mut response = http::post_json(endpoint, proxy, &body).await.map_err(unreachable)?;
         if response.status != 200 {
-            let detail = response.all().await.ok().and_then(|body| qwen_openai::error_message(&body)).map_or_else(String::new, |error| format!(" ({error})"));
+            let detail = response.all().await.ok().and_then(|body| openai::error_message(&body)).map_or_else(String::new, |error| format!(" ({error})"));
             return Err(format!("Qwen server returned HTTP {}{detail}. Check Settings and the remote machine.", response.status));
         }
         let (mut answer, mut calls, mut finished) = (String::new(), Vec::new(), false);
         let id = format!("{item}-{}", new_id());
-        let mut openai = self.openai().then(qwen_openai::Stream::default);
+        let mut openai = self.openai().then(openai::Stream::default);
         while let Some(line) = response.line().await.map_err(unreachable)? {
             if let Some(stream) = openai.as_mut() {
                 let Some(delta) = stream.feed(&line)? else { continue };
@@ -576,14 +580,14 @@ impl QwenConnection {
         self.state.borrow_mut().open.push(object(item));
         let (output, dropped, code) = self.run_command(command, &cwd, &thread).await.inspect_err(|_| self.close_open(&id, "failed"))?;
         self.state.borrow_mut().open.retain(|open| open["id"] != id.as_str());
-        let done = object(json!({"id": id, "type": "commandExecution", "command": command, "cwd": cwd, "aggregatedOutput": qwen_text::tool_output(&output, dropped, SHOWN_OUTPUT_LIMIT),
+        let done = object(json!({"id": id, "type": "commandExecution", "command": command, "cwd": cwd, "aggregatedOutput": self::text::tool_output(&output, dropped, SHOWN_OUTPUT_LIMIT),
             "exitCode": code, "status": if code == 0 { "completed" } else { "failed" }, "seconds": clock.elapsed().as_secs_f64().round() as i64}));
         let initial = self.options.cwd.clone();
         if let Some(folder) = directory::shell_directory(&done, &cwd, &initial, &[]) {
             self.state.borrow_mut().cwd = folder;
         }
         self.emit("item/completed", json!({"item": done}));
-        Ok(format!("Exit: {code}\n{}", qwen_text::tool_output(&output, dropped, TOOL_OUTPUT_LIMIT)))
+        Ok(format!("Exit: {code}\n{}", self::text::tool_output(&output, dropped, TOOL_OUTPUT_LIMIT)))
     }
 
     /// Runs `command` in a login zsh with stdout and stderr in one pipe; only the head and tail of a huge output are kept.
@@ -653,8 +657,10 @@ impl QwenConnection {
     }
 }
 
+pub type Connection = Rc<QwenConnection>;
+
 impl AgentConnection for Rc<QwenConnection> {
-    const KIND: &'static str = vcx_config::Provider::Qwen.name();
+    const SIGNED_IN: Option<SignedIn> = None;
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
         QwenConnection::request(self, method, params, timeout)
@@ -672,6 +678,16 @@ impl AgentConnection for Rc<QwenConnection> {
     /// Qwen hears a declined permission, whatever the session's error.
     fn reject(&self, id: &Value, _code: i64, _message: &str) -> Result<(), AgentError> {
         QwenConnection::reject(self, id)
+    }
+
+    async fn catalog(&self, _thread: &str) -> Result<Catalog, AgentError> {
+        Ok(Catalog {
+            hooks: vec!["Not supported by the Qwen adapter".into()],
+            skills: vec!["No native skill catalog".into()],
+            mcp: vec!["No MCP servers; run_command is built in".into()],
+            notes: vec!["Project instructions are read by Qwen when working".into()],
+            ..Catalog::default()
+        })
     }
 
     fn freeze(&self) -> Option<Value> {

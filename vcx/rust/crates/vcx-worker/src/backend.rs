@@ -18,9 +18,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
-use vcx_agents::claude_stream::usage_limit;
+use vcx_agents::protocol::usage_limit;
 use vcx_agents::process::{last_error_line, log_tail};
-use vcx_agents::capabilities as agent_capabilities;
 use vcx_agents::directory::working_directory;
 use vcx_agents::rpc::METHOD_NOT_FOUND;
 use vcx_agents::{AgentError, Connection, Inbound, Incoming};
@@ -945,7 +944,7 @@ impl SessionBackend {
             }
         } else if kind == Provider::Agy {
             self.session.borrow_mut().capabilities.agy(local, home, Path::new(&cwd));
-        } else if let Ok(catalog) = agent_capabilities::catalog(&agent, kind, &thread).await {
+        } else if let Ok(catalog) = agent.catalog(&thread).await {
             if self.generation.get() == generation {
                 self.session.borrow_mut().capabilities.agent(kind, local, catalog);
             }

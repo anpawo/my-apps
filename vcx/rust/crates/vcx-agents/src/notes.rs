@@ -68,6 +68,11 @@ pub fn take(content: &mut Vec<Value>) -> Option<(String, String)> {
     Some((prompt, note))
 }
 
+/// The request without VCX's notes.
+pub fn strip_recall(text: &str) -> &str {
+    text.find(MARKER).map_or(text, |at| text[..at].trim())
+}
+
 fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -148,5 +153,10 @@ mod tests {
         notes.remove("first");
 
         assert_eq!(notes.answer("yes"), json!({}));
+    }
+
+    #[test]
+    fn reads_the_request_before_the_recall_note() {
+        assert_eq!(strip_recall("fix fleet\n\nVCX note, not part of the request: past mistakes"), "fix fleet");
     }
 }

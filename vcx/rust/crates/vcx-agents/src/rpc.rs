@@ -4,9 +4,8 @@
 //! A worker that execs a newer build of itself keeps its agents: `freeze` says what the next image needs (the pid,
 //! the two pipes, the bytes read and not yet parsed) and `adopt` goes on from there, as `RuntimeSwap.swift` does.
 
-use crate::codex::{self, Inbound};
-use crate::connection::AgentConnection;
 use crate::process::Process;
+use crate::protocol::{self, Inbound};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
@@ -217,43 +216,6 @@ impl Agent {
     }
 }
 
-impl AgentConnection for Agent {
-    const KIND: &'static str = vcx_config::Provider::Codex.name();
-
-    fn request(&self, method: &str, params: Value, timeout: Duration) -> impl Future<Output = Result<Value, AgentError>> {
-        Agent::request(self, method, params, timeout)
-    }
-
-    fn notify(&self, method: &str, params: Option<Value>) -> Result<(), AgentError> {
-        Agent::notify(self, method, params)
-    }
-
-    fn respond(&self, id: &Value, result: Value) -> Result<(), AgentError> {
-        Agent::respond(self, id, result)
-    }
-
-    /// Codex hears the error itself.
-    fn reject(&self, id: &Value, code: i64, message: &str) -> Result<(), AgentError> {
-        Agent::reject(self, id, code, message)
-    }
-
-    fn freeze(&self) -> Option<Value> {
-        Agent::freeze(self).map(|agent| json!({"agent": agent}))
-    }
-
-    fn adopt(state: &Value, _environment: Option<Vec<(String, String)>>) -> io::Result<(Self, mpsc::UnboundedReceiver<Incoming>)> {
-        Agent::adopt(&state["agent"])
-    }
-
-    fn is_closed(&self) -> bool {
-        Agent::is_closed(self)
-    }
-
-    fn close(&self) {
-        Agent::close(self)
-    }
-}
-
 fn fail_pending(inner: &Inner, message: &str) {
     for (_, waiter) in inner.pending.borrow_mut().drain() {
         let _ = waiter.send(Err(AgentError::new(message)));
@@ -274,7 +236,7 @@ fn deliver(inner: &Inner, events: &mpsc::UnboundedSender<Incoming>, text: &[u8])
     if text.iter().all(u8::is_ascii_whitespace) {
         return;
     }
-    match codex::parse_line(text) {
+    match protocol::parse_line(text) {
         Inbound::Response { id, outcome } => {
             let waiter = id.as_i64().and_then(|id| inner.pending.borrow_mut().remove(&id));
             if let Some(waiter) = waiter {
