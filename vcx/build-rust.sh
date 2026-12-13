@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Builds the Rust app as "VCX Rust.app", beside the Swift app and never in its place: its own name, bundle id and
-# state folders. Nothing here launches it. The Rust worker ships beside the app (Contents/MacOS/vcx-worker);
-# settings.json's "worker" picks it, the Swift worker staying the default.
+# Builds VCX as "VCX Rust.app". Nothing here launches it. Its worker ships beside it (Contents/MacOS/vcx-worker), which
+# the app starts unless settings.json's "worker" names another.
 #
 # --install [page] [worker] [app] upgrades the named parts of ~/Applications/VCX Rust.app, all three when none is
 # named, each without rebuilding or restarting the others:
 #   page    the template folder, copied outside the signed bundle (`Homes::page` in vcx-config), which the running
 #           app's windows reload live; no cargo at all.
-#   worker  vcx-worker, built and replaced; only the running Rust workers get SIGUSR1 and exec it, keeping their sessions.
+#   worker  vcx-worker, built and replaced; only the running workers get SIGUSR1 and exec it, keeping their sessions.
 #   app     vcx-rust, its page (Resources/template, read at run time, never compiled in), Info.plist and background.py,
 #           built and replaced; only a changed vcx-rust signals the running app, which execs the new build once no window
-#           is in sight. The other files are read at each use or at the next launch, so they restart nothing.
-# A part whose installed copy is already the same is neither replaced nor signalled. VCX_RUST_INSTALL_DIR and
-# VCX_RUST_CONFIG_HOME move the install and the page folder (scratch installs).
+#           is in sight. The other files are read at each use or at the next launch, so they restart nothing. The `vcx`
+#           command (rust/launchers/vcx) goes to ~/.local/bin.
+# A part whose installed copy is already the same is neither replaced nor signalled. VCX_RUST_INSTALL_DIR,
+# VCX_RUST_CONFIG_HOME and VCX_RUST_BIN_DIR move the install, the page folder and the command (scratch installs).
 set -euo pipefail
 cd "$(dirname "$0")"
 name="VCX Rust"
@@ -22,7 +22,8 @@ app="dist/$name.app"
 installed="${VCX_RUST_INSTALL_DIR:-$HOME/Applications}/$name.app"
 page="${VCX_RUST_CONFIG_HOME:-$HOME/Library/Application Support/VCX Rust}/page"
 template="rust/template"
-[[ "$installed" != *"Vibe Code X.app" ]] || { echo "refusing to install over the Swift app" >&2; exit 1; }
+launcher="rust/launchers/vcx"
+command="${VCX_RUST_BIN_DIR:-$HOME/.local/bin}/vcx"
 
 usage() { echo "usage: build-rust.sh [--install [page] [worker] [app]]" >&2; exit 2; }
 install=false
@@ -42,8 +43,8 @@ if $install && ! { named worker && named app; } && { named worker || named app; 
     exit 1
 fi
 
-# An ad-hoc signature changes with every build, and Screen Recording and Accessibility grants are pinned to it: the
-# Swift build's identity (build.sh) when the keychain holds it, under a minute's alarm against a keychain prompt.
+# An ad-hoc signature changes with every build, and Screen Recording and Accessibility grants are pinned to it: a
+# fixed identity when the keychain holds it, under a minute's alarm against a keychain prompt.
 identity=-
 [[ "$(security find-identity -v -p codesigning)" != *"Shot Self-Signed"* ]] || identity="Shot Self-Signed"
 sign() { perl -e 'alarm 60; exec @ARGV' codesign --force --sign "$identity" "$1"; }
@@ -85,7 +86,6 @@ if (( ${#binaries[@]} )); then
         cp chart_csv.py "$app/Contents/Resources/chart_csv.py"
         rm -rf "$app/Contents/Resources/template"
         ditto rust/template "$app/Contents/Resources/template"
-        # The Swift app's icon, as its build drew it (`VCX --icon`): the Swift sources go, the picture stays.
         cp rust/VCX.icns "$app/Contents/Resources/VCX.icns"
         version="$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -1)"
         # macOS shows a localized display name only while the file name matches the plist's CFBundleDisplayName.
@@ -203,8 +203,20 @@ if named worker || named app; then
     fi
 fi
 
-# Only this bundle's processes, and only those of a part that changed; the Swift app's are never signalled. A first
-# page install restarts the app once: it reads the page folder only at launch.
+if named app; then
+    if [[ -x "$command" ]] && cmp -s "$launcher" "$command"; then
+        echo "vcx command: unchanged"
+    else
+        mkdir -p "$(dirname "$command")"
+        install -m 755 "$launcher" "$command.new"
+        # By a rename: a shell still reading the old script keeps it whole.
+        mv -f "$command.new" "$command"
+        echo "vcx command: installed in $command"
+    fi
+fi
+
+# Only this bundle's processes, and only those of a part that changed. A first page install restarts the app once: it
+# reads the page folder only at launch.
 # ~/Applications can be a link to the folder the app was opened from: ps names it by either path.
 resolved="$(cd "$installed" 2>/dev/null && pwd -P || echo "$installed")"
 ps -axo pid=,comm= | while read -r pid comm; do

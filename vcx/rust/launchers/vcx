@@ -1,6 +1,6 @@
 #!/bin/sh
 # vcx launcher: VCX Rust
-# Put at ~/.local/bin/vcx by vcx/rust/launchers/switch.sh --to rust; `switch.sh --to swift` puts the Swift one back.
+# Put at ~/.local/bin/vcx by vcx/build-rust.sh --install.
 app="$HOME/Applications/VCX Rust.app"
 binary="$app/Contents/MacOS/vcx-rust"
 terminal="$HOME/self/my-apps/vcx"
