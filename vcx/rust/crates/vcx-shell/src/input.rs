@@ -132,6 +132,13 @@ pub fn press(webview: &WebView, key: Key, modifiers: NSEventModifierFlags) -> Re
         let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(kind, NSPoint::ZERO, modifiers, now(), window.windowNumber(), None, &characters, &characters, false, code);
         let event = event.ok_or("AppKit made no key event.")?;
         match &application {
+            // Ask the application before sendEvent's audible fallback. The hidden window isn't key.
+            #[cfg(test)]
+            Some(app) if kind == NSEventType::KeyDown && app.mainMenu().is_none() => {
+                if app.performKeyEquivalent(&event) {
+                    return Err(format!("The application handled ⌘{character} without a menu."));
+                }
+            }
             Some(application) => application.sendEvent(&event),
             None => window.sendEvent(&event),
         }
