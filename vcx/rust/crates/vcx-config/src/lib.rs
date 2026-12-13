@@ -1,6 +1,7 @@
 //! What the VCX app, its worker and its command line stand on: the folders, his settings and the processes they
 //! name.
 
+pub mod history;
 pub mod homes;
 pub mod json;
 pub mod process;
