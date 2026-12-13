@@ -77,6 +77,23 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 #[test]
+fn a_stalled_usage_read_does_not_time_out_the_window_or_block_the_next_prompt() {
+    const REPLY: Duration = Duration::from_secs(2);
+    let worker = codex("network-usage", &fake(&["codex"]));
+    let mut held = open(&worker);
+    let flag = worker.directory.join(vcx_testkit::RUNTIME).join("hold-usage");
+    std::fs::write(&flag, "").unwrap();
+
+    held.lease.sequence += 1;
+    let request = json!({"sessionId": held.id(), "lease": held.lease.lease, "sequence": held.lease.sequence, "action": "refreshUsage", "params": {"force": false}});
+    let reply = held.peer.client.request("perform", request, REPLY);
+
+    reply.unwrap_or_else(|error| panic!("{error}"));
+    held.turn("still here");
+    assert!(!flag.exists(), "the agent received the usage request and withheld its answer");
+}
+
+#[test]
 fn a_turn_the_network_killed_continues_once_the_network_is_back() {
     let worker = codex("network-dropped", &fake(&["codex"]));
     let mut held = open(&worker);
