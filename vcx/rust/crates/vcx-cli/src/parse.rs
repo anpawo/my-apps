@@ -1,4 +1,4 @@
-//! The words of the command line, as the Swift `vcx` takes them.
+//! The words of the command line.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -30,67 +30,13 @@ fn usage() -> String {
        vcx-rust {ensure}--runtime-protocol | --version | --help")
 }
 
-/// The flags that start `background.py` instead of a window, as the Swift launcher picks them, beside the providers'
+/// The flags that start `background.py` instead of a window, beside the providers'
 /// `ensure_flag`.
 const BACKGROUND: [&str; 3] = ["-p", "--print", "--headless"];
 
 fn background(argument: &str) -> bool {
     BACKGROUND.contains(&argument) || Provider::ALL.into_iter().any(|provider| provider.facts().ensure_flag == Some(argument))
 }
-
-/// Swift `vcx` flags the Rust command line does not take, each with where it went.
-pub const ELSEWHERE: [(&str, &str); 44] = {
-    const UPDATE: &str = "the Rust app updates live when `vcx/build-rust.sh --install` replaces it, with no command to ask for it";
-    const CHECK: &str = "the Swift app's built-in checks are `cargo test` in vcx/rust";
-    const WORKER: &str = "a worker flag: the Rust worker is `vcx-worker`";
-    const DEBUG: &str = "a debugging entry of the Swift app, not carried over";
-    [
-        ("--update-now", UPDATE),
-        ("--publish-update", UPDATE),
-        ("--manual", UPDATE),
-        ("--restore-windows", UPDATE),
-        ("--adopt-check", UPDATE),
-        ("--terminal", "the old terminal interface stays `vcx --terminal`"),
-        ("--recall", DEBUG),
-        ("--route-project", DEBUG),
-        ("--check", CHECK),
-        ("--provider-check", CHECK),
-        ("--qwen-check", CHECK),
-        ("--agy-check", CHECK),
-        ("--bug-check", CHECK),
-        ("--interaction-check", CHECK),
-        ("--selection-check", CHECK),
-        ("--chart-check", CHECK),
-        ("--runtime-check", CHECK),
-        ("--frontend-check", CHECK),
-        ("--runtime-bounds-check", CHECK),
-        ("--runtime-recovery-check", CHECK),
-        ("--runtime-load-check", CHECK),
-        ("--runtime-swap-check", CHECK),
-        ("--verify-runtime", CHECK),
-        ("--busy-command-check", CHECK),
-        ("--archive-safety-check", CHECK),
-        ("--archive-fixture-prune", CHECK),
-        ("--archive-live-check", CHECK),
-        ("--live-check", CHECK),
-        ("--quota-check", CHECK),
-        ("--graph-dump-check", CHECK),
-        ("--render", CHECK),
-        ("--render-demo", CHECK),
-        ("--scroll-bench", CHECK),
-        ("--icon", CHECK),
-        ("--recovery-frontend", CHECK),
-        ("--frontend-handoff-fixture", CHECK),
-        ("--runtime-worker", WORKER),
-        ("--runtime-test", WORKER),
-        ("--runtime-fixture-command", WORKER),
-        ("--runtime-swap-test", WORKER),
-        ("--runtime-recovery-test", WORKER),
-        ("--runtime-load-worker", WORKER),
-        ("--adopt", WORKER),
-        ("--from", "`--from` goes with `--send`"),
-    ]
-};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Open {
@@ -116,7 +62,7 @@ pub enum Command {
     /// The window's Tasks panel, as JSON.
     Tasks { to: String },
     UnlinkSession { id: String },
-    /// `background.py` with these words, as the Swift app runs it.
+    /// `background.py` with these words.
     Background(Vec<String>),
     Chart(Vec<String>),
     RuntimeProtocol,
@@ -205,9 +151,10 @@ fn app(arguments: &[String], cwd: &Path) -> Result<Command, String> {
 }
 
 fn unknown(flag: &str) -> String {
-    match ELSEWHERE.iter().find(|(name, _)| *name == flag) {
-        Some((_, reason)) => format!("{flag} is not taken here: {reason}."),
-        None => format!("Unknown option: {flag}"),
+    match flag {
+        "--terminal" => "--terminal is not taken here: the old terminal interface stays `vcx --terminal`.".into(),
+        "--from" => "--from is not taken here: `--from` goes with `--send`.".into(),
+        _ => format!("Unknown option: {flag}"),
     }
 }
 

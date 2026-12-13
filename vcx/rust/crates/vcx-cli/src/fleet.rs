@@ -1,5 +1,5 @@
-//! The windows `--sessions` lists, read from the Fleet records the app writes (`<state>/fleet/<pid>.json`, the
-//! Swift app's `FleetPresence` shape), so the list needs no running app.
+//! The windows `--sessions` lists, read from the Fleet records the app writes (`<state>/fleet/<pid>.json`),
+//! so the list needs no running app.
 
 use serde_json::Value;
 use std::fs;

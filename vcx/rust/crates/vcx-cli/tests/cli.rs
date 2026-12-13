@@ -7,20 +7,13 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::thread;
 use vcx_cli::commands::{PROTOCOL, VERSION, background};
-use vcx_cli::{Command, Context, ELSEWHERE, Open, USAGE, parse, run};
+use vcx_cli::{Command, Context, Open, USAGE, parse, run};
 use vcx_config::Homes;
 
-/// Every flag the Swift `vcx` takes before any `-p`: the launcher `~/.local/bin/vcx` and `main.swift`.
-const SWIFT_FLAGS: &[&str] = &[
-    "--focus", "-p", "--print", "--headless", "--ensure-qwen", "--terminal", "--send", "--set-model", "--set-dir", "--close",
-    "--sessions", "--version", "--help", "--check", "--provider-check", "--bug-check", "--interaction-check", "--runtime-check",
-    "--runtime-protocol", "--frontend-check", "--runtime-bounds-check", "--runtime-recovery-check", "--runtime-load-check",
-    "--verify-runtime", "--update-now", "--archive-safety-check", "--archive-fixture-prune", "--archive-live-check",
-    "--qwen-check", "--agy-check", "--runtime-swap-check", "--render", "--render-demo", "--scroll-bench", "--selection-check",
-    "--chart-check", "--icon", "--graph-dump-check", "--busy-command-check", "--live-check", "--quota-check", "--adopt-check",
-    "--publish-update", "--manual", "--recall", "--route-project", "--from", "--recovery-frontend", "--frontend-handoff-fixture",
-    "--runtime-load-worker", "--runtime-worker", "--runtime-fixture-command", "--runtime-test", "--runtime-swap-test", "--adopt",
-    "--runtime-recovery-test", "--restore-windows", "--cwd", "-C", "--resume", "-r", "--",
+/// The flags a line may start with.
+const FLAGS: &[&str] = &[
+    "--focus", "-p", "--print", "--headless", "--ensure-qwen", "--send", "--set-model", "--set-dir", "--close", "--sessions",
+    "--version", "--help", "--runtime-protocol", "--cwd", "-C", "--resume", "-r", "--",
 ];
 /// `background.py`'s own flags, which follow a `-p`.
 const BACKGROUND_FLAGS: &[&str] = &[
@@ -184,20 +177,21 @@ fn reads_version_help_and_runtime_protocol() {
 }
 
 #[test]
-fn every_swift_flag_is_taken_or_refused_with_where_it_went() {
+fn takes_every_documented_flag() {
     let root = scratch();
-    for &flag in SWIFT_FLAGS {
+    for &flag in FLAGS {
         let result = parse(&words(&[flag]), &root);
 
-        let elsewhere = ELSEWHERE.iter().find(|(name, _)| *name == flag).map(|(_, reason)| *reason);
-
-        match (result, elsewhere) {
-            (Err(problem), Some(reason)) => assert!(problem.contains(reason), "{flag}: {problem}"),
-            (Err(problem), None) => assert!(!problem.starts_with("Unknown option"), "{flag}: {problem}"),
-            (Ok(command), Some(_)) => panic!("{flag} is refused yet parsed as {command:?}"),
-            (Ok(_), None) => {}
-        }
+        assert!(!result.as_ref().is_err_and(|problem| problem.starts_with("Unknown option")), "{flag}: {result:?}");
     }
+}
+
+#[test]
+fn says_where_the_terminal_interface_and_a_lone_from_belong() {
+    let refusal = |flag: &str| parse(&words(&[flag]), Path::new("/")).unwrap_err();
+
+    assert!(refusal("--terminal").contains("`vcx --terminal`"));
+    assert!(refusal("--from").contains("`--send`"));
 }
 
 #[test]
@@ -220,7 +214,7 @@ fn prints_version_usage_and_protocol() {
 }
 
 #[test]
-fn lists_the_windows_of_running_apps_as_the_swift_sessions_does() {
+fn lists_the_windows_of_running_apps_one_per_line() {
     let root = scratch();
     let context = context(&root);
     let fleet = context.homes.fleet();
