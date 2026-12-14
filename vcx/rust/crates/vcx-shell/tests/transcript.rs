@@ -270,6 +270,7 @@ fn shows_a_pasted_picture_served_by_the_core_and_previews_it(page: &Page) -> Res
 
     let drawn = page.until("the picture pills to load", "[...document.querySelectorAll('.picture.image-pill')].map(p => ({text: p.innerText.trim(), loaded: p.querySelector('img') ? p.querySelector('img').naturalWidth : -1}))", |pictures| pictures[0]["loaded"] == 1 && pictures[1]["loaded"] == -1)?;
     let expanded = page.eval("document.querySelector('.message').innerText")?;
+    let line_tops = page.eval("(() => { const top = (node, last) => { const range = document.createRange(); range.selectNodeContents(node); const rects = [...range.getClientRects()]; return Math.round(rects.at(last ? -1 : 0).top); }; const paste = document.querySelector('.paste-attachment'), text = paste.querySelector('.paste-text').firstChild; return {before: top(paste.previousSibling, true), start: top(text), end: top(text, true), after: top(paste.nextSibling)}; })()")?;
     page.eval("document.querySelector('.paste-attachment').open = false")?;
     let collapsed = page.eval("document.querySelector('.message').innerText")?;
     let underlined = page.eval("['.paste-pill', '.image-pill'].map(pill => { const style = getComputedStyle(document.querySelector(pill)); return [style.textDecorationLine, style.backgroundColor]; })")?;
@@ -288,6 +289,7 @@ fn shows_a_pasted_picture_served_by_the_core_and_previews_it(page: &Page) -> Res
 
     check(drawn[0]["text"] == "Image #1" && drawn[1]["text"] == "Image #2", format!("the pictures read {drawn}"))?;
     check(collapsed.as_str().is_some_and(|text| text.starts_with("look Image #1 then ") && text.contains("Paste #1") && !text.contains("pasted")) && expanded.as_str().is_some_and(|text| text.contains("then pasted\nlines after") && !text.contains("Paste #1")), format!("collapsed: {collapsed}, expanded: {expanded}"))?;
+    check(line_tops["before"] == line_tops["start"] && line_tops["end"] == line_tops["after"], format!("an expanded paste stays on the lines of the text around it: {line_tops}"))?;
     check(underlined == json!([["underline", "rgba(0, 0, 0, 0)"], ["underline", "rgba(0, 0, 0, 0)"]]), format!("the paste and picture tokens read {underlined}"))?;
     check(drawn[1]["loaded"] == -1, "a picture with no file shows its placeholder")?;
     check(opened["shown"] == true && opened["glass"] == true && opened["src"].as_str().is_some_and(|src| src.starts_with("vcx://image/")), format!("the preview is {opened}"))?;
