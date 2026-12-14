@@ -163,6 +163,12 @@ impl Session {
         self.remember_models();
     }
 
+    /// The model in use as its provider's list names it: Claude runs `claude-opus-5-5` and lists it as `opus`.
+    pub fn listed_model(&self) -> &str {
+        let runs = |id: &&String| self.model_aliases.get(*id).and_then(Value::as_str) == Some(&self.model);
+        if self.models.contains(&self.model) { &self.model } else { self.models.iter().find(runs).unwrap_or(&self.model) }
+    }
+
     /// The effort the next turn runs at.
     pub fn effective_effort(&self) -> Option<String> {
         let default = || self.model_default_efforts.get(&self.model).and_then(Value::as_str).map(str::to_owned);

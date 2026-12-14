@@ -33,6 +33,8 @@ const KILL_GRACE: Duration = Duration::from_millis(500);
 const PRIVATE_FOLDER: u32 = 0o700;
 const SHOWN_TEXT: usize = 160;
 const AGENTS: [&str; 2] = ["claude", "codex"];
+/// These prompts need no thought, and a lower effort spends less of his quota.
+const EFFORT: &str = "low";
 const PONG: &str = "Reply with the single word: pong";
 
 fn enabled() -> bool {
@@ -235,10 +237,26 @@ fn follow(held: &mut Held, wait: Duration, what: &str, reached: impl Fn(&Session
 }
 
 fn open(worker: &RealWorker) -> Held {
+    let mut held = started(worker);
+    lower_effort(&mut held);
+    held
+}
+
+/// At its usual effort, for a worker of an older build: its `/effort` may refuse Claude.
+fn started(worker: &RealWorker) -> Held {
     let target = worker.target();
     let mut held = Held::attach(Peer::greeted(&target), &request_for(&target, &session_id()));
     follow(&mut held, TURN_WAIT, "the agent's start", ready);
     held
+}
+
+fn lower_effort(held: &mut Held) {
+    if meta(held.replica.state().unwrap(), "effort") == EFFORT {
+        return;
+    }
+    follow(held, TURN_WAIT, "the efforts of the models", |state| meta(state, "modelEfforts").as_object().is_some_and(|efforts| !efforts.is_empty()));
+    held.lease.perform(&held.peer.client, "command", json!({"text": format!("/effort {EFFORT}")})).expect("the worker takes the effort");
+    follow(held, TURN_WAIT, "the lower effort", |state| ready(state) && meta(state, "effort") == EFFORT);
 }
 
 /// `existing_only` for a worker that kept the session (a live update); a restarted worker reopens it cold.
@@ -246,6 +264,7 @@ fn reattach(worker: &RealWorker, id: &str, existing_only: bool) -> Held {
     let target = worker.target();
     let mut held = Held::attach(Peer::greeted(&target), &AttachRequest { existing_only, ..request_for(&target, id) });
     follow(&mut held, TURN_WAIT, "the reattached session", ready);
+    lower_effort(&mut held);
     held
 }
 
@@ -307,6 +326,19 @@ fn a_real_claude_turn_answers_through_the_worker() {
     }
 }
 
+/// The launch list comes first; `/skills reload` reports its list once Claude's `reload_skills` replaced that one.
+fn reload_skills(held: &mut Held) {
+    held.lease.perform(&held.peer.client, "command", json!({"text": "/skills reload"})).expect("the worker reloads the skills");
+    follow(held, TURN_WAIT, "the reloaded skills", |state| {
+        let skills: Vec<&str> = meta(state, "skills").as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        ready(state) && !skills.is_empty() && items_of(state, "notice").any(|notice| notice.get("text").and_then(Value::as_str) == Some(&skills.join("\n")))
+    });
+}
+
+fn offered<'a>(state: &'a SessionState, name: &str) -> Option<&'a Value> {
+    meta(state, "providerCommands").as_array()?.iter().find(|command| command["name"] == name)
+}
+
 /// His settings make `sm` user-invocable-only, which Claude's `reload_skills` leaves out.
 #[test]
 #[ignore = "real agent: VCX_REAL_AGENTS=1, spends his quota"]
@@ -315,11 +347,9 @@ fn a_real_claude_lists_a_user_only_skill_among_its_commands() {
         let worker = RealWorker::start("claude-commands", &this_build(), "claude", "bypass");
         let mut held = open(&worker);
 
-        // MCP servers come only with the catalog request, after its `reload_skills`; the launch list has none.
-        follow(&mut held, TURN_WAIT, "the reloaded catalog", |state| meta(state, "mcp").as_array().is_some_and(|servers| !servers.is_empty()));
+        reload_skills(&mut held);
 
-        let commands = meta(held.replica.state().unwrap(), "providerCommands").as_array().cloned().unwrap_or_default();
-        assert!(commands.iter().any(|command| command["name"] == "/sm"), "{commands:?}");
+        assert!(offered(held.replica.state().unwrap(), "/sm").is_some());
     }
 }
 
@@ -331,11 +361,10 @@ fn a_real_claude_offers_the_preset_options_of_a_skill() {
         let worker = RealWorker::start("claude-options", &this_build(), "claude", "bypass");
         let mut held = open(&worker);
 
-        follow(&mut held, TURN_WAIT, "the reloaded catalog", |state| meta(state, "mcp").as_array().is_some_and(|servers| !servers.is_empty()));
+        reload_skills(&mut held);
 
-        let commands = meta(held.replica.state().unwrap(), "providerCommands").as_array().cloned().unwrap_or_default();
-        let options = |name: &str| commands.iter().find(|command| command["name"] == name).map(|command| command["options"].clone());
-        assert_eq!((options("/s14"), options("/clear")), (Some(json!(["pr", "msg", "mail", "todo"])), Some(Value::Null)), "{commands:?}");
+        let options = |name: &str| offered(held.replica.state().unwrap(), name).map(|command| command["options"].clone());
+        assert_eq!((options("/s14"), options("/clear")), (Some(json!(["pr", "msg", "mail", "todo"])), Some(Value::Null)));
     }
 }
 
@@ -543,10 +572,10 @@ fn a_live_update_between_two_builds_keeps_an_idle_claude_and_codex_answering() {
     let old = old_build();
     assert_ne!(fs::read(&old).expect("the older build"), fs::read(this_build()).unwrap(), "the two builds must differ");
     let worker = RealWorker::start("update", &old, "claude", "bypass");
-    let mut claude = open(&worker);
+    let mut claude = started(&worker);
     follow(&mut claude, TURN_WAIT, "Claude's catalog", |state| meta(state, "models").as_array().is_some_and(|models| !models.is_empty()));
     worker.settings("codex", "bypass");
-    let codex = open(&worker);
+    let codex = started(&worker);
     let agents = worker.agents();
     let before = hello(&worker).unwrap();
     let ids = [claude.id().to_owned(), codex.id().to_owned()];

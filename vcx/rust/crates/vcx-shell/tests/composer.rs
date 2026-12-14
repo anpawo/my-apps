@@ -707,6 +707,14 @@ fn return_runs_a_command_typed_in_full_and_completes_a_partial_one(page: &Page) 
     check(page.next("send")?["text"] == "/status", "the full command ran")
 }
 
+fn offers_the_efforts_of_a_model_listed_by_its_alias(page: &Page) -> Result<(), String> {
+    page.deliver(json!({"type": "patch", "meta": {"ready": true, "model": "claude-opus-5-5", "models": ["opus"], "modelAliases": {"opus": "claude-opus-5-5"}, "modelEfforts": {"opus": ["low", "high"]}}}))?;
+
+    page.keys("/effort ")?;
+
+    page.state("the efforts of opus", |state| state["palette"]["options"] == json!(["low", "high"])).map(drop)
+}
+
 fn escape_closes_the_palette_until_the_query_changes(page: &Page) -> Result<(), String> {
     page.keys("/he")?;
     page.state("the palette", |state| state["palette"].is_object())?;
@@ -1444,7 +1452,7 @@ fn keeps_only_copy_on_a_draft_no_channel_sends(page: &Page) -> Result<(), String
     check(shown["ticks"] == json!([]) && shown["copy"] == "Copy" && shown["editable"] == true && shown["mention"] == "", format!("{shown}"))
 }
 
-const TESTS: [(&str, Test); 70] = [
+const TESTS: [(&str, Test); 71] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1477,6 +1485,7 @@ const TESTS: [(&str, Test); 70] = [
     ("opens the command palette on a slash and runs a value chosen with Tab", opens_the_command_palette_on_a_slash_and_runs_a_value_chosen_with_tab),
     ("Return runs a command typed in full and completes a partial one", return_runs_a_command_typed_in_full_and_completes_a_partial_one),
     ("Escape closes the palette until the query changes", escape_closes_the_palette_until_the_query_changes),
+    ("offers the efforts of a model listed by its alias", offers_the_efforts_of_a_model_listed_by_its_alias),
     ("keeps the palette within the composer column while its rows are walked", keeps_the_palette_within_the_composer_column_while_its_rows_are_walked),
     ("opens the menu the worker answers to a command run with Return", opens_the_menu_the_worker_answers_to_a_command_run_with_return),
     ("lists provider skills beside the commands of VCX", lists_provider_skills_beside_the_commands_of_vcx),
