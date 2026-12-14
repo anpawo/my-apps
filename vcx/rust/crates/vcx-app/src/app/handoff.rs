@@ -7,9 +7,9 @@
 use super::{App, AppEvent, Spec, Win};
 use crate::windows::{self, Saved};
 use crate::desktops::{self, Spaces};
-use crate::{control, dock, focus, placement, relaunch, scroll, tasks};
+use crate::{control, dock, focus, placement, progress, relaunch, scroll, tasks};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
@@ -218,7 +218,8 @@ impl App {
             let state = STATES.into_iter().find(|state| session["state"] == *state)?;
             let (group, sub, loose) = tasks::placement(session["cwd"].as_str()?);
             let window = session["windowId"].as_i64().and_then(|number| isize::try_from(number).ok());
-            Some((tasks::Entry { id: session["sessionId"].as_str()?.to_owned(), group, sub, task: session["name"].as_str().unwrap_or_default().to_owned(), state, loose }, window))
+            let progress = session["progressFile"].as_str().and_then(|file| progress::read(Path::new(file), progress::now(), &mut Vec::new())).map(|progress| progress.fraction);
+            Some((tasks::Entry { id: session["sessionId"].as_str()?.to_owned(), group, sub, task: session["name"].as_str().unwrap_or_default().to_owned(), state, loose, progress }, window))
         }).collect()
     }
 

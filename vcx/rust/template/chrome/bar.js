@@ -1,7 +1,7 @@
 // The status bar: its chips, packed in the width it has.
 
 import { $, make } from '../dom.js';
-import { button, cutWords, post, progress, setPill } from './parts.js';
+import { barPercent, button, cutWords, post, progress, setPill } from './parts.js';
 import { contextChip, directoryLabel, modelLoading, modelStatus, repositoryColor, repositoryLabel, showsUsage, usageChip } from './facts.js';
 import { debateModels, debateRow } from './debate.js';
 import { openQuota, statusCommand, toggle } from './popovers.js';
@@ -50,7 +50,7 @@ function wash(color) {
   return `color-mix(in srgb, ${color} 22%, white)`;
 }
 
-export function newChip(spec) {
+function newChip(spec) {
   if (spec.glide) {
     const node = make('span', 'pill glide');
     const bar = make('div', 'pg');
@@ -69,10 +69,10 @@ export function newChip(spec) {
   return node;
 }
 
-export function drawGlide(node, label, text, fraction) {
+function drawGlide(node, label, text, fraction) {
   node.firstElementChild.replaceChildren(make('b', '', label));
   if (text) node.firstElementChild.append(make('span', 'dim', ' · '), text);
-  progress(node.querySelector('.pg'), Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 10);
+  progress(node.querySelector('.pg'), barPercent(fraction));
 }
 
 // Each chip stays the same node while its kind is in the bar, so a new word swaps in as the status pill does.
@@ -190,7 +190,7 @@ function barNodes(list, models) {
 }
 
 // A chip that comes or goes slides from its side as it fades, a separator only fades; opacity alone when motion is reduced.
-export function slide(node, side, entering) {
+function slide(node, side, entering) {
   const still = !side || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const away = still ? { opacity: 0 } : { opacity: 0, translate: `${side * 100}% 0` };
   const here = still ? { opacity: 1 } : { opacity: 1, translate: '0 0' };

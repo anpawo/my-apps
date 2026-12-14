@@ -810,25 +810,26 @@ fn shows_the_installed_page_and_reloads_it_in_place_when_the_folder_changes() {
     assert_eq!((&after["pid"], &windows(&after)[0]["sessionId"]), (&before["pid"], &windows(&before)[0]["sessionId"]));
 }
 
-/// The status bar's progress chip, read in the page; empty while none shows.
-const PROGRESS_CHIP: &str = "document.querySelector('[data-chip=progress]:not([data-ghost])')?.textContent ?? ''";
+/// The loading bar's words, then how full the session's card is, read in the page; empty while none shows.
+const LOADING: &str = "document.querySelector('#loading.on .words')?.textContent ?? ''";
+const CARD_LOADING: &str = "String(document.querySelector('#tasks .card').hasAttribute('data-loading'))";
 
 #[test]
-fn shows_what_the_agent_waits_on_in_the_status_bar_and_hides_it_once_the_file_goes() {
+fn shows_what_the_agent_waits_on_over_the_composer_and_on_its_card_until_the_file_goes() {
     let mut run = Run::new("progress");
     let folder = run.folder("progress");
     run.start(&["--cwd", folder.to_str().unwrap(), "wait for something"]);
     let report = run.wait_for(|report| windows(report).len() == 1 && windows(report)[0]["progressFile"].is_string() && drew_turns(&windows(report)[0], 1));
     let (id, file) = (windows(&report)[0]["sessionId"].as_str().unwrap().to_owned(), PathBuf::from(windows(&report)[0]["progressFile"].as_str().unwrap()));
     let read = |script: &str| -> String { serde_json::from_str(run.ask(&json!({"evaluate": {"to": id, "script": script}})).unwrap()["result"].as_str().unwrap()).unwrap() };
-    let until = |done: &dyn Fn(&str) -> bool| {
+    let until = |script: &str, done: &dyn Fn(&str) -> bool| {
         let deadline = Instant::now() + WAIT;
         loop {
-            let shown = read(PROGRESS_CHIP);
+            let shown = read(script);
             if done(&shown) {
                 return shown;
             }
-            assert!(Instant::now() < deadline, "the progress chip stayed at {shown:?}");
+            assert!(Instant::now() < deadline, "the loading bar stayed at {shown:?}");
             thread::sleep(POLL);
         }
     };
@@ -836,16 +837,13 @@ fn shows_what_the_agent_waits_on_in_the_status_bar_and_hides_it_once_the_file_go
     fs::create_dir_all(file.parent().unwrap()).unwrap();
 
     fs::write(&file, format!("Fetching weights\t{now}\t600\n")).unwrap();
-    let shown = until(&|shown| shown.contains("Fetching weights"));
-    let timer = "document.querySelector('#status-pill + #status-elapsed').textContent";
-    let remaining = read(timer);
+    let shown = until(LOADING, &|shown| shown.contains("Fetching weights"));
+    until(CARD_LOADING, &|loading| loading == "true");
     fs::remove_file(&file).unwrap();
-    let hidden = until(&|shown| shown.is_empty());
+    until(LOADING, &|shown| shown.is_empty());
+    until(CARD_LOADING, &|loading| loading == "false");
 
-    assert_eq!(shown, "Fetching weights");
-    assert!(remaining.ends_with(" min left"), "{remaining}");
-    assert_eq!(hidden, "");
-    assert_eq!(read(timer), "");
+    assert!(shown.starts_with("Fetching weights · ") && shown.ends_with(" min left"), "{shown}");
 }
 
 /// Each action fold of the transcript: open or not.

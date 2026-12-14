@@ -1,8 +1,7 @@
-// The status line: what the agent is doing, since when, and its progress.
+// The status line (what the agent is doing, since when) and the loading bar over the composer.
 
-import { $ } from '../dom.js';
-import { cut, setPill } from './parts.js';
-import { drawGlide, newChip, slide } from './bar.js';
+import { $, make } from '../dom.js';
+import { barPercent, progress, setPill } from './parts.js';
 import { shared, shown, state } from './state.js';
 
 const ELAPSED_TICK_MS = 1000;
@@ -52,19 +51,30 @@ function elapsed() {
   return seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
-function drawProgress(ready, timer) {
-  const current = $('status-progress');
-  if (!state.progress) return current?.remove();
-  const { label, detail, fraction } = state.progress;
-  const chip = current || newChip({ kind: 'progress', glide: true });
-  chip.id = 'status-progress';
-  chip.dataset.chip = 'progress';
-  drawGlide(chip, cut(label), timer ? '' : detail, fraction || 0);
-  const anchor = ready ? $('status-elapsed') : $('status');
-  if (anchor.nextElementSibling !== chip) {
-    anchor.after(chip);
-    slide(chip, 0, true);
+// The words twice, one over the other: gray on the track, and white on the fill, which is cut where the work stands.
+export function loadingBar() {
+  const node = make('div'), track = make('div', 'track'), fill = make('span', 'fill');
+  node.id = 'loading';
+  node.ariaHidden = 'true';
+  track.setAttribute('role', 'progressbar');
+  fill.ariaHidden = 'true';
+  track.append(make('span', 'words'), fill);
+  node.append(track);
+  return node;
+}
+
+function drawProgress() {
+  const node = $('loading'), track = node.firstElementChild, on = Boolean(state.progress);
+  if (on) {
+    const { label, detail, fraction } = state.progress;
+    for (const layer of track.children) layer.replaceChildren(make('span', 'waited', label), make('span', '', detail ? ` · ${detail}` : ''));
+    track.ariaLabel = label;
+    progress(track, barPercent(fraction));
+    // A bar that opens starts where its work stands: without this read, it would glide there from the last one's end.
+    if (!node.classList.contains('on')) void track.lastElementChild.offsetWidth;
   }
+  node.classList.toggle('on', on);
+  node.ariaHidden = String(!on);
 }
 
 export function drawStatus() {
@@ -83,11 +93,8 @@ export function drawStatus() {
   shown.status = word;
   const running = meta.busy ? doing() : '';
   $('status-doing').textContent = running ? `· ${running}` : '';
-  const ready = word === 'Ready', detail = state.progress?.detail || '';
-  const timer = ready && /^(?:[\d.]+ (?:s|min|h) left|any moment)$/.test(detail) ? detail : '';
-  const time = meta.busy ? elapsed() : timer;
-  $('status-elapsed').textContent = time ? `· ${time}` : '';
-  drawProgress(ready, timer);
+  $('status-elapsed').textContent = meta.busy ? `· ${elapsed()}` : '';
+  drawProgress();
   const actions = meta.busy ? actionCount() : 0;
   $('status-actions').textContent = actions ? `· ${actions} ${actions === 1 ? 'action' : 'actions'}` : '';
   const requests = meta.requests || [];

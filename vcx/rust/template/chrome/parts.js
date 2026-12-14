@@ -2,7 +2,7 @@
 
 import { make } from '../dom.js';
 
-// The progress and update chips cut their words past this many characters.
+// The update chip cuts its words past this many characters.
 const LONGEST_CHIP_WORDS = 40;
 const ICONS = {
   // The recon dashboard's gear (lucide `Settings`).
@@ -60,6 +60,11 @@ export function progress(el, value) {
 }
 // ---- End of effect ----
 
+// A fraction of the work as the percent a bar draws, to a tenth.
+export function barPercent(fraction) {
+  return Math.round(Math.min(1, Math.max(0, fraction || 0)) * 1000) / 10;
+}
+
 // ---- Effect: dialog with a sticky title bar and a footer bar (WT-072) ----
 // Holds `title` (the bar's <p>) on one line: back to its CSS size, then as much smaller as its line asks, `min` px
 // at least, at every change of its size.
@@ -76,10 +81,6 @@ export function oneLine(title, { min = 18 } = {}) {
 
 export function icon(name, className = 'go') {
   return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
-}
-
-export function cut(words) {
-  return words.length > LONGEST_CHIP_WORDS ? `${words.slice(0, LONGEST_CHIP_WORDS - 1)}…` : words;
 }
 
 // Cut on a word, never inside one.

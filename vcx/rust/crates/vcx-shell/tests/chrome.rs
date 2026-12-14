@@ -830,39 +830,79 @@ fn shows_the_whole_update_while_the_pointer_is_on_its_chip(page: &Page) -> Resul
     same(&left[0], json!(false), "the bubble once the pointer left")
 }
 
-fn moves_progress_and_the_timer_next_to_ready_when_thinking_ends(page: &Page) -> Result<(), String> {
+/// The loading bar's words, and whether it lies between the status line and the composer; null while none shows.
+const LOADING: &str = "(() => {
+    const bar = document.querySelector('#loading.on');
+    if (!bar) return null;
+    const box = node => node.getBoundingClientRect();
+    return { words: bar.querySelector('.words').textContent, passed: bar.querySelector('.fill').textContent,
+        value: bar.querySelector('.track').style.getPropertyValue('--value'),
+        onComposer: box(bar).top >= box(document.getElementById('status')).bottom && box(document.getElementById('composer')).top - box(bar).bottom === 8,
+        asWide: box(bar).width === box(document.getElementById('composer')).width };
+})()";
+
+fn keeps_the_loading_bar_on_the_composer_while_thinking_and_ready(page: &Page) -> Result<(), String> {
     let thought = json!({"id": "R2a", "type": "agentMessage", "text": "Checking progress.", "endedTurn": false, "thought": true});
     let mut state = page.show(&json!({"ready": true, "busy": true, "rows": [{"id": "R2", "kind": "assistant", "items": [thought]}]}))?;
     page.deliver(json!({"type": "progress", "label": "Qwen4 checked-parser", "fraction": 0.35, "detail": "1.1 h left"}))?;
-    let below = "document.querySelector('#status + [data-chip=progress]')?.textContent";
-    let busy = page.eval(below)?;
-    let underneath = page.eval("document.getElementById('status-progress').getBoundingClientRect().top > document.getElementById('status-doing').getBoundingClientRect().bottom")?;
+    page.settle()?;
+    let busy = page.eval(LOADING)?;
 
     page.patch(&mut state, json!({"meta": {"busy": false, "status": "Ready"}}))?;
     page.until("window.vcxChrome.dump().status", json!("Ready"))?;
-    let ready = page.dump()?;
 
-    same(&busy, json!("Qwen4 checked-parser · 1.1 h left"), "the timer while thinking")?;
-    same(&underneath, json!(true), "progress below the thought")?;
-    same(&ready["elapsed"], json!("· 1.1 h left"), "the time beside Ready")?;
-    same(chip(&ready, "progress"), Value::Null, "no duplicate in the lower bar")?;
-    let inline = "document.querySelector('#status-pill + #status-elapsed + [data-chip=progress]')";
-    same(&page.eval(&format!("{inline}?.textContent"))?, json!("Qwen4 checked-parser"), "the label beside the timer")?;
-    page.patch(&mut state, json!({"meta": {"busy": true}}))?;
-    same(&page.eval(below)?, busy, "the original pill while thinking again")?;
-    same(&page.eval("document.querySelectorAll('[data-chip=progress]').length")?, json!(1), "one progress pill")
+    let words = "Qwen4 checked-parser · 1.1 h left";
+    same(&busy, json!({"words": words, "passed": words, "value": "35", "onComposer": true, "asWide": true}), "the bar while thinking")?;
+    same(&page.eval(LOADING)?, busy, "the bar once ready")?;
+    same(&page.dump()?["elapsed"], json!(""), "no time beside Ready")
 }
 
-fn shows_the_progress_file_and_drops_it_when_done(page: &Page) -> Result<(), String> {
+fn cuts_the_loading_bars_white_words_where_the_work_stands(page: &Page) -> Result<(), String> {
+    const DRAWN: &str = "(() => {
+        const [words, fill] = document.querySelectorAll('#loading .track > span');
+        const middle = node => { const range = document.createRange(); range.selectNodeContents(node); const box = range.getBoundingClientRect(); return Math.round(box.left + box.width / 2); };
+        const track = document.querySelector('#loading .track').getBoundingClientRect();
+        return { centered: Math.abs(middle(words) - Math.round(track.left + track.width / 2)) <= 1, over: middle(words) === middle(fill),
+            gray: getComputedStyle(words).color, white: getComputedStyle(fill).color, cut: getComputedStyle(fill).clipPath };
+    })()";
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "progress", "label": "Building", "fraction": 0.45, "detail": "2 min left"}))?;
+    page.settle()?;
+
+    same(&page.eval(DRAWN)?, json!({"centered": true, "over": true, "gray": "rgba(0, 0, 0, 0.5)", "white": "rgb(255, 255, 255)", "cut": "inset(0px 55% 0px 0px)"}), "the two layers of words")
+}
+
+fn closes_the_loading_bar_when_the_progress_file_goes(page: &Page) -> Result<(), String> {
+    const HEIGHT: &str = "document.getElementById('loading').offsetHeight";
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "progress", "label": "Downloading", "fraction": 0.42, "detail": "42% · 1.2 of 2.9 GB"}))?;
+    page.settle()?;
+    let open = page.eval(HEIGHT)?;
+
+    page.deliver(json!({"type": "progress"}))?;
+    page.settle()?;
+
+    same(&open, json!(20), "the open bar's height")?;
+    same(&page.eval(LOADING)?, Value::Null, "the bar once done")?;
+    same(&page.eval(HEIGHT)?, json!(0), "the room it leaves")
+}
+
+fn draws_a_sessions_loading_bar_along_its_cards_lower_border(page: &Page) -> Result<(), String> {
+    const BARS: &str = "[...document.querySelectorAll('#tasks .card')].map(card => { const bar = getComputedStyle(card, '::before');
+        return bar.content === 'none' ? null : [bar.backgroundSize, bar.backgroundPosition]; })";
+    let entries = |progress: Value| json!([
+        {"id": "W1", "group": "/Users/demo/self/my-apps", "task": "Rust chrome", "state": "pending", "current": true, "progress": progress},
+        {"id": "W2", "group": "/Users/demo/self/my-apps", "task": "Rust composer", "state": "ready", "current": false, "progress": null}
+    ]);
     page.show(&demo()?)?;
 
-    page.deliver(json!({"type": "progress", "label": "Downloading the Qwen model weights for the PC", "fraction": 0.42, "detail": "42% · 1.2 of 2.9 GB · 30 MB/s · 57 s left"}))?;
+    page.deliver(json!({"type": "tasks", "entries": entries(json!(0.45))}))?;
+    page.settle()?;
+    let loading = page.eval(BARS)?;
+    page.deliver(json!({"type": "tasks", "entries": entries(Value::Null)}))?;
 
-    let label = "document.querySelector('#status [data-chip=progress]')?.textContent";
-    same(&page.eval(label)?, json!("Downloading the Qwen model weights for … · 42% · 1.2 of 2.9 GB · 30 MB/s · 57 s left"), "the download beside Ready")?;
-    same(&page.eval("document.querySelector('#status [data-chip=progress] .pg').style.getPropertyValue('--value')")?, json!("42"), "the bar")?;
-    page.deliver(json!({"type": "progress"}))?;
-    same(&page.eval(label)?, Value::Null, "no progress beside Ready once done")
+    same(&loading, json!([["45% 3px", "0% 100%"], null]), "the bar of the session that waits")?;
+    same(&page.eval(BARS)?, json!([null, null]), "no bar once its work ends")
 }
 
 fn lists_every_windows_task_by_project_and_brings_one_up(page: &Page) -> Result<(), String> {
@@ -1843,7 +1883,7 @@ fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), Stri
     same(&json!(page.posted("send")), json!([]), "nothing is sent")
 }
 
-const TESTS: [(&str, Test); 97] = [
+const TESTS: [(&str, Test); 99] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
@@ -1897,8 +1937,10 @@ const TESTS: [(&str, Test); 97] = [
     ("opens an account on a click to rename, disable or delete it", opens_an_account_on_a_click_to_rename_disable_or_delete_it),
     ("opens Antigravity like an account to rename, disable or delete it", opens_antigravity_like_an_account_to_rename_disable_or_delete_it),
     ("offers Qwen and Antigravity again once he deleted them", offers_qwen_and_antigravity_again_once_he_deleted_them),
-    ("moves progress and the timer next to Ready when thinking ends", moves_progress_and_the_timer_next_to_ready_when_thinking_ends),
-    ("shows the progress file and drops it when done", shows_the_progress_file_and_drops_it_when_done),
+    ("keeps the loading bar on the composer while thinking and ready", keeps_the_loading_bar_on_the_composer_while_thinking_and_ready),
+    ("cuts the loading bar's white words where the work stands", cuts_the_loading_bars_white_words_where_the_work_stands),
+    ("closes the loading bar when the progress file goes", closes_the_loading_bar_when_the_progress_file_goes),
+    ("draws a session's loading bar along its card's lower border", draws_a_sessions_loading_bar_along_its_cards_lower_border),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("lets the click that brings the window forward act on the side panel only", lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only),
     ("keeps its own card marked when a click brings another window up", keeps_its_own_card_marked_when_a_click_brings_another_window_up),

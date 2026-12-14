@@ -4,7 +4,7 @@ use super::{App, AppEvent};
 use crate::{desktops, dock, progress, relaunch, scroll, tasks, update};
 use serde_json::json;
 use std::collections::HashMap;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::window::Window;
 use vcx_shell::session::Message;
@@ -35,7 +35,7 @@ impl App {
 
     /// Reads what each window's agent waits on ($VCX_PROGRESS_FILE) and gives the page the line that changed.
     pub(super) fn show_progress(&mut self) {
-        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
+        let now = progress::now();
         for win in self.windows.values_mut() {
             let file = win.summary.as_ref().and_then(|summary| summary.progress_file.clone());
             let read = file.and_then(|file| progress::read(std::path::Path::new(&file), now, &mut win.progress_samples));
@@ -67,10 +67,10 @@ impl App {
         let own: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
             let summary = win.summary.as_ref()?;
             let (group, sub, loose) = tasks::placement(&win.cwd);
-            Some(tasks::Entry { id: win.session_id.clone(), group, sub, task: tasks::name(summary), state: summary.state, loose })
+            Some(tasks::Entry { id: win.session_id.clone(), group, sub, task: tasks::name(summary), state: summary.state, loose, progress: win.progress_shown["fraction"].as_f64() })
         }).chain(self.detached.iter().map(|entry| {
             let (group, sub, loose) = tasks::placement(&entry.cwd);
-            tasks::Entry { id: entry.session_id.clone(), group, sub, task: entry.detached.clone().unwrap_or_default(), state: tasks::DETACHED, loose }
+            tasks::Entry { id: entry.session_id.clone(), group, sub, task: entry.detached.clone().unwrap_or_default(), state: tasks::DETACHED, loose, progress: None }
         })).collect();
         let peers = self.peer_tasks();
         let desks = self.desks(&peers);
@@ -121,8 +121,9 @@ impl App {
     }
 
     pub(super) fn tick(&mut self, target: &EventLoopWindowTarget<AppEvent>) -> Option<i32> {
-        self.show_tasks();
+        // The cards show what each window's progress line was just read at.
         self.show_progress();
+        self.show_tasks();
         self.show_update();
         self.refresh_on_screen();
         self.follow_desktops();

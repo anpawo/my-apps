@@ -1,4 +1,4 @@
-//! What a window's agent is waiting on, drawn in the status bar like an update.
+//! What a window's agent is waiting on, drawn as a bar over the composer and along its session card's lower border.
 //! The agent writes one line to $VCX_PROGRESS_FILE: `<label>\t</abs/file being written>\t<final bytes>` or
 //! `<label>\t<start epoch seconds>\t<expected seconds>`, and deletes it when the work ends.
 
@@ -153,6 +153,10 @@ pub fn remaining(seconds: f64) -> String {
     }
 }
 
+pub fn now() -> f64 {
+    epoch_seconds(SystemTime::now())
+}
+
 fn epoch_seconds(time: SystemTime) -> f64 {
     match time.duration_since(UNIX_EPOCH) {
         Ok(after) => after.as_secs_f64(),
@@ -173,10 +177,6 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("vcx-app-progress-{}-{name}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         folder
-    }
-
-    fn now() -> f64 {
-        epoch_seconds(SystemTime::now())
     }
 
     #[test]
