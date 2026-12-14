@@ -746,7 +746,7 @@ fn alive(pid: i64) -> bool {
 }
 
 /// The text and images of a prompt another client sent; images are saved as files the session can show.
-fn remote_content(message: &Object, attachments: &Path) -> Vec<Value> {
+pub(super) fn remote_content(message: &Object, attachments: &Path) -> Vec<Value> {
     use base64::Engine;
     let body = message.get("message").and_then(|m| m.get("content"));
     if let Some(Value::String(text)) = body {

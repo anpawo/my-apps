@@ -1,6 +1,6 @@
 //! The requests a session sends `codex app-server`, answered by Claude.
 
-use super::{Answer, CONTROL_TIMEOUT, ClaudeConnection, failure, models, stream, usage};
+use super::{Answer, CONTROL_TIMEOUT, ClaudeConnection, failure, history, models, stream, usage};
 use crate::Object;
 use crate::shape::{obj, text};
 use serde_json::{Value, json};
@@ -21,7 +21,7 @@ impl ClaudeConnection {
                 self.thread_answer()
             }
             "thread/resume" => self.resume(&params).await,
-            "thread/turns/list" => Ok(json!({"data": []})),
+            "thread/turns/list" => Ok(json!({"data": self.turns()})),
             "thread/list" => Ok(json!({})),
             "model/list" => Ok(json!({"data": models::model_list(&self.catalog().await?)})),
             "vcx/catalog" => self.loaded().await,
@@ -40,6 +40,12 @@ impl ClaudeConnection {
     fn thread_answer(&self) -> Answer {
         let stream = self.stream.borrow();
         Ok(json!({"thread": {"id": stream.thread}, "model": stream.model}))
+    }
+
+    fn turns(&self) -> Vec<Value> {
+        let stream = self.stream.borrow();
+        let transcript = history::read(stream.session_id(), &self.options.paths.config).unwrap_or_default();
+        history::turns(&transcript, &stream.thread, &stream.initial_directory, self.options.paths.clone())
     }
 
     async fn resume(&self, params: &Object) -> Answer {
