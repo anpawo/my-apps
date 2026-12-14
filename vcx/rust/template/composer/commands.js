@@ -106,7 +106,7 @@ function argumentOptions(verb, argument, query) {
       choices = [option('on', 'Plan without implementing'), option('off', 'Return to implementation')];
       break;
     case '/effort':
-      choices = ((shared.meta.modelEfforts || {})[shared.meta.model] || []).map(effort => option(effort, 'Reasoning effort', '', effort === shared.meta.effort));
+      choices = runningEfforts(shared.meta).map(effort => option(effort, 'Reasoning effort', '', effort === shared.meta.effort));
       break;
     case '/login':
       choices = [...PROVIDERS.filter(({ signIn }) => signIn).map(({ name }) => name), 'cancel'].map(value => option(value, value === 'cancel' ? 'Cancel sign-in' : 'Sign in with subscription'));
@@ -124,6 +124,11 @@ function argumentOptions(verb, argument, query) {
     }
   }
   return choices.filter(choice => !argument || choice.name.toLowerCase().includes(argument) || choice.insert.toLowerCase().includes(query));
+}
+
+// Claude runs claude-opus-5-5 and lists its efforts under "opus".
+function runningEfforts({ model, models = [], modelAliases = {}, modelEfforts = {} }) {
+  return modelEfforts[model] || modelEfforts[models.find(id => modelAliases[id] === model)] || [];
 }
 
 function modelOptions(argument, option) {

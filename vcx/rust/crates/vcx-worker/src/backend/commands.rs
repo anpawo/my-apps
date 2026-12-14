@@ -298,7 +298,7 @@ impl SessionBackend {
             "/plan" => self.plan(argument).await?,
             _ => {
                 self.idle()?;
-                let model = self.session.borrow().model.clone();
+                let model = self.session.borrow().listed_model().to_owned();
                 let efforts = self.efforts(&model);
                 if !efforts.iter().any(|effort| effort == argument) {
                     return Err(format!("Choose an effort supported by the active model: {}", efforts.join(", ")));

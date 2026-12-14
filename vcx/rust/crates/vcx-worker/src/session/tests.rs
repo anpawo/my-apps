@@ -431,6 +431,22 @@ fn the_claude_catalog_sets_the_models_their_aliases_and_efforts() {
 }
 
 #[test]
+fn the_model_in_use_is_found_in_the_list_of_its_provider_by_the_alias_that_runs_it() {
+    let mut session = opened();
+    let models = json!([{"value": "opus", "resolvedModel": "claude-opus-5-5"}, {"value": "claude-opus-5", "resolvedModel": "claude-opus-5"}]);
+    session.event(&event(json!({"method": "vcx/catalog", "params": {"models": models}})));
+
+    let listed: Vec<String> = ["claude-opus-5-5", "claude-opus-5", "opus", "unlisted"]
+        .map(|model| {
+            session.model = model.to_owned();
+            session.listed_model().to_owned()
+        })
+        .into();
+
+    assert_eq!(listed, ["opus", "claude-opus-5", "opus", "unlisted"]);
+}
+
+#[test]
 fn retries_keep_one_notice_updated_until_the_agent_makes_progress() {
     let mut session = opened();
     session.begin_send("hi", &[], None, None, false).unwrap();
