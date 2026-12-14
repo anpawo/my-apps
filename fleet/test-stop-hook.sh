@@ -74,23 +74,21 @@ check "a press older than its window"                     quiet "$(run PreToolUs
 machine true ''
 check "no press at all"                                   quiet "$(run UserPromptSubmit running)"
 
-# The strain nudge goes only to the session a heavy process works under: the others cannot free
-# it, and were told every five minutes of every turn while the machine struggled (30-11).
-printf '{"struggling":true,"reason":"every core is busy","hogs":"rustc","dirs":"/w/proj/sub:/tmp/x","at":%s}' \
-    "$(date +%s)" > "$FAKE/.claude/fleet/machine.json"
-nudged() {
+# The strain nudge goes only to the session whose command started a heavy process: told by its
+# folder, nine sessions each took one session's load for theirs (14-12).
+strain() {
+    printf '{"struggling":true,"reason":"every core is busy","load-%s":"rustc 2.0 GB (pid 42)","at":%s}' \
+        "$1" "$(date +%s)" > "$FAKE/.claude/fleet/machine.json"
     rm -f "$FAKE/.claude/fleet/state/$SID.nudge"
-    printf '{"session_id":"%s","hook_event_name":"PostToolUse","transcript_path":"/tmp/t.jsonl","cwd":"%s"}' \
-        "$SID" "$1" | HOME="$FAKE" sh "$HOOK" running
+    run PostToolUse running
 }
 nudge() {
-    case "$(nudged "$3")" in *'under strain'*) got=nudged ;; *) got=quiet ;; esac
+    case "$3" in *'rustc 2.0 GB (pid 42)'*) got=nudged ;; *) got=quiet ;; esac
     if [ "$got" = "$2" ]; then printf '  ok    %s\n' "$1"
-    else printf '  FAIL  %s — wanted %s, got %s\n' "$1" "$2" "$got"; fail=1; fi
+    else printf '  FAIL  %s: wanted %s, got %s\n' "$1" "$2" "$got"; fail=1; fi
 }
-nudge "the session a hog works under is nudged"   nudged /w/proj
-nudge "a folder that only shares a prefix is not" quiet  /w/pro
-nudge "a session with no hog is not"              quiet  /w/other
+nudge "the session that started a hog is nudged"      nudged "$(strain "$SID")"
+nudge "a session another one's hog runs beside is not" quiet  "$(strain 00000000-0000-0000-0000-000000000000)"
 
 S="$FAKE/.claude/fleet/state"
 rm -f "$FAKE/.claude/fleet/machine.json"

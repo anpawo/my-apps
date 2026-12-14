@@ -164,29 +164,25 @@ enum Hooks {
     /// `pause` names, by session id, the sessions the hook holds at their next tool call until
     /// the machine recovers.
     static func writeMachineState(struggling: Bool, reason: String, hogs: [Hog], pause: [String] = []) {
-        // Each hog carries WHERE it works and HOW LONG it has run, so a session can tell
-        // whether the load is its own. "java 2.7 GB" is unactionable in every session;
-        // "nuit 1 core, 60 h, ~/self/finance/crypto/simu" is actionable in exactly one.
-        let names = hogs.prefix(4)
-            .map { h -> String in
-                var s = "\(h.name) \(h.sizeLabel)"
-                if h.age > 600 { s += " depuis \(h.ageLabel)" }
-                if let c = h.cwd, c != "/" {
-                    s += " dans \(c.replacingOccurrences(of: NSHomeDirectory(), with: "~"))"
-                }
-                return s
+        // Told to the session that started the process and to no other: a load nobody can be
+        // named for warns nobody, the panel shows it anyway.
+        func label(_ h: Hog) -> String {
+            var s = "\(h.name) \(h.sizeLabel) (pid \(h.pid))"
+            if h.age > 600 { s += " running for \(h.ageLabel)" }
+            if let c = h.cwd, c != "/" {
+                s += " in \(c.replacingOccurrences(of: NSHomeDirectory(), with: "~"))"
             }
-            .joined(separator: " | ")
+            return s
+        }
         var json: [String: Any] = [
             "struggling": struggling,
             "reason": reason,
-            "hogs": names,
-            // Where each hog works, in full, so the hook nudges only the session standing there.
-            "dirs": hogs.prefix(4).compactMap(\.cwd)
-                .filter { $0 != "/" && $0 != NSHomeDirectory() }.joined(separator: ":"),
             "pause": pause.joined(separator: ","),
             "at": Int(Date().timeIntervalSince1970),
         ]
+        for (session, own) in Dictionary(grouping: hogs.filter { $0.session != nil }, by: { $0.session! }) {
+            json["load-\(session)"] = own.map(label).joined(separator: " | ")
+        }
         // A stop pressed a moment ago outlives the verdict that prompted it: the machine
         // recovering one second later must not cancel a stop the sessions have not yet read.
         if let stop = machineState()?["stop"] as? Int,
@@ -200,7 +196,7 @@ enum Hooks {
     /// still works — every field is optional on the reading side — but it costs the session
     /// pairing the hooks are there to make exact, so it counts as not installed and the menu
     /// offers to bring it up to date.
-    static let version = 28
+    static let version = 29
 
     /// Whether the hooks are installed and writing. Checked for the panel's own diagnostics —
     /// the state read above degrades on its own when they are not.
@@ -583,7 +579,7 @@ enum Hooks {
     private static let script = """
     #!/bin/sh
     # Written by Fleet — do not edit; `fleet --install-hooks` overwrites this file.
-    # fleet-hook-version: 28
+    # fleet-hook-version: 29
     #
     # Records what a Claude Code session is doing, so Fleet's panel can show the state Claude
     # Code reports instead of one inferred from the transcript. Called with the state the event
@@ -823,7 +819,8 @@ enum Hooks {
             mkdir -p "$dir" && echo "$now" > "$dir/$sid.held"
             while :; do
                 case "$p" in *'"struggling":true'*) ;; *) break ;; esac
-                case "$p" in *"$sid"*) ;; *) break ;; esac
+                str pause "$p"
+                case ",${v:-}," in *",$sid,"*) ;; *) break ;; esac
                 num at "$p"; a=$v
                 t=$(date +%s)
                 [ $((t - ${a:-0})) -lt 60 ] && [ $((t - now)) -lt 840 ] || break
@@ -844,10 +841,9 @@ enum Hooks {
         case "$event" in PostToolUse | UserPromptSubmit ) ;; * ) return 0 ;; esac
         num at "$payload"; at=$v
         [ -n "${at:-}" ] && [ $((now - at)) -lt 300 ] || return 0
-        # Only the session a heavy process works under can free it; the others are told nothing.
-        str dirs "$payload"; dirs=$v; here=$(printf '%s' "$input" | cwd)
-        [ -n "$here" ] && [ "$here" != "$HOME" ] || return 0
-        case ":${dirs:-}:" in *":$here:"* | *":$here/"*) ;; *) return 0 ;; esac
+        # Only the session that started a heavy process can free it; the others are told nothing.
+        str "load-$sid" "$payload"; load=$v
+        [ -n "$load" ] || return 0
 
         stamp="$dir/$sid.nudge"
         if [ -f "$stamp" ]; then
@@ -856,17 +852,9 @@ enum Hooks {
         fi
         mkdir -p "$dir" && echo "$now" > "$stamp"
 
-        str hogs "$payload"; hogs=$v
-        note="Fleet: this Mac has stopped keeping up ($reason). Heaviest processes right now, \\
-    each with how long it has run and the directory it works in: ${hogs:-unknown}. \\
-    A process whose directory is your working directory, or below it, is YOUR load — a \\
-    container mounting your repo included — and you are the only session that can free it: \\
-    stop it now, unless it is the very task the user is waiting on, in which case keep it and \\
-    start nothing else heavy. One that has run for hours is a leftover: stop it. Do not ask \\
-    the user; act, and name what you stopped in one line. If none is yours, touch nothing you \\
-    do not own and wind down: no new subagents, builds, servers or watchers, checkpoint what \\
-    is in flight, read one file at a time. Sessions the user is not driving are held by \\
-    Fleet at their next tool call and resume by themselves once memory frees up."
+        note="Fleet: this Mac has stopped keeping up ($reason), and a command of this session \\
+    started this heavy process: $load. If it is a leftover, stop it and name it in one line. If \\
+    the task in hand needs it, keep it and start nothing else heavy until it ends."
         note=$(printf '%s' "$note" | tr -s ' \\n' ' ')
         printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"},' \\
             "$event" "$note"

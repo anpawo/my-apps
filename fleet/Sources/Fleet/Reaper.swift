@@ -241,6 +241,10 @@ struct Hog: Identifiable {
     /// broadcasting "java 2.7 GB" to every session ever conveys that.
     var cwd: String?
 
+    /// The agent session whose command started it, read in its environment. The folder alone
+    /// cannot tell: a process below ~/self/s14 made nine s14 sessions believe it theirs (14-12).
+    var session: String?
+
     /// How long it has been running. Sixty hours at full tilt is almost always a leftover,
     /// and the number says so where a size never can.
     var age: TimeInterval = 0
@@ -834,7 +838,11 @@ final class Reaper: ObservableObject {
                              cwd: ProcessScanner.workingDirectory(pid),
                              age: debut > 0 ? Date().timeIntervalSince1970 - debut : 0))
         }
-        return Array(found.sorted { $0.rss > $1.rss }.prefix(Config.hogCount))
+        return found.sorted { $0.rss > $1.rss }.prefix(Config.hogCount).map { hog in
+            var hog = hog
+            hog.session = ProcessScanner.startedBySession(hog.pid)
+            return hog
+        }
     }
 
     /// The panel's ✕. Asks a GUI app to quit so it can save what it has; anything else gets a
