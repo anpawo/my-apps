@@ -3,6 +3,7 @@
 
 pub mod catalog;
 mod background;
+mod history;
 mod hooks;
 mod identity;
 mod image;
