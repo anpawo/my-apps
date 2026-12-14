@@ -252,6 +252,11 @@ impl Provider {
         if self.facts().thread_prefixed { format!("{self}:{thread}") } else { thread.to_owned() }
     }
 
+    /// The bare session id of a `native_thread`, as tools outside VCX know it.
+    pub fn session_id(thread: &str) -> &str {
+        thread.strip_prefix(Self::of_thread(thread).name()).and_then(|rest| rest.strip_prefix(':')).unwrap_or(thread)
+    }
+
     /// The token an account of it can run on in place of a sign-in.
     pub fn token(self) -> Option<&'static Token> {
         self.facts().login.as_ref()?.token.as_ref()
@@ -308,6 +313,13 @@ mod tests {
         let providers = threads.map(Provider::of_thread);
 
         assert_eq!(providers, [Provider::Claude, Provider::Qwen, Provider::Agy, Provider::Codex, Provider::Codex, Provider::Codex]);
+    }
+
+    #[test]
+    fn gives_back_the_session_id_each_provider_made_its_thread_from() {
+        let threads = Provider::ALL.map(|provider| provider.native_thread("019a-7c"));
+
+        assert_eq!(threads.each_ref().map(|thread| Provider::session_id(thread)), ["019a-7c"; 4]);
     }
 
     #[test]
