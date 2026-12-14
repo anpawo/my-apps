@@ -10,6 +10,7 @@
 
 mod beeper;
 mod mail;
+mod mo;
 
 use serde_json::{Value, json};
 use std::fs;
@@ -60,6 +61,7 @@ struct Found {
 #[derive(Default)]
 struct Draft {
     to: String,
+    cc: String,
     via: String,
     chat: String,
     from: String,
@@ -73,7 +75,7 @@ struct Draft {
 impl Draft {
     fn of(message: &Value) -> Self {
         let field = |key: &str| message[key].as_str().unwrap_or_default().trim().to_owned();
-        Self { to: field("to"), via: field("via").to_lowercase(), chat: field("chat"), from: field("from"), subject: field("subject"), reply: field("reply"),
+        Self { to: field("to"), cc: field("cc"), via: field("via").to_lowercase(), chat: field("chat"), from: field("from"), subject: field("subject"), reply: field("reply"),
             title: field("title"), session: field("session"), cwd: field("cwd") }
     }
 }

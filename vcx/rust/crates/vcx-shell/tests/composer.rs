@@ -1374,7 +1374,7 @@ fn keeps_send_off_while_the_name_fits_two_people(page: &Page) -> Result<(), Stri
 }
 
 fn sends_a_mail_draft_with_its_subject_and_box_under_the_gmail_icon(page: &Page) -> Result<(), String> {
-    let mail = r#"<div class="prose"><figure class="code draft" data-title="Mail to HR" data-to="rh@s14.com" data-via="gmail" data-subject="RIB" data-from="me@gmail.com"><figcaption><span class="language">Mail to HR</span><button type="button" class="copy"></button></figcaption><pre><code>bonjour</code></pre></figure></div>"#;
+    let mail = r#"<div class="prose"><figure class="code draft" data-title="Mail to HR" data-to="rh@s14.com" data-cc="bas@s14.com" data-via="gmail" data-subject="RIB" data-from="me@gmail.com"><figcaption><span class="language">Mail to HR</span><button type="button" class="copy"></button></figcaption><pre><code>bonjour</code></pre></figure></div>"#;
     page.show(mail, "figure.draft")?;
     let looked = page.next("draftResolve")?;
     page.deliver(json!({"type": "draftResolved", "id": looked["id"], "ok": true, "sendable": true, "chat": "me@gmail.com", "title": "rh@s14.com", "network": "gmail"}))?;
@@ -1384,8 +1384,8 @@ fn sends_a_mail_draft_with_its_subject_and_box_under_the_gmail_icon(page: &Page)
 
     let sent = page.next("draftSend")?;
     let icon = page.eval("Boolean(document.querySelector('#rows figure.draft .draft-to svg.logo'))")?;
-    check(looked["subject"] == "RIB" && looked["from"] == "me@gmail.com" && icon == true, format!("asked {looked}, icon {icon}"))?;
-    check(sent["via"] == "gmail" && sent["to"] == "rh@s14.com" && sent["subject"] == "RIB" && sent["from"] == "me@gmail.com" && sent["text"] == "bonjour", format!("posted {sent}"))
+    check(looked["subject"] == "RIB" && looked["cc"] == "bas@s14.com" && looked["from"] == "me@gmail.com" && icon == true, format!("asked {looked}, icon {icon}"))?;
+    check(sent["via"] == "gmail" && sent["to"] == "rh@s14.com" && sent["cc"] == "bas@s14.com" && sent["subject"] == "RIB" && sent["from"] == "me@gmail.com" && sent["text"] == "bonjour", format!("posted {sent}"))
 }
 
 fn sends_a_draft_marked_send_now_without_a_click_with_its_own_ticks(page: &Page) -> Result<(), String> {
