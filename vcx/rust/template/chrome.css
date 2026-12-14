@@ -109,19 +109,19 @@ footer .glide .pg { position: absolute; left: 0; bottom: 0; height: 2.5px; borde
 footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; background: var(--loading);
   transition: width 1s linear; }
 @media (prefers-reduced-motion: reduce) { footer .glide .pg-bar { transition-duration: 1ms; } }
-/* The loading bar, on the composer: its words in the middle, gray on the track, white where the fill has passed them.
+/* The loading bar, on the composer: as thin as the one under a session's card, its words at its right end.
    It opens its height as it comes, and only an open bar glides, so a new one starts where its work stands. */
-#loading { --value: 0; display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 280ms ease-out, opacity 280ms ease-out, margin-bottom 280ms ease-out; }
+#loading { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 280ms ease-out, opacity 280ms ease-out, margin-bottom 280ms ease-out; }
 #loading.on { grid-template-rows: 1fr; margin-bottom: 8px; opacity: 1; }
-#loading .track { position: relative; min-height: 0; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, white);
-  color: rgb(0 0 0 / .5); font: 600 11px/20px ui-monospace, "SF Mono", Menlo, monospace; }
-#loading .track > span { display: flex; justify-content: center; overflow: hidden; padding: 0 12px; white-space: pre; }
+#loading .row { display: flex; align-items: center; min-width: 0; min-height: 0; overflow: hidden; color: var(--muted); font: 11px/14px var(--text-font);
+  font-variant-numeric: tabular-nums; white-space: pre; }
+#loading .track { flex: 1 0 25%; height: 3px; margin-right: 10px; border-radius: 999px;
+  background: var(--loading) no-repeat left / calc(var(--value, 0) * 1%) 100%, rgb(0 0 0 / .1); }
 /* Short of room, the name is cut and the time left stays whole. */
-#loading .track > span > * { flex: none; }
-#loading .track > span > .waited { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#loading .fill { position: absolute; inset: 0; background: var(--loading); color: #fff; clip-path: inset(0 calc(100% - var(--value) * 1%) 0 0); }
-#loading.on .fill { transition: clip-path 1s linear; }
-@media (prefers-reduced-motion: reduce) { #loading { transition: opacity 100ms ease-out; } #loading.on .fill { transition-duration: 1ms; } }
+#loading .waited { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#loading .detail { flex: none; }
+#loading.on .track { transition: background-size 1s linear; }
+@media (prefers-reduced-motion: reduce) { #loading { transition: opacity 100ms ease-out; } #loading.on .track { transition-duration: 1ms; } }
 /* The update's whole sentence over the bar while the pointer is on its chip. */
 #update-words { position: fixed; z-index: 55; max-width: 540px; margin: 0; padding: 8px 10px; border-radius: 8px; background: #fff; color: var(--accent);
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .22); font: 500 11px/1.4 ui-monospace, "SF Mono", Menlo, monospace;

@@ -51,27 +51,26 @@ function elapsed() {
   return seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
-// The words twice, one over the other: gray on the track, and white on the fill, which is cut where the work stands.
 export function loadingBar() {
-  const node = make('div'), track = make('div', 'track'), fill = make('span', 'fill');
+  const node = make('div'), row = make('div', 'row'), track = make('div', 'track');
   node.id = 'loading';
   node.ariaHidden = 'true';
   track.setAttribute('role', 'progressbar');
-  fill.ariaHidden = 'true';
-  track.append(make('span', 'words'), fill);
-  node.append(track);
+  row.append(track, make('span', 'waited'), make('span', 'detail'));
+  node.append(row);
   return node;
 }
 
 function drawProgress() {
-  const node = $('loading'), track = node.firstElementChild, on = Boolean(state.progress);
+  const node = $('loading'), on = Boolean(state.progress);
   if (on) {
-    const { label, detail, fraction } = state.progress;
-    for (const layer of track.children) layer.replaceChildren(make('span', 'waited', label), make('span', '', detail ? ` · ${detail}` : ''));
+    const { label, detail, fraction } = state.progress, [track, waited, rest] = node.firstElementChild.children;
+    waited.textContent = label;
+    rest.textContent = detail ? ` · ${detail}` : '';
     track.ariaLabel = label;
     progress(track, barPercent(fraction));
     // A bar that opens starts where its work stands: without this read, it would glide there from the last one's end.
-    if (!node.classList.contains('on')) void track.lastElementChild.offsetWidth;
+    if (!node.classList.contains('on')) void getComputedStyle(track).backgroundSize;
   }
   node.classList.toggle('on', on);
   node.ariaHidden = String(!on);
