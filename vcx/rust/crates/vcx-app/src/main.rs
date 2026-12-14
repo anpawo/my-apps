@@ -44,8 +44,8 @@ fn launch(homes: Homes, open: Option<app::Open>, windowless: bool) -> ExitCode {
                 return match answer["error"].as_str() {
                     Some(problem) => fail(problem),
                     None => {
-                        if open.focus {
-                            vcx_app::placement::hand_focus_to_running_app();
+                        if let (true, Some(pid)) = (open.focus, answer["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok())) {
+                            vcx_app::placement::hand_focus_to(pid);
                         }
                         ExitCode::SUCCESS
                     }

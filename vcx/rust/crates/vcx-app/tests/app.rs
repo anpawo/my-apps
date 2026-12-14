@@ -345,6 +345,7 @@ fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none
     let both = run.report().unwrap();
     let old_running = run.app.as_mut().unwrap().try_wait().unwrap().is_none();
     let still_one = control::ask(&successor, &json!({"report": {}})).map(|report| ids(&report));
+    let opened = run.ask(&json!({"open": {"cwd": idle, "resume": answered}})).unwrap();
     run.ask(&json!({"evaluate": {"to": held, "script": "window.ipc.postMessage(JSON.stringify({type: 'stop'}))"}}));
     let quit = run.wait_for_exit();
     let after = run.wait_for(|report| windows(report).len() == 2 && windows(report).iter().all(|window| window["idle"] == true));
@@ -352,6 +353,7 @@ fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none
     assert_eq!(ids(&moved), vec![answered.clone()]);
     assert_eq!(still_one, Some(vec![answered.clone()]), "the busy window moved while its agent worked");
     assert!(old_running, "the old build quit while a window was still busy in it");
+    assert_eq!((&opened["sessionId"], &opened["pid"]), (&json!(answered), &moved["pid"]), "an open during the move names the build its window is in, which the launcher focuses");
     let mut expected = vec![answered, held];
     expected.sort();
     assert_eq!(ids(&both), expected, "a report during the move lists both builds' windows");
