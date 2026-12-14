@@ -11,7 +11,7 @@ pub use vcx_agents::notes::MARKER;
 const GATEGUARD: &str = ".local/bin/claude-hooks";
 /// It answers in about 10 ms; a prompt never waits longer than this for its rules.
 const GATEGUARD_TIMEOUT: Duration = Duration::from_secs(2);
-const FILE_NAMES: [&str; 2] = ["ERRORS.md", "ERRORS.tools.md"];
+const FILE_NAMES: [&str; 2] = ["RULES.md", "ERRORS.tools.md"];
 const RULE_PREFIX: &str = "- ";
 const HEADING_PREFIX: &str = "## ";
 
@@ -130,9 +130,9 @@ mod tests {
 
     fn with_rules(name: &str) -> Home {
         let home = Home::new(name);
-        home.write(".claude/ERRORS.md", "## Habits\n- 05/10: Water the green plants every single morning before work.\n");
+        home.write(".claude/RULES.md", "## Habits\n- 05/10: Water the green plants every single morning before work.\n");
         home.write(".claude/ERRORS.tools.md", &format!("## Git\n- {COMMIT_RULE}\n- 02/11: A screenshot waits for the window to load.\n"));
-        home.write("self/app/ERRORS.md", &format!("## Launchd\n- {LAUNCH_RULE}\n"));
+        home.write("self/app/ERRORS.tools.md", &format!("## Launchd\n- {LAUNCH_RULE}\n"));
         home
     }
 
@@ -159,7 +159,7 @@ mod tests {
     #[test]
     fn names_no_section_for_a_rule_under_no_heading() {
         let home = Home::new("no-heading");
-        home.write(".claude/ERRORS.md", "# Errors\n- 24/11: A rule before any heading.\n## Later\n- 25/11: Another.\n");
+        home.write(".claude/RULES.md", "# Errors\n- 24/11: A rule before any heading.\n## Later\n- 25/11: Another.\n");
         let cwd = home.folder("self");
 
         let named = section("24/11: A rule before any heading.", &cwd, &home.0);
