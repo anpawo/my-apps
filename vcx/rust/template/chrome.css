@@ -7,7 +7,7 @@
 /* The side panel (Settings, then the task bar), then the transcript over the composer. The panel never changes width:
    256 px holds the widest session name of 602 measured (28/11, "URSSAF/papers: Malt attestation", 248.4 px plus its
    7 px margin); a longer one ends in an ellipsis. */
-body { --side-width: 256px; display: grid; grid-template-columns: var(--side-width) minmax(0, 1fr) var(--side-width); grid-template-rows: minmax(0, 1fr) auto; }
+body { --side-width: 256px; --loading: linear-gradient(to right, rgb(237 59 130), rgb(140 77 255)); display: grid; grid-template-columns: var(--side-width) minmax(0, 1fr) var(--side-width); grid-template-rows: minmax(0, 1fr) auto; }
 /* Only the transcript scrolls: a wheel over the side panel, or past the transcript's end, never bounces the page. */
 html, body { overflow: hidden; overscroll-behavior: none; }
 #transcript { grid-column: 2; grid-row: 1; }
@@ -71,11 +71,9 @@ body:has(#notice:not([hidden])) #empty { visibility: hidden; }
 #chips > * { flex: none; }
 #chips .sep[hidden] { display: none; }
 #chips .sep { color: rgb(0 0 0 / .25); font: 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; }
-#chips .pill, #status-progress { position: relative; padding: 5px 6px; border: 0; border-radius: 5px; box-shadow: 0 2px 6px rgb(0 0 0 / .22);
+#chips .pill { position: relative; padding: 5px 6px; border: 0; border-radius: 5px; box-shadow: 0 2px 6px rgb(0 0 0 / .22);
   font: 500 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; max-width: 100%; white-space: nowrap; }
-#chips .pill > span, #status-progress > span { display: block; overflow: hidden; text-overflow: ellipsis; }
-#status .glide { min-width: 0; margin-block: -2.5px; }
-#status + #status-progress { display: block; width: fit-content; margin-bottom: 8px; }
+#chips .pill > span { display: block; overflow: hidden; text-overflow: ellipsis; }
 /* A debate's models, one line each, the pills of a column starting together. */
 #chips [data-group] { display: grid; grid-template-columns: minmax(0, auto) auto auto; max-width: 100%; }
 #chips .cell { display: flex; align-items: center; min-width: 0; }
@@ -94,7 +92,7 @@ body:has(#notice:not([hidden])) #empty { visibility: hidden; }
 #chips .pill.loading > span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; vertical-align: -1px;
   border: 1.5px solid rgb(0 0 0 / .15); border-top-color: rgb(0 0 0 / .55); border-radius: 50%; animation: spin 800ms linear infinite; }
 @keyframes spin { to { rotate: 1turn; } }
-/* The update and progress chips: the accent on a tenth of it, a 2.5 pt line under the words. */
+/* The update chip: the accent on a tenth of it, a 2.5 pt line under the words. */
 footer .glide { --fill: color-mix(in srgb, var(--accent) 10%, white); color: var(--accent); }
 footer .glide b { font-weight: 700; }
 footer .glide .dim { opacity: .5; }
@@ -108,9 +106,22 @@ footer .glide { --primary: var(--accent); }
 /* ---- End of effect ---- */
 /* Their bar: no track, the line as long as the work done, its gradient across it, gliding a second between reads. */
 footer .glide .pg { position: absolute; left: 0; bottom: 0; height: 2.5px; border-radius: 0; background: none; }
-footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; background: linear-gradient(to right, rgb(237 59 130), rgb(140 77 255));
+footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; background: var(--loading);
   transition: width 1s linear; }
 @media (prefers-reduced-motion: reduce) { footer .glide .pg-bar { transition-duration: 1ms; } }
+/* The loading bar, on the composer: its words in the middle, gray on the track, white where the fill has passed them.
+   It opens its height as it comes, and only an open bar glides, so a new one starts where its work stands. */
+#loading { --value: 0; display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 280ms ease-out, opacity 280ms ease-out, margin-bottom 280ms ease-out; }
+#loading.on { grid-template-rows: 1fr; margin-bottom: 8px; opacity: 1; }
+#loading .track { position: relative; min-height: 0; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, white);
+  color: rgb(0 0 0 / .5); font: 600 11px/20px ui-monospace, "SF Mono", Menlo, monospace; }
+#loading .track > span { display: flex; justify-content: center; overflow: hidden; padding: 0 12px; white-space: pre; }
+/* Short of room, the name is cut and the time left stays whole. */
+#loading .track > span > * { flex: none; }
+#loading .track > span > .waited { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#loading .fill { position: absolute; inset: 0; background: var(--loading); color: #fff; clip-path: inset(0 calc(100% - var(--value) * 1%) 0 0); }
+#loading.on .fill { transition: clip-path 1s linear; }
+@media (prefers-reduced-motion: reduce) { #loading { transition: opacity 100ms ease-out; } #loading.on .fill { transition-duration: 1ms; } }
 /* The update's whole sentence over the bar while the pointer is on its chip. */
 #update-words { position: fixed; z-index: 55; max-width: 540px; margin: 0; padding: 8px 10px; border-radius: 8px; background: #fff; color: var(--accent);
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .22); font: 500 11px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
@@ -252,6 +263,10 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 #tasks .card { --wash: 12%; border-color: var(--full); border-radius: var(--card-radius); box-shadow: var(--lift); font-family: var(--text-font); font-size: 13.5px; }
 #tasks .card::before { content: none; }
 #tasks .card::after, #tasks .card:not([aria-current]):not(:enabled:hover)::after { border-radius: calc(var(--card-radius) - 1px); background-color: color-mix(in srgb, var(--full) var(--wash), transparent); }
+/* What the session waits on, as a bar along its card's lower border, cut to the card's corners. */
+#tasks .card[data-loading]::before { content: ""; z-index: 0; inset: -1px; background: var(--loading) no-repeat left bottom / calc(var(--value) * 1%) 3px;
+  transition: background-size 1s linear; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { #tasks .card[data-loading]::before { transition-duration: 1ms; } }
 #tasks .card:enabled:not([aria-current]):hover { --wash: 20%; }
 #tasks .card[aria-current] { --wash: 50%; font-weight: 700; }
 #tasks .card:focus-visible { box-shadow: 0 0 0 2px #4c90f0, var(--lift); }

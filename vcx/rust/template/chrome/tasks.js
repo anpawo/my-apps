@@ -1,6 +1,7 @@
 // The task bar: every session, by project.
 
 import { $, make } from '../dom.js';
+import { barPercent } from './parts.js';
 import { shown, state } from './state.js';
 
 const TASK_STATES = { working: 'working', ready: 'ready', waiting: 'waiting for you', failed: 'needs attention', pending: 'background agents running', fresh: 'new',
@@ -38,6 +39,8 @@ function paintCard(card, entry) {
   card.dataset.state = entry.state;
   card.style.setProperty('--full', TASK_COLORS[entry.state]);
   card.toggleAttribute('aria-current', Boolean(entry.current));
+  card.toggleAttribute('data-loading', entry.progress != null);
+  card.style.setProperty('--value', barPercent(entry.progress));
   card.setAttribute('aria-label', `${entry.task}, ${TASK_STATES[entry.state]}`);
   if (name.textContent !== entry.task) name.textContent = entry.task;
 }

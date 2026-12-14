@@ -154,8 +154,8 @@ impl App {
         if let Ok(settings) = self.homes.shared_settings().load() {
             win.pane.to_page(&shortcuts_message(&settings.shortcuts()));
         }
-        self.show_tasks();
         self.show_progress();
+        self.show_tasks();
         self.sync_linked(&host);
         if let Some(win) = self.windows.get(&key).filter(|_| self.update_shown["words"].as_str().is_some_and(|words| !words.is_empty())) {
             win.pane.to_page(&self.update_shown);

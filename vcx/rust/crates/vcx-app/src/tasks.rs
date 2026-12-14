@@ -23,6 +23,8 @@ pub struct Entry {
     pub state: &'static str,
     /// Filed by its folder for want of a better place (a worktree, or the group's own folder): `refile` may move it.
     pub loose: bool,
+    /// How far the work the session waits on is, from 0 to 1 ($VCX_PROGRESS_FILE).
+    pub progress: Option<f64>,
 }
 
 /// The first line of the task file, trimmed and cut; `None` while the agent has written none.
@@ -193,7 +195,7 @@ pub fn same_desk(card: &[u64], desk: &[u64]) -> bool {
 
 /// The message one page gets: every entry, its own window's marked current.
 pub fn message(entries: &[Entry], current: &str) -> Value {
-    let entries: Vec<Value> = entries.iter().map(|entry| json!({"id": entry.id, "group": entry.group, "sub": entry.sub, "task": entry.task, "state": entry.state, "current": entry.id == current})).collect();
+    let entries: Vec<Value> = entries.iter().map(|entry| json!({"id": entry.id, "group": entry.group, "sub": entry.sub, "task": entry.task, "state": entry.state, "current": entry.id == current, "progress": entry.progress})).collect();
     json!({"type": "tasks", "entries": entries})
 }
 
@@ -271,7 +273,7 @@ mod tests {
 
     #[test]
     fn lists_the_older_apps_windows_first_in_both_apps() {
-        let entry = |id: &str| Entry { id: id.into(), group: "/p".into(), sub: String::new(), task: id.into(), state: "ready", loose: false };
+        let entry = |id: &str| Entry { id: id.into(), group: "/p".into(), sub: String::new(), task: id.into(), state: "ready", loose: false, progress: None };
 
         let in_old = merge(vec![entry("old")], vec![entry("new")], false);
         let in_new = merge(vec![entry("new")], vec![entry("old")], true);
@@ -281,7 +283,7 @@ mod tests {
     }
 
     fn card(id: &str, group: &str, sub: &str) -> Entry {
-        Entry { id: id.into(), group: group.into(), sub: sub.into(), task: id.into(), state: "ready", loose: false }
+        Entry { id: id.into(), group: group.into(), sub: sub.into(), task: id.into(), state: "ready", loose: false, progress: None }
     }
 
     fn ids(entries: &[Entry]) -> Vec<&str> {
@@ -343,13 +345,14 @@ mod tests {
     }
 
     #[test]
-    fn marks_only_the_receiving_window_current() {
-        let entries = [Entry { id: "A".into(), group: "/p".into(), sub: String::new(), task: "one".into(), state: "working", loose: false }, Entry { id: "B".into(), group: "/q".into(), sub: "app".into(), task: "two".into(), state: "ready", loose: false }];
+    fn marks_only_the_receiving_window_current_and_gives_each_its_progress() {
+        let entries = [Entry { id: "A".into(), group: "/p".into(), sub: String::new(), task: "one".into(), state: "working", loose: false, progress: Some(0.4) }, Entry { id: "B".into(), group: "/q".into(), sub: "app".into(), task: "two".into(), state: "ready", loose: false, progress: None }];
 
         let sent = message(&entries, "B");
 
         assert_eq!(sent["type"], "tasks");
         assert_eq!(sent["entries"].as_array().unwrap().iter().map(|entry| entry["current"].as_bool().unwrap()).collect::<Vec<_>>(), [false, true]);
-        assert_eq!(sent["entries"][1], json!({"id": "B", "group": "/q", "sub": "app", "task": "two", "state": "ready", "current": true}));
+        assert_eq!(sent["entries"][1], json!({"id": "B", "group": "/q", "sub": "app", "task": "two", "state": "ready", "current": true, "progress": null}));
+        assert_eq!(sent["entries"][0]["progress"], 0.4);
     }
 }

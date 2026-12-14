@@ -5,7 +5,7 @@
 import { $, make } from './dom.js';
 import { post } from './chrome/parts.js';
 import { cardBar } from './chrome/widgets.js';
-import { drawStatus, tick } from './chrome/status.js';
+import { drawStatus, loadingBar, tick } from './chrome/status.js';
 import { askDebateQuota } from './chrome/debate.js';
 import { drawBar, showUpdateWords } from './chrome/bar.js';
 import { drawPermission } from './chrome/permission.js';
@@ -47,7 +47,7 @@ function place() {
   permission.hidden = true;
   status.before(permission);
   status.before(loginPanel());
-  status.after(note);
+  status.after(note, loadingBar());
   const tasks = make('section');
   tasks.id = 'tasks';
   const header = make('header');
