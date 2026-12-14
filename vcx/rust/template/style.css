@@ -26,7 +26,7 @@
   /* The underline of a picture's and of a paste's token, in the composer and in sent messages. */
   --image-line: rgb(110 59 191 / 0.55);
   --paste-line: rgb(35 108 189 / 0.55);
-  /* The task cards' ready, failed and waiting colours (chrome.js TASK_COLORS). */
+  /* The task cards' ready, pending and waiting colours (chrome.js TASK_COLORS). */
   --short-band: rgb(61 209 89);
   --done-band: rgb(255 158 38);
   --next-band: rgb(69 158 255);
