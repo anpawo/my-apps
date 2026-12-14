@@ -73,6 +73,10 @@ function place() {
   const veil = make('div');
   veil.id = 'settings-veil';
   veil.hidden = true;
+  // The press that shuts the delete question leaves the sheet open, as its Escape does.
+  let asking = false;
+  addEventListener('pointerdown', () => { asking = Boolean(sheet.ask); }, true);
+  veil.addEventListener('click', () => asking || closeSettings());
   const ask = make('div');
   ask.id = 'settings-ask';
   ask.role = 'alertdialog';
