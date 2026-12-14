@@ -143,13 +143,13 @@ pub(crate) mod tests {
     #[test]
     fn codex_gets_his_claude_instructions_then_the_guidance_then_vcx_instructions() {
         let home = Folder::new("codex");
-        let global = home.write(".claude/CLAUDE.md", "Global rule.\n@~/.claude/ERRORS.md\n");
-        let errors = home.write(".claude/ERRORS.md", "Error rule.\n");
+        let global = home.write(".claude/CLAUDE.md", "Global rule.\n@~/.claude/RULES.md\n");
+        let errors = home.write(".claude/RULES.md", "Error rule.\n");
         let project = home.write("project/CLAUDE.md", "Project rule.\n");
 
         let text = developer_instructions(&account(Provider::Codex), &home.0.join("project").to_string_lossy(), &home.0);
 
-        let expected = [format!("Instructions from {}:\nGlobal rule.\n@~/.claude/ERRORS.md\n", global.display()), format!("Instructions from {}:\nError rule.\n", errors.display()), format!("Instructions from {}:\nProject rule.\n", project.display()), GUIDANCE.to_owned(), AGENT_INSTRUCTIONS.to_owned(), SESSION_TASKS.to_owned()];
+        let expected = [format!("Instructions from {}:\nGlobal rule.\n@~/.claude/RULES.md\n", global.display()), format!("Instructions from {}:\nError rule.\n", errors.display()), format!("Instructions from {}:\nProject rule.\n", project.display()), GUIDANCE.to_owned(), AGENT_INSTRUCTIONS.to_owned(), SESSION_TASKS.to_owned()];
         assert_eq!(text, expected.join("\n\n"));
     }
 

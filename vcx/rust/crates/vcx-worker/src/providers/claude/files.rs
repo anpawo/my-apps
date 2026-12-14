@@ -163,15 +163,15 @@ mod tests {
     fn follows_instruction_imports_and_rules_once_each_but_not_inside_code() {
         let root = folder("instructions");
         let (claude, project) = (root.join(".claude"), root.join("work/app"));
-        write(&claude.join("CLAUDE.md"), "Rules @~/.claude/ERRORS.md and `@ignored.md`\n```\n@fenced.md\n```\n");
-        write(&claude.join("ERRORS.md"), "@CLAUDE.md");
+        write(&claude.join("CLAUDE.md"), "Rules @~/.claude/RULES.md and `@ignored.md`\n```\n@fenced.md\n```\n");
+        write(&claude.join("RULES.md"), "@CLAUDE.md");
         write(&claude.join("ignored.md"), "");
         write(&claude.join("rules/style.md"), "");
         write(&project.join("CLAUDE.md"), "");
 
         let paths = instructions(&claude, &project, &root);
 
-        assert_eq!(paths, [claude.join("CLAUDE.md"), claude.join("ERRORS.md"), project.join("CLAUDE.md"), claude.join("rules/style.md")]);
+        assert_eq!(paths, [claude.join("CLAUDE.md"), claude.join("RULES.md"), project.join("CLAUDE.md"), claude.join("rules/style.md")]);
     }
 
     #[test]
