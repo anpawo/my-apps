@@ -114,6 +114,9 @@ impl Sweep {
 
 /// `vcx-worker cleanup`.
 pub fn run(arguments: &[String]) -> i32 {
+    // An install signals every process of this image: only a worker answers, and a sweep it cut would not retry for an hour.
+    // SAFETY: no handler is installed, the signal is only ignored.
+    unsafe { libc::signal(libc::SIGUSR1, libc::SIG_IGN) };
     let has = |flag: &str| arguments.iter().any(|argument| argument == flag);
     let named = arguments.iter().find(|argument| !argument.starts_with("--")).map(PathBuf::from);
     let Some(cwd) = named.or_else(|| std::env::current_dir().ok()) else { return 1 };
