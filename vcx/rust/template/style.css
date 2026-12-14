@@ -120,6 +120,8 @@ body { display: flex; flex-direction: column; }
 .message .paste-attachment:not([open]) { display: inline-block; }
 .message .paste-attachment > summary::-webkit-details-marker { display: none; }
 .message .paste-attachment[open] > summary { display: none; }
+/* WebKit wraps the open content in a block of its own, which would put the paste on a new line. */
+.message .paste-attachment[open]::details-content { display: inline; }
 .message .paste-text { display: inline; }
 @media (prefers-reduced-motion: reduce) { .message .attachment-pill { transition: none; } }
 
