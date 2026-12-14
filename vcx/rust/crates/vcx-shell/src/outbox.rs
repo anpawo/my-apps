@@ -19,6 +19,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
+use vcx_config::Provider;
 
 const CURL: &str = "/usr/bin/curl";
 const CURL_TIMEOUT_SECONDS: &str = "20";
@@ -205,7 +206,7 @@ fn quoted(text: &str) -> String {
 /// Registers the checker's wait (`place`: its `--chat`, `--mail-query`… arguments), in the session that wrote the
 /// draft, which it resumes on an answer.
 fn checker_wait(home: &Path, place: &[&str], who: &str, draft: &Draft) -> Result<(), String> {
-    let (title, session, cwd) = (draft.title.as_str(), draft.session.as_str(), draft.cwd.as_str());
+    let (title, session, cwd) = (draft.title.as_str(), Provider::session_id(&draft.session), draft.cwd.as_str());
     let node = node()?;
     let name: String = (if title.is_empty() { who } else { title }).chars().take(CHECK_NAME_CHARS).collect();
     let what = format!("{who}'s answer to the draft \"{title}\" Marius sent from VCX");
