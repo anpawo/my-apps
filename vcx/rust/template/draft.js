@@ -21,7 +21,9 @@
     outlook: '<svg class="logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#0F6CBD"/><ellipse cx="12" cy="12" rx="4.2" ry="5" fill="none" stroke="#fff" stroke-width="2.2"/></svg>',
   };
   NETS.mail = NETS.gmail;
-  const LABELS = { gmail: 'Gmail', mail: 'Gmail', outlook: 'Outlook', teams: 'Teams', whatsapp: 'WhatsApp', matrix: 'Matrix', instagram: 'Instagram', discord: 'Discord', linkedin: 'LinkedIn', sms: 'SMS', telegram: 'Telegram', signal: 'Signal', slack: 'Slack' };
+  NETS.mo = NETS.outlook;
+  const LABELS = { gmail: 'Gmail', mail: 'Gmail', outlook: 'Outlook', mo: 'mo@', teams: 'Teams', whatsapp: 'WhatsApp', matrix: 'Matrix', instagram: 'Instagram', discord: 'Discord', linkedin: 'LinkedIn', sms: 'SMS', telegram: 'Telegram', signal: 'Signal', slack: 'Slack' };
+  const MAILS = ['gmail', 'mail', 'outlook', 'mo'];
   const SEND = '<svg class="paper" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>';
   const TICK = '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>';
   const DEFAULT_TICKS = { watch: true, close: false };
@@ -54,7 +56,7 @@
   }
   const personOf = block => `${(block.via || '').toLowerCase()}:${(block.chat || block.to || '').toLowerCase()}`;
   // What a lookup depends on: a mail's subject, box and thread too.
-  const lookupOf = block => [personOf(block), block.from, block.subject, block.reply].join('\n');
+  const lookupOf = block => [personOf(block), block.from, block.subject, block.reply, ...(block.cc ? [block.cc] : [])].join('\n');
   const originalKey = block => JSON.stringify([lookupOf(block), block.doc.key, block.original]);
 
   function make(tag, className, text) {
@@ -104,8 +106,8 @@
     const caption = figure.querySelector('figcaption');
     const copy = caption?.querySelector('button.copy');
     if (!code || !copy) return null;
-    const { title, to = '', via = '', chat = '', subject = '', from = '', reply = '', send: when = '', watch = '', close = '' } = figure.dataset;
-    const block = { figure, code, title, to, via: via.toLowerCase(), chat, subject, from, reply, original: code.textContent, doc: doc(title),
+    const { title, to = '', cc = '', via = '', chat = '', subject = '', from = '', reply = '', send: when = '', watch = '', close = '' } = figure.dataset;
+    const block = { figure, code, title, to, cc, via: via.toLowerCase(), chat, subject, from, reply, original: code.textContent, doc: doc(title),
       auto: when.toLowerCase() === 'now', fence: { watch, close } };
     const net = block.via;
     const chip = make('span', 'draft-to');
@@ -188,8 +190,8 @@
     }
     block.send.hidden = older || Boolean(left) || !sendable;
     block.send.disabled = busy || state === 'conflict' || !found?.ok;
-    const app = LABELS[block.via] ? ` on ${LABELS[block.via]}` : '';
-    block.send.title = found && !found.ok ? found.error : `Send to ${block.chip.querySelector('.name').textContent}${app} through Beeper`;
+    const app = MAILS.includes(block.via) ? ` from ${LABELS[block.via]}` : `${LABELS[block.via] ? ` on ${LABELS[block.via]}` : ''} through Beeper`;
+    block.send.title = found && !found.ok ? found.error : `Send to ${block.chip.querySelector('.name').textContent}${app}`;
     block.send.querySelector('.send-label').textContent = busy ? 'Sending…' : 'Send';
   }
 
@@ -232,7 +234,7 @@
     block.sendKey = sentKey(doc, text);
     block.originalKey = text === block.original ? undefined : originalKey(block);
     refresh(block);
-    post({ type: 'draftSend', id: block.sendKey, key: block.sendKey, person: personOf(block), text, title: block.title, to: block.to, via: block.via, chat: found.chat, subject: block.subject, from: block.from, reply: block.reply,
+    post({ type: 'draftSend', id: block.sendKey, key: block.sendKey, person: personOf(block), text, title: block.title, to: block.to, via: block.via, chat: found.chat, subject: block.subject, from: block.from, reply: block.reply, cc: block.cc,
       originalKey: block.originalKey, watch: Boolean(shown.watch), close: Boolean(shown.close), auto, session: meta.threadID || '', cwd: meta.cwd || '' });
   }
 
@@ -303,7 +305,7 @@
       const lookup = lookupOf(block);
       if (resolved.has(lookup) || !(block.to || block.chat)) continue;
       resolved.set(lookup, null);
-      post({ type: 'draftResolve', id: lookup, to: block.to, via: block.via, chat: block.chat, subject: block.subject, from: block.from, reply: block.reply });
+      post({ type: 'draftResolve', id: lookup, to: block.to, via: block.via, chat: block.chat, subject: block.subject, from: block.from, reply: block.reply, cc: block.cc });
     }
     refreshAll();
     sendAuto();

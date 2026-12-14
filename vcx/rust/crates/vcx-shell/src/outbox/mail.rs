@@ -1,9 +1,9 @@
 //! A draft sent as a mail: `via=gmail` from his Gmail boxes over the Gmail API (the keychain's tokens, as my-mail's
 //! `mailbox.mjs`), `via=outlook` from his Epitech box through Epitech's `send.mjs`. The fence gives `to=` (addresses,
-//! comma separated), `subject=`, and may give `from=` (which box) and `reply=` (a Gmail thread id, or the Message-ID
+//! comma separated), `subject=`, and may give `cc=`, `from=` (which box) and `reply=` (a Gmail thread id, or the Message-ID
 //! an Outlook mail answers). The checker then waits for a mail from the recipients.
 
-use super::{Channel, Draft, Found, checker_wait, curl, encoded, node, now_ms};
+use super::{Channel, Draft, Found, checker_wait, curl, encoded, mo, node, now_ms};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
@@ -29,11 +29,13 @@ const OUTLOOK_BOX: &str = "me@example.com";
 const OUTLOOK_CHECKER_BOX: &str = "epitech";
 /// Base64 lines in a mail body stay under the 78 characters RFC 5322 allows.
 const BASE64_LINE: usize = 76;
+const ADDRESSES_WANTED: &str = "A mail's fence needs to=\"<address>\" (several: comma separated), cc= the same way.";
 
 pub(super) fn channel(via: &str, home: &Path) -> Option<Box<dyn Channel>> {
     match via {
         "gmail" | "mail" => Some(Box::new(Gmail)),
         "outlook" => Some(Box::new(Outlook { home: home.to_owned() })),
+        "mo" => Some(Box::new(mo::Mo { home: home.to_owned() })),
         _ => None,
     }
 }
@@ -42,9 +44,9 @@ struct Gmail;
 
 impl Channel for Gmail {
     fn find(&self, draft: &Draft) -> Result<Found, String> {
-        let to = recipients(draft)?;
+        let title = shown(&recipients(draft)?, &split_addresses(&draft.cc)?);
         let (_, address) = gmail_box(&draft.from)?;
-        Ok(Found { id: address, title: to.join(", "), network: "gmail".into() })
+        Ok(Found { id: address, title, network: "gmail".into() })
     }
 
     fn post(&self, draft: &Draft, found: &Found, text: &str) -> Result<String, String> {
@@ -66,7 +68,7 @@ impl Channel for Gmail {
                 subject = if theirs.to_lowercase().starts_with("re:") { theirs } else { format!("Re: {theirs}") };
             }
         }
-        let raw = URL_SAFE_NO_PAD.encode(message(&recipients(draft)?, &subject, &threading, text));
+        let raw = URL_SAFE_NO_PAD.encode(message(&recipients(draft)?, &split_addresses(&draft.cc)?, &subject, &threading, text));
         let mut body = json!({"raw": raw});
         if !draft.reply.is_empty() {
             body["threadId"] = json!(draft.reply);
@@ -87,21 +89,21 @@ struct Outlook {
 
 impl Channel for Outlook {
     fn find(&self, draft: &Draft) -> Result<Found, String> {
-        let to = recipients(draft)?;
+        let title = shown(&recipients(draft)?, &split_addresses(&draft.cc)?);
         if !draft.from.is_empty() && !draft.from.eq_ignore_ascii_case(OUTLOOK_BOX) {
             return Err(format!("Outlook sends only from {OUTLOOK_BOX}."));
         }
         if !self.home.join(OUTLOOK_SENDER).is_file() {
             return Err(format!("No Outlook sender at ~/{OUTLOOK_SENDER}."));
         }
-        Ok(Found { id: OUTLOOK_BOX.into(), title: to.join(", "), network: "outlook".into() })
+        Ok(Found { id: OUTLOOK_BOX.into(), title, network: "outlook".into() })
     }
 
     fn post(&self, draft: &Draft, _found: &Found, text: &str) -> Result<String, String> {
         if draft.subject.is_empty() {
             return Err("An Outlook mail's fence needs subject=\"…\", a reply's too.".into());
         }
-        let mut letter = json!({"to": recipients(draft)?, "subject": one_line(&draft.subject), "body": text});
+        let mut letter = json!({"to": recipients(draft)?, "cc": split_addresses(&draft.cc)?, "subject": one_line(&draft.subject), "body": text});
         if !draft.reply.is_empty() {
             letter["inReplyTo"] = json!(one_line(&draft.reply));
         }
@@ -123,15 +125,25 @@ impl Channel for Outlook {
 }
 
 /// The fence's addresses; a mail with none, or new with no subject, sends nothing.
-fn recipients(draft: &Draft) -> Result<Vec<String>, String> {
-    let to: Vec<String> = draft.to.split([',', ';']).map(|part| one_line(part.trim())).filter(|part| !part.is_empty()).collect();
-    if to.is_empty() || to.iter().any(|part| !part.contains('@')) {
-        return Err("A mail's fence needs to=\"<address>\" (several: comma separated).".into());
+pub(super) fn recipients(draft: &Draft) -> Result<Vec<String>, String> {
+    let to = split_addresses(&draft.to)?;
+    if to.is_empty() {
+        return Err(ADDRESSES_WANTED.into());
     }
     if draft.subject.is_empty() && draft.reply.is_empty() {
         return Err("A new mail's fence needs subject=\"…\".".into());
     }
     Ok(to)
+}
+
+pub(super) fn split_addresses(list: &str) -> Result<Vec<String>, String> {
+    let all: Vec<String> = list.split([',', ';']).map(|part| one_line(part.trim())).filter(|part| !part.is_empty()).collect();
+    if all.iter().any(|part| !part.contains('@')) { Err(ADDRESSES_WANTED.into()) } else { Ok(all) }
+}
+
+/// Who gets it, as the block shows: `a@b.c, cc d@e.f`.
+pub(super) fn shown(to: &[String], cc: &[String]) -> String {
+    if cc.is_empty() { to.join(", ") } else { format!("{}, cc {}", to.join(", "), cc.join(", ")) }
 }
 
 /// The bare address of `Name <address>`.
@@ -149,12 +161,15 @@ fn one_line(text: &str) -> String {
 }
 
 /// The mail as RFC 5322 text. No `From:`: Gmail writes his own name and address, as when he sends it himself.
-fn message(to: &[String], subject: &str, threading: &[String], text: &str) -> String {
+fn message(to: &[String], cc: &[String], subject: &str, threading: &[String], text: &str) -> String {
     let subject = one_line(subject);
     let subject = if subject.is_ascii() { subject } else { format!("=?UTF-8?B?{}?=", STANDARD.encode(subject)) };
     let body = STANDARD.encode(text.replace("\r\n", "\n").replace('\n', "\r\n"));
     let lines: Vec<&str> = body.as_bytes().chunks(BASE64_LINE).map(|chunk| std::str::from_utf8(chunk).unwrap_or_default()).collect();
     let mut head = vec![format!("To: {}", to.join(", ")), format!("Subject: {subject}")];
+    if !cc.is_empty() {
+        head.push(format!("Cc: {}", cc.join(", ")));
+    }
     head.extend(threading.iter().map(|line| one_line(line)));
     head.extend(["MIME-Version: 1.0".into(), "Content-Type: text/plain; charset=UTF-8".into(), "Content-Transfer-Encoding: base64".into()]);
     format!("{}\r\n\r\n{}\r\n", head.join("\r\n"), lines.join("\r\n"))
@@ -224,8 +239,18 @@ mod tests {
     }
 
     #[test]
+    fn copies_and_shows_the_people_in_cc() {
+        let (to, cc) = (split_addresses("hr@example.com").unwrap(), split_addresses("sam@example.com").unwrap());
+
+        let text = message(&to, &cc, "RIB", &[], "x");
+
+        assert!(text.contains("\r\nCc: sam@example.com\r\n"), "{text}");
+        assert_eq!(shown(&to, &cc), "hr@example.com, cc sam@example.com");
+    }
+
+    #[test]
     fn writes_a_mail_whose_header_no_line_break_can_split() {
-        let text = message(&["hr@example.com".into()], "RIB\r\nBcc: x@y.z", &[], "bonjour");
+        let text = message(&["hr@example.com".into()], &[], "RIB\r\nBcc: x@y.z", &[], "bonjour");
 
         let (head, body) = text.split_once("\r\n\r\n").unwrap();
         assert!(head.contains("Subject: RIB  Bcc: x@y.z") && !head.contains("\r\nBcc:") && !head.contains("From:"), "{head}");
@@ -234,7 +259,7 @@ mod tests {
 
     #[test]
     fn encodes_an_accented_subject() {
-        let text = message(&["hr@example.com".into()], "Relevé", &[], "x");
+        let text = message(&["hr@example.com".into()], &[], "Relevé", &[], "x");
 
         assert!(text.contains("Subject: =?UTF-8?B?UmVsZXbDqQ==?="), "{text}");
     }
