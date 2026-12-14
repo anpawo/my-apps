@@ -111,10 +111,15 @@ fn open(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, open: &Value) -
         return Err(format!("{cwd} is not a folder."));
     }
     if let Some(id) = open["resume"].as_str().and_then(|session| app.show(target, session)) {
-        return Ok(json!({"sessionId": id}));
+        return Ok(opened(&id));
     }
     let request = Open { cwd: cwd.to_owned(), prompt: open["prompt"].as_str().unwrap_or_default().to_owned(), resume: open["resume"].as_str().map(str::to_owned), focus: open["focus"].as_bool().unwrap_or(false) };
-    Ok(json!({"sessionId": app.new_session(target, request)}))
+    Ok(opened(&app.new_session(target, request)))
+}
+
+/// Names this process, which the launcher gives the focus to: during an update it is not the app it asked.
+fn opened(session_id: &str) -> Value {
+    json!({"sessionId": session_id, "pid": std::process::id()})
 }
 
 /// A check of a menu item's action: windowless only, as a click in the menu bar is his.

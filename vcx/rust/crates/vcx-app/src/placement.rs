@@ -2,7 +2,7 @@
 //! window he asked for in front, one opened from outside (spawn, Watcher, an update) behind his current window.
 
 use objc2::AnyThread;
-use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSAutoresizingMaskOptions, NSColor, NSImage, NSRunningApplication, NSScreen, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask};
+use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSAutoresizingMaskOptions, NSColor, NSImage, NSRunningApplication, NSScreen, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask};
 use objc2_foundation::{MainThreadMarker, NSBundle, NSPoint, NSRect, NSSize, NSString};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
@@ -112,14 +112,15 @@ pub fn show_icon(mtm: MainThreadMarker) {
     unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&icon)) };
 }
 
-/// A launch he asked to focus, forwarded to the app already running, hands it the focus: the running app cannot take
-/// it from the background ("activation count being 0" with another app in front, 13/11). Nothing
-/// happens outside the bundle, as in tests.
-pub fn hand_focus_to_running_app() {
-    let Some(bundle) = NSBundle::mainBundle().bundleIdentifier() else { return };
-    let own = std::process::id() as i32;
-    let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&bundle);
-    let Some(app) = running.iter().find(|app| app.processIdentifier() != own && app.activationPolicy() == NSApplicationActivationPolicy::Regular) else { return };
+/// A launch he asked to focus, forwarded to the app already running, hands the focus to `pid`, the app that opened the
+/// window: the running app cannot take it from the background ("activation count being 0" with another app in front,
+/// 13/11), and during an update the app being replaced runs too, which took it instead (14/12). Nothing happens
+/// outside the bundle, as in tests.
+pub fn hand_focus_to(pid: i32) {
+    if NSBundle::mainBundle().bundleIdentifier().is_none() {
+        return;
+    }
+    let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) else { return };
     app.activateFromApplication_options(&NSRunningApplication::currentApplication(), NSApplicationActivationOptions::empty());
 }
 
