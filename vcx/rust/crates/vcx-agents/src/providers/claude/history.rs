@@ -11,6 +11,8 @@ use std::path::Path;
 const MILLISECONDS: f64 = 1000.0;
 /// The model of the lines Claude Code writes in an answer's place ("No response requested.").
 const SYNTHETIC_MODEL: &str = "<synthetic>";
+/// The fence field that has the page send a draft without a click.
+const SEND_NOW: &str = " send=now";
 
 /// The transcript's prompts, answers and tool calls as one finished turn in `thread/turns/list`'s shape.
 pub fn turns(transcript: &str, thread: &str, cwd: &str, paths: ClaudePaths) -> Vec<Value> {
@@ -33,11 +35,19 @@ pub fn turns(transcript: &str, thread: &str, cwd: &str, paths: ClaudePaths) -> V
                 item.insert("id".into(), json!(text(line, "uuid")));
                 item.insert("thought".into(), json!(message.is_some_and(|id| acting.contains(id))));
                 item.insert("endedTurn".into(), json!(ended));
+                let held = held(text(&item, "text").unwrap_or_default());
+                item.insert("text".into(), json!(held));
             }
             items.put(item);
         }
     }
     vec![json!({"status": "completed", "items": items.finished()})]
+}
+
+/// `answer` with its drafts waiting for his click: reopening an old conversation must not send a message by itself, as it
+/// did to a colleague on 14/12, fifteen minutes after the kill.
+fn held(answer: &str) -> String {
+    answer.split('\n').map(|line| if line.trim_start().starts_with("```") { line.replace(SEND_NOW, "") } else { line.to_owned() }).collect::<Vec<_>>().join("\n")
 }
 
 /// The transcript of `id`, whichever project folder holds it.
@@ -163,6 +173,15 @@ mod tests {
         assert_eq!((&items[1]["thought"], &items[4]["thought"], &items[4]["endedTurn"]), (&json!(true), &json!(false), &json!(true)));
         assert_eq!((&items[2]["status"], &items[2]["aggregatedOutput"]), (&json!("completed"), &json!("a.rs")));
         assert_eq!(items[5]["status"], "failed", "the call the kill cut short is not shown as running");
+    }
+
+    #[test]
+    fn keeps_a_draft_marked_to_go_by_itself_for_a_click() {
+        let text = "Done.\n```draft Ping to=\"Mat\" via=teams send=now watch=yes\nuse send=now\n```";
+
+        let items = items(&[answer("A1", "M1", "end_turn", json!({"type": "text", "text": text}))]);
+
+        assert_eq!(items[0]["text"], "Done.\n```draft Ping to=\"Mat\" via=teams watch=yes\nuse send=now\n```");
     }
 
     #[test]
