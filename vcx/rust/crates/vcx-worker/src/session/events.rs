@@ -9,6 +9,8 @@ use vcx_config::provider::Subagents;
 
 const ASKED_REQUESTS: [&str; 3] = ["item/tool/requestUserInput", "item/commandExecution/requestApproval", "item/fileChange/requestApproval"];
 const WEBSOCKET_FALLBACK: &str = "Falling back from WebSockets to HTTPS transport";
+/// Codex lost some of its own debug logs; the conversation is saved apart, so there is nothing to tell the user.
+const CODEX_LOGS_LOST: &str = "Codex couldn't save diagnostic logs to its local database";
 const STATUS_EVENTS: [&str; 6] = ["vcx/model", "vcx/context", "vcx/tokens", "vcx/catalog", "vcx/backgroundTasks", "vcx/userQueue"];
 
 impl Session {
@@ -90,6 +92,7 @@ impl Session {
                 self.notice(&self.error_message(params));
             }
             Kind::Warning { message: Some(message) } if method == "warning" && message.starts_with(WEBSOCKET_FALLBACK) => self.retry_notice(message),
+            Kind::Warning { message: Some(message) } if message.starts_with(CODEX_LOGS_LOST) => {}
             Kind::Warning { message: Some(message) } => self.notice(message),
             Kind::Warning { message: None } => self.agent_notice("reported a configuration warning."),
             Kind::Compacted => self.notice("Conversation compacted. Earlier messages remain in history."),
