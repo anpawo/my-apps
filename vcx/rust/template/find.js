@@ -1,6 +1,8 @@
 'use strict';
 // Find in the transcript (⌘F): only the questions and the answers are searched, case and
 // accents ignored. Matches are painted with CSS highlights, so the rows are never rewritten to mark them.
+import { highlight } from './highlight.js';
+
 (() => {
   // Rows streaming in while the bar is open are searched again once they pause.
   const REFRESH_MS = 150;
@@ -14,7 +16,6 @@
   const input = $('find-input');
   const count = $('find-count');
   const transcript = $('transcript');
-  const painted = typeof Highlight === 'function' && window.CSS && CSS.highlights;
   let matches = [];
   let current = -1;
   let timer = 0;
@@ -94,11 +95,8 @@
   }
 
   function paint() {
-    if (painted) {
-      CSS.highlights.set('vcx-find', new Highlight(...matches.filter(match => match instanceof Range)));
-      if (matches[current] instanceof Range) CSS.highlights.set('vcx-find-current', new Highlight(matches[current]));
-      else CSS.highlights.delete('vcx-find-current');
-    }
+    highlight('vcx-find', matches.filter(match => match instanceof Range));
+    highlight('vcx-find-current', matches[current] instanceof Range ? [matches[current]] : []);
     count.textContent = !input.value ? '' : matches.length ? `${current + 1} of ${matches.length}` : 'No match';
     $('find-previous').disabled = $('find-next').disabled = matches.length === 0;
   }
@@ -154,10 +152,8 @@
     bar.hidden = true;
     matches = [];
     current = -1;
-    if (painted) {
-      CSS.highlights.delete('vcx-find');
-      CSS.highlights.delete('vcx-find-current');
-    }
+    highlight('vcx-find', []);
+    highlight('vcx-find-current', []);
     const composer = $('input');
     if (composer) composer.focus();
   }

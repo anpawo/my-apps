@@ -672,6 +672,25 @@ fn finds_in_questions_and_answers_ignoring_case_and_accents(page: &Page) -> Resu
     check(closed == json!({"hidden": true, "painted": false}), format!("Escape left {closed}"))
 }
 
+/// WebKit up to 26.6 repaints only what a highlight's own clear and add touch: one dropped with its ranges still in it
+/// leaves them coloured on screen.
+fn clears_the_earlier_matches_as_the_search_narrows_and_closes(page: &Page) -> Result<(), String> {
+    page.show(json!({"rows": [user("R1", "foo boo"), assistant("R2", "olis", true)]}))?;
+    page.find()?;
+    input::type_text(&page.webview, "o")?;
+    page.until("every o", "document.getElementById('find-count').textContent", |count| count == "1 of 5")?;
+    page.eval("(window.__first = CSS.highlights.get('vcx-find')).size")?;
+
+    input::type_text(&page.webview, "lis")?;
+    page.until("the one word", "document.getElementById('find-count').textContent", |count| count == "1 of 1")?;
+    let narrowed = page.eval("[...window.__first].map(String)")?;
+    page.press(Key::Escape, NONE)?;
+    let closed = page.eval("window.__first.size")?;
+
+    check(narrowed == json!(["olis"]), format!("the first highlight still holds {narrowed}"))?;
+    check(closed == 0, format!("closing leaves {closed} matches in the highlight"))
+}
+
 fn steps_through_the_matches_with_up_and_down_in_the_find_field(page: &Page) -> Result<(), String> {
     page.show(json!({"rows": [user("R1", "cafe one"), assistant("R2", "cafe two, cafe three", true)]}))?;
     page.find()?;
@@ -1137,7 +1156,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 44] = [
+const TESTS: [(&str, Test); 45] = [
     ("shows_the_first_chunk_beside_thinking_before_any_tool_starts", shows_the_first_chunk_beside_thinking_before_any_tool_starts),
     ("keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open", keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),
@@ -1164,6 +1183,7 @@ const TESTS: [(&str, Test); 44] = [
     ("draws_a_notice_with_its_log_and_messages_between_sessions", draws_a_notice_with_its_log_and_messages_between_sessions),
     ("asks_for_the_window_of_the_session_a_message_came_from", asks_for_the_window_of_the_session_a_message_came_from),
     ("finds_in_questions_and_answers_ignoring_case_and_accents", finds_in_questions_and_answers_ignoring_case_and_accents),
+    ("clears_the_earlier_matches_as_the_search_narrows_and_closes", clears_the_earlier_matches_as_the_search_narrows_and_closes),
     ("steps_through_the_matches_with_up_and_down_in_the_find_field", steps_through_the_matches_with_up_and_down_in_the_find_field),
     ("tells_no_match_and_keeps_its_matches_as_rows_arrive", tells_no_match_and_keeps_its_matches_as_rows_arrive),
     ("greys_out_the_find_arrows_while_nothing_matches", greys_out_the_find_arrows_while_nothing_matches),

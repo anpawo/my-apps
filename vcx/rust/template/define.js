@@ -4,6 +4,8 @@
 // it, Escape dropping it. While Control alone is held, each word under the pointer is gathered, and a Control-click on
 // one of them asks about every gathered group; letting go of Control drops them. A Control-click inside a selection of
 // a few words asks about the selection.
+import { highlight } from './highlight.js';
+
 (() => {
   const NAME = 'vcx-define';
   // A selection is asked about only when it is this short.
@@ -12,25 +14,18 @@
   const SAME_CLICK_MS = 500;
   const SCOPE = '#rows';
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
-  const painted = typeof Highlight === 'function' && window.CSS && CSS.highlights;
   let gathered = [];
   let drag = null;
   let askedAt = -Infinity;
 
-  if (painted) {
-    // A sheet of its own: the page's CSP lets no inline style in, and the transcript's sheets are not this file's.
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(`::highlight(${NAME}) { background: rgb(0 122 255 / 0.22); }`);
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  }
+  // A sheet of its own: the page's CSP lets no inline style in, and the transcript's sheets are not this file's.
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(`::highlight(${NAME}) { background: rgb(0 122 255 / 0.22); }`);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 
   const keys = window.vcxKeys;
 
-  function paint(ranges) {
-    if (!painted) return;
-    if (ranges.length) CSS.highlights.set(NAME, new Highlight(...ranges));
-    else CSS.highlights.delete(NAME);
-  }
+  const paint = ranges => highlight(NAME, ranges);
 
   function inside(range, x, y) {
     return [...range.getClientRects()].some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
