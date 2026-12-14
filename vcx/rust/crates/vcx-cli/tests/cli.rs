@@ -97,6 +97,14 @@ fn no_words_start_the_app_with_only_its_last_windows() {
     assert_eq!(parse(&words(&["--windowless"]), Path::new("/")).unwrap(), Command::App { open: None, windowless: true });
 }
 
+/// The opener's ⌥⌘J runs `vcx --focus` and nothing else.
+#[test]
+fn focus_alone_asks_for_a_window_in_front() {
+    let command = parse(&words(&["--focus"]), Path::new("/")).unwrap();
+
+    assert_eq!(command, Command::App { open: Some(Open { cwd: "/".into(), focus: true, ..Open::default() }), windowless: false });
+}
+
 #[test]
 fn resume_takes_an_id_or_the_last_conversation() {
     let root = scratch();

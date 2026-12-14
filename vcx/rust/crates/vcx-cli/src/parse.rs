@@ -131,7 +131,10 @@ fn app(arguments: &[String], cwd: &Path) -> Result<Command, String> {
                 open.resume = Some(id.cloned().unwrap_or_else(|| "last".into()));
                 asked = true;
             }
-            "--focus" => open.focus = true,
+            "--focus" => {
+                open.focus = true;
+                asked = true;
+            }
             "--windowless" => windowless = true,
             "--" => {
                 words.extend(arguments[index + 1..].iter().cloned());
