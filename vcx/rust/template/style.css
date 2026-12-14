@@ -28,9 +28,9 @@
   --paste-line: rgb(35 108 189 / 0.55);
   /* The task cards' ready, pending and waiting colours (chrome.js TASK_COLORS). */
   --short-band: rgb(61 209 89);
-  --done-band: rgb(255 158 38);
+  --done-band: rgb(150 120 235);
   --next-band: rgb(69 158 255);
-  --waiting-band: rgb(150 120 235);
+  --waiting-band: rgb(255 158 38);
   /* The corner of a session card, a session task and an answer band. */
   --card-radius: 7px;
   --enter: 240ms;
@@ -191,7 +191,7 @@ body { display: flex; flex-direction: column; }
 .prose :is(th, td).center { text-align: center; }
 .prose table.measuring { width: max-content; }
 
-/* The answer lines, each in its own band: the short answer green, Done orange, Next blue, Waiting violet. */
+/* The answer lines, each in its own band: the short answer green, Done violet, Next blue, Waiting orange. */
 /* The band: 12 px of colour above and beside the text, 14 below, where descenders read short. */
 .prose p.answer { padding: 12px 12px 14px; border-radius: 10px; font-weight: 500; }
 .prose p.answer.short { --band: var(--short-band); }
