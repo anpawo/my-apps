@@ -476,6 +476,18 @@ fn the_websockets_fallback_warning_is_a_retry_notice() {
 }
 
 #[test]
+fn codex_losing_its_debug_logs_shows_nothing_while_other_warnings_still_show() {
+    let mut session = opened();
+    let warning = |message: &str| event(json!({"method": "warning", "params": {"threadId": null, "message": message}}));
+
+    session.event(&warning("Codex couldn't save diagnostic logs to its local database. Use /feedback with logs included before closing Codex, or run `codex doctor` for diagnostics."));
+    session.event(&warning("Codex couldn't save diagnostic logs to its local database. Run `codex doctor` for diagnostics."));
+    session.event(&warning("The model is overloaded."));
+
+    assert_eq!(texts(&session), ["The model is overloaded."]);
+}
+
+#[test]
 fn what_the_agent_reports_without_a_message_names_the_provider_that_runs() {
     for provider in Provider::ALL {
         let mut session = opened();
