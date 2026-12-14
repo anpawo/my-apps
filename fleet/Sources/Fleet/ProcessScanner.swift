@@ -227,6 +227,14 @@ enum ProcessScanner {
         return Array(strings.dropFirst(argc).prefix { !$0.isEmpty })
     }
 
+    /// The session whose command started this process, or nil when none did. An agent opened from
+    /// another session's shell inherits that session's id without being its load.
+    static func startedBySession(_ pid: pid_t) -> String? {
+        guard !["claude", "codex"].contains(displayName(pid)) else { return nil }
+        let key = "CLAUDE_CODE_SESSION_ID="
+        return environment(pid).first { $0.hasPrefix(key) }.map { String($0.dropFirst(key.count)) }
+    }
+
     private static func procArgs(_ pid: pid_t) -> (argc: Int, strings: [String]) {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
