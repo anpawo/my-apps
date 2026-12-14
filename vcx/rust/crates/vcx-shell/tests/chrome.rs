@@ -830,15 +830,14 @@ fn shows_the_whole_update_while_the_pointer_is_on_its_chip(page: &Page) -> Resul
     same(&left[0], json!(false), "the bubble once the pointer left")
 }
 
-/// The loading bar's words, and whether it lies between the status line and the composer; null while none shows.
+/// The loading bar's words, how full it is and where it lies; null while none shows.
 const LOADING: &str = "(() => {
     const bar = document.querySelector('#loading.on');
     if (!bar) return null;
-    const box = node => node.getBoundingClientRect();
-    return { words: bar.querySelector('.words').textContent, passed: bar.querySelector('.fill').textContent,
-        value: bar.querySelector('.track').style.getPropertyValue('--value'),
-        onComposer: box(bar).top >= box(document.getElementById('status')).bottom && box(document.getElementById('composer')).top - box(bar).bottom === 8,
-        asWide: box(bar).width === box(document.getElementById('composer')).width };
+    const box = node => node.getBoundingClientRect(), track = bar.querySelector('.track'), composer = box(document.getElementById('composer'));
+    return { words: bar.textContent, filled: getComputedStyle(track).backgroundSize.split(',')[0], thickness: box(track).height,
+        onComposer: box(bar).top >= box(document.getElementById('status')).bottom && composer.top - box(bar).bottom === 8,
+        fromLeft: box(track).left === composer.left, wordsAtRightEnd: box(track).right < box(bar.querySelector('.waited')).left && Math.abs(box(bar.querySelector('.detail')).right - composer.right) < 1 };
 })()";
 
 fn keeps_the_loading_bar_on_the_composer_while_thinking_and_ready(page: &Page) -> Result<(), String> {
@@ -852,24 +851,20 @@ fn keeps_the_loading_bar_on_the_composer_while_thinking_and_ready(page: &Page) -
     page.until("window.vcxChrome.dump().status", json!("Ready"))?;
 
     let words = "Qwen4 checked-parser · 1.1 h left";
-    same(&busy, json!({"words": words, "passed": words, "value": "35", "onComposer": true, "asWide": true}), "the bar while thinking")?;
+    same(&busy, json!({"words": words, "filled": "35% 100%", "thickness": 3, "onComposer": true, "fromLeft": true, "wordsAtRightEnd": true}), "the bar while thinking")?;
     same(&page.eval(LOADING)?, busy, "the bar once ready")?;
     same(&page.dump()?["elapsed"], json!(""), "no time beside Ready")
 }
 
-fn cuts_the_loading_bars_white_words_where_the_work_stands(page: &Page) -> Result<(), String> {
-    const DRAWN: &str = "(() => {
-        const [words, fill] = document.querySelectorAll('#loading .track > span');
-        const middle = node => { const range = document.createRange(); range.selectNodeContents(node); const box = range.getBoundingClientRect(); return Math.round(box.left + box.width / 2); };
-        const track = document.querySelector('#loading .track').getBoundingClientRect();
-        return { centered: Math.abs(middle(words) - Math.round(track.left + track.width / 2)) <= 1, over: middle(words) === middle(fill),
-            gray: getComputedStyle(words).color, white: getComputedStyle(fill).color, cut: getComputedStyle(fill).clipPath };
-    })()";
+fn cuts_the_name_of_the_work_before_its_time_left(page: &Page) -> Result<(), String> {
+    const CUT: &str = "['waited', 'detail'].map(name => { const node = document.querySelector(`#loading .${name}`); return node.scrollWidth > node.clientWidth; })";
     page.show(&demo()?)?;
-    page.deliver(json!({"type": "progress", "label": "Building", "fraction": 0.45, "detail": "2 min left"}))?;
+
+    page.deliver(json!({"type": "progress", "label": "Downloading the Qwen model weights for the PC", "fraction": 0.46, "detail": "46% · 1.35 GB of 2.9 GB · 30 MB/s · 51 s left"}))?;
     page.settle()?;
 
-    same(&page.eval(DRAWN)?, json!({"centered": true, "over": true, "gray": "rgba(0, 0, 0, 0.5)", "white": "rgb(255, 255, 255)", "cut": "inset(0px 55% 0px 0px)"}), "the two layers of words")
+    same(&page.eval(CUT)?, json!([true, false]), "what is cut in a narrow window")?;
+    same(&page.eval(LOADING)?["wordsAtRightEnd"], json!(true), "the words inside the composer's width")
 }
 
 fn closes_the_loading_bar_when_the_progress_file_goes(page: &Page) -> Result<(), String> {
@@ -882,7 +877,7 @@ fn closes_the_loading_bar_when_the_progress_file_goes(page: &Page) -> Result<(),
     page.deliver(json!({"type": "progress"}))?;
     page.settle()?;
 
-    same(&open, json!(20), "the open bar's height")?;
+    same(&open, json!(14), "the open bar's height")?;
     same(&page.eval(LOADING)?, Value::Null, "the bar once done")?;
     same(&page.eval(HEIGHT)?, json!(0), "the room it leaves")
 }
@@ -1938,7 +1933,7 @@ const TESTS: [(&str, Test); 99] = [
     ("opens Antigravity like an account to rename, disable or delete it", opens_antigravity_like_an_account_to_rename_disable_or_delete_it),
     ("offers Qwen and Antigravity again once he deleted them", offers_qwen_and_antigravity_again_once_he_deleted_them),
     ("keeps the loading bar on the composer while thinking and ready", keeps_the_loading_bar_on_the_composer_while_thinking_and_ready),
-    ("cuts the loading bar's white words where the work stands", cuts_the_loading_bars_white_words_where_the_work_stands),
+    ("cuts the name of the work before its time left", cuts_the_name_of_the_work_before_its_time_left),
     ("closes the loading bar when the progress file goes", closes_the_loading_bar_when_the_progress_file_goes),
     ("draws a session's loading bar along its card's lower border", draws_a_sessions_loading_bar_along_its_cards_lower_border),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
