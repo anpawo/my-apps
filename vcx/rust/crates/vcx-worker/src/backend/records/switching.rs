@@ -341,6 +341,10 @@ impl SessionBackend {
         }
         self.records.borrow_mut().pending_restore = None;
         self.restored(id, record, &resumed, resume, generation, reason);
+        let owners = std::mem::take(&mut self.records.borrow_mut().thread_owners);
+        if owners > 1 {
+            self.notice_linked(&format!("{owners} saved conversations continued this thread; the newest one is open here."), None);
+        }
         Ok(())
     }
 

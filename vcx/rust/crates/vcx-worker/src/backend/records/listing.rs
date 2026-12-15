@@ -10,7 +10,6 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const UNTITLED: &str = "Untitled conversation";
-const AMBIGUOUS_SOURCE: &str = "More than one saved source uses this native ID. Choose its saved conversation and profile instead.";
 
 /// A record `/resume` may list: a snapshot on disk, or an archived one with its summary.
 struct Candidate {
@@ -132,6 +131,7 @@ impl SessionBackend {
         if !self.native_history() {
             return Ok(None);
         }
+        self.records.borrow_mut().thread_owners = 0;
         let raw = value.strip_prefix(NATIVE_PREFIX).unwrap_or(value);
         let state = self.state_path();
         let archive = self.archive(&state);
@@ -152,27 +152,27 @@ impl SessionBackend {
         if let Some(target) = named(raw).filter(|(id, _)| records::newest_record_file(&state, id).is_some()) {
             return Ok(Some(target));
         }
-        self.snapshot_owning(raw)
+        Ok(self.snapshot_owning(raw))
     }
 
-    /// The snapshot whose sources hold the native thread `raw` (`<provider>:<thread>` or a bare thread).
-    fn snapshot_owning(&self, raw: &str) -> Result<Option<Target>, String> {
+    /// The snapshot whose sources hold the native thread `raw` (`<provider>:<thread>` or a bare thread): the newest
+    /// when several do, as each checker follow-up of a thread saves its own; how many is kept for the restore's notice.
+    fn snapshot_owning(&self, raw: &str) -> Option<Target> {
         let parts: Vec<&str> = raw.split(':').collect();
         let native = parts.last().map(|part| part.to_lowercase());
         let provider = (parts.len() > 1).then(|| parts[0]);
-        let mut matches: Vec<(String, NativeSource)> = Vec::new();
-        for (id, _, path) in records::snapshot_files(&self.state_path()) {
+        let mut matches: Vec<(SystemTime, String, NativeSource)> = Vec::new();
+        for (id, date, path) in records::snapshot_files(&self.state_path()) {
             let Some(record) = records::read_object(&path) else { continue };
             for source in self.record_sources(&record) {
                 let owned = Some(source.thread_id.to_lowercase()) == native && provider.is_none_or(|provider| provider == source.provider.name());
-                if owned && !matches.iter().any(|(known, kept)| *known == id && kept.key() == source.key()) {
-                    matches.push((id.clone(), source));
+                if owned && !matches.iter().any(|(_, known, kept)| *known == id && kept.key() == source.key()) {
+                    matches.push((date, id.clone(), source));
                 }
             }
         }
-        if matches.len() > 1 {
-            return Err(AMBIGUOUS_SOURCE.into());
-        }
-        Ok(matches.pop().map(|(id, source)| (id, Some(source))))
+        self.records.borrow_mut().thread_owners = matches.iter().map(|(_, id, _)| id).collect::<HashSet<_>>().len();
+        let (_, id, source) = matches.into_iter().max_by_key(|(date, ..)| *date)?;
+        Some((id, Some(source)))
     }
 }
