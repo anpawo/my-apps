@@ -53,7 +53,9 @@ export function userItem(item) {
     message.append(typeof part === 'string' ? part : part.type === 'paste' ? pastePill(part) : picturePill(part));
   }
   bubble.append(message);
-  if (needsQuestionMeasurement(parts.map(part => typeof part === 'string' ? part : part.title).join(''))) bubble.dataset.measure = 'true';
+  // A paste is drawn open: its text, not its title, makes the question tall.
+  const shown = parts.map(part => typeof part === 'string' ? part : part.type === 'paste' ? part.text : part.title);
+  if (needsQuestionMeasurement(shown.join(''))) bubble.dataset.measure = 'true';
   const column = make('div', 'question');
   column.append(bubble);
   if (item.queued) column.append(queuedHint());

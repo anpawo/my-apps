@@ -814,6 +814,17 @@ fn leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinne
     page.until("the answer to come up right under the shut message", gap, |gap| gap.as_i64().is_some_and(|gap| (0..=ROW_GAP_CAP_PX).contains(&gap))).map(drop)
 }
 
+fn folds_a_question_made_long_by_its_paste(page: &Page) -> Result<(), String> {
+    let pasted = (0..PINNED_QUESTION_LINES * 2).map(|line| format!("pasted line {line}")).collect::<Vec<_>>().join("\n");
+    let text = format!("explain this\n\n{pasted} thanks");
+    let item = json!({"id": "u1", "type": "userMessage", "content": [{"type": "text", "text": text}], "pasteRanges": [[text.find("pasted").unwrap(), text.find(" thanks").unwrap(), 1]]});
+
+    page.show(json!({"rows": [{"id": "R1", "kind": "user", "items": [item]}, assistant("R2", "Read.", true)]}))?;
+    let folded = page.until("the question to fold", "(() => { const message = document.querySelector('[data-row=R1] .message'); return {long: message.parentElement.classList.contains('long'), lines: Math.round(message.clientHeight / parseFloat(getComputedStyle(message).lineHeight))}; })()", |state| state["long"] == true)?;
+
+    check(folded["lines"] == 1, format!("the question made long by its paste shows {folded}"))
+}
+
 fn hands_each_link_to_the_core_which_opens_only_what_is_safe(page: &Page) -> Result<(), String> {
     let notes = page.file("notes.md", b"notes");
     let script = page.file("run.command", b"#!/bin/sh");
@@ -1178,7 +1189,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 45] = [
+const TESTS: [(&str, Test); 46] = [
     ("shows_the_first_chunk_beside_thinking_before_any_tool_starts", shows_the_first_chunk_beside_thinking_before_any_tool_starts),
     ("keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open", keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),
@@ -1188,6 +1199,7 @@ const TESTS: [(&str, Test); 45] = [
     ("steps_with_the_find_arrows_and_closes_with_its_button", steps_with_the_find_arrows_and_closes_with_its_button),
     ("opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow", opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow),
     ("leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned", leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned),
+    ("folds_a_question_made_long_by_its_paste", folds_a_question_made_long_by_its_paste),
     ("shows_no_tooltip_anywhere_in_the_conversation", shows_no_tooltip_anywhere_in_the_conversation),
     ("shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it", shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it),
     ("shows_a_pasted_picture_served_by_the_core_and_previews_it", shows_a_pasted_picture_served_by_the_core_and_previews_it),
