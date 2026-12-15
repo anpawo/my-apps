@@ -70,7 +70,7 @@ impl Key {
 }
 
 /// The key code of a character on the ANSI layout, and whether Shift is held to type it.
-fn key_code(key: char) -> Option<(u16, bool)> {
+pub fn key_code(key: char) -> Option<(u16, bool)> {
     match key {
         'a'..='z' => Some((LETTER_KEYS[key as usize - 'a' as usize], false)),
         'A'..='Z' => Some((LETTER_KEYS[key as usize - 'A' as usize], true)),
