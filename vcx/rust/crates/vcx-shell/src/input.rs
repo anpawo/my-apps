@@ -55,6 +55,15 @@ pub enum Key {
 }
 
 impl Key {
+    pub fn event(self, kind: NSEventType, modifiers: NSEventModifierFlags, window: isize) -> Result<objc2::rc::Retained<NSEvent>, String> {
+        let (code, character) = self.code_and_character().ok_or_else(|| format!("No key types {self:?} here."))?;
+        // AppKit gives a letter typed with Shift as its capital, ⌘ or not: ⇧⌘Z arrives as "Z", which the menu tells from ⌘Z.
+        let character = if modifiers.contains(SHIFT) { character.to_ascii_uppercase() } else { character };
+        let characters = NSString::from_str(&character.to_string());
+        NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(kind, NSPoint::ZERO, modifiers, now(), window, None, &characters, &characters, false, code)
+            .ok_or_else(|| "AppKit made no key event.".into())
+    }
+
     /// The key code and the character AppKit gives the key: arrows carry private-use characters.
     fn code_and_character(self) -> Option<(u16, char)> {
         Some(match self {
@@ -125,21 +134,16 @@ pub fn commit(webview: &WebView, text: &str) {
 /// Presses and releases `key` with `modifiers` held, as AppKit hands the user's keys over: a key with ⌘ goes to the
 /// application first, which offers it to the menu bar, and the others go to the window.
 pub fn press(webview: &WebView, key: Key, modifiers: NSEventModifierFlags) -> Result<(), String> {
-    let (code, character) = key.code_and_character().ok_or_else(|| format!("No key types {key:?} here."))?;
     let window = webview.webview().window().ok_or("The page is not attached to a window.")?;
-    // AppKit gives a letter typed with Shift as its capital, ⌘ or not: ⇧⌘Z arrives as "Z", which the menu tells from ⌘Z.
-    let character = if modifiers.contains(SHIFT) { character.to_ascii_uppercase() } else { character };
-    let characters = NSString::from_str(&character.to_string());
     let application = modifiers.contains(COMMAND).then(|| MainThreadMarker::new().map(NSApplication::sharedApplication)).flatten();
     for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
-        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(kind, NSPoint::ZERO, modifiers, now(), window.windowNumber(), None, &characters, &characters, false, code);
-        let event = event.ok_or("AppKit made no key event.")?;
+        let event = key.event(kind, modifiers, window.windowNumber())?;
         match &application {
             // Ask the application before sendEvent's audible fallback. The hidden window isn't key.
             #[cfg(test)]
             Some(app) if kind == NSEventType::KeyDown && app.mainMenu().is_none() => {
                 if app.performKeyEquivalent(&event) {
-                    return Err(format!("The application handled ⌘{character} without a menu."));
+                    return Err(format!("The application handled ⌘{} without a menu.", event.characters().unwrap()));
                 }
             }
             Some(application) => application.sendEvent(&event),
