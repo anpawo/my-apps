@@ -15,6 +15,8 @@ mod input;
 #[allow(dead_code, unused_imports)]
 #[path = "../src/template.rs"]
 mod template;
+#[path = "support/releases.rs"]
+mod releases;
 
 use objc2_app_kit::NSEventModifierFlags;
 use objc2_foundation::{MainThreadMarker, NSDate, NSRunLoop};
@@ -68,6 +70,9 @@ impl Page {
             .with_custom_protocol(template::SCHEME.into(), move |_, request| store.respond(request.uri().host(), request.uri().path()))
             .with_ipc_handler(move |request| received.lock().unwrap().push(serde_json::from_str(request.body()).unwrap_or(Value::Null)))
             .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
+            // Its own storage, kept in memory: runs at once (two sessions testing) would otherwise share what the page stores.
+            .with_incognito(true)
+            .with_initialization_script(releases::COUNT)
             .with_url(template::HOME)
             .build(&window)
             .unwrap();
@@ -166,9 +171,21 @@ impl Page {
         let script = format!("(() => {{ const node = document.querySelector({selector:?}); if (node.closest('#chips')) node.scrollIntoView({{block: 'nearest', inline: 'nearest', behavior: 'instant'}}); const r = node.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()");
         let point = self.eval(&script)?;
         let (x, y) = (point[0].as_f64().ok_or(format!("{selector} is not on the page"))?, point[1].as_f64().unwrap_or_default());
-        input::click_at(&self.webview, x, y, NSEventModifierFlags::empty(), 1, timestamp)?;
-        spin();
-        Ok(())
+        self.handled(|| input::click_at(&self.webview, x, y, NSEventModifierFlags::empty(), 1, timestamp))
+    }
+
+    /// Presses `key` and waits for the page to have heard it. The window sends keys to its first responder, which a
+    /// click on a hidden window does not always make the web view.
+    fn press(&self, key: input::Key, modifiers: NSEventModifierFlags) -> Result<(), String> {
+        input::focus(&self.webview)?;
+        self.handled(|| input::press(&self.webview, key, modifiers))
+    }
+
+    /// Sends a click or a key with `send` and returns once the page has run its handlers.
+    fn handled(&self, send: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let before = self.eval(releases::READ)?;
+        send()?;
+        self.wait("the page to handle the input", |page| page.eval(releases::READ).is_ok_and(|now| now != before))
     }
 
     /// Clicks a status-bar chip for real and waits for the popover it opens.
@@ -1494,7 +1511,7 @@ fn changes_a_shortcuts_keys_after_a_click_on_its_row_then_on_its_keys(page: &Pag
     let untouched = page.posted("shortcut").is_empty();
 
     page.click(&format!("{row} .caps"))?;
-    input::press(&page.webview, input::Key::Char('j'), NSEventModifierFlags::Control)?;
+    page.press(input::Key::Char('j'), NSEventModifierFlags::Control)?;
 
     check(untouched, "the first click on the row already changed it")?;
     same(&page.wait_post("shortcut")?, json!({"type": "shortcut", "id": "find", "keys": "ctrl+j"}), "the change sent to the core")?;
@@ -1506,7 +1523,7 @@ fn renames_a_shortcut_after_a_click_on_its_row_then_on_its_name(page: &Page) -> 
 
     page.click(&format!("{row} .action"))?;
     page.type_into(&format!("{row} input"), "Search")?;
-    input::press(&page.webview, input::Key::Return, NSEventModifierFlags::empty())?;
+    page.press(input::Key::Return, NSEventModifierFlags::empty())?;
 
     same(&page.wait_post("shortcut")?, json!({"type": "shortcut", "id": "find", "name": "Search"}), "the change sent to the core")?;
     same(&row_words(page, &row)?, json!(["⌘", "F", "Search"]), "the row")?;
@@ -1517,7 +1534,7 @@ fn refuses_keys_another_shortcut_has_and_says_whose(page: &Page) -> Result<(), S
     let row = picked_row(page, "send")?;
 
     page.click(&format!("{row} .caps"))?;
-    input::press(&page.webview, input::Key::Tab, NSEventModifierFlags::empty())?;
+    page.press(input::Key::Tab, NSEventModifierFlags::empty())?;
     page.settle()?;
 
     same(&page.dump()?["settings"]["parts"][0], json!(["Textbox", "Already: Complete a command"]), "why the keys were refused")?;

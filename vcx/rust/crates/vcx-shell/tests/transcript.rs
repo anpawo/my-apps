@@ -15,6 +15,8 @@ mod input;
 #[allow(dead_code, unused_imports)]
 #[path = "../src/template.rs"]
 mod template;
+#[path = "support/releases.rs"]
+mod releases;
 
 use bridge::{FromPage, Target};
 use input::{COMMAND, Key, NONE, SHIFT};
@@ -126,6 +128,7 @@ impl Page {
             .with_ipc_handler(move |request| received.lock().unwrap().push((request.uri().to_string(), request.body().clone())))
             .with_navigation_handler(|url| bridge::may_load(&url))
             .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
+            .with_initialization_script(releases::COUNT)
             .with_url(template::HOME)
             .build(&window)
             .unwrap();
@@ -221,8 +224,22 @@ impl Page {
         self.until(&format!("the click on {selector}"), count_script, |now| now.as_u64() > before.as_u64()).map(drop)
     }
 
+    /// Presses `key` and waits for the page to have heard it.
     fn press(&self, key: Key, modifiers: objc2_app_kit::NSEventModifierFlags) -> Result<(), String> {
-        input::press(&self.webview, key, modifiers)
+        self.released(1, || input::press(&self.webview, key, modifiers))
+    }
+
+    /// Types `text` and waits for the page to have heard each of its keys.
+    fn type_text(&self, text: &str) -> Result<(), String> {
+        let keys = text.chars().filter(|key| input::key_code(*key).is_some()).count() as u64;
+        self.released(keys, || input::type_text(&self.webview, text))
+    }
+
+    /// Sends input with `send` and returns once the page has seen `count` more releases.
+    fn released(&self, count: u64, send: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let before = self.eval(releases::READ)?.as_u64().unwrap_or_default();
+        send()?;
+        self.until("the page to handle the keys", releases::READ, |now| now.as_u64() >= Some(before + count)).map(drop)
     }
 
     /// ⌘F as AppKit hands it to the key window: the window is never shown, so never key, and the application would
@@ -658,7 +675,7 @@ fn finds_in_questions_and_answers_ignoring_case_and_accents(page: &Page) -> Resu
 
     page.find()?;
     let focused = page.eval("document.activeElement.id")?;
-    input::type_text(&page.webview, "cafe")?;
+    page.type_text("cafe")?;
     let found = page.until("the matches", "document.getElementById('find-count').textContent", |count| count == "1 of 3")?;
     let painted = page.eval("CSS.highlights.get('vcx-find').size")?;
     page.press(Key::Return, NONE)?;
@@ -679,11 +696,11 @@ fn finds_in_questions_and_answers_ignoring_case_and_accents(page: &Page) -> Resu
 fn clears_the_earlier_matches_as_the_search_narrows_and_closes(page: &Page) -> Result<(), String> {
     page.show(json!({"rows": [user("R1", "foo boo"), assistant("R2", "olis", true)]}))?;
     page.find()?;
-    input::type_text(&page.webview, "o")?;
+    page.type_text("o")?;
     page.until("every o", "document.getElementById('find-count').textContent", |count| count == "1 of 5")?;
     page.eval("(window.__first = CSS.highlights.get('vcx-find')).size")?;
 
-    input::type_text(&page.webview, "lis")?;
+    page.type_text("lis")?;
     page.until("the one word", "document.getElementById('find-count').textContent", |count| count == "1 of 1")?;
     let narrowed = page.eval("[...window.__first].map(String)")?;
     page.press(Key::Escape, NONE)?;
@@ -696,7 +713,7 @@ fn clears_the_earlier_matches_as_the_search_narrows_and_closes(page: &Page) -> R
 fn steps_through_the_matches_with_up_and_down_in_the_find_field(page: &Page) -> Result<(), String> {
     page.show(json!({"rows": [user("R1", "cafe one"), assistant("R2", "cafe two, cafe three", true)]}))?;
     page.find()?;
-    input::type_text(&page.webview, "cafe")?;
+    page.type_text("cafe")?;
     page.until("the matches", "document.getElementById('find-count').textContent", |count| count == "1 of 3")?;
 
     let count = "document.getElementById('find-count').textContent";
@@ -713,7 +730,7 @@ fn steps_through_the_matches_with_up_and_down_in_the_find_field(page: &Page) -> 
 fn tells_no_match_and_keeps_its_matches_as_rows_arrive(page: &Page) -> Result<(), String> {
     page.show(json!({"rows": [user("R1", "alpha"), assistant("R2", "beta", true)]}))?;
     page.find()?;
-    input::type_text(&page.webview, "gamma")?;
+    page.type_text("gamma")?;
     let none = page.until("the count", "document.getElementById('find-count').textContent", |count| count != "")?;
 
     page.show(json!({"rows": [user("R1", "alpha"), assistant("R2", "gamma", true)]}))?;
@@ -730,7 +747,7 @@ fn greys_out_the_find_arrows_while_nothing_matches(page: &Page) -> Result<(), St
     page.find()?;
     let empty = page.eval(arrows)?;
 
-    input::type_text(&page.webview, "gamma")?;
+    page.type_text("gamma")?;
     page.until("the count", "document.getElementById('find-count').textContent", |count| count == "No match")?;
     let none = page.eval(arrows)?;
     page.show(json!({"rows": [user("R1", "alpha"), assistant("R2", "gamma", true)]}))?;
@@ -744,7 +761,7 @@ fn greys_out_the_find_arrows_while_nothing_matches(page: &Page) -> Result<(), St
 fn steps_with_the_find_arrows_and_closes_with_its_button(page: &Page) -> Result<(), String> {
     page.show(json!({"rows": [user("R1", "cafe one"), assistant("R2", "cafe two, cafe three", true)]}))?;
     page.find()?;
-    input::type_text(&page.webview, "cafe")?;
+    page.type_text("cafe")?;
     let count = "document.getElementById('find-count').textContent";
     page.until("the matches", count, |shown| shown == "1 of 3")?;
 
@@ -950,18 +967,21 @@ fn unpins_the_question_while_the_next_question_is_in_view(page: &Page) -> Result
     page.until("the first section drawn", "Boolean(document.querySelector('[data-row=R1]'))", |drawn| *drawn == true)?;
     page.eval(FINISH_MOTION)?;
     // Scrolls so the first section's end, where the next question starts, sits this far above the transcript's bottom (negative: below it).
-    page.eval("(window.__showNext = above => { const t = document.getElementById('transcript'), view = t.getBoundingClientRect(); const next = document.querySelector('[data-row=R1]').closest('.turn').getBoundingClientRect().bottom - view.top + t.scrollTop; t.scrollTop = next - t.clientHeight + above; t.dispatchEvent(new WheelEvent('wheel', {deltaY: -1})); t.dispatchEvent(new Event('scroll')); return 0; }, 0)")?;
+    page.eval("(window.__showNext = above => { const t = document.getElementById('transcript'), view = t.getBoundingClientRect(); const next = document.querySelector('[data-row=R1]').closest('.turn').getBoundingClientRect().bottom - view.top + t.scrollTop; t.scrollTop = window.__placed = next - t.clientHeight + above; window.__above = above; t.dispatchEvent(new WheelEvent('wheel', {deltaY: -1})); t.dispatchEvent(new Event('scroll')); return 0; }, 0)")?;
     let first = "(() => { const row = document.querySelector('[data-row=R1]'), view = document.getElementById('transcript').getBoundingClientRect(); return {stuck: row.classList.contains('stuck'), unpinned: row.classList.contains('unpinned'), top: Math.round(row.getBoundingClientRect().top - view.top), placed: Math.round(row.getBoundingClientRect().top - row.closest('.turn').getBoundingClientRect().top)}; })()";
+    // WebKit's scrolling process can put back the last step's scroll after this one's: each read scrolls again where
+    // the step placed the view if it moved, and ends the slide that started, which a hidden window never plays.
+    let first_settled = format!("(Math.abs(document.getElementById('transcript').scrollTop - window.__placed) > 1 && window.__showNext(window.__above), {FINISH_MOTION}, {first})");
 
     page.eval("window.__showNext(-200)")?;
     let pinned = page.until("the first question pinned", first, |state| state["stuck"] == true)?;
     page.eval("window.__showNext(100)")?;
     let midway = page.eval("(() => { const row = document.querySelector('[data-row=R1]'), slide = row.getAnimations()[0]; if (!slide) return null; slide.currentTime = slide.effect.getTiming().duration / 2; return Number(getComputedStyle(row).opacity); })()")?;
     page.eval(FINISH_MOTION)?;
-    let crowded = page.until("the first question left in its place", first, |state| state["unpinned"] == true)?;
+    let crowded = page.until("the first question left in its place", &first_settled, |state| state["unpinned"] == true)?;
     page.eval("window.__showNext(-200)")?;
     page.eval(FINISH_MOTION)?;
-    let back = page.until("the first question pinned again", first, |state| state["stuck"] == true)?;
+    let back = page.until("the first question pinned again", &first_settled, |state| state["stuck"] == true)?;
 
     check(pinned["top"].as_i64().is_some_and(|top| top.abs() <= 1), format!("alone in view, the first question is {pinned}"))?;
     check(midway.as_f64().is_some_and(|opacity| opacity > 0.0 && opacity < 1.0), format!("halfway off, the first question's opacity is {midway}"))?;
@@ -1145,7 +1165,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
     let landed = "(() => { const t = document.getElementById('transcript').getBoundingClientRect(), current = CSS.highlights.get('vcx-find-current'); const range = current && [...current][0]; if (!range) return null; const box = range.getBoundingClientRect(); return {row: range.startContainer.parentElement.closest('[data-row]').dataset.row, inside: box.top >= t.top && box.bottom <= t.bottom, count: document.getElementById('find-count').textContent}; })()";
 
     page.find()?;
-    input::type_text(&page.webview, "NEEDLE")?;
+    page.type_text("NEEDLE")?;
     let first = page.until("the first match in view", landed, |state| state["count"] == "1 of 2" && state["inside"] == true)?;
     page.press(Key::Return, NONE)?;
     let second = page.until("the second match in view", landed, |state| state["row"] == "U150" && state["inside"] == true)?;
