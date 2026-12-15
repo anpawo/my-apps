@@ -117,9 +117,9 @@ impl Pane {
     }
 
     #[cfg(feature = "webstone")]
-    pub fn offscreen(source: Source, options: &Options, emit: Emit, viewport: (f64, f64)) -> Result<Self, String> {
+    pub fn offscreen(source: Source, options: &Options, emit: Emit, viewport: (f64, f64), metrics: host::page::FontMetrics) -> Result<Self, String> {
         if !options.quiet { return Err("A detached pane must run in check mode.".into()); }
-        Self::start(source, options, emit, |store, emit| WebView::detached(store, emit, options.titlebar, viewport))
+        Self::start(source, options, emit, |store, emit| WebView::detached(store, emit, options.titlebar, viewport, metrics))
     }
 
     fn start(source: Source, options: &Options, emit: Emit, open: impl Fn(&Arc<Store>, &Emit) -> Result<WebView, String>) -> Result<Self, String> {
