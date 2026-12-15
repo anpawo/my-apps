@@ -204,6 +204,50 @@ fn checks_the_chart_kit_comes_from_the_open_template(chat: &Chat) {
     println!("Custom chart kit and isolated frame messaging passed");
 }
 
+fn delivers_live_chart_updates_without_retaining_scripts() {
+    const UPDATES: usize = 128;
+    const BYTES: usize = 16 * 1024;
+    const LAST: &str = "it's \"quoted\" \\ \n東京";
+    let mut chat = Chat::new(demo(), None);
+    chat.wait(answered);
+    let id = vcx_model::assets::chart(r#"<script>
+        let count = 0, ordered = true;
+        vcx.live('fixture:chart', 1, data => {
+            if (typeof data === 'string') parent.postMessage({result: [count, ordered, data]}, '*');
+            else ordered = data.n === count++ && ordered;
+        });
+    </script>"#);
+    chat.read(&format!(r#"(() => {{
+        const frame = document.createElement('iframe');
+        addEventListener('message', e => {{
+            if (e.source !== frame.contentWindow) return;
+            if (e.data.vcx === 'live') window.feed = [Number(frame.dataset.frame), e.data.id];
+            if (e.data.result) window.result = e.data.result;
+        }});
+        frame.setAttribute('src', 'vcx://chart/{id}');
+        document.body.appendChild(frame);
+    }})()"#));
+    let view = chat.pane.webview().webview();
+    let deadline = Instant::now() + LIMIT;
+    while chat.read("window.feed || null") == "null" {
+        assert!(Instant::now() < deadline, "the chart did not subscribe");
+        view.tick(FRAME_MS);
+    }
+    let [frame, id]: [u64; 2] = serde_json::from_str(&chat.read("window.feed")).unwrap();
+    let scripts = || view.page().with_vm(|vm| vm.protos.len());
+    let before = scripts();
+    let data = "x".repeat(BYTES);
+    for n in 0..=UPDATES {
+        let body = if n == UPDATES { LAST.to_owned() } else { json!({ "n": n, "data": data }).to_string() };
+        chat.pane.on(PaneEvent::Chart(vcx_shell::chart::Update { frame, id, body }));
+        view.tick(FRAME_MS);
+    }
+    let after = scripts();
+    assert_eq!(chat.read("window.result"), json!([UPDATES, true, LAST]).to_string());
+    assert_eq!(after, before, "chart updates retained extra scripts");
+    println!("{UPDATES} live chart updates and plain text delivered without retaining scripts");
+}
+
 fn restores_the_last_working_template() {
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../template");
     let folder = std::env::temp_dir().join(format!("vcx-webstone-{}", uuid::Uuid::new_v4()));
@@ -293,6 +337,7 @@ fn main() {
         redraws_the_saved_session_after_reload();
         sends_composed_text_to_the_worker_and_draws_the_answer();
         sends_multiline_text_and_restores_a_folded_paste();
+        delivers_live_chart_updates_without_retaining_scripts();
         restores_the_last_working_template();
         assert_eq!(offscreen::own_windows(), 0);
         println!("No windows created");

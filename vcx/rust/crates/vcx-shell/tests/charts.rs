@@ -148,7 +148,7 @@ impl Page {
         let received = posts.clone();
         let (sender, scripts) = mpsc::channel();
         let sender = Mutex::new(sender);
-        let feeds = Arc::new(chart::Feeds::new(Arc::new(move |script| drop(sender.lock().unwrap().send(script)))));
+        let feeds = Arc::new(chart::Feeds::new(Arc::new(move |update| drop(sender.lock().unwrap().send(update.script())))));
         let to_feeds = feeds.clone();
         let webview = WebViewBuilder::new()
             .with_custom_protocol(template::SCHEME.into(), move |_, request| {

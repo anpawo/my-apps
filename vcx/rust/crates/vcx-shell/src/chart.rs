@@ -113,14 +113,21 @@ fn parse(body: &str) -> Option<Request> {
     }
 }
 
-/// The script that hands a fetched body to the frame that asked, through the page.
-pub fn deliver(frame: u64, id: u64, body: &str) -> String {
-    let body = Value::String(body.to_owned());
-    format!("window.vcxCharts&&vcxCharts.push({frame},{id},{body})")
+pub struct Update {
+    pub frame: u64,
+    pub id: u64,
+    pub body: String,
 }
 
-/// Hands a script to the page, on the thread that owns it.
-pub type Deliver = Arc<dyn Fn(String) + Send + Sync>;
+#[cfg(any(feature = "webkit", test))]
+impl Update {
+    pub fn script(&self) -> String {
+        let body = serde_json::to_string(&self.body).unwrap();
+        format!("window.vcxCharts&&vcxCharts.push({},{},{body})", self.frame, self.id)
+    }
+}
+
+pub type Deliver = Arc<dyn Fn(Update) + Send + Sync>;
 
 /// The page's `vcx.live` feeds, one thread each, stopped by their frame, by the page leaving or by being dropped.
 pub struct Feeds {
@@ -140,7 +147,7 @@ impl Feeds {
                 let stop = Arc::new(AtomicBool::new(false));
                 self.running.lock().unwrap().entry(frame).or_default().push(stop.clone());
                 let deliver = self.deliver.clone();
-                let started = thread::Builder::new().name("vcx-chart-feed".into()).spawn(move || poll(&url, every, &stop, |text| deliver(self::deliver(frame, id, text))));
+                let started = thread::Builder::new().name("vcx-chart-feed".into()).spawn(move || poll(&url, every, &stop, |body| deliver(Update { frame, id, body })));
                 if let Err(error) = started {
                     eprintln!("vcx: a chart feed could not start: {error}");
                 }
@@ -174,10 +181,10 @@ impl Drop for Feeds {
     }
 }
 
-fn poll(url: &str, every: Duration, stop: &AtomicBool, mut got: impl FnMut(&str)) {
+fn poll(url: &str, every: Duration, stop: &AtomicBool, mut got: impl FnMut(String)) {
     while !stop.load(Ordering::Relaxed) {
         match fetch(url) {
-            Ok(text) if !stop.load(Ordering::Relaxed) => got(&text),
+            Ok(text) if !stop.load(Ordering::Relaxed) => got(text),
             Ok(_) => return,
             Err(problem) => eprintln!("vcx: a chart feed failed: {problem}"),
         }
@@ -241,16 +248,16 @@ mod tests {
 
     #[test]
     fn hands_the_body_to_the_page_as_one_string() {
-        let script = deliver(3, 4, "{\"a\":\"it's\"}");
+        let script = Update { frame: 3, id: 4, body: "{\"a\":\"it's\"}".into() }.script();
 
         assert_eq!(script, r#"window.vcxCharts&&vcxCharts.push(3,4,"{\"a\":\"it's\"}")"#);
     }
 
     #[test]
     fn stops_the_feeds_of_a_frame_that_left() {
-        let (sender, _) = mpsc::channel::<String>();
+        let (sender, _) = mpsc::channel::<Update>();
         let sender = Mutex::new(sender);
-        let feeds = Feeds::new(Arc::new(move |script| drop(sender.lock().unwrap().send(script))));
+        let feeds = Feeds::new(Arc::new(move |update| drop(sender.lock().unwrap().send(update))));
         feeds.handle(r#"{"type":"chartLive","frame":7,"id":1,"url":"http://127.0.0.1:9/","seconds":60}"#);
         feeds.handle(r#"{"type":"chartLive","frame":8,"id":1,"url":"http://127.0.0.1:9/","seconds":60}"#);
 
