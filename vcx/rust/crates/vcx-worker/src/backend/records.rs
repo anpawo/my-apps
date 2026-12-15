@@ -51,6 +51,8 @@ pub struct Records {
     /// What `/resume` shows of each snapshot, until its file changes: a search reads them all.
     summaries: HashMap<PathBuf, (SystemTime, Value)>,
     pending_restore: Option<String>,
+    /// How many saved records held the native thread the last resume named; above one, the restore says so.
+    thread_owners: usize,
     saved: String,
 }
 

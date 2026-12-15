@@ -284,6 +284,30 @@ fn a_record_never_archived_comes_back_by_the_native_thread_it_holds() {
 }
 
 #[test]
+fn a_native_thread_two_records_hold_opens_the_newest_and_says_so() {
+    const OLDER: Duration = Duration::from_secs(3600);
+    let mut worker = worker("records-shared-thread");
+    let mut held = Held::open(&target(&worker));
+    let record = answered_record(&worker, &mut held, "continued twice");
+    let thread = saved(&worker, &record, |value| value["threadId"].is_string())["threadId"].as_str().unwrap().to_owned();
+    drop(held);
+    worker.restart_after_kill();
+    let newest = snapshot(&state_folder(&worker), worker.directory.to_str().unwrap(), &record);
+    let older = newest.with_file_name(format!("{}.json", uuid::Uuid::new_v4().to_string().to_uppercase()));
+    std::fs::copy(&newest, &older).unwrap();
+    std::fs::File::options().write(true).open(&older).unwrap().set_modified(std::time::SystemTime::now() - OLDER).unwrap();
+
+    let mut request = request_for(&target(&worker), &session_id());
+    request.resume = Some(thread);
+    let mut reopened = Held::attach(vcx_conformance::peer::Peer::greeted(&target(&worker)), &request);
+    reopened.follow(|state| meta(state, "ready") == &json!(true) && meta(state, "changing") == &json!(false) && state.rows.iter().any(|row| row.kind == "assistant"));
+
+    let state = reopened.replica.state().unwrap();
+    assert_eq!(meta(state, "recordID"), &json!(record));
+    assert!(notices(state).contains(&"2 saved conversations continued this thread; the newest one is open here.".to_owned()), "{:?}", notices(state));
+}
+
+#[test]
 fn a_resume_search_lists_the_closed_conversations_whose_title_holds_the_words() {
     let worker = worker("records-search");
     let mut held = Held::open(&target(&worker));
