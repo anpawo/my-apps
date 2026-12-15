@@ -811,7 +811,7 @@ fn shows_the_installed_page_and_reloads_it_in_place_when_the_folder_changes() {
 }
 
 /// The loading bar's words, then how full the session's card is, read in the page; empty while none shows.
-const LOADING: &str = "document.querySelector('#loading.on')?.textContent ?? ''";
+const LOADING: &str = "document.querySelector('#loading.on') ? `${document.getElementById('status-waited').textContent} ${document.getElementById('status-left').textContent}` : ''";
 const CARD_LOADING: &str = "String(document.querySelector('#tasks .card').hasAttribute('data-loading'))";
 
 #[test]

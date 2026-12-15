@@ -47,7 +47,9 @@ function place() {
   permission.hidden = true;
   status.before(permission);
   status.before(loginPanel());
-  status.after(note, loadingBar());
+  const loading = loadingBar();
+  status.append(...loading.words);
+  status.after(note, loading.bar);
   const tasks = make('section');
   tasks.id = 'tasks';
   const header = make('header');

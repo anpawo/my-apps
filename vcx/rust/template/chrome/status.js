@@ -51,29 +51,29 @@ function elapsed() {
   return seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
+// The bar, and its words, which end the status line right over the bar's right end.
 export function loadingBar() {
-  const node = make('div'), row = make('div', 'row'), track = make('div', 'track');
-  node.id = 'loading';
-  node.ariaHidden = 'true';
-  track.setAttribute('role', 'progressbar');
-  row.append(track, make('span', 'waited'), make('span', 'detail'));
-  node.append(row);
-  return node;
+  const bar = make('div'), waited = make('span'), left = make('span');
+  bar.id = 'loading';
+  bar.ariaHidden = 'true';
+  bar.setAttribute('role', 'progressbar');
+  waited.id = 'status-waited';
+  left.id = 'status-left';
+  return { bar, words: [waited, left] };
 }
 
 function drawProgress() {
-  const node = $('loading'), on = Boolean(state.progress);
+  const bar = $('loading'), on = Boolean(state.progress), { label = '', detail, fraction } = state.progress || {};
+  $('status-waited').textContent = label;
+  $('status-left').textContent = detail ? `· ${detail}` : '';
   if (on) {
-    const { label, detail, fraction } = state.progress, [track, waited, rest] = node.firstElementChild.children;
-    waited.textContent = label;
-    rest.textContent = detail ? ` · ${detail}` : '';
-    track.ariaLabel = label;
-    progress(track, barPercent(fraction));
+    bar.ariaLabel = label;
+    progress(bar, barPercent(fraction));
     // A bar that opens starts where its work stands: without this read, it would glide there from the last one's end.
-    if (!node.classList.contains('on')) void getComputedStyle(track).backgroundSize;
+    if (!bar.classList.contains('on')) void getComputedStyle(bar).backgroundSize;
   }
-  node.classList.toggle('on', on);
-  node.ariaHidden = String(!on);
+  bar.classList.toggle('on', on);
+  bar.ariaHidden = String(!on);
 }
 
 export function drawStatus() {
