@@ -34,6 +34,11 @@ name = "windowless"
 required-features = ["webkit"]
 
 [[test]]
+name = "webkit_panes"
+required-features = ["webkit"]
+harness = false
+
+[[test]]
 name = "webstone"
 required-features = ["webstone"]
 harness = false

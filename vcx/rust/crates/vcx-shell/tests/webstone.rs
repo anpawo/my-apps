@@ -12,16 +12,11 @@ use vcx_shell::pane::{Note, Options, Pane, PaneEvent};
 use vcx_shell::session::Source;
 use vcx_testkit::{RustWorker, built_worker};
 
-#[allow(unused_imports)] // The app metrics module also contains standard harness tests.
-#[path = "../../vcx-app/src/metrics.rs"]
-mod metrics;
-#[path = "support/webstone_panes.rs"]
+#[path = "support/panes.rs"]
 mod panes;
+use panes::{LIMIT, SIZE, TITLEBAR};
 
-const SIZE: (f64, f64) = (980., 720.);
-const TITLEBAR: f64 = 28.;
 const FRAME_MS: f64 = 1000. / 60.;
-const LIMIT: Duration = Duration::from_secs(15);
 const POLL: Duration = Duration::from_millis(5);
 
 struct Chat {
@@ -250,11 +245,48 @@ fn restores_the_last_working_template() {
     println!("Missing module, live script and style edits and rollback passed");
 }
 
+impl panes::Client for Chat {
+    fn open(worker: RustWorker) -> (RustWorker, Self) {
+        attach(worker)
+    }
+
+    fn send(&mut self, message: vcx_shell::session::Message, ready: impl Fn(&[Note]) -> bool) -> Vec<Note> {
+        self.notes.clear();
+        self.pane.tell(message);
+        self.wait(ready);
+        std::mem::take(&mut self.notes)
+    }
+
+    fn draw(&self) {
+        let view = self.pane.webview().webview();
+        let before = view.draws();
+        let scale = view.page().window().device_pixel_ratio;
+        let frame = offscreen::snapshot(&view, scale);
+        assert!(view.draws() > before);
+        assert_eq!((frame.width as isize, frame.height as isize), panes::PIXELS);
+        assert!(frame.pixels().chunks_exact(4).any(|p| p[3] != 0));
+    }
+
+    fn report(&self) -> Value { self.report() }
+
+    fn idle(&self) {
+        const IDLE_MS: f64 = 1500.;
+        self.pane.webview().webview().tick(IDLE_MS);
+    }
+
+    fn check_processes(_: usize, processes: u64) { assert_eq!(processes, 0); }
+
+    fn release_check(&self) -> impl Fn() -> bool + 'static {
+        let view = objc2::rc::Weak::from_retained(&self.pane.webview().webview());
+        move || view.load().is_none()
+    }
+}
+
 fn main() {
     autoreleasepool(|_| {
         offscreen::forbid_on_screen(MainThreadMarker::new().unwrap());
         if std::env::args().any(|arg| arg == "--measure-panes") {
-            panes::run();
+            panes::run::<Chat>();
             assert_eq!(offscreen::own_windows(), 0);
             return;
         }
