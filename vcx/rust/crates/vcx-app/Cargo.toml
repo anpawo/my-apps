@@ -13,6 +13,7 @@ path = "src/main.rs"
 default = ["webkit"]
 webkit = ["vcx-shell/webkit"]
 webstone = ["vcx-shell/webstone"]
+webstone-preview = ["webstone", "vcx-config/webstone-preview"]
 
 [dependencies]
 block2.workspace = true
