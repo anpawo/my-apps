@@ -11,7 +11,8 @@ use tao::event_loop::EventLoopWindowTarget;
 use vcx_config::Provider;
 use vcx_shell::session::Message;
 
-/// A message for a window that never becomes idle, or never opens, is dropped after an hour (as `vcx --send`).
+/// A message for a window that is not there (closed, or never opened) is dropped after this long; one whose window
+/// is there waits for it to be idle, however long that takes.
 const QUEUE_LIFE: Duration = Duration::from_secs(3600);
 /// An id prefix this long names a window, as `vcx --send` takes them.
 pub(crate) const ID_PREFIX_CHARS: usize = 4;
@@ -285,14 +286,11 @@ fn linked_sender(app: &App, send: &Value) -> Option<(&'static str, String)> {
     Some((thread_provider(thread), link.name()))
 }
 
-/// Sends each queued message whose window is idle; drops those past their life.
+/// Sends each queued message whose window is idle; drops those whose window has been missing past their life.
 pub(crate) fn deliver_queue(app: &mut App) {
     let now = Instant::now();
     let windows = &app.windows;
     app.queue.retain(|queued| {
-        if now.duration_since(queued.at) > QUEUE_LIFE {
-            return false;
-        }
         if let Some(win) = windows.values().find(|win| win.session_id == queued.session_id) {
             if !win.summary.as_ref().is_some_and(|summary| summary.idle) {
                 return true;
@@ -300,7 +298,9 @@ pub(crate) fn deliver_queue(app: &mut App) {
             win.pane.tell(queued_message(&queued.text));
             return false;
         }
-        let Some(link) = app.linked.values().find(|link| link.entry.session_id == queued.session_id) else { return true };
+        let Some(link) = app.linked.values().find(|link| link.entry.session_id == queued.session_id) else {
+            return now.duration_since(queued.at) <= QUEUE_LIFE;
+        };
         if !link.summary.as_ref().is_some_and(|summary| summary.idle && !summary.deciding && !summary.ended) {
             return true;
         }
