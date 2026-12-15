@@ -12,7 +12,6 @@ pub mod link;
 pub mod menu;
 pub mod outbox;
 pub mod pane;
-pub mod progress;
 pub mod run;
 pub mod session;
 pub mod snapshot;

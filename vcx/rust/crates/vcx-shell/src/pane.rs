@@ -6,7 +6,6 @@ use crate::chart;
 use crate::composer;
 use crate::front;
 use crate::outbox;
-use crate::progress::{self, Progress};
 use crate::run;
 use crate::session::{self, Message, Output, Source};
 use crate::summary::Summary;
@@ -15,9 +14,9 @@ use crate::template::{self, Change, Store};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use tao::window::Window;
 use vcx_model::view::CONTRACT_VERSION;
 use wry::{BackgroundThrottlingPolicy, DragDropEvent, WebView, WebViewBuilder, WebViewBuilderExtDarwin};
@@ -40,8 +39,6 @@ pub enum PaneEvent {
     ReadyDeadline(u64),
     /// A script for the page from another thread: a chart feed's data.
     Script(String),
-    /// Time to read the progress file again.
-    ProgressTick,
     /// WebKit killed the page's process (memory, or its GPU process hung): the window shows white until it loads again.
     PageCrashed,
 }
@@ -106,17 +103,11 @@ pub struct Pane {
     notices: Vec<Value>,
     quiet: bool,
     feeds: chart::Feeds,
-    progress: Progress,
-    progress_file: Option<PathBuf>,
-    /// The progress message the page has, so an unchanged read is not sent again.
-    progress_shown: Value,
     /// The session's working folder: where an `@` word looks and what a dropped file is named from.
     cwd: PathBuf,
     /// A page edit waits for the owner's `load_due_page` instead of reloading the page at once.
     hold_pages: bool,
     page_due: bool,
-    /// The progress ticker runs while this lives.
-    _alive: Arc<()>,
     _watcher: Option<notify::RecommendedWatcher>,
     _front: front::Watch,
 }
@@ -139,12 +130,10 @@ impl Pane {
         };
         let to_page = emit.clone();
         let feeds = chart::Feeds::new(Arc::new(move |script| to_page(PaneEvent::Script(script))));
-        let alive = Arc::new(());
-        tick_progress(Arc::downgrade(&alive), emit.clone());
         let front = front::watch(&webview, &bridge::deliver(&json!({"type": "windowKey"})));
         let mut pane = Self {
             webview, store, session: Some(session), emit, load: 0, startup: Startup::new(), ready: false, styles: 0, notices: Vec::new(), quiet: options.quiet, feeds,
-            progress: Progress::default(), progress_file: None, progress_shown: Value::Null, cwd: PathBuf::new(), hold_pages: false, page_due: false, _alive: alive, _watcher: watcher, _front: front,
+            cwd: PathBuf::new(), hold_pages: false, page_due: false, _watcher: watcher, _front: front,
         };
         if let Some(problem) = problem {
             pane.template_problem("Could not load the template", format!("{problem} Showing the built-in template."));
@@ -204,24 +193,10 @@ impl Pane {
                 self.evaluate(&script);
                 Vec::new()
             }
-            PaneEvent::ProgressTick => {
-                self.read_progress();
-                Vec::new()
-            }
             PaneEvent::PageCrashed => {
                 eprintln!("vcx: the page's web process ended; loading it again.");
                 self.reload()
             }
-        }
-    }
-
-    // Every `progress::TICK`; the page hears only a change.
-    fn read_progress(&mut self) {
-        let Some(path) = &self.progress_file else { return };
-        let message = self.progress.read(path, SystemTime::now());
-        if self.ready && message != self.progress_shown {
-            self.to_page(&message);
-            self.progress_shown = message;
         }
     }
 
@@ -236,9 +211,6 @@ impl Pane {
             Output::Arrived { serial, at } => vec![Note::Arrived { serial, at }],
             Output::Summary(summary) => {
                 self.cwd = PathBuf::from(&summary.cwd);
-                if let Some(file) = &summary.progress_file {
-                    self.progress_file = Some(PathBuf::from(file));
-                }
                 vec![Note::Summary(summary)]
             }
             Output::Closed(reason) => vec![Note::Closed(reason)],
@@ -456,7 +428,6 @@ impl Pane {
 
     fn reload(&mut self) -> Vec<Note> {
         self.ready = false;
-        self.progress_shown = Value::Null;
         self.feeds.stop_all();
         self.tell(Message::PageGone);
         self.load += 1;
@@ -549,15 +520,6 @@ impl Startup {
         let deadline = self.document.map_or(self.requested + WEBKIT_WAIT, |start| start + READY_WAIT);
         deadline.saturating_duration_since(now)
     }
-}
-
-fn tick_progress(alive: Weak<()>, emit: Emit) {
-    thread::spawn(move || {
-        while alive.upgrade().is_some() {
-            emit(PaneEvent::ProgressTick);
-            thread::sleep(progress::TICK);
-        }
-    });
 }
 
 fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit, titlebar: f64) -> Result<WebView, String> {
