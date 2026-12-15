@@ -50,8 +50,8 @@ webstone = ["dep:host", "dep:js", "objc2-app-kit/NSWorkspace", "objc2-app-kit/NS
 
 [dependencies]
 http = "1"
-host = { git = "ssh://git@github.com/anpawo/webstone.git", rev = "983d00bcda86d8e219771e3d26ed3a37431f0673", optional = true }
-js = { git = "ssh://git@github.com/anpawo/webstone.git", rev = "983d00bcda86d8e219771e3d26ed3a37431f0673", optional = true }
+host = { git = "ssh://git@github.com/anpawo/webstone.git", rev = "1e0234a2e9a530be9e3fbf5b64fa784eb98e765e", optional = true }
+js = { git = "ssh://git@github.com/anpawo/webstone.git", rev = "1e0234a2e9a530be9e3fbf5b64fa784eb98e765e", optional = true }
 base64.workspace = true
 block2.workspace = true
 libc.workspace = true
