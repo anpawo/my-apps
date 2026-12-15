@@ -1,4 +1,5 @@
 use host::offscreen;
+use objc2_app_kit::{NSEventModifierFlags, NSEventType};
 use js::dom::input::Button;
 use objc2::{MainThreadMarker, rc::autoreleasepool};
 use serde_json::{Value, json};
@@ -101,14 +102,19 @@ fn redraws_the_saved_session_after_reload() {
     println!("Saved chat, Markdown, code, snapshot and page reload passed");
 }
 
-fn sends_composed_text_to_the_worker_and_draws_the_answer() {
-    const TEXT: &str = "かな変換é";
-    let worker = RustWorker::start(&built_worker(), "webstone");
+fn worker_chat(name: &str) -> (RustWorker, Chat) {
+    let worker = RustWorker::start(&built_worker(), name);
     let request = AttachRequest {
         session_id: uuid::Uuid::new_v4().to_string(), cwd: worker.directory.to_string_lossy().into_owned(), ..Default::default()
     };
     let mut chat = Chat::new(Source::Worker { socket: worker.socket.clone(), request }, None);
     chat.wait(shown);
+    (worker, chat)
+}
+
+fn sends_composed_text_to_the_worker_and_draws_the_answer() {
+    const TEXT: &str = "かな変換é";
+    let (_worker, mut chat) = worker_chat("webstone");
     let aim = check::unwrap(&chat.read(input::AIM)).unwrap();
     assert_eq!(aim["focused"], true);
     let webview = chat.pane.webview();
@@ -131,6 +137,44 @@ fn sends_composed_text_to_the_worker_and_draws_the_answer() {
     assert!(rows[1]["text"].as_str().unwrap().contains("Fixture answer"));
     assert!(report["html"].as_str().unwrap().contains("<strong>bold</strong>"));
     println!("Marked text, click, VCX worker socket, fixture answer and rich text passed");
+}
+
+fn sends_multiline_text_and_restores_a_folded_paste() {
+    const PASTE: &str = "line one of a long paste\nline two\nline three";
+    const DETACHED: isize = 0;
+    let (_worker, mut chat) = worker_chat("webstone-keys");
+    let webview = chat.pane.webview();
+    let view = webview.webview();
+    let press_return = |flags: NSEventModifierFlags| {
+        let key = input::Key::Return;
+        view.keyDown(&key.event(NSEventType::KeyDown, flags, DETACHED).unwrap());
+        view.keyUp(&key.event(NSEventType::KeyUp, flags, DETACHED).unwrap());
+    };
+    chat.read(input::AIM);
+    input::commit(webview, "first");
+    press_return(input::OPTION);
+    assert_eq!(chat.read(input::TYPED), r#""first""#);
+    press_return(input::SHIFT);
+    input::commit(webview, "second ");
+    assert_eq!(chat.read(input::TYPED), r#""first\nsecond ""#);
+
+    view.paste_text(PASTE);
+    let folded = chat.read(input::TYPED);
+    assert_eq!(folded, json!("first\nsecond Paste\u{a0}#1 ").to_string());
+    // Hand the menu actions to the responder directly without a key window.
+    unsafe { let _: () = objc2::msg_send![&*view, undo: Option::<&objc2::runtime::AnyObject>::None]; }
+    assert_eq!(chat.read(input::TYPED), r#""first\nsecond ""#);
+    unsafe { let _: () = objc2::msg_send![&*view, redo: Option::<&objc2::runtime::AnyObject>::None]; }
+    assert_eq!(chat.read(input::TYPED), folded);
+    press_return(input::NONE);
+    chat.wait(answered);
+
+    assert_eq!(chat.read(input::TYPED), r#""""#);
+    assert_eq!(chat.notes.iter().filter(|n| **n == Note::Sent).count(), 1);
+    let report = chat.report();
+    let text = report["rows"][0]["text"].as_str().unwrap();
+    assert_eq!(text.trim(), format!("first\nsecond {PASTE}"));
+    println!("AppKit Return, Shift-Return, Option-Return, paste, undo, redo and worker delivery passed");
 }
 
 fn checks_the_chart_kit_comes_from_the_open_template(chat: &Chat) {
@@ -200,6 +244,7 @@ fn main() {
         offscreen::forbid_on_screen(MainThreadMarker::new().unwrap());
         redraws_the_saved_session_after_reload();
         sends_composed_text_to_the_worker_and_draws_the_answer();
+        sends_multiline_text_and_restores_a_folded_paste();
         restores_the_last_working_template();
         assert_eq!(offscreen::own_windows(), 0);
         println!("No windows created");
