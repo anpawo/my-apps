@@ -8,24 +8,19 @@ use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 use std::ptr::NonNull;
-use wry::{WebView, WebViewExtMacOS};
+use objc2_app_kit::NSWindow;
 
 const BECAME_KEY: &str = "NSWindowDidBecomeKeyNotification";
 
-/// Runs its script in the page each time the window comes forward, for as long as this lives.
 pub struct Watch(Retained<AnyObject>);
 
-pub fn watch(webview: &WebView, script: &str) -> Watch {
-    let (view, window, script) = (webview.webview(), webview.ns_window(), NSString::from_str(script));
-    let block = RcBlock::new(move |_: NonNull<AnyObject>| {
-        // SAFETY: called on the main thread, where the web view lives, with a script and no completion handler.
-        unsafe { view.evaluateJavaScript_completionHandler(&script, None) };
-    });
+pub fn watch(window: &NSWindow, on_key: impl Fn() + 'static) -> Watch {
+    let block = RcBlock::new(move |_: NonNull<AnyObject>| on_key());
     // SAFETY: the default center, a name, the window as the only poster heard, no queue (the block runs as the news
     // is posted) and a block that only reads what it holds.
     let observer = unsafe {
         let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];
-        msg_send![&*center, addObserverForName: &*NSString::from_str(BECAME_KEY), object: &*window, queue: Option::<&AnyObject>::None, usingBlock: &*block]
+        msg_send![&*center, addObserverForName: &*NSString::from_str(BECAME_KEY), object: window, queue: Option::<&AnyObject>::None, usingBlock: &*block]
     };
     Watch(observer)
 }

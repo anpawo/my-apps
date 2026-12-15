@@ -1,0 +1,207 @@
+use host::offscreen;
+use js::dom::input::Button;
+use objc2::{MainThreadMarker, rc::autoreleasepool};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc::{self, Receiver}};
+use std::time::{Duration, Instant};
+use vcx_proto::AttachRequest;
+use vcx_shell::{check, input, snapshot};
+use vcx_shell::pane::{Note, Options, Pane, PaneEvent};
+use vcx_shell::session::Source;
+use vcx_testkit::{RustWorker, built_worker};
+
+const SIZE: (f64, f64) = (980., 720.);
+const TITLEBAR: f64 = 28.;
+const FRAME_MS: f64 = 1000. / 60.;
+const LIMIT: Duration = Duration::from_secs(15);
+const POLL: Duration = Duration::from_millis(5);
+
+struct Chat {
+    pane: Pane,
+    events: Receiver<PaneEvent>,
+    notes: Vec<Note>,
+}
+
+impl Chat {
+    fn new(source: Source, template: Option<PathBuf>) -> Self {
+        let options = Options { template, chart_pages: None, wait_for_answer: true, quiet: true, titlebar: TITLEBAR };
+        let (tx, events) = mpsc::channel();
+        let emit = Arc::new(move |event| drop(tx.send(event)));
+        let pane = Pane::offscreen(source, &options, emit, SIZE).unwrap();
+        Self { pane, events, notes: Vec::new() }
+    }
+
+    fn wait(&mut self, ready: impl Fn(&[Note]) -> bool) {
+        let deadline = Instant::now() + LIMIT;
+        while !ready(&self.notes) {
+            assert!(Instant::now() < deadline, "timed out with {:?}", self.notes);
+            if let Ok(event) = self.events.recv_timeout(POLL) {
+                self.notes.extend(self.pane.on(event));
+            }
+            self.pane.webview().webview().tick(FRAME_MS);
+        }
+    }
+
+    fn read(&self, script: &str) -> String {
+        let (tx, rx) = mpsc::channel();
+        self.pane.read(script, move |s| tx.send(s).unwrap());
+        rx.recv_timeout(LIMIT).unwrap()
+    }
+
+    fn report(&self) -> Value {
+        check::unwrap(&self.read(check::DUMP)).unwrap()
+    }
+}
+
+impl Drop for Chat {
+    fn drop(&mut self) {
+        self.pane.close();
+    }
+}
+
+fn shown(notes: &[Note]) -> bool {
+    notes.iter().any(|note| matches!(note, Note::Shown(n) if notes.contains(&Note::Rendered(*n))))
+}
+
+fn answered(notes: &[Note]) -> bool {
+    notes.iter().any(|note| matches!(note, Note::Settled(n) if notes.contains(&Note::Rendered(*n))))
+}
+
+fn demo() -> Source {
+    Source::Demo(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/demo_state.json"))
+}
+
+fn redraws_the_saved_session_after_reload() {
+    let mut chat = Chat::new(demo(), None);
+    chat.wait(answered);
+    let report = chat.report();
+    let rows = report["rows"].as_array().unwrap();
+
+    assert_eq!(report["viewport"], json!([SIZE.0 as u32, SIZE.1 as u32]));
+    assert_eq!(report["status"], "Ready");
+    assert_eq!(rows.iter().map(|r| r["kind"].as_str().unwrap()).collect::<Vec<_>>(), ["user", "assistant", "notice", "user"]);
+    assert!(rows.iter().all(|r| r["box"][3].as_i64().unwrap() > 0));
+    assert!(report["html"].as_str().unwrap().contains("<table"));
+    assert_eq!(chat.read("[...document.querySelectorAll('.bubble')].every(b => b.clientWidth <= b.parentElement.clientWidth)"), "true");
+    assert_eq!(chat.read("document.querySelector('code.language-rust').textContent.trim()"), r#""let client = Client::connect(&socket, on_event)?;""#);
+    assert_eq!(chat.read("document.documentElement.style.getPropertyValue('--titlebar')"), format!(r#""{TITLEBAR}px""#));
+    let (tx, rx) = mpsc::channel();
+    snapshot::take(chat.pane.webview(), move |png| tx.send(png.unwrap()).unwrap());
+    let png = rx.recv_timeout(LIMIT).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    let scale = chat.pane.webview().webview().page().window().device_pixel_ratio;
+    let dimensions = [SIZE.0, SIZE.1].map(|n| ((n * scale) as u32).to_be_bytes());
+    assert_eq!(&png[16..24], dimensions.concat());
+
+    chat.notes.clear();
+    assert_eq!(chat.pane.on(PaneEvent::PageCrashed), [Note::Reloading]);
+    chat.wait(shown);
+    assert_eq!(chat.report()["rows"], report["rows"]);
+    println!("Saved chat, Markdown, code, snapshot and page reload passed");
+}
+
+fn sends_composed_text_to_the_worker_and_draws_the_answer() {
+    const TEXT: &str = "かな変換é";
+    let worker = RustWorker::start(&built_worker(), "webstone");
+    let request = AttachRequest {
+        session_id: uuid::Uuid::new_v4().to_string(), cwd: worker.directory.to_string_lossy().into_owned(), ..Default::default()
+    };
+    let mut chat = Chat::new(Source::Worker { socket: worker.socket.clone(), request }, None);
+    chat.wait(shown);
+    let aim = check::unwrap(&chat.read(input::AIM)).unwrap();
+    assert_eq!(aim["focused"], true);
+    let webview = chat.pane.webview();
+    input::mark(webview, "kana");
+    input::commit(webview, TEXT);
+    assert_eq!(chat.read(input::TYPED), json!(TEXT).to_string());
+    let view = webview.webview();
+    view.tick(FRAME_MS);
+    let (x, y) = (aim["send"][0].as_f64().unwrap(), aim["send"][1].as_f64().unwrap());
+    view.mouse_move(x, y);
+    view.mouse_down(x, y, Button::Left, 1);
+    view.mouse_up(x, y, Button::Left, 1);
+    chat.wait(answered);
+
+    assert!(chat.notes.contains(&Note::Sent));
+    let report = chat.report();
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["text"].as_str().unwrap().trim(), TEXT);
+    assert!(rows[1]["text"].as_str().unwrap().contains("Fixture answer"));
+    assert!(report["html"].as_str().unwrap().contains("<strong>bold</strong>"));
+    println!("Marked text, click, VCX worker socket, fixture answer and rich text passed");
+}
+
+fn checks_the_chart_kit_comes_from_the_open_template(chat: &Chat) {
+    let html = r#"<script>parent.postMessage({probe: [window.testKit, typeof window.ipc, typeof vcx.chart]}, '*')</script>"#;
+    let id = vcx_model::assets::chart(html);
+    chat.read(&format!(r#"(() => {{
+        const frame = document.createElement('iframe');
+        addEventListener('message', e => {{
+            if (e.source === frame.contentWindow && e.data.probe) window.frameResult = e.data.probe;
+        }});
+        frame.setAttribute('src', 'vcx://chart/{id}');
+        document.body.appendChild(frame);
+    }})()"#));
+    let view = chat.pane.webview().webview();
+    let deadline = Instant::now() + LIMIT;
+    while chat.read("window.frameResult || null") == "null" {
+        assert!(Instant::now() < deadline, "the chart did not report back");
+        view.tick(FRAME_MS);
+    }
+    assert_eq!(chat.read("window.frameResult"), r#"[true,"undefined","function"]"#);
+    println!("Custom chart kit and isolated frame messaging passed");
+}
+
+fn restores_the_last_working_template() {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../template");
+    let folder = std::env::temp_dir().join(format!("vcx-webstone-{}", uuid::Uuid::new_v4()));
+    assert!(std::process::Command::new("/bin/cp").arg("-R").arg(source).arg(&folder).status().unwrap().success());
+    let kit = folder.join("chart/kit.js");
+    std::fs::write(&kit, std::fs::read_to_string(&kit).unwrap() + "\nwindow.testKit = true;").unwrap();
+    let app = folder.join("app.js");
+    let original = std::fs::read_to_string(&app).unwrap();
+    let broken = "import './missing-module.js';";
+    std::fs::write(&app, broken).unwrap();
+    let mut chat = Chat::new(demo(), Some(folder.clone()));
+    chat.wait(answered);
+    let initial = chat.report();
+    assert!(initial["notice"].as_str().unwrap().contains("Could not load"));
+
+    chat.notes.clear();
+    std::fs::write(&app, format!("{original}\ndocument.body.dataset.edited = 'yes';")).unwrap();
+    chat.wait(shown);
+    assert_eq!(chat.read("document.body.dataset.edited"), r#""yes""#);
+
+    chat.notes.clear();
+    let css = folder.join("style.css");
+    let original = std::fs::read_to_string(&css).unwrap();
+    std::fs::write(css, original + "\nbody { background: rgb(1, 2, 3); }").unwrap();
+    chat.wait(|notes| notes.contains(&Note::Edited));
+    assert_eq!(chat.pane.loads(), 1);
+    assert_eq!(chat.report()["background"], "rgb(1, 2, 3)");
+
+    chat.notes.clear();
+    std::fs::write(&app, broken).unwrap();
+    chat.wait(shown);
+    assert_eq!(chat.read("document.body.dataset.edited"), r#""yes""#);
+    let restored = chat.report();
+    assert!(restored["notice"].as_str().unwrap().contains("Could not reload"));
+    assert_eq!(restored["rows"].as_array().unwrap().len(), initial["rows"].as_array().unwrap().len());
+    checks_the_chart_kit_comes_from_the_open_template(&chat);
+    drop(chat);
+    std::fs::remove_dir_all(folder).unwrap();
+    println!("Missing module, live script and style edits and rollback passed");
+}
+
+fn main() {
+    autoreleasepool(|_| {
+        offscreen::forbid_on_screen(MainThreadMarker::new().unwrap());
+        redraws_the_saved_session_after_reload();
+        sends_composed_text_to_the_worker_and_draws_the_answer();
+        restores_the_last_working_template();
+        assert_eq!(offscreen::own_windows(), 0);
+        println!("No windows created");
+    });
+}

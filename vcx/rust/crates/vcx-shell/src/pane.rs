@@ -6,23 +6,22 @@ use crate::chart;
 use crate::composer;
 use crate::front;
 use crate::outbox;
+use crate::renderer::{Renderer, WebView};
 use crate::run;
 use crate::session::{self, Message, Output, Source};
 use crate::summary::Summary;
 use crate::todos;
 use crate::template::{self, Change, Store};
 use serde_json::{Value, json};
-use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tao::window::Window;
 use vcx_model::view::CONTRACT_VERSION;
-use wry::{BackgroundThrottlingPolicy, DragDropEvent, WebView, WebViewBuilder, WebViewBuilderExtDarwin};
 
 /// A cold WebKit process can take longer to create the document than the template gets to start.
-const WEBKIT_WAIT: Duration = Duration::from_secs(6);
+const DOCUMENT_WAIT: Duration = Duration::from_secs(6);
 const READY_WAIT: Duration = Duration::from_secs(3);
 const MAX_STARTUP_ERRORS: usize = 12;
 /// What VCX runs itself, never the worker, which refuses them.
@@ -109,15 +108,31 @@ pub struct Pane {
     hold_pages: bool,
     page_due: bool,
     _watcher: Option<notify::RecommendedWatcher>,
-    _front: front::Watch,
+    _front: Option<front::Watch>,
 }
 
 impl Pane {
     pub fn new(window: &Window, source: Source, options: &Options, emit: Emit) -> Result<Self, String> {
-        let (mut store, problem) = Store::open(options.template.as_deref());
+        Self::start(source, options, emit, |store, emit| WebView::attach(window, store, emit, options.titlebar))
+    }
+
+    #[cfg(feature = "webstone")]
+    pub fn offscreen(source: Source, options: &Options, emit: Emit, viewport: (f64, f64)) -> Result<Self, String> {
+        if !options.quiet { return Err("A detached pane must run in check mode.".into()); }
+        Self::start(source, options, emit, |store, emit| WebView::detached(store, emit, options.titlebar, viewport))
+    }
+
+    fn start(source: Source, options: &Options, emit: Emit, open: impl Fn(&Arc<Store>, &Emit) -> Result<WebView, String>) -> Result<Self, String> {
+        let (mut store, mut problem) = Store::open(options.template.as_deref());
         store.chart_pages = options.chart_pages.clone();
         let store = Arc::new(store);
-        let webview = web_view(window, &store, &emit, options.titlebar)?;
+        let webview = match open(&store, &emit) {
+            Err(error) if store.revert() => {
+                problem = Some(error);
+                open(&store, &emit)?
+            }
+            result => result?,
+        };
         let to_pane = emit.clone();
         let session = session::spawn(source, options.wait_for_answer, move |output| to_pane(PaneEvent::Session(output)))?;
         let watcher = match &options.template {
@@ -130,7 +145,7 @@ impl Pane {
         };
         let to_page = emit.clone();
         let feeds = chart::Feeds::new(Arc::new(move |script| to_page(PaneEvent::Script(script))));
-        let front = front::watch(&webview, &bridge::deliver(&json!({"type": "windowKey"})));
+        let front = webview.watch_key();
         let mut pane = Self {
             webview, store, session: Some(session), emit, load: 0, startup: Startup::new(), ready: false, styles: 0, notices: Vec::new(), quiet: options.quiet, feeds,
             cwd: PathBuf::new(), hold_pages: false, page_due: false, _watcher: watcher, _front: front,
@@ -369,13 +384,15 @@ impl Pane {
     }
 
     fn evaluate(&self, script: &str) {
-        if let Err(error) = self.webview.evaluate_script(script) {
+        if let Err(error) = self.webview.eval(script) {
             eprintln!("vcx: the page refused a script: {error}");
         }
     }
 
     pub fn to_page(&self, message: &Value) {
-        self.evaluate(&bridge::deliver(message));
+        if let Err(error) = self.webview.receive(message) {
+            eprintln!("vcx: the page refused a message: {error}");
+        }
     }
 
     /// Shows a notice now, or once the page is ready.
@@ -400,7 +417,7 @@ impl Pane {
 
     /// Runs `script` in the page and hands its result, as the web view encodes it, to `then`.
     pub fn read(&self, script: &str, then: impl Fn(String) + Send + 'static) {
-        if let Err(error) = self.webview.evaluate_script_with_callback(script, then) {
+        if let Err(error) = self.webview.query(script, then) {
             eprintln!("vcx: the page could not be read: {error}");
         }
     }
@@ -416,7 +433,9 @@ impl Pane {
             Ok(Change::Page) => self.load_due_page(),
             Ok(Change::Styles) => {
                 self.styles += 1;
-                self.evaluate(&format!("window.vcx&&vcx.restyle({})", self.styles));
+                if let Err(error) = self.webview.restyle(self.styles) {
+                    eprintln!("vcx: the page could not apply the styles: {error}");
+                }
                 Vec::new()
             }
             Err(problem) => {
@@ -432,8 +451,9 @@ impl Pane {
         self.tell(Message::PageGone);
         self.load += 1;
         self.startup = Startup::new();
-        if let Err(error) = self.webview.load_url(&format!("{}?load={}", template::HOME, self.load)) {
-            eprintln!("vcx: the page could not be reloaded: {error}");
+        if let Err(error) = self.webview.reload_page(self.load) {
+            let restored = self.fall_back("Could not reload the template", &error);
+            if !restored.is_empty() { return restored; }
         }
         self.after_ready_wait(READY_WAIT);
         vec![Note::Reloading]
@@ -447,7 +467,7 @@ impl Pane {
         }
         let name = self.template_name();
         if self.startup.document.is_none() {
-            return self.fall_back(&format!("WebKit did not open “{name}” within {} s", WEBKIT_WAIT.as_secs()), "The page did not reach its startup script.");
+            return self.fall_back(&format!("{} did not open “{name}” within {} s", WebView::NAME, DOCUMENT_WAIT.as_secs()), "The page did not reach its startup script.");
         }
         self.fall_back(&format!("“{name}” did not start within {} s", READY_WAIT.as_secs()), "The page opened but did not report that it was ready in time.")
     }
@@ -517,56 +537,9 @@ impl Startup {
     }
 
     fn remaining(&self, now: Instant) -> Duration {
-        let deadline = self.document.map_or(self.requested + WEBKIT_WAIT, |start| start + READY_WAIT);
+        let deadline = self.document.map_or(self.requested + DOCUMENT_WAIT, |start| start + READY_WAIT);
         deadline.saturating_duration_since(now)
     }
-}
-
-fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit, titlebar: f64) -> Result<WebView, String> {
-    let files = store.clone();
-    let from_page = emit.clone();
-    let dropped = emit.clone();
-    let crashed = emit.clone();
-    // Files dragged over the window are the composer's: WebKit would put their URL in the text or open them.
-    let carrying_files = Cell::new(false);
-    let webview = WebViewBuilder::new()
-        .with_custom_protocol(template::SCHEME.into(), move |_, request| files.respond(request.uri().host(), request.uri().path()))
-        .with_ipc_handler(move |request| {
-            if bridge::is_template(&request.uri().to_string()) {
-                let load = request.uri().query().and_then(|query| query.strip_prefix("load=")?.parse().ok()).unwrap_or_default();
-                from_page(PaneEvent::FromPage(load, request.into_body()));
-            }
-        })
-        .with_drag_drop_handler(move |event| match event {
-            DragDropEvent::Enter { paths, .. } => {
-                carrying_files.set(!paths.is_empty());
-                carrying_files.get()
-            }
-            DragDropEvent::Over { .. } => carrying_files.get(),
-            DragDropEvent::Drop { paths, .. } if carrying_files.replace(false) => {
-                let paths: Vec<String> = paths.iter().map(|path| path.to_string_lossy().into_owned()).collect();
-                dropped(PaneEvent::Dropped(paths));
-                true
-            }
-            _ => carrying_files.replace(false),
-        })
-        .with_navigation_handler(|url| bridge::may_load(&url))
-        // A task card answers the click that brings its window forward (`front`).
-        .with_accept_first_mouse(true)
-        // A window that is covered or on another desktop keeps following its session at full speed.
-        .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .with_on_web_content_process_terminate_handler(move || crashed(PaneEvent::PageCrashed))
-        .with_initialization_script(include_str!("startup.js"))
-        .with_initialization_script(format!("document.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--titlebar', '{titlebar}px'))"))
-        .with_url(template::HOME)
-        // wry's default activates the app at every build: each window a new build took over during an update pulled
-        // the focus from the window he typed in (11/12). Whether a window comes forward is the caller's to decide.
-        .with_focused(false)
-        .build(window)
-        .map_err(|error| error.to_string())?;
-    // Unfocused, wry leaves the window's keys to the window: the page takes them, as before, without activating.
-    webview.focus().map_err(|error| error.to_string())?;
-    Ok(webview)
 }
 
 /// The verb as the worker reads it: the first word, lower-cased, a plugin's `name:` prefix dropped.
@@ -587,7 +560,7 @@ mod tests {
         let opened = startup.requested + OBSERVED_LAUNCH;
 
         let waiting = startup.remaining(startup.requested + READY_WAIT);
-        let expired = startup.remaining(startup.requested + WEBKIT_WAIT);
+        let expired = startup.remaining(startup.requested + DOCUMENT_WAIT);
         startup.document = Some(opened);
 
         assert!(!waiting.is_zero());
