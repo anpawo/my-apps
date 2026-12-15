@@ -13,7 +13,7 @@ use std::time::Duration;
 use crate::chart;
 use vcx_model::assets;
 use vcx_model::view::CONTRACT_VERSION;
-use wry::http::{Response, StatusCode, header};
+use http::{Response, StatusCode, header};
 
 pub const SCHEME: &str = "vcx";
 pub const HOME: &str = "vcx://template/index.html";
@@ -37,7 +37,7 @@ const SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../template");
 #[derive(Debug, PartialEq)]
 pub struct Template {
     pub name: String,
-    files: HashMap<String, Vec<u8>>,
+    pub(crate) files: HashMap<String, Vec<u8>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -214,10 +214,16 @@ impl Store {
     }
 }
 
+pub(crate) fn picture_path(path: &str) -> Option<PathBuf> {
+    assets::image_path(path.trim_start_matches('/')).filter(|file| {
+        fs::metadata(file).is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_PICTURE_BYTES)
+    })
+}
+
 /// A picture the user attached, by the name a view gave it: the page cannot ask for a file by its path.
 fn picture(path: &str) -> Response<Cow<'static, [u8]>> {
-    let file = assets::image_path(path.trim_start_matches('/'));
-    let bytes = file.as_deref().filter(|file| fs::metadata(file).is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_PICTURE_BYTES)).and_then(|file| fs::read(file).ok());
+    let file = picture_path(path);
+    let bytes = file.as_deref().and_then(|file| fs::read(file).ok());
     let (status, mime, body) = match (bytes, file) {
         (Some(bytes), Some(file)) => (StatusCode::OK, mime(&file.to_string_lossy().to_ascii_lowercase()), bytes),
         _ => (StatusCode::NOT_FOUND, "text/plain; charset=utf-8", b"No such picture.".to_vec()),

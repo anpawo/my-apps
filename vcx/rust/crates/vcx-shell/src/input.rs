@@ -7,6 +7,9 @@ use objc2::msg_send;
 use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSResponder, NSView};
 use objc2_foundation::MainThreadMarker;
 use objc2_foundation::{NSPoint, NSProcessInfo, NSRange, NSString};
+#[cfg(feature = "webstone")]
+use crate::renderer::WebView;
+#[cfg(feature = "webkit")]
 use wry::{WebView, WebViewExtMacOS};
 
 /// Puts the caret in the composer, counts the compositions it will see, and says where the send button is.
@@ -93,7 +96,7 @@ pub fn now() -> f64 {
 pub fn focus(webview: &WebView) -> Result<(), String> {
     let view = webview.webview();
     let responder: &NSResponder = &view;
-    if webview.ns_window().makeFirstResponder(Some(responder)) { Ok(()) } else { Err("The web view refused the keyboard.".into()) }
+    if view.window().is_some_and(|window| window.makeFirstResponder(Some(responder))) { Ok(()) } else { Err("The web view refused the keyboard.".into()) }
 }
 
 /// Shows `text` at the caret as an input method's marked text, not yet committed.
@@ -123,7 +126,7 @@ pub fn commit(webview: &WebView, text: &str) {
 /// application first, which offers it to the menu bar, and the others go to the window.
 pub fn press(webview: &WebView, key: Key, modifiers: NSEventModifierFlags) -> Result<(), String> {
     let (code, character) = key.code_and_character().ok_or_else(|| format!("No key types {key:?} here."))?;
-    let window = webview.ns_window();
+    let window = webview.webview().window().ok_or("The page is not attached to a window.")?;
     // AppKit gives a letter typed with Shift as its capital, ⌘ or not: ⇧⌘Z arrives as "Z", which the menu tells from ⌘Z.
     let character = if modifiers.contains(SHIFT) { character.to_ascii_uppercase() } else { character };
     let characters = NSString::from_str(&character.to_string());
@@ -174,7 +177,7 @@ pub fn click_with(webview: &WebView, x: f64, y: f64, modifiers: NSEventModifierF
 
 /// A click AppKit dates `timestamp` (seconds of uptime): one made before what the page has heard since.
 pub fn click_at(webview: &WebView, x: f64, y: f64, modifiers: NSEventModifierFlags, count: isize, timestamp: f64) -> Result<(), String> {
-    let window = webview.ns_window();
+    let window = webview.webview().window().ok_or("The page is not attached to a window.")?;
     let view = webview.webview();
     let view: &NSView = &view;
     let in_view = NSPoint::new(x, if view.isFlipped() { y } else { view.bounds().size.height - y });

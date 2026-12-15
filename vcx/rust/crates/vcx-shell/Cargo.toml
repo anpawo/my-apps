@@ -1,6 +1,6 @@
 [package]
 name = "vcx-shell"
-description = "The VCX window: tao for the window, wry for the system web view that draws the template"
+description = "The VCX window and its page renderer"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
@@ -11,28 +11,49 @@ path = "src/main.rs"
 
 [[test]]
 name = "charts"
+required-features = ["webkit"]
 harness = false
 
 [[test]]
 name = "composer"
+required-features = ["webkit"]
 harness = false
 
 [[test]]
 name = "chrome"
+required-features = ["webkit"]
 harness = false
 
 [[test]]
 name = "transcript"
+required-features = ["webkit"]
 harness = false
 
+[[test]]
+name = "windowless"
+required-features = ["webkit"]
+
+[[test]]
+name = "webstone"
+required-features = ["webstone"]
+harness = false
+
+[features]
+default = ["webkit"]
+webkit = ["dep:wry", "dep:objc2-web-kit"]
+webstone = ["dep:host", "dep:js", "objc2-app-kit/NSWorkspace", "objc2-app-kit/NSAccessibility"]
+
 [dependencies]
+http = "1"
+host = { git = "ssh://git@github.com/anpawo/webstone.git", rev = "2123596f2fd0cbf46a47e5f143df59b9de1ca143", optional = true }
+js = { git = "ssh://git@github.com/anpawo/webstone.git", rev = "2123596f2fd0cbf46a47e5f143df59b9de1ca143", optional = true }
 base64.workspace = true
 block2.workspace = true
 libc.workspace = true
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = ["NSApplication", "NSMenu", "NSMenuItem", "NSPasteboard"] }
 objc2-foundation = { workspace = true, features = ["NSRunLoop"] }
-objc2-web-kit.workspace = true
+objc2-web-kit = { workspace = true, optional = true }
 notify.workspace = true
 serde_json.workspace = true
 tao.workspace = true
@@ -40,7 +61,7 @@ uuid.workspace = true
 vcx-config = { path = "../vcx-config" }
 vcx-model.workspace = true
 vcx-proto.workspace = true
-wry.workspace = true
+wry = { workspace = true, optional = true }
 
 [dev-dependencies]
 vcx-cli = { path = "../vcx-cli" }

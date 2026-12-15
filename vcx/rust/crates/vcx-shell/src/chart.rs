@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use wry::http::{Response, StatusCode, header};
+use http::{Response, StatusCode, header};
 
 pub const HOST: &str = "chart";
 const ORIGIN: &str = "vcx://chart/";
@@ -39,7 +39,11 @@ const ACCEPT: &str = "Accept: application/json, text/plain, */*";
 
 /// A frame's own address: the navigation handler lets these load besides the template.
 pub fn is_frame(url: &str) -> bool {
-    url.starts_with(ORIGIN)
+    frame_path(url).is_some()
+}
+
+pub(crate) fn frame_path(url: &str) -> Option<&str> {
+    url.strip_prefix(ORIGIN)
 }
 
 /// The frame document: the kit first, so the block's own script finds `vcx`, then the block as the agent wrote it. A
