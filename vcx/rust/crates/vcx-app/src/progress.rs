@@ -16,7 +16,6 @@ pub const RATE_AFTER: f64 = 4.0;
 /// A timer this many times past its length is over.
 pub const TIMER_OVER_FACTOR: f64 = 2.0;
 const SEPARATOR: &str = " · ";
-const BYTE_UNITS: [(&str, u32); 6] = [("KB", 0), ("MB", 1), ("GB", 2), ("TB", 2), ("PB", 2), ("EB", 2)];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
@@ -57,20 +56,18 @@ impl Progress {
                     return false;
                 }
                 self.fraction = (elapsed / seconds).clamp(0.0, 1.0);
-                self.detail = remaining(seconds - elapsed);
+                self.detail = [percent(self.fraction), remaining(seconds - elapsed)].join(SEPARATOR);
             }
             Source::File { total, .. } => {
                 let done = size.unwrap_or(0.0);
                 samples.push((now, done));
                 samples.retain(|(time, _)| now - time <= RATE_WINDOW);
                 self.fraction = (done / total).min(1.0);
-                let mut words = vec![percent(self.fraction), format!("{} of {}", bytes(done), bytes(total))];
+                let mut words = vec![percent(self.fraction)];
                 if let Some(&(first_time, first_bytes)) = samples.first() {
                     let span = now - first_time;
                     if span >= RATE_AFTER && done > first_bytes {
-                        let rate = (done - first_bytes) / span;
-                        words.push(format!("{}/s", bytes(rate)));
-                        words.push(remaining((total - done) / rate));
+                        words.push(remaining((total - done) * span / (done - first_bytes)));
                     }
                 }
                 self.detail = if done >= total { "done".to_string() } else { words.join(SEPARATOR) };
@@ -108,37 +105,6 @@ pub fn message(progress: Option<&Progress>) -> Value {
 
 pub fn percent(value: f64) -> String {
     format!("{}%", (value * 100.0) as i64)
-}
-
-/// Foundation's `ByteCountFormatter` in `.file` style: decimal units, whole KB, one decimal of MB, two above.
-pub fn bytes(value: f64) -> String {
-    let count = value as i64;
-    if count == 0 {
-        return "Zero KB".to_string();
-    }
-    let sign = if count < 0 { "-" } else { "" };
-    let size = count.unsigned_abs() as u128;
-    if size < 1000 {
-        return format!("{sign}{size} {}", if size == 1 { "byte" } else { "bytes" });
-    }
-    let mut unit = 0;
-    loop {
-        let (name, decimals) = BYTE_UNITS[unit];
-        let scale = 10u128.pow(decimals);
-        let divisor = 1000u128.pow(unit as u32 + 1);
-        let scaled = (size * scale * 2 + divisor) / (divisor * 2);
-        // 999.5 KB rounds to 1000 KB, which Foundation writes as 1 MB.
-        if scaled >= 1000 * scale && unit + 1 < BYTE_UNITS.len() {
-            unit += 1;
-            continue;
-        }
-        let (whole, part) = (scaled / scale, scaled % scale);
-        if part == 0 {
-            return format!("{sign}{whole} {name}");
-        }
-        let part = format!("{part:0width$}", width = decimals as usize);
-        return format!("{sign}{whole}.{} {name}", part.trim_end_matches('0'));
-    }
 }
 
 pub fn remaining(seconds: f64) -> String {
@@ -212,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn shows_percent_size_and_rate_of_a_file_being_written() {
+    fn shows_the_percent_and_time_left_of_a_file_being_written() {
         let mut progress = file_progress(10_000_000.0);
         let mut samples = vec![(100.0, 1_000_000.0)];
 
@@ -220,17 +186,17 @@ mod tests {
 
         assert!(shown);
         assert!((progress.fraction - 0.6).abs() < 1e-9);
-        assert_eq!(progress.detail, "60% · 6 MB of 10 MB · 500 KB/s · 8 s left");
+        assert_eq!(progress.detail, "60% · 8 s left");
     }
 
     #[test]
-    fn hides_the_rate_before_four_seconds_of_samples() {
+    fn hides_the_time_left_before_four_seconds_of_samples() {
         let mut progress = file_progress(10_000_000.0);
         let mut samples = vec![(100.0, 1_000_000.0)];
 
         progress.measure(103.0, Some(2_500_000.0), &mut samples);
 
-        assert_eq!(progress.detail, "25% · 2.5 MB of 10 MB");
+        assert_eq!(progress.detail, "25%");
         assert_eq!(samples.len(), 2);
     }
 
@@ -242,7 +208,7 @@ mod tests {
         progress.measure(40.0, Some(30_000_000.0), &mut samples);
 
         assert_eq!(samples, vec![(20.0, 10_000_000.0), (40.0, 30_000_000.0)]);
-        assert_eq!(progress.detail, "30% · 30 MB of 100 MB · 1 MB/s · 1 min left");
+        assert_eq!(progress.detail, "30% · 1 min left");
     }
 
     #[test]
@@ -253,7 +219,7 @@ mod tests {
 
         assert!(shown);
         assert_eq!(progress.fraction, 0.0);
-        assert_eq!(progress.detail, "0% · Zero KB of 1 MB");
+        assert_eq!(progress.detail, "0%");
     }
 
     #[test]
@@ -268,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_down_a_timer_and_ends_it_twice_past_its_length() {
+    fn counts_down_a_timer_in_percent_and_time_left_and_ends_it_twice_past_its_length() {
         let mut progress = Progress::parse("Training\t1000\t600").unwrap();
 
         let running = progress.measure(1150.0, None, &mut Vec::new());
@@ -279,43 +245,10 @@ mod tests {
 
         assert!(running);
         assert!((fraction - 0.25).abs() < 1e-9);
-        assert_eq!(detail, "7 min left");
+        assert_eq!(detail, "25% · 7 min left");
         assert!(late);
-        assert_eq!(late_detail, "any moment");
+        assert_eq!(late_detail, "100% · any moment");
         assert!(!over);
-    }
-
-    #[test]
-    fn formats_bytes_like_foundation_file_style() {
-        let cases: [(f64, &str); 22] = [
-            (0.0, "Zero KB"),
-            (1.0, "1 byte"),
-            (500.0, "500 bytes"),
-            (1000.0, "1 KB"),
-            (1499.0, "1 KB"),
-            (1500.0, "2 KB"),
-            (12_345.0, "12 KB"),
-            (999_499.0, "999 KB"),
-            (999_500.0, "1 MB"),
-            (1_049_999.0, "1 MB"),
-            (1_050_000.0, "1.1 MB"),
-            (1_234_567.0, "1.2 MB"),
-            (12_345_678.0, "12.3 MB"),
-            (123_456_789.0, "123.5 MB"),
-            (999_950_000.0, "1 GB"),
-            (1_005_000_000.0, "1.01 GB"),
-            (1_234_567_890.0, "1.23 GB"),
-            (12_345_678_901.0, "12.35 GB"),
-            (999_999_999_999.0, "1 TB"),
-            (1_234_567_890_123.0, "1.23 TB"),
-            (5_500_000_000_000_000.0, "5.5 PB"),
-            (-1500.0, "-2 KB"),
-        ];
-
-        let written: Vec<String> = cases.iter().map(|(value, _)| bytes(*value)).collect();
-
-        let expected: Vec<String> = cases.iter().map(|(_, text)| text.to_string()).collect();
-        assert_eq!(written, expected);
     }
 
     #[test]
@@ -341,7 +274,7 @@ mod tests {
         let progress = progress.unwrap();
         assert_eq!(progress.label, "Weights");
         assert!((progress.fraction - 0.25).abs() < 1e-9);
-        assert_eq!(progress.detail, "25% · 250 KB of 1 MB");
+        assert_eq!(progress.detail, "25%");
         assert_eq!(samples.len(), 1);
     }
 
@@ -357,7 +290,7 @@ mod tests {
         let progress = read(&line, start, &mut samples);
 
         fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(progress.unwrap().detail, "10% · 100 KB of 1 MB");
+        assert_eq!(progress.unwrap().detail, "10%");
         assert_eq!(samples, vec![(start, 100_000.0)]);
     }
 
@@ -390,7 +323,7 @@ mod tests {
 
         let sent = message(Some(&progress));
 
-        assert_eq!(sent, json!({"type": "progress", "label": "Weights", "detail": "50% · 500 KB of 1 MB", "fraction": 0.5}));
+        assert_eq!(sent, json!({"type": "progress", "label": "Weights", "detail": "50%", "fraction": 0.5}));
     }
 
     #[test]

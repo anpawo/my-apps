@@ -452,7 +452,7 @@ fn keeps_thinking_and_the_elapsed_time_whole_before_a_long_thought(page: &Page) 
     let layout = page.eval("(() => { const box = id => document.getElementById(id).getBoundingClientRect(), whole = id => { const n = document.getElementById(id); return n.scrollWidth <= n.clientWidth; }; \
         return { order: [...document.getElementById('status').children].map(n => n.id).filter(Boolean), \
         whole: whole('status-pill') && whole('status-elapsed'), inside: box('status-doing').right <= box('status').right + 0.5 }; })()")?;
-    same(&layout["order"], json!(["dot", "status-pill", "status-elapsed", "status-actions", "status-doing", "status-waited", "status-left"]), "the order of the status line")?;
+    same(&layout["order"], json!(["dot", "status-pill", "status-elapsed", "status-actions", "status-doing", "status-left"]), "the order of the status line")?;
     same(&json!([&layout["whole"], &layout["inside"]]), json!([true, true]), "thinking and the time whole, the thought inside the line")
 }
 
@@ -835,7 +835,7 @@ const LOADING: &str = "(() => {
     const bar = document.querySelector('#loading.on');
     if (!bar) return null;
     const box = id => document.getElementById(id).getBoundingClientRect(), track = box('loading'), composer = box('composer');
-    return { words: ['status-waited', 'status-left'].map(id => document.getElementById(id).textContent).join(' '),
+    return { words: document.getElementById('status-left').textContent,
         filled: getComputedStyle(bar).backgroundSize.split(',')[0], thickness: track.height,
         onComposer: track.top >= box('status').bottom && composer.top - track.bottom === 8,
         asWide: track.left === composer.left && track.right === composer.right, wordsAtRightEnd: Math.abs(box('status-left').right - track.right) < 1 };
@@ -844,36 +844,36 @@ const LOADING: &str = "(() => {
 fn keeps_the_loading_bar_on_the_composer_while_thinking_and_ready(page: &Page) -> Result<(), String> {
     let thought = json!({"id": "R2a", "type": "agentMessage", "text": "Checking progress.", "endedTurn": false, "thought": true});
     let mut state = page.show(&json!({"ready": true, "busy": true, "rows": [{"id": "R2", "kind": "assistant", "items": [thought]}]}))?;
-    page.deliver(json!({"type": "progress", "label": "Qwen4 checked-parser", "fraction": 0.35, "detail": "1.1 h left"}))?;
+    page.deliver(json!({"type": "progress", "label": "Qwen4 checked-parser", "fraction": 0.35, "detail": "35% · 1.1 h left"}))?;
     page.settle()?;
     let busy = page.eval(LOADING)?;
 
     page.patch(&mut state, json!({"meta": {"busy": false, "status": "Ready"}}))?;
     page.until("window.vcxChrome.dump().status", json!("Ready"))?;
 
-    let words = "Qwen4 checked-parser · 1.1 h left";
+    let words = "35% · 1.1 h left";
     same(&busy, json!({"words": words, "filled": "35% 100%", "thickness": 3, "onComposer": true, "asWide": true, "wordsAtRightEnd": true}), "the bar while thinking")?;
     same(&page.eval(LOADING)?, busy, "the bar once ready")?;
     same(&page.dump()?["elapsed"], json!(""), "no time beside Ready")
 }
 
-fn cuts_the_name_of_the_work_before_its_time_left(page: &Page) -> Result<(), String> {
-    const CUT: &str = "['waited', 'left'].map(name => { const node = document.getElementById(`status-${name}`); return node.scrollWidth > node.clientWidth; })";
+fn keeps_the_percent_and_time_left_whole_in_a_narrow_window(page: &Page) -> Result<(), String> {
+    const CUT: &str = "(node => node.scrollWidth > node.clientWidth)(document.getElementById('status-left'))";
     let mut snapshot = demo()?;
     snapshot["busy"] = json!(true);
     page.show(&snapshot)?;
 
-    page.deliver(json!({"type": "progress", "label": "Downloading the Qwen model weights for the PC", "fraction": 0.46, "detail": "46% · 1.35 GB of 2.9 GB · 30 MB/s · 51 s left"}))?;
+    page.deliver(json!({"type": "progress", "label": "Downloading the Qwen model weights for the PC", "fraction": 0.46, "detail": "46% · 51 s left"}))?;
     page.settle()?;
 
-    same(&page.eval(CUT)?, json!([true, false]), "what is cut in a narrow window")?;
+    same(&page.eval(CUT)?, json!(false), "the words cut in a narrow window")?;
     same(&page.eval(LOADING)?["wordsAtRightEnd"], json!(true), "the words inside the composer's width")
 }
 
 fn closes_the_loading_bar_when_the_progress_file_goes(page: &Page) -> Result<(), String> {
     const HEIGHT: &str = "document.getElementById('loading').offsetHeight";
     page.show(&demo()?)?;
-    page.deliver(json!({"type": "progress", "label": "Downloading", "fraction": 0.42, "detail": "42% · 1.2 of 2.9 GB"}))?;
+    page.deliver(json!({"type": "progress", "label": "Downloading", "fraction": 0.42, "detail": "42%"}))?;
     page.settle()?;
     let open = page.eval(HEIGHT)?;
 
@@ -1936,7 +1936,7 @@ const TESTS: [(&str, Test); 99] = [
     ("opens Antigravity like an account to rename, disable or delete it", opens_antigravity_like_an_account_to_rename_disable_or_delete_it),
     ("offers Qwen and Antigravity again once he deleted them", offers_qwen_and_antigravity_again_once_he_deleted_them),
     ("keeps the loading bar on the composer while thinking and ready", keeps_the_loading_bar_on_the_composer_while_thinking_and_ready),
-    ("cuts the name of the work before its time left", cuts_the_name_of_the_work_before_its_time_left),
+    ("cuts the name of the work before its time left", keeps_the_percent_and_time_left_whole_in_a_narrow_window),
     ("closes the loading bar when the progress file goes", closes_the_loading_bar_when_the_progress_file_goes),
     ("draws a session's loading bar along its card's lower border", draws_a_sessions_loading_bar_along_its_cards_lower_border),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
