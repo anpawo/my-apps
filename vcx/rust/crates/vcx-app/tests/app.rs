@@ -17,7 +17,9 @@ const RECORDS_AGENT: &str = "records";
 /// A test worker keeps saved conversations only once its runtime home holds this flag.
 const NATIVE_HISTORY_FLAG: &str = "native-history";
 const PRIVATE_FOLDER: u32 = 0o700;
-const WAIT: Duration = Duration::from_secs(40);
+/// How long a check waits for the app to reach a state. A run starts some ten apps at once, each with its web view and
+/// workers: on a busy machine one took over 40 s to get there.
+const WAIT: Duration = Duration::from_secs(120);
 /// Past the watchdog's 3 s, with room for its one-second checks.
 const FREEZE_SECONDS: f64 = 6.0;
 const POLL: Duration = Duration::from_millis(100);
@@ -83,8 +85,10 @@ impl Run {
         control::ask(&self.root.join("state/control.sock"), body)
     }
 
+    /// The app's report, or none while it cannot give one: under load a report outlasts the client's wait, and the
+    /// next ask finds it still being read, or an update's two apps miss each other.
     fn report(&self) -> Option<Value> {
-        self.ask(&json!({"report": {}}))
+        self.ask(&json!({"report": {}})).filter(|report| report.get("error").is_none())
     }
 
     fn wait_for(&self, done: impl Fn(&Value) -> bool) -> Value {
@@ -1222,20 +1226,23 @@ fn drops_a_closed_window_from_the_other_task_bars_without_waiting_for_the_tick()
     run.start(&["--cwd", kept.to_str().unwrap(), "stay open"]);
     let gone = open(&run, &closed, "close me");
     let cards = |window: &Value| window["page"]["tasks"].as_array().map_or(0, Vec::len);
-    run.wait_for(|report| windows(report).len() == 2 && windows(report).iter().all(|window| cards(window) == 2));
+    // A window whose turn still runs refuses to close.
+    run.wait_for(|report| windows(report).len() == 2 && windows(report).iter().all(|window| cards(window) == 2 && window["idle"] == true));
 
     let asked = run.ask(&json!({"close": {"to": gone}})).unwrap();
 
     let deadline = Instant::now() + REDRAWN_WITHIN;
     let mut last = Value::Null;
     while Instant::now() < deadline {
-        last = run.report().unwrap_or(Value::Null);
-        if windows(&last).len() == 1 && cards(&windows(&last)[0]) == 1 {
-            break;
+        if let Some(report) = run.report() {
+            last = report;
+            if windows(&last).len() == 1 && cards(&windows(&last)[0]) == 1 {
+                break;
+            }
         }
         thread::sleep(POLL);
     }
-    assert_eq!(asked["closed"], json!(true));
+    assert_eq!(asked["closed"], json!(true), "{asked}");
     assert_eq!(windows(&last).iter().map(cards).collect::<Vec<_>>(), [1], "{last:#}");
 }
 
