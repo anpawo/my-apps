@@ -1,6 +1,6 @@
 //! The Todos panel (`todos.js`): the open items of the window project's `TODO.md`, and a new one added from it. The
-//! project is the deepest repository or `.fleet` sub-project holding the window's folder, else its top folder under
-//! `~/self`, as Fleet names a card. An open item is a top-level `- [ ] ` line; a new one goes after the last of them,
+//! project is the deepest repository or `.fleet` sub-project holding the window's folder, a worktree standing for the
+//! repository it was cut from, else its top folder under `~/self`, as Fleet names a card. An open item is a top-level `- [ ] ` line; a new one goes after the last of them,
 //! or starts the file. A row shows the item's description: its leading bold part, else its text up to the first
 //! sentence end or colon outside parentheses.
 //!
@@ -30,7 +30,7 @@ pub fn handle(message: Value, cwd: PathBuf, emit: Emit) {
     thread::spawn(move || {
         let cwd = message["cwd"].as_str().filter(|cwd| !cwd.is_empty()).map_or(cwd, PathBuf::from);
         let root = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(PROJECTS));
-        let Some(folder) = root.and_then(|root| project(&cwd, &root)) else { return emit(json!({"type": "todos", "project": null, "items": []})) };
+        let Some(folder) = root.and_then(|root| project(&cwd, &root).map(|found| checkout(found, &root))) else { return emit(json!({"type": "todos", "project": null, "items": []})) };
         let file = todo_file(&folder);
         let name = label(&folder.file_name().unwrap_or_default().to_string_lossy());
         let mut error = None;
@@ -64,6 +64,14 @@ fn project(cwd: &Path, root: &Path) -> Option<PathBuf> {
         }
     }
     Some(found)
+}
+
+/// The main checkout's project when `found` is a linked worktree under `root`, so every worktree of a repository
+/// shows its one `TODO.md`; `found` otherwise.
+fn checkout(found: PathBuf, root: &Path) -> PathBuf {
+    let pointer = fs::read_to_string(found.join(".git")).unwrap_or_default();
+    let Some((main, _)) = pointer.trim().strip_prefix("gitdir: ").and_then(|path| path.split_once("/.git/worktrees/")) else { return found };
+    project(&found.join(main), root).unwrap_or(found)
 }
 
 /// The folder's todo file whatever its case (`todo.md`), else the `TODO.md` a first todo creates.
@@ -150,6 +158,18 @@ mod tests {
         let found = project(&root.join("my-apps/vcx/rust"), &root);
 
         assert_eq!(found, Some(fs::canonicalize(root.join("my-apps/vcx")).unwrap()));
+    }
+
+    #[test]
+    fn reads_a_worktree_todos_from_the_repository_it_was_cut_from() {
+        let root = folder("worktree");
+        fs::create_dir_all(root.join("s14/scient/trade-recon/.git/worktrees/local-stele")).unwrap();
+        fs::create_dir_all(root.join("s14/worktrees/local-stele/src")).unwrap();
+        fs::write(root.join("s14/worktrees/local-stele/.git"), format!("gitdir: {}/s14/scient/trade-recon/.git/worktrees/local-stele\n", root.display())).unwrap();
+
+        let found = project(&root.join("s14/worktrees/local-stele/src"), &root).map(|found| checkout(found, &root));
+
+        assert_eq!(found, Some(fs::canonicalize(root.join("s14/scient/trade-recon")).unwrap()));
     }
 
     #[test]
