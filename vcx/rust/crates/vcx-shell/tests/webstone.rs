@@ -183,6 +183,42 @@ fn sends_multiline_text_and_restores_a_folded_paste() {
     println!("AppKit Return, Shift-Return, Option-Return, paste, undo, redo and worker delivery passed");
 }
 
+fn sends_and_reads_a_worker_reply_through_accessibility() {
+    use objc2_app_kit::{NSAccessibility, NSAccessibilityElement};
+    use objc2_foundation::{NSRange, NSString};
+    let (_worker, mut chat) = worker_chat("webstone-accessibility");
+    let view = chat.pane.webview().webview();
+    let elements = || {
+        let items = view.accessibilityChildren().unwrap();
+        (0..items.count()).map(move |i| items.objectAtIndex(i).downcast::<NSAccessibilityElement>().unwrap())
+    };
+    let control = |label: &str| elements().find(|e| e.accessibilityLabel().is_some_and(|s| s.to_string() == label));
+    let input = control("Message").unwrap();
+    let send = control("Send").unwrap();
+    assert!(control("Stop").is_none());
+    assert_eq!(input.accessibilityRole().unwrap().to_string(), "AXTextArea");
+    assert_eq!(send.accessibilityRole().unwrap().to_string(), "AXButton");
+    assert!(input.isAccessibilityFocused());
+    assert!(send.accessibilityFrame().size.width > 0.);
+
+    unsafe { input.setAccessibilityValue(Some(&NSString::from_str("Test 🐈"))) };
+    input.setAccessibilitySelectedTextRange(NSRange::new(5, 2));
+    input.setAccessibilitySelectedText(Some(&NSString::from_str("かな")));
+    view.tick(FRAME_MS);
+    assert_eq!(chat.read(input::TYPED), json!("Test かな").to_string());
+    assert!(send.accessibilityPerformPress());
+    chat.wait(answered);
+
+    assert_eq!(chat.notes.iter().filter(|n| **n == Note::Sent).count(), 1);
+    let text: String = elements().filter(|e| e.accessibilityRole().unwrap().to_string() == "AXStaticText")
+        .filter_map(|e| e.accessibilityValue()?.downcast::<NSString>().ok())
+        .map(|s| s.to_string()).collect();
+    assert!(text.contains("Test かな"));
+    assert!(text.contains("Fixture answer"));
+    assert_eq!(input.accessibilityNumberOfCharacters(), 0);
+    println!("AppKit accessibility edited the draft, sent it and read the worker reply");
+}
+
 fn checks_the_chart_kit_comes_from_the_open_template(chat: &Chat) {
     let html = r#"<script>parent.postMessage({probe: [window.testKit, typeof window.ipc, typeof vcx.chart]}, '*')</script>"#;
     let id = vcx_model::assets::chart(html);
@@ -337,6 +373,7 @@ fn main() {
         redraws_the_saved_session_after_reload();
         sends_composed_text_to_the_worker_and_draws_the_answer();
         sends_multiline_text_and_restores_a_folded_paste();
+        sends_and_reads_a_worker_reply_through_accessibility();
         delivers_live_chart_updates_without_retaining_scripts();
         restores_the_last_working_template();
         assert_eq!(offscreen::own_windows(), 0);
