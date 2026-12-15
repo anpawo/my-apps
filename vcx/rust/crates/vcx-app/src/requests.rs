@@ -110,7 +110,12 @@ fn open(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, open: &Value) -
     if !Path::new(cwd).is_dir() {
         return Err(format!("{cwd} is not a folder."));
     }
+    // A conversation a window already shows takes the message there, once idle, rather than in a second window on it.
     if let Some(id) = open["resume"].as_str().and_then(|session| app.show(target, session)) {
+        if let Some(prompt) = open["prompt"].as_str().map(str::trim).filter(|prompt| !prompt.is_empty()) {
+            app.queue.push(Queued { session_id: id.clone(), text: prompt.to_owned(), at: Instant::now() });
+            deliver_queue(app);
+        }
         return Ok(opened(&id));
     }
     let request = Open { cwd: cwd.to_owned(), prompt: open["prompt"].as_str().unwrap_or_default().to_owned(), resume: open["resume"].as_str().map(str::to_owned), focus: open["focus"].as_bool().unwrap_or(false) };
