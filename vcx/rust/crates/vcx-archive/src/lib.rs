@@ -18,11 +18,14 @@ mod probe;
 mod providers;
 mod records;
 mod restore;
+mod search;
 mod sources;
 #[cfg(test)]
 mod tests;
 mod traces;
 mod verify;
+
+pub use search::prompt_text;
 
 use error::{Error, Result, refuse};
 use std::path::Path;
@@ -61,6 +64,7 @@ fn dispatch(request: &Json) -> Result<Json> {
     let state = Path::new(sources::text(request, "state")?);
     match action {
         "list" => listing::list(state, request.get("query").and_then(Json::as_str).unwrap_or_default()),
+        "search" => search::index(state),
         "read" => listing::read(state, sources::text(request, "id")?),
         "resolve" => listing::resolve(state, sources::text(request, "id")?),
         "certifyProvider" => verify::certify(&*database::archive(state)?, request),

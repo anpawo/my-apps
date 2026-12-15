@@ -5,11 +5,12 @@
 mod sha256;
 
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 use vcx_config::Provider;
 
 pub type Object = serde_json::Map<String, Value>;
@@ -21,6 +22,7 @@ pub const RECENT_LIMIT: usize = 40;
 pub const NEW_CONVERSATION: &str = "New conversation";
 const POINTER_DIGITS: usize = 24;
 const TITLE_CHARS: usize = 100;
+const SUMMARIES: &str = "resume-snapshots.json";
 const UUID_LENGTH: usize = 36;
 const PRIVATE_FOLDER: u32 = 0o700;
 const PRIVATE_FILE: u32 = 0o600;
@@ -218,6 +220,16 @@ pub fn last_answer(rows: &[Value]) -> Option<String> {
     None
 }
 
+/// The start of each prompt he wrote in `rows`, as the archive's search index keeps them.
+pub fn prompts(rows: &[Value]) -> String {
+    let items = rows.iter().filter(|row| row["kind"] == "user").flat_map(|row| row["items"].as_array().into_iter().flatten());
+    let texts = items.flat_map(|item| {
+        let parts = item["content"].as_array().map_or_else(|| vec![&item["text"]], |content| content.iter().map(|part| &part["text"]).collect());
+        parts.into_iter().filter_map(Value::as_str)
+    });
+    vcx_archive::prompt_text(texts)
+}
+
 /// `[label](target)` becomes `label`.
 fn unlinked(text: &str) -> String {
     let mut out = String::new();
@@ -251,6 +263,22 @@ pub fn title(name: Option<&str>, rows: &[Value]) -> String {
         content.iter().find_map(|piece| piece["text"].as_str()).map(|text| text.chars().take(TITLE_CHARS).collect())
     };
     name.map(str::to_owned).or_else(prompt).unwrap_or_else(|| NEW_CONVERSATION.to_owned())
+}
+
+/// What `/resume` read of each snapshot, kept so a new window reads only the snapshots changed since.
+pub fn read_summaries(state: &Path) -> HashMap<PathBuf, (SystemTime, Value)> {
+    let Some(saved) = read_object(&state.join(SUMMARIES)) else { return HashMap::new() };
+    let read = |entry: &Value| Some((SystemTime::UNIX_EPOCH + Duration::new(entry["secs"].as_u64()?, u32::try_from(entry["nanos"].as_u64()?).ok()?), entry["summary"].clone()));
+    saved.into_iter().filter_map(|(path, entry)| Some((PathBuf::from(path), read(&entry)?))).collect()
+}
+
+pub fn write_summaries(state: &Path, summaries: &HashMap<PathBuf, (SystemTime, Value)>) {
+    let saved: Object = summaries.iter().filter_map(|(path, (date, summary))| {
+        let since = date.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+        Some((path.to_string_lossy().into_owned(), serde_json::json!({"secs": since.as_secs(), "nanos": since.subsec_nanos(), "summary": summary})))
+    }).collect();
+    // A cache: another window writing it meanwhile only makes the next one read a few snapshots again.
+    let _ = write_private(&state.join(SUMMARIES), &serde_json::to_vec(&saved).unwrap_or_default());
 }
 
 /// Writes `bytes` in one move, readable by this account only.

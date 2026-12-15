@@ -19,7 +19,7 @@ const MAX_RECENT: usize = 40;
 const NEWEST: &str = "last";
 
 /// The archive, unless it holds no conversation yet: a trace may have been its first content.
-fn conversations(state: &Path) -> Result<Option<Database>> {
+pub(crate) fn conversations(state: &Path) -> Result<Option<Database>> {
     let Some(database) = reader(state)? else { return Ok(None) };
     let known = database.query_row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversations'", [], |_| Ok(())).optional()?;
     Ok(known.map(|()| database))

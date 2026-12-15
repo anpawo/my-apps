@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 jiff = "0.2"
+# Folds accents away for the `/resume` search: "eleves" finds "Élèves".
+unicode-normalization = "0.1"
 libc.workspace = true
 objc2.workspace = true
 objc2-foundation.workspace = true

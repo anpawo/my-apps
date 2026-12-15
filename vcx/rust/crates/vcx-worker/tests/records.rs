@@ -324,6 +324,20 @@ fn a_resume_search_lists_the_closed_conversations_whose_title_holds_the_words() 
 }
 
 #[test]
+fn a_resume_search_finds_a_closed_conversation_by_its_words_in_any_order_and_without_accents() {
+    let worker = worker("records-search-prompts");
+    let mut held = Held::open(&target(&worker));
+    let record = answered_record(&worker, &mut held, "reopen the Tésla roadster session");
+    held.lease.perform(&held.peer.client, "close", json!({})).expect("the record is archived and the session closed");
+    let mut next = Held::open(&target(&worker));
+    next.follow(listed(&record));
+
+    next.lease.perform(&next.peer.client, "searchSaved", json!({"query": "roadster tesla"})).expect("the worker searches");
+
+    next.follow(|state| meta(state, "recent").as_array().is_some_and(|rows| rows.len() == 1 && rows[0]["id"] == json!(format!("native:{record}"))));
+}
+
+#[test]
 fn fork_says_so_when_codex_returns_no_forked_conversation() {
     let worker = worker("records-fork");
     let mut held = Held::open(&target(&worker));
