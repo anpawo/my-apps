@@ -17,7 +17,7 @@ struct Candidate {
     date: SystemTime,
     path: Option<PathBuf>,
     summary: Option<Value>,
-    /// The start of his prompts, as the archive's index keeps them.
+    /// The start of his prompts and answers, as the archive's index keeps them.
     text: Option<String>,
 }
 
@@ -100,8 +100,8 @@ impl SessionBackend {
             let answer = summary["title"].as_str().unwrap_or(records::NEW_CONVERSATION);
             let label = summary["fleetContext"].as_str().unwrap_or_default().trim();
             let title = if label.is_empty() { answer.to_owned() } else { format!("{label}: {answer}") };
-            let prompts = candidate.text.as_deref().or(summary["text"].as_str()).unwrap_or_default();
-            findable.push(search::Findable::new(format!("{NATIVE_PREFIX}{}", candidate.id), title, summary["threadId"].clone(), prompts));
+            let searched = candidate.text.as_deref().or(summary["text"].as_str()).unwrap_or_default();
+            findable.push(search::Findable::new(format!("{NATIVE_PREFIX}{}", candidate.id), title, summary["threadId"].clone(), searched));
             seen.insert(candidate.id);
         }
         let mut held = self.records.borrow_mut();
@@ -137,7 +137,7 @@ impl SessionBackend {
         let summary = json!({
             "title": title, "hasRows": saved["hasRows"].as_bool().unwrap_or(!rows.is_empty()),
             "fleetContext": saved["fleetContext"].as_str().or_else(|| text(&record, "fleetContext")), "threadId": saved["threadId"].as_str().or_else(|| text(&record, "threadId")),
-            "text": records::prompts(rows),
+            "text": records::search_text(rows),
         });
         self.records.borrow_mut().summaries.insert(path.to_owned(), (date, summary.clone()));
         summary

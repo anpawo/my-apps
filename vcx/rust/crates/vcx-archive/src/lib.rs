@@ -25,7 +25,7 @@ mod tests;
 mod traces;
 mod verify;
 
-pub use search::prompt_text;
+pub use search::rows_text;
 
 use error::{Error, Result, refuse};
 use std::path::Path;

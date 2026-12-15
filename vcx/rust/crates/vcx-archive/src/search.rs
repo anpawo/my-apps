@@ -1,4 +1,5 @@
-//! What `/resume` searches in the archive: each conversation's summary and the start of what he wrote in it, kept in
+//! What `/resume` searches in the archive: each conversation's summary and the start of what he wrote and of the answer
+//! that ended each turn, kept in
 //! `<state>/resume-search.sqlite` and brought up to date from the archive on each read, so a window loads them all at
 //! once and filters them as he types. Reading the prompts from the archive itself takes seconds.
 
@@ -22,10 +23,15 @@ use vcx_config::Json;
 const FILE: &str = "resume-search.sqlite";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS entries (id BLOB PRIMARY KEY, updated_at INTEGER NOT NULL, summary TEXT NOT NULL, text TEXT NOT NULL);";
 const BUSY: Duration = Duration::from_secs(10);
+/// Raised when what an entry keeps changes, so every entry is made again.
+const INDEX_VERSION: i64 = 2;
 /// The start of each prompt kept: a pasted log or file adds nothing he would search for.
 const PROMPT_CHARS: usize = 400;
 /// The most kept of one conversation's prompts.
-const TEXT_CHARS: usize = 4000;
+const PROMPTS_CHARS: usize = 4000;
+/// The start of each turn's last answer kept: its `⟶` line and what follows it.
+const ANSWER_CHARS: usize = 300;
+const ANSWERS_CHARS: usize = 4000;
 
 /// Every archived conversation, newest first: `{id, summary, updated_at, text}`.
 pub(crate) fn index(state: &Path) -> Result<Json> {
@@ -51,6 +57,9 @@ fn open(state: &Path) -> Result<Connection> {
     let connection = Connection::open(&path)?;
     connection.busy_timeout(BUSY)?;
     connection.execute_batch(&format!("PRAGMA journal_mode=WAL; {SCHEMA}"))?;
+    if connection.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? != INDEX_VERSION {
+        connection.execute_batch(&format!("DELETE FROM entries; PRAGMA user_version={INDEX_VERSION};"))?;
+    }
     Ok(connection)
 }
 
@@ -67,7 +76,7 @@ fn refresh(archive: &Connection, search: &mut Connection) -> Result<()> {
     let transaction = search.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     for (id, updated) in changed {
         let summary: String = archive.query_row("SELECT recent_summary FROM conversations WHERE id=?", [id], |row| row.get(0))?;
-        transaction.execute("INSERT OR REPLACE INTO entries VALUES (?,?,?,?)", params![id, updated, summary, prompts(archive, id)?])?;
+        transaction.execute("INSERT OR REPLACE INTO entries VALUES (?,?,?,?)", params![id, updated, summary, text(archive, id)?])?;
     }
     for id in gone {
         transaction.execute("DELETE FROM entries WHERE id=?", [id])?;
@@ -76,34 +85,50 @@ fn refresh(archive: &Connection, search: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-/// The start of each of his prompts, one per line, in the order he wrote them: from the record's rows, as a window
-/// shows them (its `messages` lack the prompts of some).
-fn prompts(archive: &Connection, id: &[u8; 16]) -> Result<String> {
+/// What a search keeps of a record: from its rows, as a window shows them (its `messages` lack the prompts of some).
+fn text(archive: &Connection, id: &[u8; 16]) -> Result<String> {
     let record = records::load(archive, Uuid::from_bytes(*id))?.unwrap_or(Json::Null);
-    let rows = record.get("rows").and_then(Json::as_array).unwrap_or_default();
-    let items = rows.iter().filter(|row| row.get("kind").and_then(Json::as_str) == Some("user")).flat_map(|row| row.get("items").and_then(Json::as_array).unwrap_or_default());
-    let texts = items.flat_map(|item| match item.get("content").and_then(Json::as_array) {
-        Some(content) => content.iter().filter_map(|part| part.get("text")).collect::<Vec<_>>(),
-        None => item.get("text").into_iter().collect(),
-    });
-    Ok(prompt_text(texts.filter_map(Json::as_str)))
+    Ok(rows_text(record.get("rows").and_then(Json::as_array).unwrap_or_default()))
 }
 
-/// What a search keeps of his prompts: the start of each, its spaces collapsed, one per line, `TEXT_CHARS` at most.
-pub fn prompt_text<'a>(prompts: impl Iterator<Item = &'a str>) -> String {
+/// The start of each of his prompts, one per line, then the start of the answer that ended each turn.
+pub fn rows_text(rows: &[Json]) -> String {
+    let kind = |row: &Json| row.get("kind").and_then(Json::as_str).unwrap_or_default().to_owned();
+    let items = |row: &Json| row.get("items").and_then(Json::as_array).unwrap_or_default().to_vec();
+    let prompts: Vec<&str> = rows.iter().filter(|row| kind(row) == "user").flat_map(|row| row.get("items").and_then(Json::as_array).unwrap_or_default()).flat_map(|item| match item.get("content").and_then(Json::as_array) {
+        Some(content) => content.iter().filter_map(|part| part.get("text")).collect::<Vec<_>>(),
+        None => item.get("text").into_iter().collect(),
+    }).filter_map(Json::as_str).collect();
+    // A turn ends at the next prompt, or at the end of the rows.
+    let mut answers = Vec::new();
+    let mut last: Option<Json> = None;
+    for row in rows {
+        match kind(row).as_str() {
+            "assistant" => last = items(row).into_iter().rev().find(|item| item.get("text").and_then(Json::as_str).is_some_and(|text| !text.trim().is_empty())).or(last),
+            "user" => answers.extend(last.take()),
+            _ => {}
+        }
+    }
+    answers.extend(last);
+    let answers: Vec<&str> = answers.iter().filter_map(|item| item.get("text").and_then(Json::as_str)).collect();
+    format!("{}{}", lines(prompts.into_iter(), PROMPT_CHARS, PROMPTS_CHARS), lines(answers.into_iter(), ANSWER_CHARS, ANSWERS_CHARS))
+}
+
+/// The start of each text, its spaces collapsed, one per line, `most` characters in all.
+fn lines<'a>(texts: impl Iterator<Item = &'a str>, each: usize, most: usize) -> String {
     let mut text = String::new();
     let mut kept = 0;
-    for prompt in prompts {
-        let line: String = prompt.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(PROMPT_CHARS).collect();
+    for whole in texts {
+        let line: String = whole.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(each).collect();
         if line.is_empty() {
             continue;
         }
         kept += line.chars().count() + 1;
         text.push_str(&line);
         text.push('\n');
-        if kept >= TEXT_CHARS {
+        if kept >= most {
             break;
         }
     }
-    text.chars().take(TEXT_CHARS).collect()
+    text.chars().take(most).collect()
 }

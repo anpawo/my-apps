@@ -1,6 +1,7 @@
 //! The `/resume` search over every saved conversation, held in memory so each key he types filters at once: a
-//! conversation matches when each word of the query is in its title or in the start of one of his prompts, accents
-//! and case aside. Title matches come first, then prompt matches with the prompt that matched; each newest first.
+//! conversation matches when each word of the query is in its title or in the start of one of his prompts or of the
+//! answers that ended his turns, accents and case aside. Title matches come first, then the others with the line that
+//! matched; each newest first.
 
 use crate::records::RECENT_LIMIT;
 use serde_json::{Value, json};
