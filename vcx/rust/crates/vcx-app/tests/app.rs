@@ -1017,6 +1017,22 @@ fn delivers_a_message_from_one_window_to_another_naming_its_sender() {
 }
 
 #[test]
+fn a_resume_with_a_message_for_a_conversation_already_open_goes_to_that_window() {
+    let mut run = Run::new("resume-open");
+    let folder = run.folder("open");
+    run.start(&["--cwd", folder.to_str().unwrap(), "first turn"]);
+    let id = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
+
+    let opened = run.ask(&json!({"open": {"cwd": folder, "resume": id, "prompt": "an awaited answer has arrived"}})).unwrap();
+
+    let report = run.wait_for(|report| windows(report).iter().any(|window| drew_turns(window, 2)));
+    assert_eq!(opened["sessionId"], json!(id));
+    assert_eq!(windows(&report).len(), 1, "a second window opened on the conversation");
+    let message = windows(&report)[0]["page"]["rows"].as_array().unwrap().iter().rfind(|row| row["kind"] == "user").unwrap()["text"].as_str().unwrap();
+    assert!(message.contains("an awaited answer has arrived"), "{message}");
+}
+
+#[test]
 fn links_live_sessions_only_shows_the_host_and_routes_questions_and_reports() {
     let worker = vcx_testkit::built_worker();
     let mut run = Run::on("linked", &worker);
