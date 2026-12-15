@@ -452,7 +452,7 @@ fn keeps_thinking_and_the_elapsed_time_whole_before_a_long_thought(page: &Page) 
     let layout = page.eval("(() => { const box = id => document.getElementById(id).getBoundingClientRect(), whole = id => { const n = document.getElementById(id); return n.scrollWidth <= n.clientWidth; }; \
         return { order: [...document.getElementById('status').children].map(n => n.id).filter(Boolean), \
         whole: whole('status-pill') && whole('status-elapsed'), inside: box('status-doing').right <= box('status').right + 0.5 }; })()")?;
-    same(&layout["order"], json!(["dot", "status-pill", "status-elapsed", "status-actions", "status-doing"]), "the order of the status line")?;
+    same(&layout["order"], json!(["dot", "status-pill", "status-elapsed", "status-actions", "status-doing", "status-waited", "status-left"]), "the order of the status line")?;
     same(&json!([&layout["whole"], &layout["inside"]]), json!([true, true]), "thinking and the time whole, the thought inside the line")
 }
 
@@ -834,10 +834,11 @@ fn shows_the_whole_update_while_the_pointer_is_on_its_chip(page: &Page) -> Resul
 const LOADING: &str = "(() => {
     const bar = document.querySelector('#loading.on');
     if (!bar) return null;
-    const box = node => node.getBoundingClientRect(), track = bar.querySelector('.track'), composer = box(document.getElementById('composer'));
-    return { words: bar.textContent, filled: getComputedStyle(track).backgroundSize.split(',')[0], thickness: box(track).height,
-        onComposer: box(bar).top >= box(document.getElementById('status')).bottom && composer.top - box(bar).bottom === 8,
-        fromLeft: box(track).left === composer.left, wordsAtRightEnd: box(track).right < box(bar.querySelector('.waited')).left && Math.abs(box(bar.querySelector('.detail')).right - composer.right) < 1 };
+    const box = id => document.getElementById(id).getBoundingClientRect(), track = box('loading'), composer = box('composer');
+    return { words: ['status-waited', 'status-left'].map(id => document.getElementById(id).textContent).join(' '),
+        filled: getComputedStyle(bar).backgroundSize.split(',')[0], thickness: track.height,
+        onComposer: track.top >= box('status').bottom && composer.top - track.bottom === 8,
+        asWide: track.left === composer.left && track.right === composer.right, wordsAtRightEnd: Math.abs(box('status-left').right - track.right) < 1 };
 })()";
 
 fn keeps_the_loading_bar_on_the_composer_while_thinking_and_ready(page: &Page) -> Result<(), String> {
@@ -851,14 +852,16 @@ fn keeps_the_loading_bar_on_the_composer_while_thinking_and_ready(page: &Page) -
     page.until("window.vcxChrome.dump().status", json!("Ready"))?;
 
     let words = "Qwen4 checked-parser · 1.1 h left";
-    same(&busy, json!({"words": words, "filled": "35% 100%", "thickness": 3, "onComposer": true, "fromLeft": true, "wordsAtRightEnd": true}), "the bar while thinking")?;
+    same(&busy, json!({"words": words, "filled": "35% 100%", "thickness": 3, "onComposer": true, "asWide": true, "wordsAtRightEnd": true}), "the bar while thinking")?;
     same(&page.eval(LOADING)?, busy, "the bar once ready")?;
     same(&page.dump()?["elapsed"], json!(""), "no time beside Ready")
 }
 
 fn cuts_the_name_of_the_work_before_its_time_left(page: &Page) -> Result<(), String> {
-    const CUT: &str = "['waited', 'detail'].map(name => { const node = document.querySelector(`#loading .${name}`); return node.scrollWidth > node.clientWidth; })";
-    page.show(&demo()?)?;
+    const CUT: &str = "['waited', 'left'].map(name => { const node = document.getElementById(`status-${name}`); return node.scrollWidth > node.clientWidth; })";
+    let mut snapshot = demo()?;
+    snapshot["busy"] = json!(true);
+    page.show(&snapshot)?;
 
     page.deliver(json!({"type": "progress", "label": "Downloading the Qwen model weights for the PC", "fraction": 0.46, "detail": "46% · 1.35 GB of 2.9 GB · 30 MB/s · 51 s left"}))?;
     page.settle()?;
@@ -877,7 +880,7 @@ fn closes_the_loading_bar_when_the_progress_file_goes(page: &Page) -> Result<(),
     page.deliver(json!({"type": "progress"}))?;
     page.settle()?;
 
-    same(&open, json!(14), "the open bar's height")?;
+    same(&open, json!(3), "the open bar's height")?;
     same(&page.eval(LOADING)?, Value::Null, "the bar once done")?;
     same(&page.eval(HEIGHT)?, json!(0), "the room it leaves")
 }
