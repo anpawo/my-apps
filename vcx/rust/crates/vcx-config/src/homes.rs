@@ -47,7 +47,12 @@ pub struct WorkerHomes {
 
 impl Homes {
     pub fn from_env() -> Self {
-        Self::from_lookup(&home_directory(), |name| std::env::var_os(name))
+        let home = home_directory();
+        if cfg!(feature = "webstone-preview") {
+            // A preview launched by a regular VCX worker can inherit the live app's overrides.
+            return Self::under(&home.join(".local/state/vcx-webstone"));
+        }
+        Self::from_lookup(&home, |name| std::env::var_os(name))
     }
 
     pub fn from_lookup(home: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Self {
@@ -233,6 +238,18 @@ mod tests {
         assert_eq!(homes.runtime, Path::new("/h/.local/state/vcx-rust/runtime"));
         let paths = [homes.runtime.clone(), homes.worker_state(), homes.windows(), homes.fleet(), homes.control(), homes.lock(), homes.native_locks()];
         assert!(paths.iter().all(|path| path.starts_with(&homes.state)));
+    }
+
+    #[cfg(feature = "webstone-preview")]
+    #[test]
+    fn preview_keeps_its_own_settings_workers_and_control_socket() {
+        let homes = Homes::from_env();
+        let root = home_directory().join(".local/state/vcx-webstone");
+
+        for path in [homes.settings(), homes.shared_settings().path(), homes.control(), homes.worker_state(),
+                     homes.runtime(), homes.windows(), homes.lock(), homes.page(), homes.chart_pages()] {
+            assert!(path.starts_with(&root), "{path:?}");
+        }
     }
 
     #[test]

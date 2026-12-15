@@ -7,8 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 const INFO: &str = include_str!("../Info.plist");
-/// macOS shows a localized display name only while the file name matches the plist's `CFBundleDisplayName`: the bundle,
-/// its id and its state folders keep "VCX Rust".
+/// macOS shows a localized display name only while the file name matches the plist's `CFBundleDisplayName`.
 const SHOWN: &str = include_str!("../InfoPlist.strings");
 
 pub fn bundle(install: bool, parts: Parts, places: &Places) -> Outcome {
@@ -41,6 +40,7 @@ fn compile(parts: Parts, places: &Places) -> Outcome {
         false => Command::new("/usr/bin/env"),
     };
     command.args(["cargo", "build", "--release", "-j", "2", "-p", "vcx-worker", "-p", "vcx-app"]);
+    command.args(places.edition.cargo);
     for (named, name) in [(parts.worker, "vcx-worker"), (parts.app, "vcx-rust")] {
         if named {
             command.args(["--bin", name]);
@@ -56,8 +56,11 @@ fn resources(places: &Places) -> Outcome {
     copy(&places.template(), &resources.join("template"))?;
     copy(&places.workspace.join("VCX.icns"), &resources.join("VCX.icns"))?;
     make_folder(&resources.join("en.lproj"))?;
-    write(&resources.join("en.lproj/InfoPlist.strings"), SHOWN)?;
-    write(&contents.join("Info.plist"), &INFO.replace("{version}", env!("CARGO_PKG_VERSION")))
+    let edition = &places.edition;
+    let info = INFO.replace("{version}", env!("CARGO_PKG_VERSION")).replace("{bundle}", edition.name)
+        .replace("{shown}", edition.shown).replace("{identifier}", edition.identifier);
+    write(&resources.join("en.lproj/InfoPlist.strings"), &SHOWN.replace("{shown}", edition.shown))?;
+    write(&contents.join("Info.plist"), &info)
 }
 
 fn write(path: &Path, text: &str) -> Outcome {

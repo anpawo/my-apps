@@ -15,10 +15,6 @@ const VISIT_LIMIT: usize = 20_000;
 const SKIPPED_FOLDERS: [&str; 8] = [".git", "node_modules", "target", ".build", "dist", "build", "__pycache__", ".venv"];
 /// The page refuses bigger pictures (`IMAGE_MAX_BYTES` in `composer.js`).
 const IMAGE_MAX_BYTES: usize = 32 * 1024 * 1024;
-/// The app's state folder, as `vcx-config` names it (`STATE_VARIABLE`, `STATE_DEFAULT`), which `vcx-shell` does
-/// not depend on; pasted pictures live under it.
-const STATE_VARIABLE: &str = "VCX_RUST_STATE_HOME";
-const STATE_DEFAULT: &str = ".local/state/vcx-rust";
 const ATTACHMENTS: &str = "attachments";
 const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff"];
 /// What `/attach` says when its argument is not a picture on disk.
@@ -171,9 +167,7 @@ pub fn attachments_folder() -> PathBuf {
 
 /// The Rust app's state folder.
 pub fn state_folder() -> PathBuf {
-    let state = std::env::var_os(STATE_VARIABLE).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(STATE_DEFAULT);
-    state.unwrap_or_else(home)
+    vcx_config::Homes::from_env().state
 }
 
 /// The page's answer to a composer request the core serves: `files` (an `@` word's list, from `cwd`), `image` (a pasted

@@ -19,6 +19,13 @@ use panes::{LIMIT, SIZE, TITLEBAR};
 const FRAME_MS: f64 = 1000. / 60.;
 const POLL: Duration = Duration::from_millis(5);
 
+fn bundle() -> Option<PathBuf> {
+    let mut args = std::env::args_os();
+    args.find(|word| word == "--bundle")?;
+    let path = PathBuf::from(args.next().expect("--bundle needs a path to the app"));
+    Some(path.canonicalize().unwrap().join("Contents"))
+}
+
 struct Chat {
     pane: Pane,
     events: Receiver<PaneEvent>,
@@ -27,6 +34,7 @@ struct Chat {
 
 impl Chat {
     fn new(source: Source, template: Option<PathBuf>) -> Self {
+        let template = template.or_else(|| bundle().map(|root| root.join("Resources/template")));
         let options = Options { template, chart_pages: None, wait_for_answer: true, quiet: true, titlebar: TITLEBAR };
         let (tx, events) = mpsc::channel();
         let emit = Arc::new(move |event| drop(tx.send(event)));
@@ -106,7 +114,8 @@ fn redraws_the_saved_session_after_reload() {
 }
 
 fn worker_chat(name: &str) -> (RustWorker, Chat) {
-    attach(RustWorker::start(&built_worker(), name))
+    let worker = bundle().map_or_else(built_worker, |root| root.join("MacOS/vcx-worker"));
+    attach(RustWorker::start(&worker, name))
 }
 
 fn attach(worker: RustWorker) -> (RustWorker, Chat) {
@@ -369,6 +378,10 @@ fn main() {
             panes::run::<Chat>();
             assert_eq!(offscreen::own_windows(), 0);
             return;
+        }
+        if let Some(root) = bundle() {
+            vcx_shell::template::Template::load(&root.join("Resources/template")).unwrap();
+            println!("Testing the template and worker under {}", root.display());
         }
         redraws_the_saved_session_after_reload();
         sends_composed_text_to_the_worker_and_draws_the_answer();

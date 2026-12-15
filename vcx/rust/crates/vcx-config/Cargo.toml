@@ -5,6 +5,9 @@ edition.workspace = true
 version.workspace = true
 publish.workspace = true
 
+[features]
+webstone-preview = []
+
 [dependencies]
 libc.workspace = true
 serde = "1"
