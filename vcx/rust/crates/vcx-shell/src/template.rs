@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock, mpsc};
+use std::sync::{Arc, Mutex, RwLock, Weak, mpsc};
 use std::thread;
 use std::time::Duration;
 use crate::chart;
@@ -34,10 +34,26 @@ const IMAGE_HOST: &str = "image";
 const BUNDLED: &str = "../Resources/template";
 const SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../template");
 
+type Files = HashMap<String, Vec<u8>>;
+
+// Every pane still reads and validates the current files. Only the immutable bytes are shared,
+// so a failed reload can revert independently even if two versions have identical content.
+fn shared(files: Files) -> Arc<Files> {
+    static LIVE: Mutex<Vec<Weak<Files>>> = Mutex::new(Vec::new());
+    let mut live = LIVE.lock().unwrap();
+    live.retain(|entry| entry.strong_count() > 0);
+    if let Some(found) = live.iter().filter_map(Weak::upgrade).find(|other| **other == files) {
+        return found;
+    }
+    let stored = Arc::new(files);
+    live.push(Arc::downgrade(&stored));
+    stored
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Template {
     pub name: String,
-    pub(crate) files: HashMap<String, Vec<u8>>,
+    pub(crate) files: Arc<Files>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -81,7 +97,7 @@ impl Template {
             return Err(format!("The template has no {ENTRY}."));
         }
         let name = manifest.get("name").and_then(Value::as_str).unwrap_or("unnamed").to_owned();
-        Ok(Self { name, files })
+        Ok(Self { name, files: shared(files) })
     }
 
     fn change_from(&self, earlier: &Template) -> Change {
@@ -275,7 +291,7 @@ mod tests {
             let path = std::env::temp_dir().join(format!("vcx-template-{}-{name}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
-            for (file, bytes) in &Template::built_in().files {
+            for (file, bytes) in Template::built_in().files.iter() {
                 fs::create_dir_all(path.join(file).parent().unwrap()).unwrap();
                 fs::write(path.join(file), bytes).unwrap();
             }
@@ -291,6 +307,21 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn shares_equal_files_until_one_pane_reloads_an_edit() {
+        let folder = Folder::copy_of_built_in("share");
+        let (first, _) = Store::open(Some(&folder.0));
+        let (second, _) = Store::open(Some(&folder.0));
+        assert!(Arc::ptr_eq(&first.current().files, &second.current().files));
+
+        folder.write("style.css", "body { color: red; }");
+        assert_eq!(first.reload(), Ok(Change::Styles));
+
+        assert!(!Arc::ptr_eq(&first.current().files, &second.current().files));
+        assert!(first.revert());
+        assert!(Arc::ptr_eq(&first.current().files, &second.current().files));
     }
 
     #[test]

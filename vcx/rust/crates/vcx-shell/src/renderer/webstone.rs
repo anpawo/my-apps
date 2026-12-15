@@ -94,9 +94,8 @@ impl WebView {
         Ok(Self { view, store: store.clone(), emit: emit.clone(), titlebar })
     }
 
-    pub(crate) fn detached(store: &Arc<Store>, emit: &Emit, titlebar: f64, viewport: (f64, f64)) -> Result<Self, String> {
-        // The Playwright reference retains fractional font metrics. The installed WKWebView rounds them.
-        Self::create(store, emit, titlebar, Viewport { viewport, device_pixel_ratio: 2., reduced_motion: true }, FontMetrics::Fractional)
+    pub(crate) fn detached(store: &Arc<Store>, emit: &Emit, titlebar: f64, viewport: (f64, f64), metrics: FontMetrics) -> Result<Self, String> {
+        Self::create(store, emit, titlebar, Viewport { viewport, device_pixel_ratio: 2., reduced_motion: true }, metrics)
     }
 
     pub fn webview(&self) -> Retained<PageView> {

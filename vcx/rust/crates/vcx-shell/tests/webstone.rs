@@ -1,4 +1,4 @@
-use host::offscreen;
+use host::{offscreen, page::FontMetrics};
 use objc2_app_kit::{NSEventModifierFlags, NSEventType};
 use js::dom::input::Button;
 use objc2::{MainThreadMarker, rc::autoreleasepool};
@@ -11,6 +11,12 @@ use vcx_shell::{check, input, snapshot};
 use vcx_shell::pane::{Note, Options, Pane, PaneEvent};
 use vcx_shell::session::Source;
 use vcx_testkit::{RustWorker, built_worker};
+
+#[allow(unused_imports)] // The app metrics module also contains standard harness tests.
+#[path = "../../vcx-app/src/metrics.rs"]
+mod metrics;
+#[path = "support/webstone_panes.rs"]
+mod panes;
 
 const SIZE: (f64, f64) = (980., 720.);
 const TITLEBAR: f64 = 28.;
@@ -29,7 +35,9 @@ impl Chat {
         let options = Options { template, chart_pages: None, wait_for_answer: true, quiet: true, titlebar: TITLEBAR };
         let (tx, events) = mpsc::channel();
         let emit = Arc::new(move |event| drop(tx.send(event)));
-        let pane = Pane::offscreen(source, &options, emit, SIZE).unwrap();
+        // Saved page references come from Playwright. Worker sessions use the attached Mac view's metrics.
+        let metrics = match source { Source::Demo(_) => FontMetrics::Fractional, Source::Worker { .. } => FontMetrics::Rounded };
+        let pane = Pane::offscreen(source, &options, emit, SIZE, metrics).unwrap();
         Self { pane, events, notes: Vec::new() }
     }
 
@@ -103,7 +111,10 @@ fn redraws_the_saved_session_after_reload() {
 }
 
 fn worker_chat(name: &str) -> (RustWorker, Chat) {
-    let worker = RustWorker::start(&built_worker(), name);
+    attach(RustWorker::start(&built_worker(), name))
+}
+
+fn attach(worker: RustWorker) -> (RustWorker, Chat) {
     let request = AttachRequest {
         session_id: uuid::Uuid::new_v4().to_string(), cwd: worker.directory.to_string_lossy().into_owned(), ..Default::default()
     };
@@ -242,6 +253,11 @@ fn restores_the_last_working_template() {
 fn main() {
     autoreleasepool(|_| {
         offscreen::forbid_on_screen(MainThreadMarker::new().unwrap());
+        if std::env::args().any(|arg| arg == "--measure-panes") {
+            panes::run();
+            assert_eq!(offscreen::own_windows(), 0);
+            return;
+        }
         redraws_the_saved_session_after_reload();
         sends_composed_text_to_the_worker_and_draws_the_answer();
         sends_multiline_text_and_restores_a_folded_paste();
