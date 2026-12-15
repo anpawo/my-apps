@@ -810,8 +810,8 @@ fn shows_the_installed_page_and_reloads_it_in_place_when_the_folder_changes() {
     assert_eq!((&after["pid"], &windows(&after)[0]["sessionId"]), (&before["pid"], &windows(&before)[0]["sessionId"]));
 }
 
-/// The loading bar's words, then how full the session's card is, read in the page; empty while none shows.
-const LOADING: &str = "document.querySelector('#loading.on') ? `${document.getElementById('status-waited').textContent} ${document.getElementById('status-left').textContent}` : ''";
+/// The loading bar's percent and time left, then how full the session's card is, read in the page; empty while none shows.
+const LOADING: &str = "document.querySelector('#loading.on') ? document.getElementById('status-left').textContent : ''";
 const CARD_LOADING: &str = "String(document.querySelector('#tasks .card').hasAttribute('data-loading'))";
 
 #[test]
@@ -837,13 +837,13 @@ fn shows_what_the_agent_waits_on_over_the_composer_and_on_its_card_until_the_fil
     fs::create_dir_all(file.parent().unwrap()).unwrap();
 
     fs::write(&file, format!("Fetching weights\t{now}\t600\n")).unwrap();
-    let shown = until(LOADING, &|shown| shown.contains("Fetching weights"));
+    let shown = until(LOADING, &|shown| !shown.is_empty());
     until(CARD_LOADING, &|loading| loading == "true");
     fs::remove_file(&file).unwrap();
     until(LOADING, &|shown| shown.is_empty());
     until(CARD_LOADING, &|loading| loading == "false");
 
-    assert!(shown.starts_with("Fetching weights · ") && shown.ends_with(" min left"), "{shown}");
+    assert!(shown.contains("% · ") && shown.ends_with(" min left") && !shown.contains("Fetching"), "{shown}");
 }
 
 /// Each action fold of the transcript: open or not.

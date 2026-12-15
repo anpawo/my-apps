@@ -51,21 +51,19 @@ function elapsed() {
   return seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
-// The bar, and its words, which end the status line right over the bar's right end.
+// The bar, and its percent and time left, which end the status line right over the bar's right end.
 export function loadingBar() {
-  const bar = make('div'), waited = make('span'), left = make('span');
+  const bar = make('div'), left = make('span');
   bar.id = 'loading';
   bar.ariaHidden = 'true';
   bar.setAttribute('role', 'progressbar');
-  waited.id = 'status-waited';
   left.id = 'status-left';
-  return { bar, words: [waited, left] };
+  return { bar, words: [left] };
 }
 
 function drawProgress() {
   const bar = $('loading'), on = Boolean(state.progress), { label = '', detail, fraction } = state.progress || {};
-  $('status-waited').textContent = label;
-  $('status-left').textContent = detail ? `· ${detail}` : '';
+  $('status-left').textContent = detail || '';
   if (on) {
     bar.ariaLabel = label;
     progress(bar, barPercent(fraction));
