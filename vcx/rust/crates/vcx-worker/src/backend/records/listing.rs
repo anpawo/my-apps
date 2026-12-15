@@ -1,6 +1,6 @@
 //! The `/resume` list and the saved record a name resolves to.
 
-use super::{NATIVE_PREFIX, REFRESH_FAILED, Target};
+use super::{NATIVE_PREFIX, REFRESH_FAILED, Target, search};
 use crate::backend::{REQUEST_TIMEOUT, SessionBackend, text};
 use crate::records::{self, NativeSource};
 use serde_json::{Value, json};
@@ -17,6 +17,8 @@ struct Candidate {
     date: SystemTime,
     path: Option<PathBuf>,
     summary: Option<Value>,
+    /// The start of his prompts, as the archive's index keeps them.
+    text: Option<String>,
 }
 
 impl SessionBackend {
@@ -24,7 +26,7 @@ impl SessionBackend {
         self.holds_record(id) || records::is_open(&self.state_path(), id)
     }
 
-    /// Saved records not open in a window, then the agent's threads not saved.
+    /// Saved records not open in a window, then the agent's threads not saved. Loads what the search filters.
     pub(in crate::backend) async fn refresh_recent(&self) {
         self.records.borrow_mut().search.clear();
         let cwd = self.session.borrow().cwd.clone();
@@ -36,51 +38,94 @@ impl SessionBackend {
             let title = thread["name"].as_str().or(thread["preview"].as_str()).unwrap_or(UNTITLED);
             Some(json!({"id": thread["id"].as_str()?, "title": title, "backendID": null}))
         }).collect();
-        self.list_saved("", external).await;
+        if let Err(error) = self.load_findable().await {
+            return self.session.borrow_mut().notice(&format!("{REFRESH_FAILED}{error}"));
+        }
+        self.list_saved("", external);
     }
 
-    /// The saved records whose title holds `query`, among all of them; the newest ones again once it is empty.
+    /// The saved records whose title or prompts hold the words of `query`, among all of them; the newest ones again
+    /// once it is empty. Filtered in memory, so the list follows each key he types.
     pub(in crate::backend) async fn search_saved(self: &Rc<Self>, query: &str) {
         if query.is_empty() {
             return self.refresh_recent().await;
         }
         query.clone_into(&mut self.records.borrow_mut().search);
-        self.list_saved(query, Vec::new()).await;
+        let loaded = self.records.borrow().findable.is_some();
+        if !loaded && let Err(error) = self.load_findable().await {
+            return self.session.borrow_mut().notice(&format!("{REFRESH_FAILED}{error}"));
+        }
+        self.list_saved(query, Vec::new());
         self.schedule();
     }
 
-    async fn list_saved(&self, query: &str, external: Vec<Value>) {
-        let local = if self.native_history() {
-            let state = self.state_path();
-            match self.archive(&state).records(query).await {
-                Ok(archived) => self.native_recent(archived, query),
-                Err(error) => return self.session.borrow_mut().notice(&format!("{REFRESH_FAILED}{error}")),
-            }
-        } else {
-            Vec::new()
-        };
+    fn list_saved(&self, query: &str, external: Vec<Value>) {
         // The composer asked for something else meanwhile.
         if self.closed.get() || self.records.borrow().search != query {
             return;
         }
+        let local = match &self.records.borrow().findable {
+            Some(findable) if self.native_history() => search::find(findable, query, |id| self.is_open(id.trim_start_matches(NATIVE_PREFIX))),
+            _ => Vec::new(),
+        };
         let saved: HashSet<&str> = local.iter().filter_map(|recent| recent["backendID"].as_str()).collect();
-        let listed = local.iter().filter(|recent| !self.is_open(recent["id"].as_str().unwrap_or_default().trim_start_matches(NATIVE_PREFIX)));
-        let recent = listed.cloned().chain(external.iter().filter(|thread| !thread["id"].as_str().is_some_and(|id| saved.contains(id))).cloned()).collect();
+        let recent = local.iter().cloned().chain(external.iter().filter(|thread| !thread["id"].as_str().is_some_and(|id| saved.contains(id))).cloned()).collect();
         self.session.borrow_mut().recent = recent;
     }
 
+    /// Every saved record with rows, newest first: snapshots on disk and the archive's index.
+    async fn load_findable(&self) -> Result<(), String> {
+        if !self.native_history() {
+            return Ok(());
+        }
+        let state = self.state_path();
+        let archived = self.archive(&state).search_index().await?;
+        if self.records.borrow().summaries.is_empty() {
+            self.records.borrow_mut().summaries = records::read_summaries(&state);
+        }
+        let candidates = self.candidates(archived);
+        let snapshots: HashSet<PathBuf> = candidates.iter().filter_map(|candidate| candidate.path.clone()).collect();
+        let (mut seen, mut findable, mut fresh) = (HashSet::new(), Vec::new(), false);
+        for candidate in candidates {
+            if seen.contains(&candidate.id) {
+                continue;
+            }
+            if let Some(path) = &candidate.path {
+                fresh |= !self.records.borrow().summaries.get(path).is_some_and(|(read, _)| *read == candidate.date);
+            }
+            let summary = candidate.summary.or_else(|| Some(self.snapshot_summary(candidate.path.as_deref()?, candidate.date))).unwrap_or_default();
+            if summary["hasRows"] != true {
+                continue;
+            }
+            let answer = summary["title"].as_str().unwrap_or(records::NEW_CONVERSATION);
+            let label = summary["fleetContext"].as_str().unwrap_or_default().trim();
+            let title = if label.is_empty() { answer.to_owned() } else { format!("{label}: {answer}") };
+            let prompts = candidate.text.as_deref().or(summary["text"].as_str()).unwrap_or_default();
+            findable.push(search::Findable::new(format!("{NATIVE_PREFIX}{}", candidate.id), title, summary["threadId"].clone(), prompts));
+            seen.insert(candidate.id);
+        }
+        let mut held = self.records.borrow_mut();
+        held.findable = Some(findable);
+        if fresh {
+            held.summaries.retain(|path, _| snapshots.contains(path));
+            records::write_summaries(&state, &held.summaries);
+        }
+        Ok(())
+    }
+
     fn candidates(&self, archived: Vec<Value>) -> Vec<Candidate> {
-        let mut candidates: Vec<Candidate> = records::snapshot_files(&self.state_path()).into_iter().map(|(id, date, path)| Candidate { id, date, path: Some(path), summary: None }).collect();
+        let mut candidates: Vec<Candidate> = records::snapshot_files(&self.state_path()).into_iter().map(|(id, date, path)| Candidate { id, date, path: Some(path), summary: None, text: None }).collect();
         for entry in archived {
             let Some(id) = entry["id"].as_str() else { continue };
             let millis = entry["updated_at"].as_f64().unwrap_or(0.0).max(0.0);
-            candidates.push(Candidate { id: id.to_owned(), date: UNIX_EPOCH + Duration::from_secs_f64(millis / 1000.0), path: None, summary: entry.get("summary").cloned() });
+            let text = entry["text"].as_str().map(str::to_owned);
+            candidates.push(Candidate { id: id.to_owned(), date: UNIX_EPOCH + Duration::from_secs_f64(millis / 1000.0), path: None, summary: entry.get("summary").cloned(), text });
         }
         candidates.sort_by(|left, right| right.date.cmp(&left.date));
         candidates
     }
 
-    /// The summary a snapshot was saved with, or one made from its rows.
+    /// The summary a snapshot was saved with, or one made from its rows, with the start of his prompts.
     fn snapshot_summary(&self, path: &Path, date: SystemTime) -> Value {
         if let Some((_, summary)) = self.records.borrow().summaries.get(path).filter(|(read, _)| *read == date) {
             return summary.clone();
@@ -92,37 +137,10 @@ impl SessionBackend {
         let summary = json!({
             "title": title, "hasRows": saved["hasRows"].as_bool().unwrap_or(!rows.is_empty()),
             "fleetContext": saved["fleetContext"].as_str().or_else(|| text(&record, "fleetContext")), "threadId": saved["threadId"].as_str().or_else(|| text(&record, "threadId")),
+            "text": records::prompts(rows),
         });
         self.records.borrow_mut().summaries.insert(path.to_owned(), (date, summary.clone()));
         summary
-    }
-
-    /// The newest saved records with rows whose title holds `query`, titled by their Fleet label and last answer.
-    fn native_recent(&self, archived: Vec<Value>, query: &str) -> Vec<Value> {
-        let query = query.to_lowercase();
-        let mut result = Vec::new();
-        let mut seen = HashSet::new();
-        for candidate in self.candidates(archived) {
-            if seen.contains(&candidate.id) {
-                continue;
-            }
-            let summary = candidate.summary.or_else(|| Some(self.snapshot_summary(candidate.path.as_deref()?, candidate.date))).unwrap_or_default();
-            if summary["hasRows"] != true {
-                continue;
-            }
-            let answer = summary["title"].as_str().unwrap_or(records::NEW_CONVERSATION);
-            let label = summary["fleetContext"].as_str().unwrap_or_default().trim();
-            let title = if label.is_empty() { answer.to_owned() } else { format!("{label}: {answer}") };
-            if !title.to_lowercase().contains(&query) {
-                continue;
-            }
-            result.push(json!({"id": format!("{NATIVE_PREFIX}{}", candidate.id), "title": title, "backendID": summary["threadId"]}));
-            seen.insert(candidate.id);
-            if result.len() == records::RECENT_LIMIT {
-                break;
-            }
-        }
-        result
     }
 
     /// `native:<id>`, `last`, an archived alias, a snapshot's id, or a native thread a

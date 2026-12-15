@@ -112,8 +112,8 @@ function argumentOptions(verb, argument, query) {
       choices = [...PROVIDERS.filter(({ signIn }) => signIn).map(({ name }) => name), 'cancel'].map(value => option(value, value === 'cancel' ? 'Cancel sign-in' : 'Sign in with subscription'));
       break;
     case '/resume':
-      choices = (shared.meta.recent || []).filter(saved => saved && saved.id).map(saved => option(saved.id, '', saved.title || saved.id));
-      break;
+      // The worker already matched the words in titles and prompts: a row a prompt matched shows that prompt.
+      return (shared.meta.recent || []).filter(saved => saved && saved.id).map(saved => option(saved.id, saved.detail || '', saved.title || saved.id));
     default: {
       // A provider skill whose `argument-hint` reads `[a|b|c]` offers those words.
       const skill = catalog().find(command => (command.options || []).length && (command.name === verb || command.insert.trim() === verb));

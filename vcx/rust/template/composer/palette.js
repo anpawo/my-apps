@@ -7,7 +7,6 @@ import { commandAt, commandOptions } from './commands.js';
 import { submit } from './sending.js';
 import { chips, palette, RESUME_COMMAND } from './state.js';
 
-const SAVED_SEARCH_DELAY_MS = 150;
 // The palette's list: at most 250 pt, and 90 pt short of the transcript's height.
 const PALETTE_LIST_MAX_PX = 250;
 const PALETTE_LIST_MIN_PX = 40;
@@ -19,7 +18,6 @@ const PALETTE_OPEN_RISE_PX = 70;
 const RUN_AT_ONCE = ['/model ', '/provider ', '/perms ', '/resume '];
 let fileSerial = 0;
 let savedQuery = '';
-let savedTimer = 0;
 
 function openPalette(kind, place, options, key) {
   const fresh = key !== palette.key || kind !== palette.kind;
@@ -40,12 +38,12 @@ export function closePalette() {
   form.removeAttribute('aria-expanded');
 }
 
-// `meta.recent` holds the newest conversations; the worker swaps in the matches among all of them.
+// `meta.recent` holds the newest conversations; the worker swaps in the matches among all of them, filtered in
+// memory, so each key goes at once.
 function searchSaved(query) {
   if (query === savedQuery) return;
   savedQuery = query;
-  clearTimeout(savedTimer);
-  savedTimer = setTimeout(() => post({ type: 'searchSaved', query }), SAVED_SEARCH_DELAY_MS);
+  post({ type: 'searchSaved', query });
 }
 
 export function updatePalette() {
@@ -55,7 +53,9 @@ export function updatePalette() {
   if (command) {
     const key = `/${command.query}`;
     const options = commandOptions(command.query);
-    if (key === palette.dismissed || ((command.query.includes(' ') || !command.whole) && options.length === 0)) return closePalette();
+    // The resume list stays open with no match: it is the search he is typing.
+    const empty = (command.query.includes(' ') || !command.whole) && options.length === 0 && !resuming;
+    if (key === palette.dismissed || empty) return closePalette();
     palette.dismissed = '';
     return openPalette('command', command, options, key);
   }
@@ -76,7 +76,8 @@ export function updatePalette() {
 
 function drawPalette() {
   const files = palette.kind === 'file';
-  title.textContent = files ? 'Files' : 'Commands';
+  const resuming = palette.kind === 'command' && RESUME_COMMAND.test(palette.query);
+  title.textContent = files ? 'Files' : resuming ? 'Conversations' : 'Commands';
   count.textContent = String(palette.options.length);
   const transcript = $('transcript');
   if (transcript) panel.style.setProperty('--list-max', `${Math.max(PALETTE_LIST_MIN_PX, Math.min(PALETTE_LIST_MAX_PX, transcript.clientHeight - PALETTE_LIST_MARGIN_PX))}px`);
@@ -93,7 +94,7 @@ function drawPalette() {
     row.addEventListener('click', () => choose(option));
     return index > 0 && !option.detail ? [make('div', 'palette-divider'), row] : [row];
   }));
-  if (palette.options.length === 0) list.append(make('div', 'palette-option-none', files ? 'Looking for files…' : 'No matching commands'));
+  if (palette.options.length === 0) list.append(make('div', 'palette-option-none', files ? 'Looking for files…' : resuming ? 'No conversation holds these words' : 'No matching commands'));
   if (!panel.classList.contains('open')) {
     panel.classList.add('open');
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

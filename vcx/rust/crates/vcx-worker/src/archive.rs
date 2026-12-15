@@ -130,9 +130,9 @@ impl Archive<'_> {
         result.filter(|result| output.status.success() && result.get("ok") == Some(&Value::Bool(true))).ok_or_else(|| FAILED.to_owned())
     }
 
-    /// The archived conversations, newest first: `{id, summary, updated_at}`.
-    pub async fn records(&self, query: &str) -> Result<Vec<Value>, String> {
-        Ok(self.call("list", json!({"query": query}), &[]).await?.get("records").and_then(Value::as_array).cloned().unwrap_or_default())
+    /// Every archived conversation with the start of his prompts, newest first: `{id, summary, updated_at, text}`.
+    pub async fn search_index(&self) -> Result<Vec<Value>, String> {
+        Ok(self.call("search", json!({}), &[]).await?.get("records").and_then(Value::as_array).cloned().unwrap_or_default())
     }
 
     pub async fn record(&self, id: &str) -> Result<Option<Object>, String> {
