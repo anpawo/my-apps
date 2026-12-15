@@ -36,8 +36,8 @@ pub enum PaneEvent {
     Session(Output),
     TemplateEdited,
     ReadyDeadline(u64),
-    /// A script for the page from another thread: a chart feed's data.
-    Script(String),
+    Reply(Value),
+    Chart(chart::Update),
     /// WebKit killed the page's process (memory, or its GPU process hung): the window shows white until it loads again.
     PageCrashed,
 }
@@ -144,7 +144,7 @@ impl Pane {
             _ => None,
         };
         let to_page = emit.clone();
-        let feeds = chart::Feeds::new(Arc::new(move |script| to_page(PaneEvent::Script(script))));
+        let feeds = chart::Feeds::new(Arc::new(move |update| to_page(PaneEvent::Chart(update))));
         let front = webview.watch_key();
         let mut pane = Self {
             webview, store, session: Some(session), emit, load: 0, startup: Startup::new(), ready: false, styles: 0, notices: Vec::new(), quiet: options.quiet, feeds,
@@ -204,8 +204,14 @@ impl Pane {
             PaneEvent::TemplateEdited => self.template_edited(),
             PaneEvent::ReadyDeadline(load) if load == self.load && !self.ready => self.check_startup(),
             PaneEvent::ReadyDeadline(_) => Vec::new(),
-            PaneEvent::Script(script) => {
-                self.evaluate(&script);
+            PaneEvent::Reply(reply) => {
+                self.to_page(&reply);
+                Vec::new()
+            }
+            PaneEvent::Chart(update) => {
+                if let Err(error) = self.webview.push_chart(&update) {
+                    eprintln!("vcx: the page refused a chart update: {error}");
+                }
                 Vec::new()
             }
             PaneEvent::PageCrashed => {
@@ -308,20 +314,20 @@ impl Pane {
                     Some("unsend") => self.tell(Message::Act { action: "unsend", params: json!({"id": message["id"]}) }),
                     Some("run" | "runInput" | "runStop") => {
                         let emit = self.emit.clone();
-                        run::handle(&message, &self.cwd, Arc::new(move |reply| emit(PaneEvent::Script(bridge::deliver(&reply)))));
+                        run::handle(&message, &self.cwd, Arc::new(move |reply| emit(PaneEvent::Reply(reply))));
                     }
                     // A check never sends a message for Marius.
                     Some("draftState" | "draftResolve" | "draftSend") if self.quiet => {}
                     Some("draftState" | "draftResolve" | "draftSend") => {
                         let emit = self.emit.clone();
-                        outbox::handle(message, composer::state_folder(), Arc::new(move |reply| emit(PaneEvent::Script(bridge::deliver(&reply)))));
+                        outbox::handle(message, composer::state_folder(), Arc::new(move |reply| emit(PaneEvent::Reply(reply))));
                     }
-                    // `files`, `image` and `dropped` read or write the disk: off the main thread, back as a script.
+                    // `files`, `image` and `dropped` read or write the disk: off the main thread.
                     _ => {
                         let (emit, cwd) = (self.emit.clone(), self.cwd.clone());
                         thread::spawn(move || {
                             if let Some(reply) = composer::answer(&message, &cwd, &composer::attachments_folder()) {
-                                emit(PaneEvent::Script(bridge::deliver(&reply)));
+                                emit(PaneEvent::Reply(reply));
                             }
                         });
                     }
@@ -332,7 +338,7 @@ impl Pane {
             FromPage::Todos(_) if self.quiet => Vec::new(),
             FromPage::Todos(message) => {
                 let emit = self.emit.clone();
-                todos::handle(message, self.cwd.clone(), Arc::new(move |reply| emit(PaneEvent::Script(bridge::deliver(&reply)))));
+                todos::handle(message, self.cwd.clone(), Arc::new(move |reply| emit(PaneEvent::Reply(reply))));
                 Vec::new()
             }
             FromPage::Command { text } if is_frontend(&text) => vec![Note::Local(text)],
@@ -380,12 +386,6 @@ impl Pane {
     pub fn tell(&self, message: Message) {
         if let Some(session) = &self.session {
             session.send(message);
-        }
-    }
-
-    fn evaluate(&self, script: &str) {
-        if let Err(error) = self.webview.eval(script) {
-            eprintln!("vcx: the page refused a script: {error}");
         }
     }
 

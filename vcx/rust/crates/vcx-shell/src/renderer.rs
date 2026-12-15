@@ -26,7 +26,7 @@ pub(crate) trait Renderer: Sized {
     const NAME: &'static str;
     fn attach(window: &Window, store: &Arc<Store>, emit: &Emit, titlebar: f64) -> Result<Self, String>;
     fn watch_key(&self) -> Option<front::Watch>;
-    fn eval(&self, script: &str) -> Result<(), String>;
+    fn push_chart(&self, update: &crate::chart::Update) -> Result<(), String>;
     fn query(&self, script: &str, then: impl Fn(String) + Send + 'static) -> Result<(), String>;
     fn receive(&self, message: &Value) -> Result<(), String>;
     fn restyle(&self, version: u64) -> Result<(), String>;

@@ -21,8 +21,8 @@ impl Renderer for WebView {
         }))
     }
 
-    fn eval(&self, script: &str) -> Result<(), String> {
-        self.evaluate_script(script).map_err(|error| error.to_string())
+    fn push_chart(&self, update: &crate::chart::Update) -> Result<(), String> {
+        self.evaluate_script(&update.script()).map_err(|error| error.to_string())
     }
 
     fn query(&self, script: &str, then: impl Fn(String) + Send + 'static) -> Result<(), String> {
@@ -30,11 +30,11 @@ impl Renderer for WebView {
     }
 
     fn receive(&self, message: &Value) -> Result<(), String> {
-        self.eval(&bridge::deliver(message))
+        self.evaluate_script(&bridge::deliver(message)).map_err(|error| error.to_string())
     }
 
     fn restyle(&self, version: u64) -> Result<(), String> {
-        self.eval(&format!("window.vcx&&vcx.restyle({version})"))
+        self.evaluate_script(&format!("window.vcx&&vcx.restyle({version})")).map_err(|error| error.to_string())
     }
 
     fn reload_page(&self, load: u64) -> Result<(), String> {

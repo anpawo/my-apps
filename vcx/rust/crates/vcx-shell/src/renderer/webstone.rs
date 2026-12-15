@@ -134,10 +134,9 @@ impl Renderer for WebView {
         }))
     }
 
-    fn eval(&self, script: &str) -> Result<(), String> {
-        self.view.update(|page| page.with_vm(|vm| {
-            js::dom::ipc::evaluate(vm, script.as_bytes()).map(|_| ()).map_err(|e| vm.display(e))
-        }))
+    fn push_chart(&self, update: &chart::Update) -> Result<(), String> {
+        let args = serde_json::to_string(&(update.frame, update.id, &update.body)).unwrap();
+        self.view.update(|page| page.call_json("vcxCharts", "push", &args))
     }
 
     fn query(&self, script: &str, then: impl Fn(String) + Send + 'static) -> Result<(), String> {
