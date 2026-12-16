@@ -248,6 +248,51 @@ fn checks_the_chart_kit_comes_from_the_open_template(chat: &Chat) {
     println!("Custom chart kit and isolated frame messaging passed");
 }
 
+fn sends_a_message_after_a_chart_exhausts_its_script_limit() {
+    const DETACHED: isize = 0;
+    const TEXT: &str = "Still here";
+    let (_worker, mut chat) = worker_chat("webstone-chart-limit");
+    let id = vcx_model::assets::chart(r#"<script>
+        addEventListener('message', e => {
+            if (e.data === 'spin') {
+                try { for (let i=0; i<10000000; ++i) {} } catch (e) {}
+                parent.postMessage({probe:'finished'}, '*');
+            } else if (e.data === 'ping') parent.postMessage({probe:'pong'}, '*');
+        });
+        parent.postMessage({probe:'ready'}, '*');
+    </script>"#);
+    chat.read(&format!(r#"(() => {{
+        const frame = window.probeFrame = document.createElement('iframe');
+        addEventListener('message', e => {{
+            if (e.source === frame.contentWindow && e.data.probe) window.probe = e.data.probe;
+        }});
+        frame.setAttribute('src', 'vcx://chart/{id}');
+        document.body.appendChild(frame);
+    }})()"#));
+    let webview = chat.pane.webview();
+    let view = webview.webview();
+    view.tick(FRAME_MS);
+    assert_eq!(chat.read("window.probe"), r#""ready""#);
+    chat.read("probeFrame.contentWindow.postMessage('spin','*')");
+    let start = Instant::now();
+    view.tick(FRAME_MS);
+    let elapsed = start.elapsed();
+    chat.read("probeFrame.contentWindow.postMessage('ping','*')");
+    view.tick(FRAME_MS);
+    assert_eq!(chat.read("window.probe"), r#""ready""#);
+
+    chat.read(input::AIM);
+    input::commit(webview, TEXT);
+    let key = input::Key::Return;
+    view.keyDown(&key.event(NSEventType::KeyDown, input::NONE, DETACHED).unwrap());
+    view.keyUp(&key.event(NSEventType::KeyUp, input::NONE, DETACHED).unwrap());
+    chat.wait(answered);
+    let report = chat.report();
+    assert_eq!(report["rows"][0]["text"].as_str().unwrap().trim(), TEXT);
+    assert!(report["rows"][1]["text"].as_str().unwrap().contains("Fixture answer"));
+    println!("Busy chart stopped in {elapsed:?}, Return and worker reply passed");
+}
+
 fn delivers_live_chart_updates_without_retaining_scripts() {
     const UPDATES: usize = 128;
     const BYTES: usize = 16 * 1024;
@@ -391,6 +436,7 @@ fn main() {
         sends_multiline_text_and_restores_a_folded_paste();
         sends_and_reads_a_worker_reply_through_accessibility();
         delivers_live_chart_updates_without_retaining_scripts();
+        sends_a_message_after_a_chart_exhausts_its_script_limit();
         restores_the_last_working_template();
         assert_eq!(offscreen::own_windows(), 0);
         println!("No windows created");
