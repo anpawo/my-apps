@@ -64,9 +64,8 @@ pub fn ensure(settings: &Settings, homes: &Homes, socket: &Path, cwd: &str, stat
     let _ = fs::remove_file(socket);
     let folder = if Path::new(cwd).is_dir() { cwd } else { "/" };
     let mut command = Command::new(&settings.worker);
-    // The preview's native allocator setting belongs to the UI, never the agent or its builds.
     #[cfg(feature = "webstone-preview")]
-    command.env_remove("MallocSpaceEfficient");
+    preview_environment(&mut command, homes, &std::env::current_exe().map_err(|error| error.to_string())?)?;
     let child = command
         .arg("--runtime-worker")
         .arg(socket)
@@ -93,6 +92,18 @@ pub fn ensure(settings: &Settings, homes: &Homes, socket: &Path, cwd: &str, stat
         drop(lock);
     });
     Ok(Some(child))
+}
+
+#[cfg(feature = "webstone-preview")]
+fn preview_environment(command: &mut Command, homes: &Homes, app: &Path) -> Result<(), String> {
+    // The global vcx link opens the regular app. Keep control requests local even if a shell resets PATH.
+    command.envs(homes.environment()).env_remove("MallocSpaceEfficient");
+    let Some(contents) = app.parent().and_then(Path::parent).filter(|dir| dir.ends_with("Contents")) else { return Ok(()) };
+    let bin = contents.join("Resources/bin");
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&inherited).filter(|dir| !dir.as_os_str().is_empty()))).map_err(|error| error.to_string())?;
+    command.env("PATH", path);
+    Ok(())
 }
 
 fn launch_lock(socket: &Path) -> PathBuf {
@@ -174,6 +185,23 @@ fn reap(children: Receiver<Child>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "webstone-preview")]
+    #[test]
+    fn preview_workers_use_the_bundled_command_and_the_previews_control_socket() {
+        let homes = Homes::under(Path::new("/private/tmp/preview"));
+        let app = Path::new("/VCX Webstone.app/Contents/MacOS/vcx-rust");
+        let mut worker = Command::new("vcx-worker");
+
+        preview_environment(&mut worker, &homes, app).unwrap();
+
+        let value = |name: &str| worker.get_envs().find(|(key, _)| *key == name).unwrap().1;
+        let first = std::env::split_paths(value("PATH").unwrap()).next().unwrap();
+        assert_eq!(first, Path::new("/VCX Webstone.app/Contents/Resources/bin"));
+        let cli = Homes::from_lookup(Path::new("/home"), |key| value(key).map(ToOwned::to_owned));
+        assert_eq!(cli, homes);
+        assert!(value("MallocSpaceEfficient").is_none());
+    }
 
     #[test]
     fn names_a_socket_short_enough_for_a_unix_address() {
