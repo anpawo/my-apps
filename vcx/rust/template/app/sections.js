@@ -109,7 +109,7 @@ export function spokenRows(part, section) {
   return reply && !shown.includes(reply) ? [reply, ...shown] : shown;
 }
 
-function steeredReply(part, section) {
+export function steeredReply(part, section) {
   if (!section?.steered) return null;
   return (part.last ? [...part.notes, part.last] : part.notes).find(row => row.items.some(item => item.html)) || null;
 }

@@ -5,7 +5,7 @@ import { reducedMotion, transcript } from './page.js';
 import { fold, glide, growDown } from './folds.js';
 import { nameLabel, providerName } from './answers.js';
 import { openBody } from './actions.js';
-import { place } from './sections.js';
+import { place, steeredReply } from './sections.js';
 import { closePreview } from './pictures.js';
 import { SECONDS_PER_MINUTE, sectionNodes, shared, workRows } from './state.js';
 
@@ -30,7 +30,7 @@ function turnSeconds(sectionRows) {
 
 // One fold for a section's actions or sent messages.
 export function workBlock(key, blockRows, className, seconds) {
-  const actions = blockRows.filter(row => row.kind !== 'peer').reduce((sum, row) => sum + row.items.length, 0);
+  const actions = blockRows.filter(row => row.kind !== 'peer' && row.kind !== 'assistant').reduce((sum, row) => sum + row.items.length, 0);
   const sent = blockRows.filter(row => row.kind === 'peer').length;
   let block = sectionNodes.get(key);
   if (!block) {
@@ -102,7 +102,11 @@ export function countsLine(section, part, working, kept, named) {
     if (!sectionNodes.has(key)) sectionNodes.set(key, create());
     return sectionNodes.get(key);
   };
-  const actions = part.trail.length && !working ? workBlock(`work:${section.id}`, part.trail, 'trail', turnSeconds(section.rows)) : null;
+  // A finished turn keeps its step notes among its actions, each after the commands that led to it (16/12).
+  const reply = steeredReply(part, section);
+  const trail = section.rows.filter(row => part.trail.includes(row) ||
+    (row.kind === 'assistant' && row !== part.last && row !== reply && row.items.some(item => item.thought)));
+  const actions = part.trail.length && !working ? workBlock(`work:${section.id}`, trail, 'trail', turnSeconds(section.rows)) : null;
   const hooks = hooksBlock(section);
   if (actions) kept.add(`work:${section.id}`);
   if (hooks) kept.add(`hooks:${section.id}`);
