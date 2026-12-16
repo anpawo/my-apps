@@ -118,6 +118,11 @@ impl Session {
         }
     }
 
+    /// Items a session kept from a build that stored whole outputs, cut like new ones.
+    pub fn trim_outputs(&mut self) {
+        self.items.values_mut().for_each(item::trim_outputs);
+    }
+
     /// Adds or updates one provider item, grouping tools into the activity row under the last prompt.
     pub fn show(&mut self, source: &Object) {
         let mut data = source.clone();
