@@ -16,6 +16,7 @@ pub mod cleanup;
 pub mod connectivity;
 pub mod draft;
 pub mod fallback;
+pub mod fit;
 pub mod fleet;
 pub mod instructions;
 pub mod picture;

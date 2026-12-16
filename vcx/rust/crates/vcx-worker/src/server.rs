@@ -23,6 +23,8 @@ const MAX_ACTION_BYTES: usize = 64;
 const MAX_CONTROL_BYTES: usize = 65_536;
 const MAX_CONTROLS: usize = 8;
 const MAX_REQUESTS: usize = 64;
+/// Room left in the attach frame for the reply around the snapshot (ids, lease, revision).
+const ATTACH_ENVELOPE_BYTES: usize = 65_536;
 const MAX_RECEIPTS: usize = 128;
 const MAX_RECEIPT_BYTES: usize = 8 * 1024 * 1024;
 const CONTROL_ACTIONS: [&str; 4] = ["answer", "stop", "close", "checkpoint"];
@@ -386,7 +388,9 @@ impl Server {
             return Err(fault("superseded", "This attachment was superseded or disconnected."));
         }
         let lease = uuid::Uuid::new_v4().to_string().to_uppercase();
-        let reply = json!({"sessionId": entry.id, "lease": lease, "revision": entry.revision.get(), "state": backend.snapshot(), "lastSequence": entry.last_sequence.get()});
+        let mut state = backend.snapshot();
+        crate::fit::fit(&mut state, vcx_proto::frame::MAX_FRAME_BYTES - ATTACH_ENVELOPE_BYTES);
+        let reply = json!({"sessionId": entry.id, "lease": lease, "revision": entry.revision.get(), "state": state, "lastSequence": entry.last_sequence.get()});
         let size = serde_json::to_vec(&json!({"id": "", "result": reply})).map_or(usize::MAX, |data| data.len());
         if size > vcx_proto::frame::MAX_FRAME_BYTES {
             return Err(fault("snapshotTooLarge", "This conversation is too large to attach. Its current frontend remains connected."));
