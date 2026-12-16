@@ -108,14 +108,16 @@ impl WebView {
         let template = document(store, titlebar)?;
         let page = load_page(emit, 0, |handler| Page::from_template(&template, window, handler, &[], resources))?;
         let view = PageView::new(mtm, page);
+        // Core Animation runs the opacity and transform animations; reduced motion stops them, so no layer is needed.
+        if !window.reduced_motion { view.set_compositing(true); }
         view.set_accept_first_mouse(true);
         let dropped = emit.clone();
         view.set_file_drop_handler(Some(Rc::new(move |paths| dropped(PaneEvent::Dropped(paths)))));
         Ok(Self { view, store: store.clone(), emit: emit.clone(), titlebar, _trim: TrimOnClose })
     }
 
-    pub(crate) fn detached(store: &Arc<Store>, emit: &Emit, titlebar: f64, viewport: (f64, f64), metrics: FontMetrics) -> Result<Self, String> {
-        Self::create(store, emit, titlebar, Viewport { viewport, device_pixel_ratio: 2., reduced_motion: true }, metrics)
+    pub(crate) fn detached(store: &Arc<Store>, emit: &Emit, titlebar: f64, viewport: (f64, f64), reduced_motion: bool, metrics: FontMetrics) -> Result<Self, String> {
+        Self::create(store, emit, titlebar, Viewport { viewport, device_pixel_ratio: 2., reduced_motion }, metrics)
     }
 
     pub fn webview(&self) -> Retained<PageView> {

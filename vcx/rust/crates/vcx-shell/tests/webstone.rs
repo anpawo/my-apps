@@ -40,7 +40,7 @@ impl Chat {
         let emit = Arc::new(move |event| drop(tx.send(event)));
         // Saved page references come from Playwright. Worker sessions use the attached Mac view's metrics.
         let metrics = match source { Source::Demo(_) => FontMetrics::Fractional, Source::Worker { .. } => FontMetrics::Rounded };
-        let pane = Pane::offscreen(source, &options, emit, SIZE, metrics).unwrap();
+        let pane = Pane::offscreen(source, &options, emit, SIZE, true, metrics).unwrap();
         Self { pane, events, notes: Vec::new() }
     }
 
