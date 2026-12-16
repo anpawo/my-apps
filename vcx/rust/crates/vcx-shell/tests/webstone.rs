@@ -153,6 +153,62 @@ fn sends_composed_text_to_the_worker_and_draws_the_answer() {
     println!("Marked text, click, VCX worker socket, fixture answer and rich text passed");
 }
 
+fn check_picture_in_private_home() {
+    // The shell saves clipboard images asynchronously in its own state folder, outside the worker's.
+    let home = std::env::temp_dir().join(format!("vcx-pictures-{}", uuid::Uuid::new_v4()));
+    vcx_config::private_folder(&home).unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(std::env::args_os().skip(1)).arg("--picture-home").arg(&home)
+        .env("HOME", &home).envs(vcx_config::Homes::under(&home).environment())
+        .status().unwrap();
+    assert!(status.success());
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+fn sends_a_pasted_picture_with_the_original_bytes(home: PathBuf) {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG};
+    use objc2_foundation::NSData;
+    const PNG: &[u8] = include_bytes!("../../../template/nets/teams.png");
+    const DETACHED: isize = 0;
+    assert!(home.starts_with(std::env::temp_dir()));
+    let attachments = vcx_shell::composer::attachments_folder();
+    assert!(attachments.starts_with(&home));
+    let (worker, mut chat) = attach(RustWorker::start_with_history(&<Chat as panes::Client>::worker(), "image"));
+    chat.read(input::AIM);
+    let view = chat.pane.webview().webview();
+    let board = NSPasteboard::pasteboardWithUniqueName();
+    assert!(board.setData_forType(Some(&NSData::with_bytes(PNG)), unsafe { NSPasteboardTypePNG }));
+
+    view.paste_from(&board);
+    let _: () = unsafe { objc2::msg_send![&*board, releaseGlobally] };
+    let deadline = Instant::now() + LIMIT;
+    while chat.read(input::TYPED) != json!("Image\u{a0}#1 ").to_string() {
+        assert!(Instant::now() < deadline, "picture did not attach");
+        if let Ok(event) = chat.events.recv_timeout(POLL) {
+            chat.notes.extend(chat.pane.on(event));
+        }
+        view.tick(FRAME_MS);
+    }
+    let width = u32::from_be_bytes(PNG[16..20].try_into().unwrap());
+    assert_eq!(chat.read("document.querySelector('.picture img').naturalWidth"), width.to_string());
+    let key = input::Key::Return;
+    view.keyDown(&key.event(NSEventType::KeyDown, input::NONE, DETACHED).unwrap());
+    view.keyUp(&key.event(NSEventType::KeyUp, input::NONE, DETACHED).unwrap());
+    chat.wait(answered);
+
+    assert_eq!(chat.notes.iter().filter(|n| **n == Note::Sent).count(), 1);
+    let history: Value = serde_json::from_slice(&std::fs::read(worker.directory.join("history.json")).unwrap()).unwrap();
+    let turns = history.as_object().unwrap().values().next().unwrap().as_array().unwrap();
+    assert_eq!(turns.len(), 1);
+    let content = &turns[0]["items"][0]["content"];
+    assert_eq!(content[0]["text"], "[Image #1]");
+    assert_eq!(content[1]["type"], "localImage");
+    let file = PathBuf::from(content[1]["path"].as_str().unwrap());
+    assert_eq!(file.parent(), Some(attachments.as_path()));
+    assert_eq!(std::fs::read(file).unwrap(), PNG);
+    println!("Private image paste, preview, worker delivery and exact PNG passed");
+}
+
 fn sends_multiline_text_and_restores_a_folded_paste() {
     const PASTE: &str = "line one of a long paste\nline two\nline three";
     const DETACHED: isize = 0;
@@ -508,6 +564,13 @@ fn main() {
             assert_eq!(offscreen::own_windows(), 0);
             return;
         }
+        let mut args = std::env::args_os();
+        if args.any(|arg| arg == "--picture-home") {
+            sends_a_pasted_picture_with_the_original_bytes(args.next().unwrap().into());
+            assert_eq!(offscreen::own_windows(), 0);
+            return;
+        }
+        check_picture_in_private_home();
         redraws_the_saved_session_after_reload();
         sends_composed_text_to_the_worker_and_draws_the_answer();
         sends_multiline_text_and_restores_a_folded_paste();
