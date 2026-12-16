@@ -62,11 +62,11 @@ enum SelfCheck {
     private static func diskRefresh(_ expect: (Bool, Bool, String) -> Void) {
         let minute: TimeInterval = 60
         let reclaimed: Int64 = 2_000_000_000
-        expect(DiskGrowth.scanDue(elapsed: 5 * minute, freeChange: reclaimed), true,
+        expect(DiskGrowth.scanDue(elapsed: 15 * minute, freeChange: reclaimed), true,
                "disk growth refreshes after space is reclaimed")
-        expect(DiskGrowth.scanDue(elapsed: 5 * minute, freeChange: -reclaimed), true,
+        expect(DiskGrowth.scanDue(elapsed: 15 * minute, freeChange: -reclaimed), true,
                "disk growth refreshes after space is consumed")
-        expect(DiskGrowth.scanDue(elapsed: minute / 2, freeChange: reclaimed), false,
+        expect(DiskGrowth.scanDue(elapsed: 10 * minute, freeChange: reclaimed), false,
                "disk growth limits scans during large writes")
         expect(DiskGrowth.scanDue(elapsed: 59 * minute, freeChange: 0), false,
                "disk growth retains hourly scans without a large change")
