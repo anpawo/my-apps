@@ -249,6 +249,7 @@ details > summary::-webkit-details-marker { display: none; }
 .steps .step.earlier { color: var(--muted); font-size: 11px; }
 .steps .step.earlier::before { display: none; }
 .steps .step.enter { animation: fade var(--enter) ease-out; }
+.counts > details > .steps { margin: 8px 6px 0; }
 /* One small line under a question: who answers and its actions on the left, the hooks that fed the agent on the right
    under his bubble. What each holds opens below the line, the hooks' no wider than a bubble. */
 .counts { position: relative; min-height: 14px; margin-top: -6px; }

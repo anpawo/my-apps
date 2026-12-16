@@ -472,6 +472,20 @@ fn answers_a_question_sent_mid_turn_while_the_work_goes_on(page: &Page) -> Resul
     same(&page.eval(SHOWN)?["rows"], json!(["R1", "R4", "R5", "R9"]), "the reply kept beside the turn's answer")
 }
 
+fn keeps_a_finished_turns_steps_among_its_actions(page: &Page) -> Result<(), String> {
+    const OPENED: &str = "(() => { const block = document.querySelector('details.work.trail'); block.firstElementChild.click(); \
+        return { count: block.querySelector('.count').textContent, inside: [...block.children].slice(1).map(node => node.classList.contains('steps') ? node.textContent : 'action') }; })()";
+    let user = json!({"id": "R1", "kind": "user", "items": [{"id": "R1u", "type": "userMessage", "content": [{"type": "text", "text": "fix the PRs"}]}]});
+    let thought = |id: &str, text: &str| json!({"id": id, "kind": "assistant", "items": [{"id": format!("{id}a"), "type": "agentMessage", "text": text, "thought": true}]});
+    let step = |id: &str| json!({"id": id, "kind": "activity", "items": [{"id": format!("{id}t"), "type": "commandExecution", "command": "ls", "status": "completed", "exitCode": 0}]});
+    let answer = json!({"id": "R6", "kind": "assistant", "items": [{"id": "R6a", "type": "agentMessage", "text": "All fixed.", "endedTurn": true}]});
+    page.show(&json!({"ready": true, "busy": false, "status": "Ready", "rows": [user, step("R2"), thought("R3", "Found 4 PRs."), step("R4"), thought("R5", "Pushed #2045."), answer]}))?;
+
+    let opened = page.eval(OPENED)?;
+
+    same(&opened, json!({"count": "2 actions", "inside": ["action", "Found 4 PRs.", "action", "Pushed #2045."]}), "each step after the actions that led to it, counted apart")
+}
+
 fn shows_the_first_line_of_the_newest_thought_beside_thinking(page: &Page) -> Result<(), String> {
     let step = json!({"id": "t9", "type": "commandExecution", "command": "ls", "status": "inProgress"});
     let note = json!({"id": "R2a", "type": "agentMessage", "text": "Checking the logins.\nThen the rest.", "endedTurn": false});
@@ -1933,7 +1947,7 @@ fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), Stri
     same(&json!(page.posted("send")), json!([]), "nothing is sent")
 }
 
-const TESTS: [(&str, Test); 101] = [
+const TESTS: [(&str, Test); 102] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
@@ -1961,6 +1975,7 @@ const TESTS: [(&str, Test); 101] = [
     ("keeps the thought through a message sent mid-turn until the answer", keeps_the_thought_through_a_message_sent_mid_turn_until_the_answer),
     ("lists the turn's steps under the question until the answer", lists_the_turns_steps_under_the_question_until_the_answer),
     ("answers a question sent mid-turn while the work goes on", answers_a_question_sent_mid_turn_while_the_work_goes_on),
+    ("keeps a finished turn's steps among its actions", keeps_a_finished_turns_steps_among_its_actions),
     ("shows the first line of the newest thought beside thinking", shows_the_first_line_of_the_newest_thought_beside_thinking),
     ("keeps thinking and the elapsed time whole before a long thought", keeps_thinking_and_the_elapsed_time_whole_before_a_long_thought),
     ("says not connected and why", says_not_connected_and_why),
