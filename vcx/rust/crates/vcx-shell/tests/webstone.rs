@@ -317,6 +317,48 @@ fn sends_a_message_after_a_chart_exhausts_its_script_limit() {
     println!("Busy chart stopped in {elapsed:?}, Return and worker reply passed");
 }
 
+fn control_scroll_zooms_the_embedded_time_series() {
+    let mut chat = Chat::new(demo(), None);
+    chat.wait(answered);
+    let id = vcx_model::assets::chart(r#"<script>
+        const data = Array.from({length: 80}, (_,i) => ({time: 1700000000 + i * 60, value: 100 + i}));
+        vcx.chart({data, height: 200}).then(({chart}) => {
+            const report = () => {
+                const r = chart.timeScale().getVisibleLogicalRange();
+                if (r) parent.postMessage({span: r.to - r.from}, '*');
+            };
+            chart.timeScale().subscribeVisibleLogicalRangeChange(report);
+            requestAnimationFrame(report);
+        }).catch(e => parent.postMessage({error:String(e)}, '*'));
+    </script>"#);
+    chat.read(&format!(r#"(() => {{
+        const frame = document.createElement('iframe');
+        frame.style.cssText='position:fixed;left:40px;top:50px;width:600px;height:340px;margin:0;border:0;z-index:9999';
+        window.zoomSpan = null;
+        addEventListener('message', e => {{
+            if (e.source === frame.contentWindow && (e.data.span || e.data.error)) window.zoomSpan = e.data.span || e.data.error;
+        }});
+        frame.setAttribute('src', 'vcx://chart/{id}');
+        document.body.appendChild(frame);
+    }})()"#));
+    let view = chat.pane.webview().webview();
+    let settle = || {
+        const FRAMES: usize = 6;
+        for _ in 0..FRAMES { view.tick(FRAME_MS); }
+        let result = chat.read("zoomSpan");
+        result.parse::<f64>().unwrap_or_else(|_| panic!("missing chart range: {result}"))
+    };
+    let before = settle();
+    view.modifiers(js::dom::input::CONTROL);
+    view.wheel(340., 190., 0., -50.);
+    view.modifiers(0);
+    let after = settle();
+    // WebKit 26.6 with this chart kit, viewport and Control-wheel delta.
+    const WEBKIT_SPANS: (f64, f64) = (79., 75.19047619047619);
+    assert_eq!((before, after), WEBKIT_SPANS);
+    println!("Control-scroll zoomed the embedded time series from {before} to {after} bars");
+}
+
 fn delivers_live_chart_updates_without_retaining_scripts() {
     const UPDATES: usize = 128;
     const BYTES: usize = 16 * 1024;
@@ -459,6 +501,7 @@ fn main() {
         sends_composed_text_to_the_worker_and_draws_the_answer();
         sends_multiline_text_and_restores_a_folded_paste();
         sends_and_reads_a_worker_reply_through_accessibility();
+        control_scroll_zooms_the_embedded_time_series();
         delivers_live_chart_updates_without_retaining_scripts();
         sends_a_message_after_a_chart_exhausts_its_script_limit();
         restores_the_last_working_template();
