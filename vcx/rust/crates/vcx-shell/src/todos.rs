@@ -1,6 +1,6 @@
 //! The Todos panel (`todos.js`): the open items of the window project's `TODO.md`, and a new one added from it. The
-//! project is the deepest repository or `.fleet` sub-project holding the window's folder, else its top folder under
-//! `~/self`, as Fleet names a card. An open item is a top-level `- [ ] ` line; a new one goes after the last of them,
+//! project is the deepest repository or `.fleet` sub-project holding the window's folder, a worktree standing for the
+//! repository of its group its name names, else the one it was cut from, else its top folder under `~/self`, as Fleet names a card. An open item is a top-level `- [ ] ` line; a new one goes after the last of them,
 //! or starts the file. A row shows the item's description: its leading bold part, else its text up to the first
 //! sentence end or colon outside parentheses.
 //!
@@ -24,13 +24,15 @@ const BOLD: &str = "**";
 const BREAKS: [&str; 3] = [": ", ". ", "; "];
 /// A project name this short is an acronym (VCX, S14, ABC) and is written in capitals.
 const LONGEST_ACRONYM: usize = 4;
+/// How deep under a group's top folder a worktree's name is matched against repositories (`s14/acme/trade-recon`).
+const SUB_PROJECT_DEPTH: usize = 3;
 
 /// Serves `todos` and `todoAdd` off the main thread; `cwd` is the window's folder when the page sends none.
 pub fn handle(message: Value, cwd: PathBuf, emit: Emit) {
     thread::spawn(move || {
         let cwd = message["cwd"].as_str().filter(|cwd| !cwd.is_empty()).map_or(cwd, PathBuf::from);
         let root = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(PROJECTS));
-        let Some(folder) = root.and_then(|root| project(&cwd, &root)) else { return emit(json!({"type": "todos", "project": null, "items": []})) };
+        let Some(folder) = root.and_then(|root| project(&cwd, &root).map(|found| checkout(found, &root))) else { return emit(json!({"type": "todos", "project": null, "items": []})) };
         let file = todo_file(&folder);
         let name = label(&folder.file_name().unwrap_or_default().to_string_lossy());
         let mut error = None;
@@ -64,6 +66,50 @@ fn project(cwd: &Path, root: &Path) -> Option<PathBuf> {
         }
     }
     Some(found)
+}
+
+/// A worktree's project: the repository of its group (the top folder under `root`) whose whole name its folder and
+/// branch name (`acmecapital-local-stele` on `local/acme-with-stele` is `stele`), the one naming most words; on a
+/// tie or none, the repository it was cut from, as Fleet files it. `found` when it is no linked worktree.
+fn checkout(found: PathBuf, root: &Path) -> PathBuf {
+    let pointer = fs::read_to_string(found.join(".git")).unwrap_or_default();
+    let Some(gitdir) = pointer.trim().strip_prefix("gitdir: ") else { return found };
+    let Some((main, _)) = gitdir.split_once("/.git/worktrees/") else { return found };
+    let repository = project(&found.join(main), root).unwrap_or_else(|| found.clone());
+    let branch = fs::read_to_string(found.join(gitdir).join("HEAD")).unwrap_or_default();
+    let named = words(&format!("{} {branch}", found.file_name().unwrap_or_default().to_string_lossy()));
+    named_repository(&repository, root, &named).unwrap_or(repository)
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|letter: char| !letter.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_owned).collect()
+}
+
+fn named_repository(repository: &Path, root: &Path, named: &[String]) -> Option<PathBuf> {
+    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
+    let top = root.join(repository.strip_prefix(&root).ok()?.components().next()?);
+    let mut scored: Vec<(usize, PathBuf)> = repositories(&top, SUB_PROJECT_DEPTH).into_iter().filter_map(|folder| {
+        let own = words(&folder.file_name()?.to_string_lossy());
+        (!own.is_empty() && own.iter().all(|word| named.contains(word))).then_some((own.len(), folder))
+    }).collect();
+    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    match scored.as_slice() {
+        [(first, _), (second, _), ..] if first == second => None,
+        [(_, folder), ..] => Some(folder.clone()),
+        [] => None,
+    }
+}
+
+/// The repositories (a `.git` folder, not a worktree's `.git` file) below `folder`, down to `depth` levels.
+fn repositories(folder: &Path, depth: usize) -> Vec<PathBuf> {
+    if depth == 0 {
+        return Vec::new();
+    }
+    let children = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+    children.filter(|path| path.is_dir() && !path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'))).flat_map(|path| {
+        let own = path.join(".git").is_dir().then(|| path.clone());
+        own.into_iter().chain(repositories(&path, depth - 1))
+    }).collect()
 }
 
 /// The folder's todo file whatever its case (`todo.md`), else the `TODO.md` a first todo creates.
@@ -150,6 +196,31 @@ mod tests {
         let found = project(&root.join("my-apps/vcx/rust"), &root);
 
         assert_eq!(found, Some(fs::canonicalize(root.join("my-apps/vcx")).unwrap()));
+    }
+
+    fn worktree(root: &Path, name: &str, branch: &str) -> PathBuf {
+        let gitdir = root.join("s14/acme/trade-recon/.git/worktrees").join(name);
+        fs::create_dir_all(&gitdir).unwrap();
+        fs::write(gitdir.join("HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
+        let folder = root.join("s14/worktrees").join(name);
+        fs::create_dir_all(folder.join("src")).unwrap();
+        fs::write(folder.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+        folder.join("src")
+    }
+
+    #[test]
+    fn reads_a_worktree_todos_from_the_repository_its_name_names_else_the_one_it_was_cut_from() {
+        let root = folder("worktree");
+        for repository in ["s14/stele/.git", "s14/fix-gateway/.git", "s14/acme/trade-recon/.git"] {
+            fs::create_dir_all(root.join(repository)).unwrap();
+        }
+        let stele = worktree(&root, "acmecapital-local-stele", "local/acme-with-stele");
+        let cash = worktree(&root, "acmecapital-fix-historical-cash", "fix/historical-cash");
+
+        let found = |cwd: &Path| project(cwd, &root).map(|found| checkout(found, &root));
+
+        assert_eq!(found(&stele), Some(fs::canonicalize(root.join("s14/stele")).unwrap()));
+        assert_eq!(found(&cash), Some(fs::canonicalize(root.join("s14/acme/trade-recon")).unwrap()));
     }
 
     #[test]

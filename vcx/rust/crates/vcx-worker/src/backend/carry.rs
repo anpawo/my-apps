@@ -123,6 +123,7 @@ impl SessionBackend {
     /// succeeds: on an error the agent is stopped.
     pub fn adopt(id: &str, state: &Value, config: Rc<Config>) -> Result<Rc<Self>, String> {
         let mut session = session_of(state).inspect_err(|_| release(state))?;
+        session.trim_outputs();
         // An image from before the session files froze none: its next agent gets one.
         if session.fleet_context_file.is_empty() {
             session.fleet_context_file = crate::fleet::create();

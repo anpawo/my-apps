@@ -65,6 +65,7 @@ impl Session {
             let mut ids = Vec::new();
             for item in row["items"].as_array().into_iter().flatten().filter_map(Value::as_object) {
                 let mut item = item.clone();
+                vcx_model::item::trim_outputs(&mut item);
                 let id = text(&item, "id").map_or_else(new_id, str::to_owned);
                 item.insert("id".into(), json!(id));
                 if text(&item, "type") == Some("userMessage") {
