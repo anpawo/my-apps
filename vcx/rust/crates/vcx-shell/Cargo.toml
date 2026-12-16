@@ -50,8 +50,8 @@ webstone = ["dep:tikv-jemallocator", "dep:tikv-jemalloc-sys", "dep:host", "dep:j
 
 [dependencies]
 http = "1"
-host = { default-features = false, git = "ssh://git@github.com/anpawo/webstone.git", rev = "2d8e9b3fbc493270400e69582587a2fec985289c", optional = true }
-js = { git = "ssh://git@github.com/anpawo/webstone.git", rev = "2d8e9b3fbc493270400e69582587a2fec985289c", optional = true }
+host = { default-features = false, git = "ssh://git@github.com/anpawo/webstone.git", rev = "4bd16c68407042d9c212e204b68a60b2e956b75f", optional = true }
+js = { git = "ssh://git@github.com/anpawo/webstone.git", rev = "4bd16c68407042d9c212e204b68a60b2e956b75f", optional = true }
 base64.workspace = true
 block2.workspace = true
 libc.workspace = true
