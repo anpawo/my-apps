@@ -1,6 +1,6 @@
 // The turns of the transcript: what each one holds.
 
-import { make } from '../dom.js';
+import { firstLine, make } from '../dom.js';
 import { reducedMotion } from './page.js';
 import { nodeOf } from './rows.js';
 import { countsLine, workBlock } from './work.js';
@@ -118,6 +118,36 @@ function leavingNode(row) {
   return node;
 }
 
+// A long turn lists only its newest steps, with a count of the earlier ones.
+const STEPS_SHOWN = 6;
+
+// While a turn runs, each message it wrote before more tools is a step, one line each under the question (16/12: "the
+// thoughts prevent a feedback of what the agent is doing"). The answer replaces them when the turn ends.
+function stepsBlock(section, part, working, kept) {
+  if (!working) return null;
+  const said = [...part.notes, part.last].filter(row => row && turnRows.has(row) && row.items.some(item => item.thought));
+  const lines = said.map(row => firstLine(row.items.map(item => item.html || '').join(''))).filter(Boolean);
+  if (!lines.length) return null;
+  const key = `steps:${section.id}`;
+  kept.add(key);
+  let block = sectionNodes.get(key);
+  if (!block) {
+    block = make('div', 'steps');
+    sectionNodes.set(key, block);
+  }
+  const hidden = lines.length - STEPS_SHOWN;
+  const shown = (hidden > 0 ? [`${hidden} earlier ${hidden === 1 ? 'step' : 'steps'}`] : []).concat(lines.slice(-STEPS_SHOWN));
+  const drawn = [...block.children].map(node => node.textContent);
+  if (drawn.join('\n') !== shown.join('\n')) {
+    block.replaceChildren(...shown.map((line, at) => {
+      const node = make('div', at === 0 && hidden > 0 ? 'step earlier' : 'step', line);
+      if (!drawn.includes(line)) node.classList.add('enter');
+      return node;
+    }));
+  }
+  return block;
+}
+
 export const busyAt = at => Boolean(shared.meta.busy) && at === sectionList.length - 1;
 
 export function sectionChildren(section, working, kept) {
@@ -154,6 +184,8 @@ export function sectionChildren(section, working, kept) {
   const counts = countsLine(section, part, working, kept, named ? spoken[0] : null);
   if (counts) children.push(counts);
   children.push(...answers);
+  const steps = stepsBlock(section, part, working, kept);
+  if (steps) children.push(steps);
   if (part.sent.length) {
     kept.add(`sent:${section.id}`);
     children.push(workBlock(`sent:${section.id}`, part.sent, 'sent'));
