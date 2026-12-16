@@ -16,10 +16,12 @@ pub const TITLEBAR: f64 = 28.;
 pub const LIMIT: Duration = Duration::from_secs(15);
 const PANES: usize = 13;
 const SETTLE_SECONDS: f64 = 1.5;
+const CYCLES: usize = 5;
 const FIRST: &str = "first round";
 const SECOND: &str = "second round";
 
 pub trait Client {
+    fn worker() -> std::path::PathBuf { built_worker() }
     fn open(worker: RustWorker) -> (RustWorker, Self) where Self: Sized;
     fn send(&mut self, message: Message, ready: impl Fn(&[Note]) -> bool) -> Vec<Note>;
     fn draw(&self);
@@ -50,7 +52,8 @@ struct Delays {
     total: Vec<Duration>,
 }
 
-fn send(chat: &mut impl Client, text: &str, delays: &mut Delays) {
+fn send(chat: &mut impl Client, expected: &[&str], delays: &mut Delays) {
+    let text = *expected.last().unwrap();
     let message = Message::Act { action: "send", params: json!({"text": text, "images": []}) };
     let notes = chat.send(message, |notes| {
         let ready = notes.iter().any(|note| matches!(note, Note::Summary(s) if s.idle && s.prompt.as_deref() == Some(text)));
@@ -74,19 +77,43 @@ fn send(chat: &mut impl Client, text: &str, delays: &mut Delays) {
     assert_eq!(report["viewport"], json!([SIZE.0 as u32, SIZE.1 as u32]));
     let rows = report["rows"].as_array().unwrap();
     let prompts = rows.iter().filter(|r| r["kind"] == "user").map(|r| r["text"].as_str().unwrap().trim()).collect::<Vec<_>>();
-    assert_eq!(prompts, if text == FIRST { vec![FIRST] } else { vec![FIRST, SECOND] });
+    assert_eq!(prompts, expected);
     assert_eq!(rows.iter().filter(|r| r["kind"] == "assistant" && r["text"].as_str().unwrap().contains("Fixture answer")).count(), prompts.len());
     chat.idle();
 }
 
 pub fn run<C: Client>() {
     measure::<C>("empty", 0);
-    let mut chats = Vec::new();
+    let mut chats: Vec<(C, RustWorker)> = Vec::new();
     let mut delays = Delays::default();
-    for index in 0..PANES {
+    let cycles = if std::env::args().any(|arg| arg == "--cycle-panes") { CYCLES } else { 1 };
+    for cycle in 0..cycles {
+        fill(&mut chats, &mut delays, cycle);
+        let released = chats[1..].iter().map(|(chat, _)| chat.release_check()).collect::<Vec<_>>();
+        autoreleasepool(|_| chats.truncate(1));
+        assert!(released.iter().all(|check| check()), "a closed pane retained its view");
+        settled::<C>("last", chats.len());
+        assert_eq!(chats[0].0.report()["rows"].as_array().unwrap().len(), 4);
+    }
+    if cycles > 1 {
+        autoreleasepool(|_| send(&mut chats[0].0, &[FIRST, SECOND, "still here"], &mut delays));
+    }
+    let released = chats[0].0.release_check();
+    autoreleasepool(|_| drop(chats));
+    assert!(released(), "last pane retained a view");
+    settled::<C>("closed", 0);
+    println!("Page acknowledgment and idle summary, ms {}", metrics::spread(&delays.ready));
+    println!("Offscreen snapshot, ms {}", metrics::spread(&delays.snapshot));
+    println!("Last worker revision through offscreen paint, ms {}", metrics::spread(&delays.total));
+}
+
+fn fill<C: Client>(chats: &mut Vec<(C, RustWorker)>, delays: &mut Delays, cycle: usize) {
+    let worker_path = C::worker();
+    let remaining = chats.len();
+    for index in remaining..PANES {
         let pair = autoreleasepool(|_| {
-            let (worker, mut chat) = C::open(RustWorker::start_with_history(&built_worker(), &format!("panes-{index}")));
-            send(&mut chat, FIRST, &mut delays);
+            let (worker, mut chat) = C::open(RustWorker::start_with_history(&worker_path, &format!("panes-{cycle}-{index}")));
+            send(&mut chat, &[FIRST], delays);
             (chat, worker)
         });
         chats.push(pair);
@@ -96,20 +123,9 @@ pub fn run<C: Client>() {
         }
     }
     measure::<C>("loaded", chats.len());
-    for (chat, _) in &mut chats {
-        autoreleasepool(|_| send(chat, SECOND, &mut delays));
+    for (chat, _) in &mut chats[remaining..] {
+        autoreleasepool(|_| send(chat, &[FIRST, SECOND], delays));
     }
     measure::<C>("answered", chats.len());
     settled::<C>("idle", chats.len());
-    println!("Page acknowledgment and idle summary, ms {}", metrics::spread(&delays.ready));
-    println!("Offscreen snapshot, ms {}", metrics::spread(&delays.snapshot));
-    println!("Last worker revision through offscreen paint, ms {}", metrics::spread(&delays.total));
-    let released = chats.iter().map(|(chat, _)| chat.release_check()).collect::<Vec<_>>();
-    autoreleasepool(|_| chats.truncate(1));
-    assert!(released[1..].iter().all(|check| check()), "a closed pane retained its view");
-    settled::<C>("last", chats.len());
-    assert_eq!(chats[0].0.report()["rows"].as_array().unwrap().len(), 4);
-    autoreleasepool(|_| drop(chats));
-    assert!(released.iter().all(|check| check()), "closed pane retained a view");
-    settled::<C>("closed", 0);
 }
