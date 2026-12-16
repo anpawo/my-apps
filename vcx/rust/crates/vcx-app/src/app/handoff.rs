@@ -1,5 +1,6 @@
 //! A new build taking the windows over one at a time (`relaunch`). The app it replaces hands a window over once its
-//! agent is idle, nothing waits on his answer and it is not the window he is in: the successor opens it at the same
+//! agent is idle, nothing waits on his answer and it is not the window he is in (or he has not touched anything for
+//! `FOCUSED_IDLE_WAIT`, when it comes over still the key window): the successor opens it at the same
 //! place, right under the old one, on the same session, and answers once it has drawn it; only then does the old
 //! window go, so the picture he sees never changes. The old app quits once it holds no window, and the successor then
 //! answers the control socket. Meanwhile the old app passes on what it cannot answer, and each task bar lists both.
@@ -7,7 +8,7 @@
 use super::{App, AppEvent, Spec, Win};
 use crate::windows::{self, Saved};
 use crate::desktops::{self, Spaces};
-use crate::{control, dock, focus, placement, progress, relaunch, scroll, tasks};
+use crate::{control, dock, focus, idle, placement, progress, relaunch, scroll, tasks};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -21,6 +22,9 @@ use vcx_proto::AttachRequest;
 const ARRIVAL_WAIT: Duration = Duration::from_secs(10);
 /// How long a report waits for the windows still in the old app before it answers with the successor's alone.
 const OWN_REPORT_WAIT: Duration = Duration::from_secs(60);
+/// How long he must have left keyboard and mouse alone before the window he is in moves too (16/12: the front window
+/// kept a whole update waiting while he was not looking at it).
+const FOCUSED_IDLE_WAIT: Duration = Duration::from_secs(60);
 const SOCKET_NAME: &str = "successor.sock";
 /// The states a task card can show, as `Summary::state` words them.
 const STATES: [&str; 6] = ["waiting", "failed", "working", "pending", "fresh", "ready"];
@@ -30,6 +34,8 @@ pub(crate) struct Successor {
     child: Child,
     socket: PathBuf,
     handing: Option<u64>,
+    /// The window being handed is the key one: the successor gets the focus with it.
+    handing_focused: bool,
     /// The worker gave the window being handed to the successor: it is there, whatever the answer says.
     taken: bool,
     /// Windows already moved, kept in the window list until the successor writes it.
@@ -42,6 +48,8 @@ pub(crate) struct Arrival {
     below: isize,
     /// Minimized in the old app: minimized here too, never shown.
     minimized: bool,
+    /// The key window in the old app: key here once shown.
+    focused: bool,
     since: Instant,
     drawn: bool,
 }
@@ -54,7 +62,7 @@ impl App {
     /// A new build is installed: it starts beside this app, which stays on its build when it cannot.
     pub(super) fn start_handoff(&mut self) {
         match relaunch::spawn_successor(self.windowless, &self.lock) {
-            Ok(child) => self.successor = Some(Successor { child, socket: socket(&self.homes), handing: None, taken: false, handed: Vec::new() }),
+            Ok(child) => self.successor = Some(Successor { child, socket: socket(&self.homes), handing: None, handing_focused: false, taken: false, handed: Vec::new() }),
             Err(problem) => {
                 eprintln!("vcx-rust: {problem}");
                 for win in self.windows.values_mut() {
@@ -89,20 +97,22 @@ impl App {
             return Some(0);
         }
         let key = self.windows.iter().find(|(_, win)| self.may_hand_over(win)).map(|(&key, _)| key)?;
+        let focused = self.windows[&key].window.is_focused();
         let successor = self.successor.as_mut()?;
-        (successor.handing, successor.taken) = (Some(key), false);
+        (successor.handing, successor.handing_focused, successor.taken) = (Some(key), focused, false);
         let proxy = self.proxy.clone();
         self.windows[&key].pane.read(scroll::READ, move |answer| drop(proxy.send_event(AppEvent::HandAnchor(key, answer))));
         None
     }
 
     /// Only a window he would not see change: its turn over, no question asked, no message or close
-    /// waiting on its turn, not the window he is in, and not hidden with the app (the successor's would show).
+    /// waiting on its turn, not the window he is in unless he left the input alone long enough, and not hidden with the app (the successor's would show).
     fn may_hand_over(&self, win: &Win) -> bool {
         let settled = win.summary.as_ref().is_some_and(|summary| summary.idle && !summary.deciding);
         let waited_on = self.queue.iter().any(|queued| queued.session_id == win.session_id) || self.closing.iter().any(|(id, _)| *id == win.session_id);
         let shown = self.windowless || win.window.is_visible() || win.window.is_minimized();
-        settled && !waited_on && !win.window.is_focused() && shown
+        let unwatched = !win.window.is_focused() || idle::since_last_input() >= FOCUSED_IDLE_WAIT;
+        settled && !waited_on && unwatched && shown
     }
 
     /// The window's scroll is read: the successor is asked to open it.
@@ -110,7 +120,8 @@ impl App {
         let (Some(successor), Some(win)) = (&self.successor, self.windows.get(&key)) else { return };
         let mut saved = self.saved(win, false);
         saved.scroll = scroll::anchor(answer);
-        let body = json!({"handOver": {"window": windows::value(&saved), "below": desktops::window_number(&win.window), "minimized": win.window.is_minimized()}});
+        let focused = successor.handing_focused;
+        let body = json!({"handOver": {"window": windows::value(&saved), "below": desktops::window_number(&win.window), "minimized": win.window.is_minimized(), "focused": focused}});
         let (socket, proxy) = (successor.socket.clone(), self.proxy.clone());
         thread::spawn(move || {
             let answer = vcx_cli::control::ask(&socket, &body);
@@ -127,6 +138,9 @@ impl App {
             let problem = answer.as_ref().and_then(|answer| answer["error"].as_str().map(str::to_owned)).unwrap_or_else(|| "the new build does not answer yet".into());
             eprintln!("vcx-rust: a window stays on this build for now: {problem}");
             return;
+        }
+        if std::mem::take(&mut successor.handing_focused) {
+            placement::hand_focus_to(successor.child.id() as i32);
         }
         successor.handed.push(saved);
         if let Some(mut win) = self.windows.remove(&key) {
@@ -154,12 +168,13 @@ impl App {
             return;
         };
         let minimized = hand["minimized"] == true;
+        let focused = hand["focused"] == true && !minimized;
         if minimized && !self.windowless {
             // Transparent while the Dock takes it, so the minimize shows nothing.
             self.windows[&key].window.set_minimized(true);
         }
         self.return_to_desktops();
-        self.arrivals.insert(key, Arrival { answer, below, minimized, since: Instant::now(), drawn: false });
+        self.arrivals.insert(key, Arrival { answer, below, minimized, focused, since: Instant::now(), drawn: false });
     }
 
     /// The page drew: an arriving window with its session, scrolled back where it was, is ready to show.
@@ -182,6 +197,9 @@ impl App {
             let Some(win) = self.windows.get(&key) else { continue };
             if !self.windowless {
                 placement::reveal_below(&win.window, arrival.below, arrival.minimized);
+                if arrival.focused {
+                    placement::stack(&[&win.window]);
+                }
             }
             let _ = arrival.answer.send(json!({"drawn": true, "sessionId": win.session_id}));
         }

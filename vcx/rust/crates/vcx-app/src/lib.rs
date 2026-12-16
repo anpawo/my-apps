@@ -6,6 +6,7 @@ mod dock;
 pub mod fleet;
 mod focus;
 mod freeze;
+mod idle;
 mod folder;
 mod local;
 mod login;
