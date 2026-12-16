@@ -29,7 +29,7 @@ const sectionIndex = new Map();
 
 function guess(section) {
   const part = parts(section.rows);
-  const shown = [...part.debates, ...part.notices, ...part.answered, ...spokenRows(part)];
+  const shown = [...part.debates, ...part.notices, ...part.answered, ...spokenRows(part, section)];
   let lines = 0;
   if (section.question) {
     const text = section.question.items.map(item => item.content ? questionText(item) : item.text || '').join('');

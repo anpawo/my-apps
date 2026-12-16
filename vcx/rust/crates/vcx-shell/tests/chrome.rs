@@ -454,6 +454,24 @@ fn lists_the_turns_steps_under_the_question_until_the_answer(page: &Page) -> Res
     same(&page.eval(STEPS)?, json!([]), "no steps once the answer is there")
 }
 
+fn answers_a_question_sent_mid_turn_while_the_work_goes_on(page: &Page) -> Result<(), String> {
+    const SHOWN: &str = "({ rows: [...document.querySelectorAll('#transcript .row[data-row]')].map(node => node.dataset.row), \
+        steps: [...document.querySelectorAll('#transcript .steps .step')].map(node => node.textContent) })";
+    let user = |id: &str, text: &str| json!({"id": id, "kind": "user", "items": [{"id": format!("{id}u"), "type": "userMessage", "content": [{"type": "text", "text": text}]}]});
+    let thought = |id: &str, text: &str| json!({"id": id, "kind": "assistant", "items": [{"id": format!("{id}a"), "type": "agentMessage", "text": text, "thought": true}]});
+    let step = |id: &str| json!({"id": id, "kind": "activity", "items": [{"id": format!("{id}t"), "type": "commandExecution", "command": "ls", "status": "inProgress"}]});
+    let mut state = page.show(&json!({"ready": true, "busy": true, "status": "Working", "rows": [user("R1", "fix the PRs"), thought("R2", "Reading the reviews."), step("R3"),
+        user("R4", "what are you doing?"), thought("R5", "Fixing #2045 and #2046, two left."), step("R6"), thought("R7", "Pushed #2045."), step("R8")]}))?;
+    let running = page.eval(SHOWN)?;
+
+    page.patch(&mut state, json!({"items": [{"id": "R9a", "type": "agentMessage", "text": "All four fixed.", "endedTurn": true}],
+        "rowUpdates": [{"id": "R9", "kind": "assistant", "itemIDs": ["R9a"]}], "rowOrder": ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9"], "meta": {"busy": false, "status": "Ready"}}))?;
+    page.until("window.vcxChrome.dump().status", json!("Ready"))?;
+
+    same(&running, json!({"rows": ["R1", "R4", "R5"], "steps": ["Reading the reviews.", "Pushed #2045."]}), "each question's steps, the reply under his mid-turn one")?;
+    same(&page.eval(SHOWN)?["rows"], json!(["R1", "R4", "R5", "R9"]), "the reply kept beside the turn's answer")
+}
+
 fn shows_the_first_line_of_the_newest_thought_beside_thinking(page: &Page) -> Result<(), String> {
     let step = json!({"id": "t9", "type": "commandExecution", "command": "ls", "status": "inProgress"});
     let note = json!({"id": "R2a", "type": "agentMessage", "text": "Checking the logins.\nThen the rest.", "endedTurn": false});
@@ -1915,7 +1933,7 @@ fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), Stri
     same(&json!(page.posted("send")), json!([]), "nothing is sent")
 }
 
-const TESTS: [(&str, Test); 100] = [
+const TESTS: [(&str, Test); 101] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
@@ -1942,6 +1960,7 @@ const TESTS: [(&str, Test); 100] = [
     ("shows thinking, the actions and the elapsed time but no step title", shows_thinking_the_actions_and_the_elapsed_time_but_no_step_title),
     ("keeps the thought through a message sent mid-turn until the answer", keeps_the_thought_through_a_message_sent_mid_turn_until_the_answer),
     ("lists the turn's steps under the question until the answer", lists_the_turns_steps_under_the_question_until_the_answer),
+    ("answers a question sent mid-turn while the work goes on", answers_a_question_sent_mid_turn_while_the_work_goes_on),
     ("shows the first line of the newest thought beside thinking", shows_the_first_line_of_the_newest_thought_beside_thinking),
     ("keeps thinking and the elapsed time whole before a long thought", keeps_thinking_and_the_elapsed_time_whole_before_a_long_thought),
     ("says not connected and why", says_not_connected_and_why),
