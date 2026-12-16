@@ -397,6 +397,8 @@ fn delivers_live_chart_updates_without_retaining_scripts() {
         view.tick(FRAME_MS);
     }
     let [frame, id]: [u64; 2] = serde_json::from_str(&chat.read("window.feed")).unwrap();
+    const RESULT: &str = "window.result ?? null";
+    assert_eq!(chat.read(RESULT), "null");
     let scripts = || view.page().with_vm(|vm| vm.protos.len());
     let before = scripts();
     let data = "x".repeat(BYTES);
@@ -404,9 +406,10 @@ fn delivers_live_chart_updates_without_retaining_scripts() {
         let body = if n == UPDATES { LAST.to_owned() } else { json!({ "n": n, "data": data }).to_string() };
         chat.pane.on(PaneEvent::Chart(vcx_shell::chart::Update { frame, id, body }));
         view.tick(FRAME_MS);
+        if n < UPDATES { assert_eq!(chat.read(RESULT), "null"); }
     }
+    assert_eq!(chat.read(RESULT), json!([UPDATES, true, LAST]).to_string());
     let after = scripts();
-    assert_eq!(chat.read("window.result"), json!([UPDATES, true, LAST]).to_string());
     assert_eq!(after, before, "chart updates retained extra scripts");
     println!("{UPDATES} live chart updates and plain text delivered without retaining scripts");
 }
