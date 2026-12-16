@@ -11,19 +11,23 @@ function heads(row) {
   return row.kind === 'user' || (row.kind === 'peer' && row.items[0] && row.items[0].direction === 'received');
 }
 
-// A question, or a message from another session, opens a section.
+// A question, or a message from another session, opens a section. One he sent while a turn ran is `steered`: the
+// agent got it mid-turn and answers it before going on with the work.
 export function sections() {
   const found = [];
   let current = null;
+  let running = false;
   for (const id of shared.ids) {
     const row = data.get(id);
     if (!row) continue;
     if (!current || heads(row)) {
-      current = { id, question: heads(row) ? row : null, rows: [] };
+      current = { id, question: heads(row) ? row : null, rows: [], steered: heads(row) && row.kind === 'user' && running };
       found.push(current);
       if (current.question) continue;
     }
     current.rows.push(row);
+    if (ended(row)) running = false;
+    else if (row.kind === 'assistant' || row.kind === 'activity') running = true;
   }
   return found;
 }
@@ -94,11 +98,20 @@ export function place(parent, children) {
 // A message can become a thought when the next tool starts. Only a confirmed answer can stream in the chat.
 // Of the answers to one question, only the newest is shown, with those he replied to through a question card
 // (03/12: "I must no longer see the old answers between my last question and the current result").
-export function spokenRows(part) {
+// A question sent mid-turn keeps the agent's first message after it as its answer, even as the work goes on
+// (16/12: "when asking a question in between a long thought, it can answer the small question while keeping up the work").
+export function spokenRows(part, section) {
   const said = (part.last ? [...part.notes, part.last] : part.notes)
     .filter(row => ended(row) || (row === part.last && !row.items.some(item => item.thought) &&
       (!turnRows.has(row) || row.items.some(item => item.finalAnswer))));
-  return said.filter((row, at) => at === said.length - 1 || part.replied.has(row));
+  const shown = said.filter((row, at) => at === said.length - 1 || part.replied.has(row));
+  const reply = steeredReply(part, section);
+  return reply && !shown.includes(reply) ? [reply, ...shown] : shown;
+}
+
+function steeredReply(part, section) {
+  if (!section?.steered) return null;
+  return (part.last ? [...part.notes, part.last] : part.notes).find(row => row.items.some(item => item.html)) || null;
 }
 
 // An answer on the page that a newer one replaces shrinks away instead of vanishing. A hidden window draws no
@@ -123,9 +136,9 @@ const STEPS_SHOWN = 6;
 
 // While a turn runs, each message it wrote before more tools is a step, one line each under the question (16/12: "the
 // thoughts prevent a feedback of what the agent is doing"). The answer replaces them when the turn ends.
-function stepsBlock(section, part, working, kept) {
-  if (!working) return null;
-  const said = [...part.notes, part.last].filter(row => row && turnRows.has(row) && row.items.some(item => item.thought));
+function stepsBlock(section, part, kept) {
+  const reply = steeredReply(part, section);
+  const said = [...part.notes, part.last].filter(row => row && row !== reply && turnRows.has(row) && row.items.some(item => item.thought));
   const lines = said.map(row => firstLine(row.items.map(item => item.html || '').join(''))).filter(Boolean);
   if (!lines.length) return null;
   const key = `steps:${section.id}`;
@@ -159,7 +172,7 @@ export function sectionChildren(section, working, kept) {
     children.push(question);
   }
   const answers = part.debates.map(nodeOf);
-  const spoken = spokenRows(part);
+  const spoken = spokenRows(part, section);
   const spokenNodes = spoken.map(nodeOf);
   spoken.forEach((row, at) => {
     const node = spokenNodes[at];
@@ -184,7 +197,7 @@ export function sectionChildren(section, working, kept) {
   const counts = countsLine(section, part, working, kept, named ? spoken[0] : null);
   if (counts) children.push(counts);
   children.push(...answers);
-  const steps = stepsBlock(section, part, working, kept);
+  const steps = stepsBlock(section, part, kept);
   if (steps) children.push(steps);
   if (part.sent.length) {
     kept.add(`sent:${section.id}`);
