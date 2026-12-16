@@ -191,6 +191,30 @@ fn sends_multiline_text_and_restores_a_folded_paste() {
     println!("AppKit Return, Shift-Return, Option-Return, paste, undo, redo and worker delivery passed");
 }
 
+fn transcript(view: &host::view::PageView) -> String {
+    use objc2_app_kit::{NSAccessibility, NSAccessibilityElement};
+    use objc2_foundation::NSString;
+    let items = view.accessibilityChildren().unwrap();
+    (0..items.count()).filter_map(|i| {
+        let item = items.objectAtIndex(i).downcast::<NSAccessibilityElement>().ok()?;
+        if item.accessibilityRole()?.to_string() != "AXStaticText" { return None; }
+        Some(item.accessibilityValue()?.downcast::<NSString>().ok()?.to_string())
+    }).collect()
+}
+
+fn observes_the_answer(view: &objc2::rc::Retained<host::view::PageView>) -> impl Fn() -> bool + 'static {
+    use objc2_app_kit::NSAccessibilityLayoutChangedNotification;
+    use std::{cell::Cell, rc::Rc};
+    let read = Rc::new(Cell::new(false));
+    let observed = read.clone();
+    let weak = objc2::rc::Weak::from_retained(view);
+    offscreen::observe_accessibility(view, move |_, name| {
+        if name != unsafe { NSAccessibilityLayoutChangedNotification } || observed.get() { return; }
+        observed.set(transcript(&weak.load().unwrap()).contains("Fixture answer"));
+    });
+    move || read.get()
+}
+
 fn sends_and_reads_a_worker_reply_through_accessibility() {
     use objc2_app_kit::{NSAccessibility, NSAccessibilityElement};
     use objc2_foundation::{NSRange, NSString};
@@ -201,6 +225,7 @@ fn sends_and_reads_a_worker_reply_through_accessibility() {
         (0..items.count()).map(move |i| items.objectAtIndex(i).downcast::<NSAccessibilityElement>().unwrap())
     };
     let control = |label: &str| elements().find(|e| e.accessibilityLabel().is_some_and(|s| s.to_string() == label));
+    let notified = observes_the_answer(&view);
     let input = control("Message").unwrap();
     let send = control("Send").unwrap();
     assert!(control("Stop").is_none());
@@ -218,13 +243,12 @@ fn sends_and_reads_a_worker_reply_through_accessibility() {
     chat.wait(answered);
 
     assert_eq!(chat.notes.iter().filter(|n| **n == Note::Sent).count(), 1);
-    let text: String = elements().filter(|e| e.accessibilityRole().unwrap().to_string() == "AXStaticText")
-        .filter_map(|e| e.accessibilityValue()?.downcast::<NSString>().ok())
-        .map(|s| s.to_string()).collect();
+    let text = transcript(&view);
     assert!(text.contains("Test かな"));
     assert!(text.contains("Fixture answer"));
     assert_eq!(input.accessibilityNumberOfCharacters(), 0);
-    println!("AppKit accessibility edited the draft, sent it and read the worker reply");
+    assert!(notified(), "the transcript changed without notifying accessibility clients");
+    println!("AppKit accessibility edited the draft, sent it and read the reply on layout notification");
 }
 
 fn checks_the_chart_kit_comes_from_the_open_template(chat: &Chat) {
