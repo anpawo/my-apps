@@ -121,6 +121,7 @@ impl Session {
     /// Adds or updates one provider item, grouping tools into the activity row under the last prompt.
     pub fn show(&mut self, source: &Object) {
         let mut data = source.clone();
+        item::trim_outputs(&mut data);
         self.strip_recalled(&mut data);
         capabilities::typed_skill(&mut data);
         if text(&data, "type") == Some("agentMessage") && !data.contains_key("provider") {
