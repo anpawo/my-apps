@@ -57,6 +57,12 @@ fn resources(places: &Places) -> Outcome {
     copy(&places.workspace.join("VCX.icns"), &resources.join("VCX.icns"))?;
     make_folder(&resources.join("en.lproj"))?;
     let edition = &places.edition;
+    if edition.local_command {
+        let bin = resources.join("bin");
+        make_folder(&bin)?;
+        let command = bin.join("vcx");
+        std::os::unix::fs::symlink("../../MacOS/vcx-rust", &command).map_err(|error| said("link", &command, &error))?;
+    }
     let info = INFO.replace("{version}", env!("CARGO_PKG_VERSION")).replace("{bundle}", edition.name)
         .replace("{shown}", edition.shown).replace("{identifier}", edition.identifier)
         .replace("    <!-- environment -->\n", edition.environment);
