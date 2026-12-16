@@ -3,7 +3,7 @@
 use crate::session::Message;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use vcx_proto::{AttachRequest, Attachment, Client, Error, Lease};
@@ -12,6 +12,9 @@ use vcx_proto::{AttachRequest, Attachment, Client, Error, Lease};
 const CONNECT_ATTEMPTS: u32 = 50;
 const CONNECT_RETRY: Duration = Duration::from_millis(200);
 const DISCONNECTED: &str = "The session runtime is disconnected.";
+/// Refusals a worker can lift by itself (a new build, a closed session): the window asks again at this pace.
+const PASSING_REFUSALS: [&str; 2] = ["snapshotTooLarge", "busy"];
+const REFUSED_RETRY: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(20) };
 
 pub enum Command {
     Connect,
@@ -25,7 +28,7 @@ pub enum Command {
 
 pub fn spawn(socket: PathBuf, request: AttachRequest, session: Sender<Message>) -> (Sender<Command>, JoinHandle<()>) {
     let (sender, commands) = mpsc::channel();
-    let link = Link { socket, request, session, client: None, lease: None, attempt: 0 };
+    let link = Link { socket, request, session, client: None, lease: None, attempt: 0, refused: false };
     let thread = thread::Builder::new().name("vcx-link".into()).spawn(move || link.run(commands)).expect("a thread for the runtime link");
     (sender, thread)
 }
@@ -38,11 +41,18 @@ struct Link {
     lease: Option<Lease>,
     /// Numbers each connection, so the session can tell a dropped old connection from the one in use.
     attempt: u64,
+    /// The last connect was refused for a reason that can pass, so it is tried again.
+    refused: bool,
 }
 
 impl Link {
     fn run(mut self, commands: Receiver<Command>) {
-        for command in commands {
+        loop {
+            let command = match commands.recv_timeout(if self.refused { REFUSED_RETRY } else { Duration::MAX }) {
+                Ok(command) => command,
+                Err(RecvTimeoutError::Timeout) => Command::Connect,
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
             match command {
                 Command::Connect => self.connect(),
                 Command::Attach => self.attach(),
@@ -62,6 +72,7 @@ impl Link {
 
     fn connect(&mut self) {
         let mut failure = String::new();
+        self.refused = false;
         for _ in 0..CONNECT_ATTEMPTS {
             self.attempt += 1;
             // Announced before the old connection is dropped, so its closing is not taken for the new one's.
@@ -72,6 +83,7 @@ impl Link {
                 Ok(attachment) => return self.attached(attachment),
                 // The worker answered and refused: asking again gets the same answer.
                 Err(Error::Fault(fault)) => {
+                    self.refused = PASSING_REFUSALS.contains(&fault.code.as_str());
                     failure = fault.message;
                     break;
                 }
@@ -152,6 +164,11 @@ mod tests {
 
     /// A worker on its own socket that answers hello and attach, and the close with `close`.
     fn worker(name: &str, close: Value) -> PathBuf {
+        serve(name, close, 0)
+    }
+
+    /// The same worker, refusing the first `refusals` attaches as too large, one connection each.
+    fn serve(name: &str, close: Value, refusals: usize) -> PathBuf {
         let folder = PathBuf::from(format!("/tmp/vcx-link-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir(&folder).unwrap();
@@ -159,7 +176,7 @@ mod tests {
         let socket = folder.join("worker.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(PRIVATE_SOCKET)).unwrap();
-        thread::spawn(move || {
+        thread::spawn(move || for connection in 0.. {
             let Ok((stream, _)) = listener.accept() else { return };
             let mut writer = stream.try_clone().unwrap();
             for line in BufReader::new(stream).lines() {
@@ -167,6 +184,7 @@ mod tests {
                 let request: Value = serde_json::from_str(&line).unwrap();
                 let mut answer = match request["method"].as_str() {
                     Some("hello") => json!({"result": {"protocol": vcx_proto::client::PROTOCOL_VERSION}}),
+                    Some("attach") if connection < refusals => json!({"error": {"code": "snapshotTooLarge", "message": "too large"}}),
                     Some("attach") => json!({"result": {"lease": "L", "revision": 1, "state": {}}}),
                     Some("perform") if request["params"]["action"] == "close" => close.clone(),
                     Some("perform") if request["params"]["action"] == "command" => json!({"result": {"commandQuery": "/model "}}),
@@ -235,6 +253,20 @@ mod tests {
         let notice = std::iter::from_fn(|| messages.recv_timeout(WAIT).ok()).find_map(|message| if let Message::Notice(text) = message { Some(text) } else { None });
         let _ = std::fs::remove_dir_all(socket.parent().unwrap());
         assert_eq!(notice.as_deref(), Some("Pair this Mac"));
+    }
+
+    #[test]
+    fn attaches_on_its_own_once_a_worker_that_refused_the_conversation_takes_it() {
+        let socket = serve("too-large", json!({"result": {}}), 1);
+        let (session, messages) = mpsc::channel();
+        let (link, _thread) = spawn(socket.clone(), AttachRequest { session_id: "S".into(), ..Default::default() }, session);
+
+        link.send(Command::Connect).unwrap();
+
+        let attached: Vec<bool> = std::iter::from_fn(|| messages.recv_timeout(WAIT).ok())
+            .filter_map(|message| if let Message::Attached(_, result) = message { Some(result.is_ok()) } else { None }).take(2).collect();
+        let _ = std::fs::remove_dir_all(socket.parent().unwrap());
+        assert_eq!(attached, [false, true]);
     }
 
     #[test]
