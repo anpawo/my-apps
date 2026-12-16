@@ -2859,6 +2859,7 @@ dependencies = [
  "objc2-web-kit",
  "serde_json",
  "tao",
+ "tikv-jemalloc-sys",
  "tikv-jemallocator",
  "uuid",
  "vcx-cli",
