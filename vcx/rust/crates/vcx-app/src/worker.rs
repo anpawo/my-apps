@@ -63,7 +63,11 @@ pub fn ensure(settings: &Settings, homes: &Homes, socket: &Path, cwd: &str, stat
     }
     let _ = fs::remove_file(socket);
     let folder = if Path::new(cwd).is_dir() { cwd } else { "/" };
-    let child = Command::new(&settings.worker)
+    let mut command = Command::new(&settings.worker);
+    // The preview's native allocator setting belongs to the UI, never the agent or its builds.
+    #[cfg(feature = "webstone-preview")]
+    command.env_remove("MallocSpaceEfficient");
+    let child = command
         .arg("--runtime-worker")
         .arg(socket)
         .args(&settings.worker_arguments)

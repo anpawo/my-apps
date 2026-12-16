@@ -173,6 +173,7 @@ fn launch(binary: &Path, directory: &Path, command: &Path, provider: Option<&str
         worker.args(["--runtime-fixture-provider", provider]).env("HOME", directory.join(HOME)).env("ZDOTDIR", directory.join(HOME));
     }
     worker
+        .env_remove("MallocSpaceEfficient")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

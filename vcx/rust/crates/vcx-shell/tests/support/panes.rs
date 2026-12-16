@@ -105,6 +105,10 @@ pub fn run<C: Client>() {
     println!("Offscreen snapshot, ms {}", metrics::spread(&delays.snapshot));
     println!("Last worker revision through offscreen paint, ms {}", metrics::spread(&delays.total));
     let released = chats.iter().map(|(chat, _)| chat.release_check()).collect::<Vec<_>>();
+    autoreleasepool(|_| chats.truncate(1));
+    assert!(released[1..].iter().all(|check| check()), "a closed pane retained its view");
+    settled::<C>("last", chats.len());
+    assert_eq!(chats[0].0.report()["rows"].as_array().unwrap().len(), 4);
     autoreleasepool(|_| drop(chats));
     assert!(released.iter().all(|check| check()), "closed pane retained a view");
     settled::<C>("closed", 0);

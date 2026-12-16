@@ -58,7 +58,8 @@ fn resources(places: &Places) -> Outcome {
     make_folder(&resources.join("en.lproj"))?;
     let edition = &places.edition;
     let info = INFO.replace("{version}", env!("CARGO_PKG_VERSION")).replace("{bundle}", edition.name)
-        .replace("{shown}", edition.shown).replace("{identifier}", edition.identifier);
+        .replace("{shown}", edition.shown).replace("{identifier}", edition.identifier)
+        .replace("    <!-- environment -->\n", edition.environment);
     write(&resources.join("en.lproj/InfoPlist.strings"), &SHOWN.replace("{shown}", edition.shown))?;
     write(&contents.join("Info.plist"), &info)
 }

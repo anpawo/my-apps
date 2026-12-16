@@ -13,6 +13,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use tao::platform::macos::WindowExtMacOS;
 
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+// Panes share the main thread. Release empty pages on close instead of waiting for more allocations.
+#[unsafe(export_name = "_rjem_malloc_conf")]
+pub static MALLOC_CONF: &u8 = &b"narenas:1,retain:false,dirty_decay_ms:0,muzzy_decay_ms:0,tcache_max:4096\0"[0];
+
 pub struct WebView {
     view: Retained<PageView>,
     store: Arc<Store>,

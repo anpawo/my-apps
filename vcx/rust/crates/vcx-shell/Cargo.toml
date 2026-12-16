@@ -46,7 +46,7 @@ harness = false
 [features]
 default = ["webkit"]
 webkit = ["dep:wry", "dep:objc2-web-kit"]
-webstone = ["dep:host", "dep:js", "objc2-app-kit/NSWorkspace", "objc2-app-kit/NSAccessibility"]
+webstone = ["dep:tikv-jemallocator", "dep:host", "dep:js", "objc2-app-kit/NSWorkspace", "objc2-app-kit/NSAccessibility"]
 
 [dependencies]
 http = "1"
@@ -62,6 +62,7 @@ objc2-web-kit = { workspace = true, optional = true }
 notify.workspace = true
 serde_json.workspace = true
 tao.workspace = true
+tikv-jemallocator = { version = "0.7", optional = true }
 uuid.workspace = true
 vcx-config = { path = "../vcx-config" }
 vcx-model.workspace = true
