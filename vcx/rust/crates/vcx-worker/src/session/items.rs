@@ -118,9 +118,15 @@ impl Session {
         }
     }
 
+    /// Items a session kept from a build that stored whole outputs, cut like new ones.
+    pub fn trim_outputs(&mut self) {
+        self.items.values_mut().for_each(item::trim_outputs);
+    }
+
     /// Adds or updates one provider item, grouping tools into the activity row under the last prompt.
     pub fn show(&mut self, source: &Object) {
         let mut data = source.clone();
+        item::trim_outputs(&mut data);
         self.strip_recalled(&mut data);
         capabilities::typed_skill(&mut data);
         if text(&data, "type") == Some("agentMessage") && !data.contains_key("provider") {

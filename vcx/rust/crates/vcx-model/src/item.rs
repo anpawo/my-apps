@@ -9,6 +9,7 @@ use vcx_config::Provider;
 /// Tool output shown in the transcript; the complete output stays in the provider's own history.
 const MAX_OUTPUT_CHARS: usize = 16_384;
 const FILE_INPUT_KEYS: [&str; 2] = ["file_path", "notebook_path"];
+const OUTPUT_KEYS: [&str; 5] = ["aggregatedOutput", "result", "error", "contentItems", "output"];
 const SUMMARY_INPUT_KEYS: [&str; 5] = ["description", "pattern", "url", "query", "skill"];
 
 /// The scripts that ask a model's website, which VCX does not run, for its turn of a round between models.
@@ -152,6 +153,22 @@ pub fn output(item: &Object) -> String {
     match kind(item) {
         "fileChange" | "reasoning" => listed_output(item),
         _ => ToolInput::read(item).output(),
+    }
+}
+
+/// Cuts each output field to the tail `output` can show: whole outputs (an MCP call's video frames, a long log) made
+/// one conversation's attach snapshot pass the frame limit.
+pub fn trim_outputs(item: &mut Object) {
+    if matches!(kind(item), "fileChange" | "reasoning") {
+        return;
+    }
+    for key in OUTPUT_KEYS {
+        let Some(value) = item.get(key).filter(|value| !value.is_null()) else { continue };
+        let shown = plain(value);
+        if let Some(start) = tail_start(&shown, MAX_OUTPUT_CHARS) {
+            let tail = shown[start..].to_owned();
+            item.insert(key.into(), Value::String(tail));
+        }
     }
 }
 
@@ -393,6 +410,18 @@ mod tests {
 
         assert!(shown.ends_with("END\nExit: 0"));
         assert_eq!(shown.chars().count(), MAX_OUTPUT_CHARS + "\nExit: 0".len());
+    }
+
+    #[test]
+    fn trims_a_large_tool_result_to_the_tail_it_shows() {
+        let frames: Vec<Value> = (0..64).map(|_| json!({"type": "image", "data": "A".repeat(MAX_OUTPUT_CHARS)})).collect();
+        let mut item = object(json!({"type": "mcpToolCall", "result": {"content": frames}, "status": "completed"}));
+        let shown = output(&item);
+
+        trim_outputs(&mut item);
+
+        assert_eq!(item["result"].as_str().map(|tail| tail.chars().count()), Some(MAX_OUTPUT_CHARS));
+        assert_eq!(output(&item), shown);
     }
 
     #[test]
