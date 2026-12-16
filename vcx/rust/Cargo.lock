@@ -527,7 +527,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 [[package]]
 name = "engine"
 version = "0.1.0"
-source = "git+ssh://git@github.com/anpawo/webstone.git?rev=58519949bb538c0fad0b5d21e8a417e8d5332c93#58519949bb538c0fad0b5d21e8a417e8d5332c93"
+source = "git+ssh://git@github.com/anpawo/webstone.git?rev=3b92451b8dfd2bea43269d40123f54e3ffce916d#3b92451b8dfd2bea43269d40123f54e3ffce916d"
 dependencies = [
  "block2",
  "objc2-core-foundation",
@@ -1002,7 +1002,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "host"
 version = "0.1.0"
-source = "git+ssh://git@github.com/anpawo/webstone.git?rev=58519949bb538c0fad0b5d21e8a417e8d5332c93#58519949bb538c0fad0b5d21e8a417e8d5332c93"
+source = "git+ssh://git@github.com/anpawo/webstone.git?rev=3b92451b8dfd2bea43269d40123f54e3ffce916d#3b92451b8dfd2bea43269d40123f54e3ffce916d"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1308,7 +1308,7 @@ dependencies = [
 [[package]]
 name = "js"
 version = "0.1.0"
-source = "git+ssh://git@github.com/anpawo/webstone.git?rev=58519949bb538c0fad0b5d21e8a417e8d5332c93#58519949bb538c0fad0b5d21e8a417e8d5332c93"
+source = "git+ssh://git@github.com/anpawo/webstone.git?rev=3b92451b8dfd2bea43269d40123f54e3ffce916d#3b92451b8dfd2bea43269d40123f54e3ffce916d"
 dependencies = [
  "engine",
  "libc",
