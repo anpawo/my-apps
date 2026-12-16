@@ -1,6 +1,6 @@
 // What an agent did: each action with its clock and its body, read once opened.
 
-import { make } from '../dom.js';
+import { firstLine, make } from '../dom.js';
 import { bindFold } from './folds.js';
 import { answerItem } from './answers.js';
 import { drawing, nodeOf } from './rows.js';
@@ -67,7 +67,7 @@ export function openBody(details) {
     actionBody(details, item);
   }
   const blockRows = workRows.get(details);
-  if (blockRows) place(details, [details.firstElementChild, ...blockRows.map(nodeOf)]);
+  if (blockRows) place(details, [details.firstElementChild, ...blockRows.map(row => row.kind === 'assistant' ? stepNode(row) : nodeOf(row))]);
 }
 
 // A closed action whose item did not change keeps its node: a streamed update redraws its whole row.
@@ -112,4 +112,16 @@ export function actionContent(items, oldItems) {
     cursor = next;
   }
   return null;
+}
+
+const stepNodes = new WeakMap();
+
+function stepNode(row) {
+  let node = stepNodes.get(row);
+  if (!node) {
+    node = make('div', 'steps');
+    node.append(make('div', 'step', firstLine(row.items.map(item => item.html || '').join(''))));
+    stepNodes.set(row, node);
+  }
+  return node;
 }
