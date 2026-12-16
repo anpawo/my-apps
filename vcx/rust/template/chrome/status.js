@@ -1,6 +1,6 @@
 // The status line (what the agent is doing, since when) and the loading bar over the composer.
 
-import { $, make } from '../dom.js';
+import { $, firstLine, make } from '../dom.js';
 import { barPercent, progress, setPill } from './parts.js';
 import { shared, shown, state } from './state.js';
 
@@ -18,13 +18,6 @@ function activity(meta) {
   if (!meta.ready) return 'Not connected';
   if (meta.needsAttention || meta.status === 'Stopped') return meta.status;
   return meta.backgroundTasks > 0 ? 'Pending action' : 'Ready';
-}
-
-function firstLine(html) {
-  const parsed = document.createElement('template');
-  parsed.innerHTML = html;
-  const block = [...parsed.content.children].find(node => node.textContent.trim());
-  return block ? block.textContent.trim().split('\n')[0].trim() : '';
 }
 
 function doing() {
