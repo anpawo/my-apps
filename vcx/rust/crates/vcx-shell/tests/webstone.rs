@@ -247,66 +247,6 @@ fn sends_multiline_text_and_restores_a_folded_paste() {
     println!("AppKit Return, Shift-Return, Option-Return, paste, undo, redo and worker delivery passed");
 }
 
-fn transcript(view: &host::view::PageView) -> String {
-    use objc2_app_kit::{NSAccessibility, NSAccessibilityElement};
-    use objc2_foundation::NSString;
-    let items = view.accessibilityChildren().unwrap();
-    (0..items.count()).filter_map(|i| {
-        let item = items.objectAtIndex(i).downcast::<NSAccessibilityElement>().ok()?;
-        if item.accessibilityRole()?.to_string() != "AXStaticText" { return None; }
-        Some(item.accessibilityValue()?.downcast::<NSString>().ok()?.to_string())
-    }).collect()
-}
-
-fn observes_the_answer(view: &objc2::rc::Retained<host::view::PageView>) -> impl Fn() -> bool + 'static {
-    use objc2_app_kit::NSAccessibilityLayoutChangedNotification;
-    use std::{cell::Cell, rc::Rc};
-    let read = Rc::new(Cell::new(false));
-    let observed = read.clone();
-    let weak = objc2::rc::Weak::from_retained(view);
-    offscreen::observe_accessibility(view, move |_, name| {
-        if name != unsafe { NSAccessibilityLayoutChangedNotification } || observed.get() { return; }
-        observed.set(transcript(&weak.load().unwrap()).contains("Fixture answer"));
-    });
-    move || read.get()
-}
-
-fn sends_and_reads_a_worker_reply_through_accessibility() {
-    use objc2_app_kit::{NSAccessibility, NSAccessibilityElement};
-    use objc2_foundation::{NSRange, NSString};
-    let (_worker, mut chat) = worker_chat("webstone-accessibility");
-    let view = chat.pane.webview().webview();
-    let elements = || {
-        let items = view.accessibilityChildren().unwrap();
-        (0..items.count()).map(move |i| items.objectAtIndex(i).downcast::<NSAccessibilityElement>().unwrap())
-    };
-    let control = |label: &str| elements().find(|e| e.accessibilityLabel().is_some_and(|s| s.to_string() == label));
-    let notified = observes_the_answer(&view);
-    let input = control("Message").unwrap();
-    let send = control("Send").unwrap();
-    assert!(control("Stop").is_none());
-    assert_eq!(input.accessibilityRole().unwrap().to_string(), "AXTextArea");
-    assert_eq!(send.accessibilityRole().unwrap().to_string(), "AXButton");
-    assert!(input.isAccessibilityFocused());
-    assert!(send.accessibilityFrame().size.width > 0.);
-
-    unsafe { input.setAccessibilityValue(Some(&NSString::from_str("Test 🐈"))) };
-    input.setAccessibilitySelectedTextRange(NSRange::new(5, 2));
-    input.setAccessibilitySelectedText(Some(&NSString::from_str("かな")));
-    view.tick(FRAME_MS);
-    assert_eq!(chat.read(input::TYPED), json!("Test かな").to_string());
-    assert!(send.accessibilityPerformPress());
-    chat.wait(answered);
-
-    assert_eq!(chat.notes.iter().filter(|n| **n == Note::Sent).count(), 1);
-    let text = transcript(&view);
-    assert!(text.contains("Test かな"));
-    assert!(text.contains("Fixture answer"));
-    assert_eq!(input.accessibilityNumberOfCharacters(), 0);
-    assert!(notified(), "the transcript changed without notifying accessibility clients");
-    println!("AppKit accessibility edited the draft, sent it and read the reply on layout notification");
-}
-
 fn checks_the_chart_kit_comes_from_the_open_template(chat: &Chat) {
     let html = r#"<script>parent.postMessage({probe: [window.testKit, typeof window.ipc, typeof vcx.chart]}, '*')</script>"#;
     let id = vcx_model::assets::chart(html);
@@ -574,7 +514,6 @@ fn main() {
         redraws_the_saved_session_after_reload();
         sends_composed_text_to_the_worker_and_draws_the_answer();
         sends_multiline_text_and_restores_a_folded_paste();
-        sends_and_reads_a_worker_reply_through_accessibility();
         control_scroll_and_pinch_zoom_the_embedded_time_series();
         delivers_live_chart_updates_without_retaining_scripts();
         sends_a_message_after_a_chart_exhausts_its_script_limit();

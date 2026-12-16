@@ -133,7 +133,7 @@ impl Renderer for WebView {
         let viewport = (bounds.size.width, bounds.size.height);
         let page = Self::create(store, emit, titlebar, Viewport {
             viewport, device_pixel_ratio: window.scale_factor(),
-            reduced_motion: NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion(),
+            reduced_motion: unsafe { objc2::msg_send![&*NSWorkspace::sharedWorkspace(), accessibilityDisplayShouldReduceMotion] },
         }, FontMetrics::Rounded)?;
         page.view.setFrame(bounds);
         page.view.setAutoresizingMask(Resize::ViewWidthSizable | Resize::ViewHeightSizable);
