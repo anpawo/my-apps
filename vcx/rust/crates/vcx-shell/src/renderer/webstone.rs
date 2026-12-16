@@ -6,7 +6,7 @@ use host::template::{Files, PageFiles, Scripts, Template};
 use host::view::PageView;
 use js::dom::geometry::Window as Viewport;
 use objc2::MainThreadMarker;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2_app_kit::{NSAutoresizingMaskOptions as Resize, NSView, NSWorkspace};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -25,6 +25,19 @@ pub struct WebView {
     store: Arc<Store>,
     emit: Emit,
     titlebar: f64,
+    // Fields drop in order. Flush after the view has freed the page's small allocations.
+    _trim: TrimOnClose,
+}
+
+struct TrimOnClose;
+
+impl Drop for TrimOnClose {
+    fn drop(&mut self) {
+        use std::ptr::null_mut;
+        // SAFETY: this jemalloc command takes no input or output buffers.
+        let code = unsafe { tikv_jemalloc_sys::mallctl(c"thread.tcache.flush".as_ptr(), null_mut(), null_mut(), null_mut(), 0) };
+        if code != 0 { eprintln!("vcx: could not flush the renderer thread cache ({code})"); }
+    }
 }
 
 struct Snapshot(Arc<template::Template>);
@@ -98,7 +111,7 @@ impl WebView {
         view.set_accept_first_mouse(true);
         let dropped = emit.clone();
         view.set_file_drop_handler(Some(Rc::new(move |paths| dropped(PaneEvent::Dropped(paths)))));
-        Ok(Self { view, store: store.clone(), emit: emit.clone(), titlebar })
+        Ok(Self { view, store: store.clone(), emit: emit.clone(), titlebar, _trim: TrimOnClose })
     }
 
     pub(crate) fn detached(store: &Arc<Store>, emit: &Emit, titlebar: f64, viewport: (f64, f64), metrics: FontMetrics) -> Result<Self, String> {
@@ -131,8 +144,9 @@ impl Renderer for WebView {
 
     fn watch_key(&self) -> Option<front::Watch> {
         let window = self.view.window()?;
-        let view = self.view.clone();
+        let weak = Weak::from_retained(&self.view);
         Some(front::watch(&window, move || {
+            let Some(view) = weak.load() else { return };
             view.update(|page| {
                 if let Err(e) = page.call_json("vcx", "receive", r#"[{"type":"windowKey"}]"#) {
                     eprintln!("vcx: the page refused a window key event: {e}");
