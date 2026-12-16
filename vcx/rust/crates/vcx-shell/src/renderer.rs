@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tao::window::Window;
 
 #[cfg(all(feature = "webkit", feature = "webstone"))]
-compile_error!("Select one renderer. For Webstone build with --no-default-features --features webstone.");
+compile_error!("Select one renderer. For WebKit build with --no-default-features --features webkit.");
 #[cfg(not(any(feature = "webkit", feature = "webstone")))]
 compile_error!("Select webkit or webstone.");
 

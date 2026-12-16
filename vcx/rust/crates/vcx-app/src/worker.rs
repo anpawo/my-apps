@@ -63,7 +63,7 @@ pub fn ensure(settings: &Settings, homes: &Homes, socket: &Path, cwd: &str, stat
     }
     let _ = fs::remove_file(socket);
     let folder = if Path::new(cwd).is_dir() { cwd } else { "/" };
-    let mut command = Command::new(&settings.worker);
+    let mut command = worker_command(&settings.worker);
     #[cfg(feature = "webstone-preview")]
     preview_environment(&mut command, homes, &std::env::current_exe().map_err(|error| error.to_string())?)?;
     let child = command
@@ -94,10 +94,16 @@ pub fn ensure(settings: &Settings, homes: &Homes, socket: &Path, cwd: &str, stat
     Ok(Some(child))
 }
 
+fn worker_command(executable: &Path) -> Command {
+    let mut command = Command::new(executable);
+    command.env_remove("MallocSpaceEfficient");
+    command
+}
+
 #[cfg(feature = "webstone-preview")]
 fn preview_environment(command: &mut Command, homes: &Homes, app: &Path) -> Result<(), String> {
     // The global vcx link opens the regular app. Keep control requests local even if a shell resets PATH.
-    command.envs(homes.environment()).env_remove("MallocSpaceEfficient");
+    command.envs(homes.environment());
     let Some(contents) = app.parent().and_then(Path::parent).filter(|dir| dir.ends_with("Contents")) else { return Ok(()) };
     let bin = contents.join("Resources/bin");
     let inherited = std::env::var_os("PATH").unwrap_or_default();
@@ -191,7 +197,7 @@ mod tests {
     fn preview_workers_use_the_bundled_command_and_the_previews_control_socket() {
         let homes = Homes::under(Path::new("/private/tmp/preview"));
         let app = Path::new("/VCX Webstone.app/Contents/MacOS/vcx-rust");
-        let mut worker = Command::new("vcx-worker");
+        let mut worker = worker_command(Path::new("vcx-worker"));
 
         preview_environment(&mut worker, &homes, app).unwrap();
 

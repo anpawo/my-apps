@@ -13,13 +13,15 @@ pub struct Edition {
     pub cargo: &'static [&'static str],
 }
 
+const ENVIRONMENT: &str = "    <key>LSEnvironment</key><dict><key>MallocSpaceEfficient</key><string>1</string></dict>\n";
+
 pub const STANDARD: Edition = Edition {
-    name: "VCX Rust", shown: "Vibe Code X", identifier: "com.mr.vcx.rust", environment: "", local_command: false, cargo: &[],
+    name: "VCX Rust", shown: "Vibe Code X", identifier: "com.mr.vcx.rust", environment: ENVIRONMENT, local_command: false, cargo: &[],
 };
 
 pub const PREVIEW: Edition = Edition {
     name: "VCX Webstone", shown: "VCX Webstone", identifier: "com.mr.vcx.webstone",
-    environment: "    <key>LSEnvironment</key><dict><key>MallocSpaceEfficient</key><string>1</string></dict>\n",
+    environment: ENVIRONMENT,
     local_command: true, cargo: &["--no-default-features", "--features", "vcx-app/webstone-preview"],
 };
 const WORKSPACE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
