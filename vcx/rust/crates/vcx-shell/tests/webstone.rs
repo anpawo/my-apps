@@ -114,8 +114,7 @@ fn redraws_the_saved_session_after_reload() {
 }
 
 fn worker_chat(name: &str) -> (RustWorker, Chat) {
-    let worker = bundle().map_or_else(built_worker, |root| root.join("MacOS/vcx-worker"));
-    attach(RustWorker::start(&worker, name))
+    attach(RustWorker::start(&<Chat as panes::Client>::worker(), name))
 }
 
 fn attach(worker: RustWorker) -> (RustWorker, Chat) {
@@ -335,6 +334,10 @@ fn restores_the_last_working_template() {
 }
 
 impl panes::Client for Chat {
+    fn worker() -> PathBuf {
+        bundle().map_or_else(built_worker, |root| root.join("MacOS/vcx-worker"))
+    }
+
     fn open(worker: RustWorker) -> (RustWorker, Self) {
         attach(worker)
     }
@@ -374,14 +377,14 @@ impl panes::Client for Chat {
 fn main() {
     autoreleasepool(|_| {
         offscreen::forbid_on_screen(MainThreadMarker::new().unwrap());
+        if let Some(root) = bundle() {
+            vcx_shell::template::Template::load(&root.join("Resources/template")).unwrap();
+            println!("Testing the template and worker under {}", root.display());
+        }
         if std::env::args().any(|arg| arg == "--measure-panes") {
             panes::run::<Chat>();
             assert_eq!(offscreen::own_windows(), 0);
             return;
-        }
-        if let Some(root) = bundle() {
-            vcx_shell::template::Template::load(&root.join("Resources/template")).unwrap();
-            println!("Testing the template and worker under {}", root.display());
         }
         redraws_the_saved_session_after_reload();
         sends_composed_text_to_the_worker_and_draws_the_answer();
