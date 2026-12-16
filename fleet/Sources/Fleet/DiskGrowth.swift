@@ -23,7 +23,9 @@ import Foundation
 
     nonisolated static let threshold: Int64 = 500_000_000
     nonisolated private static let scanInterval: TimeInterval = 3600
-    nonisolated private static let minimumScanInterval: TimeInterval = 60
+    // Free space swings by 500 MB every few minutes (builds, swap): a one-minute floor ran
+    // the scan 100+ times a day, a minute of `du` each, and slowed charging (16/12).
+    nonisolated private static let minimumScanInterval: TimeInterval = 15 * 60
     private static let file = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".claude/fleet/disk-sizes.json")
     nonisolated private static let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -67,8 +69,9 @@ import Foundation
 
     private nonisolated static func scan() -> Snapshot? {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/nice")
-        p.arguments = ["-n", "20", "/usr/bin/du", "-x", "-d", "3", "-k", "-I", ".mounts"] + roots
+        // Background QoS keeps it on the efficiency cores with throttled I/O; `nice` did neither.
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/taskpolicy")
+        p.arguments = ["-b", "/usr/bin/du", "-x", "-d", "3", "-k", "-I", ".mounts"] + roots
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
