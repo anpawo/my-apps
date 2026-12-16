@@ -317,7 +317,7 @@ fn sends_a_message_after_a_chart_exhausts_its_script_limit() {
     println!("Busy chart stopped in {elapsed:?}, Return and worker reply passed");
 }
 
-fn control_scroll_zooms_the_embedded_time_series() {
+fn control_scroll_and_pinch_zoom_the_embedded_time_series() {
     let mut chat = Chat::new(demo(), None);
     chat.wait(answered);
     let id = vcx_model::assets::chart(r#"<script>
@@ -353,10 +353,18 @@ fn control_scroll_zooms_the_embedded_time_series() {
     view.wheel(340., 190., 0., -50.);
     view.modifiers(0);
     let after = settle();
-    // WebKit 26.6 with this chart kit, viewport and Control-wheel delta.
-    const WEBKIT_SPANS: (f64, f64) = (79., 75.19047619047619);
-    assert_eq!((before, after), WEBKIT_SPANS);
-    println!("Control-scroll zoomed the embedded time series from {before} to {after} bars");
+    use objc2_app_kit::NSEventPhase as Phase;
+    view.magnify(Phase::Began, 340., 190., 0.);
+    view.magnify(Phase::Changed, 340., 190., 0.25);
+    let first = settle();
+    view.magnify(Phase::Changed, 340., 190., 0.25);
+    view.magnify(Phase::Ended, 340., 190., 0.);
+    let last = settle();
+
+    // WebKit 26.6 with this chart kit, Control-wheel delta and cumulative scales 1.25 and 1.5625.
+    const WEBKIT_SPANS: [f64; 4] = [79., 75.19047619047619, 60.152380952380945, 48.12190476190475];
+    assert_eq!([before, after, first, last], WEBKIT_SPANS);
+    println!("Control-scroll and pinch zoomed the embedded time series from {before} to {after}, {first} and {last} bars");
 }
 
 fn delivers_live_chart_updates_without_retaining_scripts() {
@@ -501,7 +509,7 @@ fn main() {
         sends_composed_text_to_the_worker_and_draws_the_answer();
         sends_multiline_text_and_restores_a_folded_paste();
         sends_and_reads_a_worker_reply_through_accessibility();
-        control_scroll_zooms_the_embedded_time_series();
+        control_scroll_and_pinch_zoom_the_embedded_time_series();
         delivers_live_chart_updates_without_retaining_scripts();
         sends_a_message_after_a_chart_exhausts_its_script_limit();
         restores_the_last_working_template();
