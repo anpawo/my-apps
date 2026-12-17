@@ -124,7 +124,7 @@ export function countsLine(section, part, working, kept, named) {
 // transcript sliding under a pointer at rest, as when it follows a streaming answer, not the reader pointing.
 let pointer = null;
 document.addEventListener('pointermove', event => { pointer = [event.clientX, event.clientY]; }, true);
-const resting = event => pointer !== null && pointer[0] === event.clientX && pointer[1] === event.clientY;
+export const resting = event => pointer !== null && pointer[0] === event.clientX && pointer[1] === event.clientY;
 
 let hoveredWork = null;
 // The work block under the pointer, which Escape shuts.

@@ -437,22 +437,33 @@ fn keeps_the_command_through_a_message_sent_mid_turn_until_the_answer(page: &Pag
     same(&answered["doing"], json!(""), "no command once the answer is there")
 }
 
-const CHAT: &str = "[...document.querySelectorAll('#transcript .row[data-kind=assistant]')].map(node => [node.dataset.row, node.classList.contains('thought')])";
+const CHAT: &str = "[...document.querySelectorAll('#transcript .row[data-kind=assistant]')].map(node => [node.dataset.row, node.classList.contains('thought'), node.getClientRects().length > 0])";
+const THOUGHTS_COUNT: &str = "[...document.querySelectorAll('#transcript .thoughts-count')].filter(node => node.getClientRects().length).map(node => node.textContent)";
+const HOVER_THOUGHTS: &str = "document.querySelector('#transcript .thoughts').dispatchEvent(new PointerEvent('pointerenter', {clientX: 1, clientY: 1}))";
 
-fn keeps_the_turns_thoughts_in_the_chat_above_its_answer(page: &Page) -> Result<(), String> {
+fn shows_the_current_thought_and_folds_them_into_a_count_once_answered(page: &Page) -> Result<(), String> {
     let user = json!({"id": "R1", "kind": "user", "items": [{"id": "R1u", "type": "userMessage", "content": [{"type": "text", "text": "fix the PRs"}]}]});
     let thought = |id: &str, text: &str| json!({"id": id, "kind": "assistant", "items": [{"id": format!("{id}a"), "type": "agentMessage", "text": text, "thought": true}]});
     let step = |id: &str| json!({"id": id, "kind": "activity", "items": [{"id": format!("{id}t"), "type": "commandExecution", "command": "ls", "status": "inProgress"}]});
     let mut state = page.show(&json!({"ready": true, "busy": true, "status": "Working", "rows": [user, thought("R2", "Pushed the fixes to #2045.\nDetails."), step("R3"),
         thought("R4", "Verified #2016 and #2029."), step("R5")]}))?;
     let running = page.eval(CHAT)?;
+    page.eval(HOVER_THOUGHTS)?;
+    let hovered = page.eval(CHAT)?;
+    page.eval("document.querySelector('#transcript .thoughts').dispatchEvent(new PointerEvent('pointerleave'))")?;
 
     page.patch(&mut state, json!({"items": [{"id": "R6a", "type": "agentMessage", "text": "All fixed.", "endedTurn": true}],
         "rowUpdates": [{"id": "R6", "kind": "assistant", "itemIDs": ["R6a"]}], "rowOrder": ["R1", "R2", "R3", "R4", "R5", "R6"], "meta": {"busy": false, "status": "Ready"}}))?;
     page.until("window.vcxChrome.dump().status", json!("Ready"))?;
+    let answered = page.eval(CHAT)?;
+    let count = page.eval(THOUGHTS_COUNT)?;
+    page.eval(HOVER_THOUGHTS)?;
 
-    same(&running, json!([["R2", true], ["R4", true]]), "each thought in the chat while the turn runs")?;
-    same(&page.eval(CHAT)?, json!([["R2", true], ["R4", true], ["R6", false]]), "the thoughts kept above the answer")
+    same(&running, json!([["R2", true, false], ["R4", true, true]]), "only the current thought while the turn runs")?;
+    same(&hovered, json!([["R2", true, true], ["R4", true, true]]), "every thought under the pointer")?;
+    same(&answered, json!([["R2", true, false], ["R4", true, false], ["R6", false, true]]), "the thoughts folded once answered")?;
+    same(&count, json!(["2 thoughts"]), "their count in their place")?;
+    same(&page.eval(CHAT)?, json!([["R2", true, true], ["R4", true, true], ["R6", false, true]]), "every thought under the pointer once answered")
 }
 
 fn answers_a_question_sent_mid_turn_while_the_work_goes_on(page: &Page) -> Result<(), String> {
@@ -467,8 +478,8 @@ fn answers_a_question_sent_mid_turn_while_the_work_goes_on(page: &Page) -> Resul
         "rowUpdates": [{"id": "R9", "kind": "assistant", "itemIDs": ["R9a"]}], "rowOrder": ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9"], "meta": {"busy": false, "status": "Ready"}}))?;
     page.until("window.vcxChrome.dump().status", json!("Ready"))?;
 
-    same(&running, json!([["R2", true], ["R5", false], ["R7", true]]), "each question's thoughts, the reply under his mid-turn one")?;
-    same(&page.eval(CHAT)?, json!([["R2", true], ["R5", false], ["R7", true], ["R9", false]]), "the reply kept beside the turn's answer")
+    same(&running, json!([["R2", true, false], ["R5", false, true], ["R7", true, true]]), "the first question's thoughts folded, the reply and the current thought under his mid-turn one")?;
+    same(&page.eval(CHAT)?, json!([["R2", true, false], ["R5", false, true], ["R7", true, false], ["R9", false, true]]), "the reply kept beside the turn's answer")
 }
 
 fn keeps_only_the_commands_in_a_finished_turns_actions(page: &Page) -> Result<(), String> {
@@ -483,7 +494,7 @@ fn keeps_only_the_commands_in_a_finished_turns_actions(page: &Page) -> Result<()
     let opened = page.eval(OPENED)?;
 
     same(&opened, json!({"count": "2 actions", "inside": ["R2", "R4"]}), "only the commands inside the actions")?;
-    same(&page.eval(CHAT)?, json!([["R3", true], ["R5", true], ["R6", false]]), "the thoughts in the chat")
+    same(&page.eval(CHAT)?, json!([["R3", true, false], ["R5", true, false], ["R6", false, true]]), "the thoughts folded above the answer")
 }
 
 fn shows_the_newest_commands_title_in_grey_beside_thinking(page: &Page) -> Result<(), String> {
@@ -1972,7 +1983,7 @@ const TESTS: [(&str, Test); 102] = [
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
     ("shows thinking, the running command, its count and the elapsed time", shows_thinking_the_running_command_its_count_and_the_elapsed_time),
     ("keeps the command through a message sent mid-turn until the answer", keeps_the_command_through_a_message_sent_mid_turn_until_the_answer),
-    ("keeps the turn's thoughts in the chat above its answer", keeps_the_turns_thoughts_in_the_chat_above_its_answer),
+    ("shows the current thought and folds them into a count once answered", shows_the_current_thought_and_folds_them_into_a_count_once_answered),
     ("answers a question sent mid-turn while the work goes on", answers_a_question_sent_mid_turn_while_the_work_goes_on),
     ("keeps only the commands in a finished turn's actions", keeps_only_the_commands_in_a_finished_turns_actions),
     ("shows the newest command's title in grey beside thinking", shows_the_newest_commands_title_in_grey_beside_thinking),

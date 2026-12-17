@@ -243,6 +243,11 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* A thought, a message the agent wrote before more tools, reads quieter than the answer under it. */
 .row.thought .prose { color: rgb(0 0 0 / 0.62); }
+/* A turn's thoughts: the current one while it runs, their count once answered, all of them under the pointer. */
+.thoughts { display: flex; flex-direction: column; gap: 12px; }
+.thoughts > .thoughts-count { display: none; margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+.thoughts.collapsed:not(.open) > .thoughts-count { display: block; }
+.thoughts:not(.open) > .row:not(:last-child), .thoughts.collapsed:not(.open) > .row { display: none; }
 /* One small line under a question: who answers and its actions on the left, the hooks that fed the agent on the right
    under his bubble. What each holds opens below the line, the hooks' no wider than a bubble. */
 .counts { position: relative; min-height: 14px; margin-top: -6px; }

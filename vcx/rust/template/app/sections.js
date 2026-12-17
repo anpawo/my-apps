@@ -1,9 +1,9 @@
 // The turns of the transcript: what each one holds.
 
 import { make } from '../dom.js';
-import { reducedMotion } from './page.js';
+import { reducedMotion, transcript } from './page.js';
 import { nodeOf } from './rows.js';
-import { countsLine, workBlock } from './work.js';
+import { countsLine, resting, workBlock } from './work.js';
 import { sectionList } from './window.js';
 import { data, rows, sectionNodes, shared, WORK_GLIDE_MS } from './state.js';
 
@@ -135,6 +135,43 @@ function leavingNode(row) {
   return node;
 }
 
+// Shown open, the thoughts grow upward: what is under them stays where the reader sees it.
+function openKeepingBottom(block, open) {
+  if (block.classList.contains('open') === open) return;
+  const bottom = block.getBoundingClientRect().bottom;
+  block.classList.toggle('open', open);
+  transcript.scrollTop += block.getBoundingClientRect().bottom - bottom;
+}
+
+// A turn's thoughts: while it runs only the current one shows, once answered only their count; the pointer on them
+// shows them all, pushing the chat up (17/12: "only show the current thought, if hovered, push up the chat to display
+// the previous thoughts"). A hover with no move of its own is the chat sliding under a resting pointer.
+function thoughtsBlock(section, nodes, collapsed, kept) {
+  const key = `thoughts:${section.id}`;
+  kept.add(key);
+  let block = sectionNodes.get(key);
+  if (!block) {
+    block = make('div', 'thoughts');
+    block.append(make('p', 'thoughts-count'));
+    block.addEventListener('pointerenter', event => { if (!resting(event)) openKeepingBottom(block, true); });
+    block.addEventListener('pointerleave', () => openKeepingBottom(block, false));
+    sectionNodes.set(key, block);
+  }
+  const count = block.firstElementChild;
+  const words = `${nodes.length} ${nodes.length === 1 ? 'thought' : 'thoughts'}`;
+  if (count.textContent !== words) count.textContent = words;
+  const folding = collapsed && !block.classList.contains('collapsed') && block.isConnected && !document.hidden && !block.classList.contains('open');
+  const from = folding ? block.offsetHeight : 0;
+  block.classList.toggle('collapsed', collapsed);
+  place(block, [count, ...nodes]);
+  if (folding && !reducedMotion.matches) {
+    block.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${block.offsetHeight}px`, overflow: 'hidden' }], { duration: WORK_GLIDE_MS, easing: 'ease-out' });
+  }
+  return block;
+}
+
+const isAnswer = row => ended(row) || row.items.some(item => item.finalAnswer);
+
 export const busyAt = at => Boolean(shared.meta.busy) && at === sectionList.length - 1;
 
 export function sectionChildren(section, working, kept) {
@@ -149,10 +186,16 @@ export function sectionChildren(section, working, kept) {
   const spoken = spokenRows(part, section);
   const spokenNodes = spoken.map(nodeOf);
   const reply = steeredReply(part, section);
+  // The message being written while the turn runs is its current thought until it turns out to be the answer.
+  const thinking = spoken.filter(row => row !== reply && (row.items.some(item => item.thought) ||
+    (working && row === part.last && !isAnswer(row))));
+  const lastThought = spoken.indexOf(thinking.at(-1));
+  const collapsed = !working || spoken.some((row, at) => at > lastThought && isAnswer(row));
+  const group = thinking.length ? thoughtsBlock(section, thinking.map(row => spokenNodes[spoken.indexOf(row)]), collapsed, kept) : null;
   spoken.forEach((row, at) => {
     const node = spokenNodes[at];
     const final = row === part.last;
-    node.classList.toggle('thought', row !== reply && row.items.some(item => item.thought));
+    node.classList.toggle('thought', thinking.includes(row));
     node.classList.toggle('lead', at === 0);
     node.classList.toggle('final', final);
     node.classList.toggle('settled', final && !working);
@@ -161,14 +204,17 @@ export function sectionChildren(section, working, kept) {
   for (const row of section.rows) {
     if (row.kind === 'answered') answers.push(nodeOf(row));
     else if (row.kind === 'linked' && row.items.some(item => item.html)) answers.push(nodeOf(row));
-    else if (spoken.includes(row)) answers.push(spokenNodes[spoken.indexOf(row)]);
+    else if (thinking.includes(row)) {
+      if (row === thinking[0]) answers.push(group);
+    } else if (spoken.includes(row)) answers.push(spokenNodes[spoken.indexOf(row)]);
     else if (row.kind === 'assistant' && ended(row) && spoken.length) {
       const node = leavingNode(row);
       if (node) answers.push(node);
     }
   }
   // An older answer still shrinking away does not part the name from the answer that replaces it.
-  const named = spoken.length > 0 && answers.find(node => !leaving.has(node)) === spokenNodes[0];
+  const first = answers.find(node => !leaving.has(node));
+  const named = spoken.length > 0 && (first === spokenNodes[0] || (first === group && thinking[0] === spoken[0]));
   if (spoken.length) spokenNodes[0].classList.toggle('named', named);
   const counts = countsLine(section, part, working, kept, named ? spoken[0] : null);
   if (counts) children.push(counts);
