@@ -13,16 +13,25 @@ pub(crate) struct Linked {
     pub handle: Handle,
     pub summary: Option<Summary>,
     output: LinkedUpdate,
+    /// The answer it had when last seen running: once a newer one comes and nothing runs, its work is over.
+    ran_after: Option<Option<(String, String)>>,
+    ending: bool,
 }
 
 impl Linked {
     fn new(entry: Saved, handle: Handle, summary: Option<Summary>) -> Self {
         handle.send(Message::WatchLinked);
-        Self { entry, handle, summary, output: LinkedUpdate::default() }
+        Self { entry, handle, summary, output: LinkedUpdate::default(), ran_after: None, ending: false }
     }
 
     pub fn name(&self) -> String {
         self.summary.as_ref().map(tasks::name).unwrap_or_else(|| self.entry.detached.clone().unwrap_or_default())
+    }
+
+    /// Ran since it was linked, has answered since, and nothing of it runs or waits: the host keeps its reports.
+    fn finished(&self) -> bool {
+        let idle = self.summary.as_ref().is_some_and(|summary| summary.state == "ready" && !summary.draft);
+        !self.ending && idle && self.output.answer.is_some() && self.ran_after.as_ref().is_some_and(|before| *before != self.output.answer)
     }
 
     fn reports(&self) -> impl Iterator<Item = Message> {
@@ -171,6 +180,11 @@ impl App {
                 }
                 link.entry.record_id = summary.record_id.clone().or_else(|| link.entry.record_id.clone());
                 link.entry.state_directory = summary.state_directory.as_ref().map(Into::into).or_else(|| link.entry.state_directory.clone());
+                // A turn short enough to come and go in one update shows only as a new prompt.
+                let prompted = link.summary.as_ref().is_some_and(|old| old.last_prompt_at != summary.last_prompt_at);
+                if prompted || matches!(summary.state, "working" | "pending" | "waiting") {
+                    link.ran_after = Some(link.output.answer.clone());
+                }
                 link.summary = Some(summary);
                 if link.entry != before {
                     self.save_now();
@@ -183,7 +197,9 @@ impl App {
                     }
                 }
                 requests::deliver_queue(self);
+                self.end_if_finished(key);
             }
+            PaneEvent::Session(Output::Ended(problem)) => self.linked_ended(key, problem),
             PaneEvent::Session(Output::Linked(output)) if link.output != output => {
                 link.output = output;
                 let Some(host) = link.entry.linked_to.clone() else { return };
@@ -193,9 +209,34 @@ impl App {
                     }
                 }
                 self.show_linked_requests(&host);
+                self.end_if_finished(key);
             }
             _ => {}
         }
+    }
+
+    /// A linked session is kept only while it works: once its work ends it closes, its last reply and tasks left on
+    /// the host, and `--resume native:<recordId>` brings it back.
+    fn end_if_finished(&mut self, key: u64) {
+        let Some(link) = self.linked.get_mut(&key).filter(|link| link.finished()) else { return };
+        link.ending = true;
+        link.handle.send(Message::End);
+    }
+
+    fn linked_ended(&mut self, key: u64, problem: Option<String>) {
+        let Some(link) = self.linked.get_mut(&key) else { return };
+        if let Some(problem) = problem {
+            eprintln!("vcx-rust: a finished linked session stays open: {problem}");
+            (link.ending, link.ran_after) = (false, None);
+            return;
+        }
+        let Linked { entry, handle, .. } = self.linked.remove(&key).expect("a matched link exists");
+        handle.release();
+        if let Some(host) = entry.linked_to.as_deref() {
+            self.show_linked_requests(host);
+            self.show_agent_counts(host);
+        }
+        self.save_now();
     }
 
     pub(super) fn sync_linked(&self, host: &str) {

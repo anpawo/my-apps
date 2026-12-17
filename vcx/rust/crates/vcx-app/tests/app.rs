@@ -1059,14 +1059,16 @@ fn links_live_sessions_only_shows_the_host_and_routes_questions_and_reports() {
     let restored = run.wait_for(|report| windows(report).len() == 1 && page(&run, has_approval).as_deref() == Some("true"));
     assert_eq!(windows(&restored)[0]["sessionId"], host);
     assert_eq!(pid(), original_pid);
-    let listed = run.cli(&["--linked-sessions", host]);
-    assert_eq!(serde_json::from_slice::<Vec<Value>>(&listed.stdout).unwrap().len(), 2);
+    let linked_ids = |run: &Run| serde_json::from_slice::<Vec<Value>>(&run.cli(&["--linked-sessions", host]).stdout).unwrap()
+        .iter().map(|link| link["sessionId"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    assert!(linked_ids(&run).contains(&source));
 
     page(&run, "document.querySelector('#permission button[data-decision=accept]').click(), true");
     let reports = "[...document.querySelectorAll('[data-kind=linked] .prose')].map(node => node.textContent).join(' ')";
     run.wait_for(|_| page(&run, reports).is_some_and(|text| text.contains("approved") && text.contains("independent work")));
     assert_eq!(page(&run, "document.querySelectorAll('#session-steps-list li').length").as_deref(), Some("2"));
-    assert_eq!(pid(), original_pid);
+    run.wait_for(|_| linked_ids(&run).is_empty());
+    assert_eq!(page(&run, "document.querySelectorAll('#session-steps-list li').length").as_deref(), Some("2"));
 }
 
 #[test]
@@ -1098,19 +1100,28 @@ fn links_an_existing_claude_session_and_delivers_follow_ups_to_it() {
     let panel: Vec<Value> = serde_json::from_slice(&run.cli(&["--tasks", &host]).stdout).unwrap();
     let linked = panel.iter().find(|task| task["id"] == "verified").unwrap_or_else(|| panic!("{panel:?}"));
     assert_eq!((&linked["status"], &linked["source"]["sessionId"], &linked["source"]["linked"]), (&json!("done"), &json!(source), &json!(true)));
-    assert!(run.cli(&["--send", &source, "--from", &host, "Follow up"]).status.success());
-    run.wait_for(|report| windows(report)[0]["page"]["rows"].as_array().is_some_and(|rows| {
-        rows.iter().any(|row| row["kind"] == "linked" && row["text"].as_str().is_some_and(|text| text.contains("Follow up")))
-    }));
-    // The full transcript can be opened again when needed.
-    assert!(run.cli(&["--unlink-session", &source]).status.success());
-    let after = find_source(&run.wait_for(|report| find_source(report).is_some_and(|win| drew_turns(&win, 2)))).unwrap();
 
+    // Unlinked, the full transcript is a window again.
+    assert!(run.cli(&["--unlink-session", &source]).status.success());
+    let unlinked = find_source(&run.wait_for(|report| find_source(report).is_some_and(|win| drew_turns(&win, 1)))).unwrap();
     run.wait_for(|_| counts(""));
-    run.wait_for(|_| serde_json::from_slice::<Vec<Value>>(&run.cli(&["--tasks", &host]).stdout).is_ok_and(|panel| panel.iter().all(|task| task["id"] != "verified")));
-    assert_eq!(after["threadId"], before["threadId"]);
-    assert_eq!(after["socket"], before["socket"]);
-    assert!(after["page"]["rows"].to_string().contains("Follow up"));
+    assert_eq!((&unlinked["threadId"], &unlinked["socket"]), (&before["threadId"], &before["socket"]));
+
+    assert!(run.cli(&["--link-session", &source, &host]).status.success());
+    run.wait_for(|_| counts("1 Claude, 1 GPT"));
+    let listed: Vec<Value> = serde_json::from_slice(&run.cli(&["--linked-sessions", &host]).stdout).unwrap();
+    let record = listed[0]["recordId"].as_str().unwrap_or_else(|| panic!("{listed:?}")).to_owned();
+    assert!(run.cli(&["--send", &source, "--from", &host, "Follow up"]).status.success());
+    let reported = |report: &Value| windows(report)[0]["page"]["rows"].as_array().is_some_and(|rows| {
+        rows.iter().any(|row| row["kind"] == "linked" && row["text"].as_str().is_some_and(|text| text.contains("Follow up")))
+    });
+    run.wait_for(reported);
+
+    // Its follow-up answered, the linked session closes and the host keeps what it reported.
+    run.wait_for(|_| counts(""));
+    assert_eq!(serde_json::from_slice::<Vec<Value>>(&run.cli(&["--linked-sessions", &host]).stdout).unwrap(), Vec::<Value>::new());
+    assert!(reported(&run.wait_for(|_| true)));
+    assert!(!record.is_empty());
 }
 
 #[test]
