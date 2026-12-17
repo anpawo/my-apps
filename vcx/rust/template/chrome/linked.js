@@ -11,7 +11,7 @@ const nodes = new Map();
 let peeked = null;
 
 export function linkedPeek() {
-  const peek = make('div');
+  const peek = make('div', 'peek-bubble');
   peek.id = 'linked-peek';
   peek.ariaHidden = 'true';
   return peek;

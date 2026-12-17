@@ -7,7 +7,7 @@ import { post } from './chrome/parts.js';
 import { cardBar } from './chrome/widgets.js';
 import { drawStatus, loadingBar, tick } from './chrome/status.js';
 import { askDebateQuota } from './chrome/debate.js';
-import { drawBar, showUpdateWords } from './chrome/bar.js';
+import { drawBar, showAgents, showUpdateWords } from './chrome/bar.js';
 import { drawPermission } from './chrome/permission.js';
 import { close, drawPopover } from './chrome/popovers.js';
 import { drawTasks } from './chrome/tasks.js';
@@ -87,7 +87,14 @@ function place() {
   ask.id = 'settings-ask';
   ask.role = 'alertdialog';
   ask.hidden = true;
-  document.body.append(sessionPanel(tasks), layer, veil, settingsSheet(), ask, words, linkedPeek(), chatPopup());
+  document.body.append(sessionPanel(tasks), layer, veil, settingsSheet(), ask, words, agentsList(), linkedPeek(), chatPopup());
+}
+
+function agentsList() {
+  const list = make('div', 'peek-bubble');
+  list.id = 'agents-list';
+  list.ariaHidden = 'true';
+  return list;
 }
 
 // The folder, then the app's name; the core puts it on the window.
@@ -121,7 +128,10 @@ function take(message) {
   else if (message.type === 'update') state.update = message.words ? message : null;
   else if (message.type === 'tasks') state.tasks = message.entries || [];
   else if (message.type === 'linkedRequests') state.linkedRequests = message.requests;
-  else if (message.type === 'agentCounts') state.agentCounts = message.counts;
+  else if (message.type === 'agentCounts') {
+    state.agentCounts = message.counts;
+    state.agents = message.agents || [];
+  }
   else if (message.type === 'linkedSessions') state.linkedSessions = message.sessions;
   else if (message.type === 'linkedChat') takeChat(message);
   else if (message.type === 'tasksScroll') $('tasks').scrollTop = message.top;
@@ -161,6 +171,7 @@ function draw() {
   drawLogin();
   if (shared.popover) drawPopover();
   if (!state.update) showUpdateWords(false);
+  if (!state.agents?.length) showAgents(false);
 }
 
 // What the chrome shows, for a windowless check to read.

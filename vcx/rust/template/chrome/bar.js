@@ -23,8 +23,8 @@ export function chips() {
   if (others.length) list.push({ kind: 'models', rows: [[model, tokens, usage || { kind: 'usage', text: `${NO_FIGURE} wk`, color: COLORS.plain }], ...others.map(([name, turn]) => debateRow(name, turn))] });
   else list.push(model);
   if (meta.activeMode && meta.activeMode !== 'bypass') list.push({ kind: 'mode', text: 'ask', color: COLORS.mode });
-  const counts = state.agentCounts || {};
-  if (Object.values(counts).reduce((total, count) => total + count, 0) > 1) {
+  const counts = state.agentCounts || {}, agents = state.agents || [];
+  if (agents.length > 1 || agents.some(agent => agent.subagents.length)) {
     // The local ones come last.
     const listed = [...window.vcxProviders.all].sort((a, b) => a.local - b.local).filter(({ name }) => counts[name]);
     if (listed.length) list.push({ kind: 'agents', text: listed.map(({ name, short }) => `${counts[name]} ${short}`).join(', '), color: COLORS.agents });
@@ -66,6 +66,10 @@ function newChip(spec) {
   const action = CHIP_ACTIONS[spec.kind];
   const node = action ? button('pill react', '', action) : make('span', 'pill');
   node.append(make('span'));
+  if (spec.kind === 'agents') {
+    node.addEventListener('pointerenter', () => showAgents(true));
+    node.addEventListener('pointerleave', () => showAgents(false));
+  }
   return node;
 }
 
@@ -237,16 +241,35 @@ export function drawBar() {
   }
 }
 
-// The update's whole sentence in a bubble over the bar while the pointer is on its chip.
-export function showUpdateWords(on) {
-  const bubble = $('update-words'), chip = shown.chips.get('update')?.node;
-  const showing = on && !!state.update && !!chip;
+// A bubble over the bar while the pointer is on a chip.
+function overChip(bubble, chip, showing, fill) {
   if (showing) {
     // From the layout, not the chip's box: it may still be sliding in.
     const bar = $('chips'), at = bar.getBoundingClientRect();
-    bubble.textContent = state.update.words || '';
+    fill();
     bubble.style.left = `${at.left + chip.offsetLeft}px`;
     bubble.style.bottom = `${innerHeight - at.top - chip.offsetTop + UPDATE_BUBBLE_GAP_PX}px`;
   }
   bubble.classList.toggle('on', showing);
+}
+
+// The update's whole sentence.
+export function showUpdateWords(on) {
+  const bubble = $('update-words'), chip = shown.chips.get('update')?.node;
+  overChip(bubble, chip, on && !!state.update && !!chip, () => { bubble.textContent = state.update.words || ''; });
+}
+
+function sessionHead(name) {
+  const head = make('p', 'peek-head');
+  head.append(make('b', '', name));
+  return head;
+}
+
+// Each counted session, then what each of its sub-agents works on.
+export function showAgents(on) {
+  const bubble = $('agents-list'), chip = shown.chips.get('agents')?.node, agents = state.agents || [];
+  overChip(bubble, chip, on && !!chip && agents.length > 0, () => bubble.replaceChildren(...agents.flatMap(agent => [
+    sessionHead(agent.name),
+    ...(agent.subagents.length ? agent.subagents.map(task => make('p', 'peek-sub', task)) : [make('p', 'peek-none', 'No sub-agents')]),
+  ])));
 }

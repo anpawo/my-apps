@@ -12,6 +12,8 @@ const MAX_TEXT_CHARS: usize = 2000;
 const OUTER_AND_LAST: usize = 2;
 /// The worker's statuses for a window whose agent never started.
 const STOPPED: [&str; 2] = ["Connection failed", "No available account"];
+/// A sub-agent its provider gives no description of.
+const UNNAMED_SUBAGENT: &str = "Sub-agent";
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Summary {
@@ -59,17 +61,20 @@ pub struct Summary {
 }
 
 impl Summary {
-    pub fn agents(&self) -> Option<(&str, u64)> {
+    /// The session's provider and what each of its sub-agents works on, while its agent runs.
+    pub fn agents(&self) -> Option<(&str, Vec<String>)> {
         if self.ended || self.stopped || self.thread_id.is_none() {
             return None;
         }
         let provider = self.account.as_ref()?.get("provider")?.as_str()?;
         let subagents = match Provider::named(provider).map(|provider| provider.facts().subagents) {
-            Some(Subagents::Background) => self.background.iter().filter(|task| task["kind"] == "local_agent" || task["agent"].is_string()).count() as u64,
-            Some(Subagents::Items) => self.item_subagents,
-            Some(Subagents::None) | None => 0,
+            Some(Subagents::Background) => self.background.iter().filter(|task| task["kind"] == "local_agent" || task["agent"].is_string())
+                .map(|task| ["description", "summary", "agent"].iter().find_map(|key| task[*key].as_str()).unwrap_or(UNNAMED_SUBAGENT).to_owned())
+                .collect(),
+            Some(Subagents::Items) => vec![UNNAMED_SUBAGENT.to_owned(); usize::try_from(self.item_subagents).unwrap_or_default()],
+            Some(Subagents::None) | None => Vec::new(),
         };
-        Some((provider, 1 + subagents))
+        Some((provider, subagents))
     }
 }
 
@@ -246,14 +251,14 @@ mod tests {
     #[test]
     fn counts_linked_backends_and_subagents_without_counting_shells() {
         let claude = of(&state(json!({"threadID": "claude:T", "account": {"provider": "claude"}, "backgroundList": [
-            {"id": "a", "kind": "local_agent"}, {"id": "b", "kind": "local_bash"}
+            {"id": "a", "kind": "local_agent", "description": "Port relayout"}, {"id": "b", "kind": "local_bash"}
         ]})));
         let codex = of(&state(json!({"threadID": "codex:T", "account": {"provider": "codex"}, "codexSubagents": 2})));
         let agy = of(&state(json!({"threadID": "agy:T", "account": {"provider": "agy"}})));
         let ended = Summary { ended: true, ..agy.clone() };
 
         assert_eq!([claude.agents(), codex.agents(), agy.agents(), ended.agents()],
-            [Some(("claude", 2)), Some(("codex", 3)), Some(("agy", 1)), None]);
+            [Some(("claude", vec!["Port relayout".to_owned()])), Some(("codex", vec!["Sub-agent".to_owned(); 2])), Some(("agy", Vec::new())), None]);
     }
 
     #[test]
