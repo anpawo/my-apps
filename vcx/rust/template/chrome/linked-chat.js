@@ -12,6 +12,7 @@ import { STATE_WORDS } from './linked.js';
 // A long session shows its last rows: the popup is a look at what it does now, not its whole history.
 const SHOWN_ROWS = 80;
 const OPEN_MS = 240;
+const FIELD_MAX_PX = 160;
 const chat = { session: null, rows: new Map(), order: [], drawn: new Map() };
 
 export function chatPopup() {
@@ -28,15 +29,55 @@ export function chatPopup() {
   close.ariaLabel = 'Close';
   close.addEventListener('click', () => closeChat());
   head.append(make('i'), make('b'), make('span', 'state'), close);
-  glass.append(head, make('div', 'chat-rows'));
+  glass.append(head, make('div', 'chat-rows'), composer());
   popup.append(veil, glass);
   addEventListener('keydown', event => {
-    if (!popup.hidden && !event.defaultPrevented && window.vcxKeys.is(event, 'close')) {
+    if (popup.hidden || event.defaultPrevented) return;
+    if (window.vcxKeys.is(event, 'close')) {
       event.preventDefault();
       closeChat();
+    } else if (!popup.contains(event.target) && !event.metaKey && !event.ctrlKey && event.key.length === 1) {
+      // While it is open, typing goes to its field, not the window's own composer.
+      popup.querySelector('textarea').focus();
+      event.stopPropagation();
     }
   }, true);
   return popup;
+}
+
+// What he types here goes to the linked session as if typed in its own window.
+function composer() {
+  const form = make('form', 'chat-composer');
+  const field = make('textarea');
+  field.rows = 1;
+  field.placeholder = 'Write to this session…';
+  field.ariaLabel = 'Message to the linked session';
+  const send = make('button', 'chat-send');
+  send.type = 'submit';
+  send.ariaLabel = 'Send';
+  const fit = () => {
+    field.style.height = 'auto';
+    field.style.height = `${Math.min(field.scrollHeight, FIELD_MAX_PX)}px`;
+  };
+  field.addEventListener('input', fit);
+  field.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const text = field.value.trim();
+    if (!text || !chat.session) return;
+    post({ type: 'linkedSend', session: chat.session, text });
+    field.value = '';
+    fit();
+    const box = $('linked-chat').querySelector('.chat-rows');
+    box.scrollTop = box.scrollHeight;
+  });
+  form.append(field, send);
+  return form;
 }
 
 export function openChat(session) {
@@ -50,6 +91,7 @@ export function openChat(session) {
   popup.animate({ opacity: [0, 1] }, { duration: OPEN_MS, easing: 'ease-out' });
   popup.querySelector('.glass').animate({ scale: [0.97, 1] }, { duration: OPEN_MS, easing: 'ease-out' });
   drawHead();
+  popup.querySelector('textarea').focus();
   post({ type: 'linkedChat', session, open: true });
 }
 
