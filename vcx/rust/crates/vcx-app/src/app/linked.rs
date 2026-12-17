@@ -281,15 +281,21 @@ impl App {
         win.pane.to_page(&json!({"type": "linkedSessions", "sessions": sessions}));
     }
 
+    /// The status bar's agents chip: this window's session and its linked ones, counted per provider (17/12: "12 fucking
+    /// claude"), and each one's sub-agents, which the chip lists on hover.
     pub(super) fn show_agent_counts(&self, host: &str) {
         let Some(win) = self.windows.values().find(|win| win.session_id == host) else { return };
         let linked = self.linked.values().filter(|link| link.entry.linked_to.as_deref() == Some(host))
-            .filter_map(|link| link.summary.as_ref());
+            .filter_map(|link| Some((link.name(), link.summary.as_ref()?)));
+        let own = win.summary.as_ref().map(|summary| (tasks::name(summary), summary));
         let mut counts = BTreeMap::new();
-        for (provider, count) in win.summary.iter().chain(linked).filter_map(Summary::agents) {
-            *counts.entry(provider).or_insert(0) += count;
+        let mut agents = Vec::new();
+        for (name, summary) in own.into_iter().chain(linked) {
+            let Some((provider, subagents)) = summary.agents() else { continue };
+            *counts.entry(provider).or_insert(0) += 1;
+            agents.push(json!({"name": name, "provider": provider, "subagents": subagents}));
         }
-        win.pane.to_page(&json!({"type": "agentCounts", "counts": counts}));
+        win.pane.to_page(&json!({"type": "agentCounts", "counts": counts, "agents": agents}));
     }
 
     fn show_linked_requests(&self, host: &str) {

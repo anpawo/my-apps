@@ -1966,7 +1966,7 @@ fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), Stri
     same(&json!(page.posted("send")), json!([]), "nothing is sent")
 }
 
-const TESTS: [(&str, Test); 104] = [
+const TESTS: [(&str, Test); 105] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
@@ -1984,6 +1984,7 @@ const TESTS: [(&str, Test); 104] = [
     ("wraps the status bar when the window is narrow", wraps_the_status_bar_when_the_window_is_narrow),
     ("shows linked sessions by name right of ready and their last lines on hover", shows_linked_sessions_by_name_right_of_ready_and_their_last_lines_on_hover),
     ("opens a linked session chat in a popup on click and shuts it on escape", opens_a_linked_sessions_chat_in_a_popup_on_click_and_shuts_it_on_escape),
+    ("counts the window and its linked sessions and lists their subagents on hover", counts_the_window_and_its_linked_sessions_and_lists_their_subagents_on_hover),
     ("moves a chip up to the first row it fits and separates only chips of a row", moves_a_chip_up_to_the_first_row_it_fits_and_separates_only_chips_of_a_row),
     ("hides the mode in bypass and the branch outside a repository", hides_the_mode_in_bypass_and_the_branch_outside_a_repository),
     ("updating tokens keeps the status bar height", updating_tokens_keeps_the_status_bar_height),
@@ -2182,6 +2183,22 @@ fn opens_a_linked_sessions_chat_in_a_popup_on_click_and_shuts_it_on_escape(page:
     page.press(input::Key::Escape, NSEventModifierFlags::empty())?;
     page.until("window.vcxChrome.dump().linked.chat", Value::Null)?;
     same(page.posted("linkedChat").last().unwrap_or(&Value::Null), json!({"type": "linkedChat", "session": "A1", "open": false}), "the chat let go of")
+}
+
+fn counts_the_window_and_its_linked_sessions_and_lists_their_subagents_on_hover(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "agentCounts", "counts": {"claude": 2}, "agents": [
+        {"name": "Port WebKit", "provider": "claude", "subagents": []},
+        {"name": "Animation pixel gaps", "provider": "claude", "subagents": ["Display link driving frames", "Transitions that never start"]},
+    ]}))?;
+    page.settle()?;
+
+    same(chip(&page.dump()?, "agents"), json!("2 Claude"), "the sessions counted, not their sub-agents")?;
+    page.eval("document.querySelector('[data-chip=agents]').dispatchEvent(new PointerEvent('pointerenter'))")?;
+    let list = page.eval("(() => { const list = document.getElementById('agents-list'); return list.classList.contains('on') ? list.innerText.trim() : null; })()")?;
+    same(&list, json!("Port WebKit\nNo sub-agents\nAnimation pixel gaps\nDisplay link driving frames\nTransitions that never start"), "each session and its sub-agents on hover")?;
+    page.eval("document.querySelector('[data-chip=agents]').dispatchEvent(new PointerEvent('pointerleave'))")?;
+    same(&page.eval("document.getElementById('agents-list').classList.contains('on')")?, json!(false), "nothing once the pointer leaves")
 }
 
 fn main() -> ExitCode {
