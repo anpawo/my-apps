@@ -528,7 +528,7 @@ fn keeps_thinking_and_the_elapsed_time_whole_before_a_long_command(page: &Page) 
     let layout = page.eval("(() => { const box = id => document.getElementById(id).getBoundingClientRect(), whole = id => { const n = document.getElementById(id); return n.scrollWidth <= n.clientWidth; }; \
         return { order: [...document.getElementById('status').children].map(n => n.id).filter(Boolean), \
         whole: whole('status-pill') && whole('status-elapsed'), inside: box('status-doing').right <= box('status').right + 0.5 }; })()")?;
-    same(&layout["order"], json!(["dot", "status-pill", "status-elapsed", "status-actions", "status-doing", "status-left"]), "the order of the status line")?;
+    same(&layout["order"], json!(["dot", "status-pill", "status-elapsed", "status-actions", "status-doing", "status-left", "status-linked"]), "the order of the status line")?;
     same(&json!([&layout["whole"], &layout["inside"]]), json!([true, true]), "thinking and the time whole, the command inside the line")
 }
 
@@ -1957,7 +1957,7 @@ fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), Stri
     same(&json!(page.posted("send")), json!([]), "nothing is sent")
 }
 
-const TESTS: [(&str, Test); 102] = [
+const TESTS: [(&str, Test); 103] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
@@ -1973,6 +1973,7 @@ const TESTS: [(&str, Test); 102] = [
     ("shows the whole update while the pointer is on its chip", shows_the_whole_update_while_the_pointer_is_on_its_chip),
     ("shows ready and the status bar of a connected session", shows_ready_and_the_status_bar_of_a_connected_session),
     ("wraps the status bar when the window is narrow", wraps_the_status_bar_when_the_window_is_narrow),
+    ("shows linked sessions by name right of ready and their last lines on hover", shows_linked_sessions_by_name_right_of_ready_and_their_last_lines_on_hover),
     ("moves a chip up to the first row it fits and separates only chips of a row", moves_a_chip_up_to_the_first_row_it_fits_and_separates_only_chips_of_a_row),
     ("hides the mode in bypass and the branch outside a repository", hides_the_mode_in_bypass_and_the_branch_outside_a_repository),
     ("updating tokens keeps the status bar height", updating_tokens_keeps_the_status_bar_height),
@@ -2115,6 +2116,27 @@ fn widens_a_cut_todo_leftwards_under_the_pointer_until_it_shows_whole(page: &Pag
     hover(0)?;
     page.eval("document.getElementById('todos-list').dispatchEvent(new PointerEvent('pointerleave'))")?;
     page.until("window.vcxTodos.dump().peek", json!(null))
+}
+
+fn shows_linked_sessions_by_name_right_of_ready_and_their_last_lines_on_hover(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "linkedSessions", "sessions": [
+        {"id": "A1", "name": "Style invalidation", "state": "working", "lines": [{"kind": "tool", "text": "cargo test -p webstone-style"}, {"kind": "assistant", "text": "3 of 41 tests fail"}]},
+        {"id": "B2", "name": "Speed build", "state": "ready", "lines": []},
+    ]}))?;
+    page.settle()?;
+
+    let row = page.eval("(() => { const s = document.getElementById('status-text').getBoundingClientRect(), l = document.getElementById('status-linked').getBoundingClientRect(), bar = document.getElementById('status').getBoundingClientRect(); return [Math.abs(s.top - l.top) < 4, Math.round(l.right) === Math.round(bar.right)]; })()")?;
+    same(&row, json!([true, true]), "the names on the status line, at its right end")?;
+    same(&page.dump()?["linked"], json!({"names": ["Style invalidation", "Speed build"], "peek": null}), "only the names at rest")?;
+
+    page.eval("document.querySelector('.linked-chip').dispatchEvent(new PointerEvent('pointerenter'))")?;
+    same(&page.dump()?["linked"]["peek"], json!("Style invalidation\nWorking\ncargo test -p webstone-style\n3 of 41 tests fail"), "its last lines on hover")?;
+    page.eval("document.querySelector('.linked-chip').dispatchEvent(new PointerEvent('pointerleave'))")?;
+    same(&page.dump()?["linked"]["peek"], Value::Null, "nothing once the pointer leaves")?;
+
+    page.deliver(json!({"type": "linkedSessions", "sessions": []}))?;
+    same(&page.dump()?["linked"]["names"], json!([]), "no names once the sessions end")
 }
 
 fn main() -> ExitCode {

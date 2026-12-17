@@ -17,6 +17,7 @@ import { ordered } from './chrome/fallback.js';
 import { drawKeys, pickShortcut } from './chrome/shortcuts.js';
 import { drawLogin, loginPanel } from './chrome/login.js';
 import { showNotice } from './chrome/notices.js';
+import { drawLinked, linkedDump, linkedPeek } from './chrome/linked.js';
 import { CAPABILITY_TITLES, keysPanel, shared, sheet, shown, state } from './chrome/state.js';
 
 // A press pulls a button's edges in by this much, never under this scale.
@@ -48,7 +49,9 @@ function place() {
   status.before(permission);
   status.before(loginPanel());
   const loading = loadingBar();
-  status.append(...loading.words);
+  const linked = make('span');
+  linked.id = 'status-linked';
+  status.append(...loading.words, linked);
   status.after(note, loading.bar);
   const tasks = make('section');
   tasks.id = 'tasks';
@@ -83,7 +86,7 @@ function place() {
   ask.id = 'settings-ask';
   ask.role = 'alertdialog';
   ask.hidden = true;
-  document.body.append(sessionPanel(tasks), layer, veil, settingsSheet(), ask, words);
+  document.body.append(sessionPanel(tasks), layer, veil, settingsSheet(), ask, words, linkedPeek());
 }
 
 // The folder, then the app's name; the core puts it on the window.
@@ -118,6 +121,7 @@ function take(message) {
   else if (message.type === 'tasks') state.tasks = message.entries || [];
   else if (message.type === 'linkedRequests') state.linkedRequests = message.requests;
   else if (message.type === 'agentCounts') state.agentCounts = message.counts;
+  else if (message.type === 'linkedSessions') state.linkedSessions = message.sessions;
   else if (message.type === 'tasksScroll') $('tasks').scrollTop = message.top;
   else if (message.type === 'windowKey') keyAt = performance.now();
   else if (message.type === 'quota') {
@@ -144,6 +148,7 @@ function take(message) {
 function draw() {
   tick();
   drawStatus();
+  drawLinked();
   askDebateQuota();
   drawBar();
   drawPermission();
@@ -164,7 +169,7 @@ function dump() {
   const cards = [...$('tasks').querySelectorAll('.card:not([data-ghost])')];
   return {
     status: text('status-text'), tone: $('status').dataset.tone, doing: text('status-doing'), actions: text('status-actions'), elapsed: text('status-elapsed'), note: text('status-note'),
-    chips: bar, title: document.title, notice: [...$('notice').children].map(c => c.textContent).join(' ') || null, popover: shared.popover && { kind: shared.popover, text: $('popover').innerText },
+    chips: bar, linked: linkedDump(), title: document.title, notice: [...$('notice').children].map(c => c.textContent).join(' ') || null, popover: shared.popover && { kind: shared.popover, text: $('popover').innerText },
     permission: card.hidden ? null : { request: card.dataset.request, text: card.innerText, disabled: [...card.querySelectorAll('button')].filter(node => node.disabled).map(node => node.dataset.decision) },
     tasks: cards.map(node => ({ text: node.textContent, state: node.dataset.state, current: node.hasAttribute('aria-current') })),
     groups: [...$('tasks').querySelectorAll('.bar-head:not([data-ghost])')].map(node => node.textContent),

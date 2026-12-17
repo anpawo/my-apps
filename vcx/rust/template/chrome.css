@@ -127,6 +127,28 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
   pointer-events: none; opacity: 0; transition: opacity 200ms ease-out; }
 #update-words.on { opacity: 1; }
 
+/* The linked sessions at the right end of the status line, each its name and a dot of its state; the pointer on one
+   shows its last lines above it. */
+#status-linked { display: flex; flex: 0 1 auto; gap: 4px; min-width: 0; margin-left: auto; }
+#status-linked:empty { display: none; }
+#status-left:not(:empty) + #status-linked { margin-left: 0; }
+.linked-chip { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 0 8px; border: 1px solid rgb(0 0 0 / .1); border-radius: 999px;
+  background: rgb(255 255 255 / .7); color: var(--ink); font-size: 11px; line-height: 16px; white-space: nowrap; cursor: default; }
+.linked-chip > span { overflow: hidden; text-overflow: ellipsis; }
+.linked-chip > i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: rgb(26 115 46); }
+.linked-chip:is([data-state="working"], [data-state="fresh"]) > i { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.linked-chip:is([data-state="pending"], [data-state="waiting"]) > i { background: rgb(222 107 0); }
+.linked-chip[data-state="failed"] > i { background: var(--failed); }
+#linked-peek { position: fixed; z-index: 55; display: flex; flex-direction: column; gap: 3px; width: max-content; max-width: min(460px, 70vw); padding: 8px 10px;
+  border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .22); font-size: 12px; line-height: 1.4;
+  pointer-events: none; opacity: 0; translate: 0 4px; transition: opacity 200ms ease-out, translate 240ms ease-out; }
+#linked-peek.on { opacity: 1; translate: 0 0; }
+#linked-peek p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#linked-peek .peek-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 2px; }
+#linked-peek .peek-head span, #linked-peek :is(.peek-user, .peek-none) { color: var(--muted); }
+#linked-peek .peek-tool { color: var(--accent); font: 11px/1.5 var(--code-font); }
+@media (prefers-reduced-motion: reduce) { #linked-peek { transition: opacity 100ms ease-out; translate: none; } .linked-chip > i { animation: none; } }
+
 /* A button tinted black under the pointer, darker pressed, its edges pulled in a few points. */
 .react { position: relative; transition: scale 80ms ease-out; }
 .react::after { content: ""; position: absolute; inset: calc(-1 * var(--outset, 0px)); border-radius: inherit; background: rgb(0 0 0 / 0);

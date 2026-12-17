@@ -8,6 +8,10 @@ use vcx_shell::pane::PaneEvent;
 use vcx_shell::session::{self, Handle, LinkedUpdate, Message, Output, Source};
 use vcx_shell::summary::Summary;
 
+/// The last lines of a linked session's chat the host's status row shows when its name is hovered.
+const PEEK_LINES: usize = 6;
+const PEEK_LINE_CHARS: usize = 280;
+
 pub(crate) struct Linked {
     pub entry: Saved,
     pub handle: Handle,
@@ -146,6 +150,7 @@ impl App {
         if let Some(host) = entry.linked_to.take() {
             self.show_linked_requests(&host);
             self.show_agent_counts(&host);
+            self.show_linked_sessions(&host);
         }
         handle.release();
         let id = entry.session_id.clone();
@@ -193,6 +198,7 @@ impl App {
                     self.save_now();
                 }
                 if let Some(host) = self.linked[&key].entry.linked_to.as_deref() {
+                    self.show_linked_sessions(host);
                     if first {
                         self.sync_linked(host);
                     } else if agents_changed {
@@ -238,6 +244,7 @@ impl App {
         if let Some(host) = entry.linked_to.as_deref() {
             self.show_linked_requests(host);
             self.show_agent_counts(host);
+            self.show_linked_sessions(host);
         }
         self.save_now();
     }
@@ -251,6 +258,21 @@ impl App {
         }
         self.show_linked_requests(host);
         self.show_agent_counts(host);
+        self.show_linked_sessions(host);
+    }
+
+    /// Each linked session's name, state and last lines, which the host's status row shows on its right.
+    fn show_linked_sessions(&self, host: &str) {
+        let Some(win) = self.windows.values().find(|win| win.session_id == host) else { return };
+        let sessions: Vec<Value> = self.linked.values().filter(|link| link.entry.linked_to.as_deref() == Some(host)).map(|link| {
+            let summary = link.summary.as_ref();
+            let preview = summary.map(|summary| summary.preview.as_slice()).unwrap_or_default();
+            let lines: Vec<Value> = preview[preview.len().saturating_sub(PEEK_LINES)..].iter()
+                .map(|(kind, text)| json!({"kind": kind, "text": text.chars().take(PEEK_LINE_CHARS).collect::<String>()}))
+                .collect();
+            json!({"id": link.entry.session_id, "name": link.name(), "state": summary.map_or("fresh", |summary| summary.state), "lines": lines})
+        }).collect();
+        win.pane.to_page(&json!({"type": "linkedSessions", "sessions": sessions}));
     }
 
     pub(super) fn show_agent_counts(&self, host: &str) {
