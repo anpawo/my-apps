@@ -38,7 +38,7 @@ use wry::{BackgroundThrottlingPolicy, WebView, WebViewBuilder, WebViewExtMacOS};
 const WAIT: Duration = Duration::from_secs(10);
 const SPIN_SECONDS: f64 = 0.005;
 /// The size of a VCX window, so the transcript lays out as it does on screen.
-// A question this tall is not folded, yet pinned it would cover a third of the transcript; it takes at most this share.
+// A question this tall, pinned open, would cover a third of the transcript; it takes at most this share.
 const PINNED_QUESTION_LINES: usize = 14;
 const PINNED_SHARE: f64 = 0.2;
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize { width: 980.0, height: 720.0 };

@@ -4,7 +4,7 @@ import { make } from '../dom.js';
 import { FOLDED_QUESTION_LINES } from './state.js';
 
 // Below this many characters on so few lines, a question cannot be that tall: it is not measured.
-const SHORT_QUESTION_CHARACTERS = 600;
+const SHORT_QUESTION_CHARACTERS = 150;
 // A thumbnail trims a screenshot's shadow: the picture is cut to its pixels at least this opaque.
 const OPAQUE_ALPHA = 230;
 const THUMBNAIL_PX = 360;
