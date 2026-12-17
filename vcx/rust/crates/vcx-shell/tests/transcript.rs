@@ -423,7 +423,7 @@ fn keeps_thoughts_in_the_chat_above_the_answer_being_written_with_its_bands(page
     thought["items"][0]["provider"] = json!("Codex");
     thought["items"][0]["thought"] = json!(true);
     let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "go"), thought.clone(), final_answer("R3", "⟶ It works.\n\nDetails.\n\n✓ Done: shipped.\n\n⟶ Next: ship it?", !busy)]});
-    let bands = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(row => ({id: row.dataset.row, label: row.parentElement.querySelector('.counts > .label')?.textContent, thought: row.classList.contains('thought'), bands: [...row.querySelectorAll('.prose > p')].map(p => getComputedStyle(p).backgroundColor)}))";
+    let bands = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(row => ({id: row.dataset.row, label: row.closest('.turn').querySelector('.counts > .label')?.textContent, thought: row.classList.contains('thought'), bands: [...row.querySelectorAll('.prose > p')].map(p => getComputedStyle(p).backgroundColor)}))";
     page.show(rows(true))?;
     let working = page.eval(bands)?;
     let command = page.eval("document.getElementById('status-doing').textContent")?;
@@ -443,7 +443,7 @@ fn keeps_thoughts_in_the_chat_above_the_answer_being_written_with_its_bands(page
     check(working == answer, format!("the thought above the answer being written, naming its provider: {working}"))?;
     check(command == "", format!("no command while none ran: {command}"))?;
     check(done == answer, format!("the thought kept above the finished answer: {done}"))?;
-    check(checking == json!([{"id": "R2", "label": "Claude", "thought": false, "bands": [clear]}]), format!("a last message that work follows is in the chat: {checking}"))?;
+    check(checking == json!([{"id": "R2", "label": "Claude", "thought": true, "bands": [clear]}]), format!("a last message that work follows is the current thought: {checking}"))?;
     check(running == "· ls", format!("the running command beside thinking: {running}"))?;
     check(calling == json!([{"id": "R2", "label": "Claude", "thought": true, "bands": [clear]}]), format!("a thought whose tool call is still being written is in the chat: {calling}"))
 }
