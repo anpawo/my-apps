@@ -97,9 +97,8 @@ body { display: flex; flex-direction: column; }
 .row.heading.stuck .bubble, .bubble.long { cursor: pointer; }
 .row.heading.stuck .bubble:not(.open) .message { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
 .row.heading.stuck .bubble.open .message { overflow-y: auto; }
-/* A long question shows its first line until a click opens it; open and taller than most of the transcript, it scrolls. */
+/* A long question shows its first line until a click opens it, then shows whole. */
 .bubble.long:not(.open) .message { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
-.bubble.long.open .message { overflow-y: auto; }
 .bubble .message { overflow: hidden; }
 .from { display: block; width: fit-content; margin-bottom: 10px; padding: 4px 8px; border-radius: 7px; background: rgb(235 56 143 / 0.14); color: rgb(235 56 143); font-size: 11px; font-weight: 600; line-height: 14px; }
 .unread { display: flex; align-items: center; gap: 4px; margin: 0 6px 0 0; color: rgb(0 0 0 / 0.45); font-size: 11px; }

@@ -5,7 +5,8 @@ import { growDown } from './folds.js';
 import { FOLDED_QUESTION_LINES, GLIDE_EASING, shared } from './state.js';
 
 const QUESTION_GLIDE_MS = 300;
-// Open and taller than this share of the transcript, the question scrolls inside its bubble.
+// Pinned over its exchange, an open question taller than this share of the transcript scrolls inside its bubble; in
+// its place it opens whole and the transcript scrolls.
 const QUESTION_CAP = 0.6;
 // A pinned question slides off the top, or back on, in 0.2 s as the next question comes into view or leaves it.
 const PIN_SLIDE_MS = 200;
@@ -32,14 +33,18 @@ function openQuestion(bubble, open) {
   if (bubble.classList.contains('open') === open) return;
   const message = bubble.querySelector('.message');
   const from = message.getBoundingClientRect().height;
-  message.style.maxHeight = `${transcript.clientHeight * QUESTION_CAP}px`;
   const row = bubble.closest('.row.heading.stuck');
+  capQuestion(message, open && Boolean(row));
   if (open && !row) growDown();
   bubble.classList.toggle('open', open);
   if (!open && row && bubble.classList.contains('long')) shrinkPinnedRow(row);
   if (reducedMotion.matches) return;
   const to = message.getBoundingClientRect().height;
   message.animate({ height: [`${from}px`, `${to}px`] }, { duration: QUESTION_GLIDE_MS, easing: GLIDE_EASING });
+}
+
+function capQuestion(message, pinned) {
+  message.style.maxHeight = pinned ? `${transcript.clientHeight * QUESTION_CAP}px` : '';
 }
 
 // A long question opened in its place, then pinned, still holds its open height: shut, it would leave a hole that
@@ -109,6 +114,8 @@ export function liftPinned() {
     // reader, so the opened bubble lies over it instead.
     stuck.style.height = `${stuck.offsetHeight}px`;
     stuck.classList.add('stuck');
+    const open = stuck.querySelector('.bubble.open .message');
+    if (open) capQuestion(open, true);
     if (back) stuck.animate(pinSlide(), { duration: PIN_SLIDE_MS, easing: GLIDE_EASING });
   }
   lifted = stuck;
