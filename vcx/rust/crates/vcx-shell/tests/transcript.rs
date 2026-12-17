@@ -567,7 +567,9 @@ fn times_the_prompt_beside_its_actions_opens_them_in_a_popup_and_shuts_it_on_esc
     page.eval(FINISH_MOTION)?;
     let after = page.eval(top)?;
     let opened = page.eval("(() => { const popup = document.getElementById('turn-details'); return {shown: !popup.hidden, actions: popup.querySelectorAll('.work .action').length, title: popup.querySelector('.bar p').textContent}; })()")?;
-    let kept = page.eval("(() => { const key = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}); document.dispatchEvent(key); return key.defaultPrevented; })()")?;
+    page.click("#turn-details .action > summary")?;
+    page.eval(FINISH_MOTION)?;
+    let kept = page.eval("(() => { document.querySelector('#turn-details .work').dispatchEvent(new PointerEvent('pointerenter')); const key = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}); document.dispatchEvent(key); return key.defaultPrevented; })()")?;
     page.eval(FINISH_MOTION)?;
     let escaped = page.until("the popup to close", "document.getElementById('turn-details').hidden", |hidden| hidden == true)?;
 
