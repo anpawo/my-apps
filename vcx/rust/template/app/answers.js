@@ -8,7 +8,6 @@ import { data, shared } from './state.js';
 const SESSION_ID = /\b[\da-f]{8}(?:-(?:[\da-f]{4}-){3}[\da-f]{12})?\b/gi;
 let sessionIds = new Map();
 const NEXT_TASK = 'Next task';
-const SPARKLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10z"/></svg>';
 // The HTML each answer and each of its blocks was drawn from: chart.js may resize an iframe.
 const sources = new WeakMap();
 // The text find.js searches in an answer not drawn, from its HTML.
@@ -42,15 +41,6 @@ export function nextTask() {
   return null;
 }
 
-export const providerName = item => item.provider || shared.meta.providerLabel || 'Assistant';
-
-export function nameLabel(name) {
-  const label = make('p', 'label');
-  label.innerHTML = SPARKLE;
-  label.append(make('span', 'provider', name));
-  return label;
-}
-
 // A streamed answer is redrawn in place: its unchanged blocks stay, so a chart frame in it is not loaded again.
 export function answerItem(item) {
   let kept = drawing?.firstElementChild;
@@ -58,14 +48,11 @@ export function answerItem(item) {
     kept = kept.nextElementSibling;
   }
   const block = kept || make('div', 'answer-item');
-  const label = providerName(item);
   if (!kept) {
     block.dataset.item = item.id;
     const prose = make('div', 'prose');
     prose.dataset.find = item.id;
-    block.append(nameLabel(label), prose);
-  } else if (block.firstChild.lastChild.textContent !== label) {
-    block.firstChild.lastChild.textContent = label;
+    block.append(prose);
   }
   morph(block.lastChild, answerHtml(item));
   return block;

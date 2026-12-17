@@ -438,32 +438,32 @@ fn keeps_the_command_through_a_message_sent_mid_turn_until_the_answer(page: &Pag
 }
 
 const CHAT: &str = "[...document.querySelectorAll('#transcript .row[data-kind=assistant]')].map(node => [node.dataset.row, node.classList.contains('thought'), node.getClientRects().length > 0])";
-const THOUGHTS_COUNT: &str = "[...document.querySelectorAll('#transcript .thoughts-count')].filter(node => node.getClientRects().length).map(node => node.textContent)";
-const HOVER_THOUGHTS: &str = "document.querySelector('#transcript .thoughts').dispatchEvent(new PointerEvent('pointerenter', {clientX: 1, clientY: 1}))";
+const THOUGHTS_COUNT: &str = "[...document.querySelectorAll('#transcript .trigger.thoughts')].map(node => node.textContent)";
+const OPEN_THOUGHTS: &str = "(document.querySelector('#transcript .trigger.thoughts').click(), document.getAnimations().forEach(motion => motion.finish()))";
 
-fn shows_the_current_thought_and_folds_them_into_a_count_once_answered(page: &Page) -> Result<(), String> {
+fn shows_the_current_thought_and_folds_them_into_their_count_once_answered(page: &Page) -> Result<(), String> {
     let user = json!({"id": "R1", "kind": "user", "items": [{"id": "R1u", "type": "userMessage", "content": [{"type": "text", "text": "fix the PRs"}]}]});
     let thought = |id: &str, text: &str| json!({"id": id, "kind": "assistant", "items": [{"id": format!("{id}a"), "type": "agentMessage", "text": text, "thought": true}]});
     let step = |id: &str| json!({"id": id, "kind": "activity", "items": [{"id": format!("{id}t"), "type": "commandExecution", "command": "ls", "status": "inProgress"}]});
     let mut state = page.show(&json!({"ready": true, "busy": true, "status": "Working", "rows": [user, thought("R2", "Pushed the fixes to #2045.\nDetails."), step("R3"),
         thought("R4", "Verified #2016 and #2029."), step("R5")]}))?;
     let running = page.eval(CHAT)?;
-    page.eval(HOVER_THOUGHTS)?;
+    page.eval(OPEN_THOUGHTS)?;
     let hovered = page.eval(CHAT)?;
-    page.eval("document.querySelector('#transcript .thoughts').dispatchEvent(new PointerEvent('pointerleave'))")?;
+    page.eval(OPEN_THOUGHTS)?;
 
     page.patch(&mut state, json!({"items": [{"id": "R6a", "type": "agentMessage", "text": "All fixed.", "endedTurn": true}],
         "rowUpdates": [{"id": "R6", "kind": "assistant", "itemIDs": ["R6a"]}], "rowOrder": ["R1", "R2", "R3", "R4", "R5", "R6"], "meta": {"busy": false, "status": "Ready"}}))?;
     page.until("window.vcxChrome.dump().status", json!("Ready"))?;
     let answered = page.eval(CHAT)?;
     let count = page.eval(THOUGHTS_COUNT)?;
-    page.eval(HOVER_THOUGHTS)?;
+    page.eval(OPEN_THOUGHTS)?;
 
     same(&running, json!([["R2", true, false], ["R4", true, true]]), "only the current thought while the turn runs")?;
-    same(&hovered, json!([["R2", true, true], ["R4", true, true]]), "every thought under the pointer")?;
+    same(&hovered, json!([["R2", true, true], ["R4", true, true]]), "every thought once its count is clicked")?;
     same(&answered, json!([["R2", true, false], ["R4", true, false], ["R6", false, true]]), "the thoughts folded once answered")?;
     same(&count, json!(["2 thoughts"]), "their count in their place")?;
-    same(&page.eval(CHAT)?, json!([["R2", true, true], ["R4", true, true], ["R6", false, true]]), "every thought under the pointer once answered")
+    same(&page.eval(CHAT)?, json!([["R2", true, true], ["R4", true, true], ["R6", false, true]]), "every thought once its count is clicked after the answer")
 }
 
 fn answers_a_question_sent_mid_turn_while_the_work_goes_on(page: &Page) -> Result<(), String> {
@@ -478,8 +478,8 @@ fn answers_a_question_sent_mid_turn_while_the_work_goes_on(page: &Page) -> Resul
         "rowUpdates": [{"id": "R9", "kind": "assistant", "itemIDs": ["R9a"]}], "rowOrder": ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9"], "meta": {"busy": false, "status": "Ready"}}))?;
     page.until("window.vcxChrome.dump().status", json!("Ready"))?;
 
-    same(&running, json!([["R2", true, false], ["R5", false, true], ["R7", true, true]]), "the first question's thoughts folded, the reply and the current thought under his mid-turn one")?;
-    same(&page.eval(CHAT)?, json!([["R2", true, false], ["R5", false, true], ["R7", true, false], ["R9", false, true]]), "the reply kept beside the turn's answer")
+    same(&running, json!([["R2", true, false], ["R7", true, true], ["R5", false, true]]), "the first question's thoughts folded, the current thought then the reply under his mid-turn one")?;
+    same(&page.eval(CHAT)?, json!([["R2", true, false], ["R7", true, false], ["R5", false, true], ["R9", false, true]]), "the reply kept beside the turn's answer")
 }
 
 fn keeps_only_the_commands_in_a_finished_turns_actions(page: &Page) -> Result<(), String> {
@@ -1984,7 +1984,7 @@ const TESTS: [(&str, Test); 103] = [
     ("names the window after its folder and tells the core", names_the_window_after_its_folder_and_tells_the_core),
     ("shows thinking, the running command, its count and the elapsed time", shows_thinking_the_running_command_its_count_and_the_elapsed_time),
     ("keeps the command through a message sent mid-turn until the answer", keeps_the_command_through_a_message_sent_mid_turn_until_the_answer),
-    ("shows the current thought and folds them into a count once answered", shows_the_current_thought_and_folds_them_into_a_count_once_answered),
+    ("shows the current thought and folds them into their count once answered", shows_the_current_thought_and_folds_them_into_their_count_once_answered),
     ("answers a question sent mid-turn while the work goes on", answers_a_question_sent_mid_turn_while_the_work_goes_on),
     ("keeps only the commands in a finished turn's actions", keeps_only_the_commands_in_a_finished_turns_actions),
     ("shows the newest command's title in grey beside thinking", shows_the_newest_commands_title_in_grey_beside_thinking),

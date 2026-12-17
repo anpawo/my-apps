@@ -158,9 +158,6 @@ body { display: flex; flex-direction: column; }
 #preview .glass { position: relative; padding: 8px; border-radius: 16px; box-shadow: 0 12px 40px rgb(0 0 0 / 0.25); }
 #preview img { display: block; max-width: 90vw; max-height: 90vh; border-radius: 10px; }
 
-.label { margin: 0 0 12px; color: rgb(0 0 0 / 0.6); font-size: 11px; font-weight: 500; }
-.label svg { width: 11px; height: 11px; margin-right: 7px; vertical-align: -1px; fill: var(--accent); }
-.row[data-kind="assistant"]:not(.lead) .label, .row.named > .answer-item:first-child > .label { display: none; }
 .prose { overflow-wrap: anywhere; }
 .prose > :first-child { margin-top: 0; }
 .prose > :last-child { margin-bottom: 0; }
@@ -242,27 +239,28 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* A thought, a message the agent wrote before more tools, reads quieter than the answer under it. */
 .row.thought .prose { color: rgb(0 0 0 / 0.62); }
-/* A turn's thoughts: the current one while it runs, their count once answered, all of them under the pointer. */
-.thoughts { display: flex; flex-direction: column; gap: 12px; }
-.thoughts > .thoughts-count { display: none; margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
-.thoughts.collapsed:not(.open) > .thoughts-count { display: block; }
-.thoughts:not(.open) > .row:not(:last-child), .thoughts.collapsed:not(.open) > .row { display: none; }
-/* One small line under a question: who answers and its actions on the left, the hooks that fed the agent on the right
-   under his bubble. What each holds opens below the line, the hooks' no wider than a bubble. */
-.counts { position: relative; min-height: 14px; margin-top: -6px; }
-.counts .label { margin: 0; line-height: 14px; }
-.counts .label + .count::before { content: "·"; margin: 0 5px; }
-.counts .count.enter { animation: fade var(--enter) ease-out; }
+/* One small line under a question: a dot and a count for the turn's thoughts and its actions side by side, and for the
+   hooks that fed the agent on the right under his bubble. What each counts opens below the line, the hooks' no wider
+   than a bubble. */
+.counts { min-height: 14px; margin-top: -6px; }
+.counts > .triggers { display: flex; align-items: center; gap: 14px; }
+.counts > .triggers:empty { display: none; }
+.counts .trigger { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: rgb(0 0 0 / 0.45); font: inherit; font-size: 11px; line-height: 14px; cursor: pointer; transition: color 120ms ease-out; }
+.counts .trigger::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+.counts .trigger.hooks { margin-left: auto; margin-right: 6px; }
+.counts .trigger:hover, .counts:has(> .thoughts.opened) .trigger.thoughts, .counts:has(> .work.opened) .trigger.actions,
+  .counts:has(> .hooks.opened) .trigger.hooks { color: rgb(0 0 0 / 0.7); }
 .counts > details { display: flow-root; }
-.counts > details > summary { width: fit-content; margin-left: 6px; color: rgb(0 0 0 / 0.45); font-size: 11px; line-height: 14px; transition: color 120ms ease-out; }
-/* The name starts where the answer does. */
-.counts > .work > summary:has(> .label) { display: flex; margin-left: 0; }
-/* Out of its fold's flow, the hooks' word stays on the line while the actions open above what the hooks said. */
-.counts > .hooks > summary { position: absolute; top: 0; right: 6px; }
-.counts > details > summary:hover, .counts > .opened > summary { color: rgb(0 0 0 / 0.7); }
+.counts > details > summary { display: none; }
 .counts > details > .row { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .counts > details > .row + .row { margin-top: 6px; }
 .counts > .hooks > .row { margin-left: 56px; }
+/* The thoughts: the current one while the turn runs, none once answered, all of them opened. Gliding, they stay
+   pinned to their bottom, so the older ones come in from above. */
+.counts > .thoughts { display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; margin-top: 8px; }
+.counts > .triggers:empty + .thoughts { margin-top: 6px; }
+.counts > .thoughts.collapsed:not(.shown, .folding) { display: none; }
+.counts > .thoughts:not(.shown) > .row:not(:last-child) { display: none; }
 
 .action { border-radius: 8px; background: rgb(0 0 0 / 0.035); color: rgb(0 0 0 / 0.65); font-size: 12px; overflow: hidden; }
 .action > summary { display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
