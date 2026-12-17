@@ -241,15 +241,8 @@ details > summary::-webkit-details-marker { display: none; }
 .work.sent > .row { margin: 0 14px 10px; }
 .work.sent > .row:last-child { margin-bottom: 14px; }
 
-/* The steps of a running turn: one line each, the newest last, in the answer's column. */
-.steps { display: flex; flex-direction: column; gap: 3px; margin: -4px 6px 0; }
-.steps .step { position: relative; padding-left: 12px; overflow: hidden; color: rgb(0 0 0 / 0.62); font-size: 13px; line-height: 18px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.steps .step::before { content: ""; position: absolute; left: 0; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: rgb(0 0 0 / 0.25); }
-.steps .step:last-child::before { background: #b4a5e7; }
-.steps .step.earlier { color: var(--muted); font-size: 11px; }
-.steps .step.earlier::before { display: none; }
-.steps .step.enter { animation: fade var(--enter) ease-out; }
-.counts > details > .steps { margin: 8px 6px 0; }
+/* A thought, a message the agent wrote before more tools, reads quieter than the answer under it. */
+.row.thought .prose { color: rgb(0 0 0 / 0.62); }
 /* One small line under a question: who answers and its actions on the left, the hooks that fed the agent on the right
    under his bubble. What each holds opens below the line, the hooks' no wider than a bubble. */
 .counts { position: relative; min-height: 14px; margin-top: -6px; }

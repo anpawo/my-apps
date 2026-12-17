@@ -1,11 +1,11 @@
 // The turns of the transcript: what each one holds.
 
-import { firstLine, make } from '../dom.js';
+import { make } from '../dom.js';
 import { reducedMotion } from './page.js';
 import { nodeOf } from './rows.js';
 import { countsLine, workBlock } from './work.js';
 import { sectionList } from './window.js';
-import { data, rows, sectionNodes, shared, turnRows, WORK_GLIDE_MS } from './state.js';
+import { data, rows, sectionNodes, shared, WORK_GLIDE_MS } from './state.js';
 
 function heads(row) {
   return row.kind === 'user' || (row.kind === 'peer' && row.items[0] && row.items[0].direction === 'received');
@@ -95,16 +95,20 @@ export function place(parent, children) {
   }
 }
 
-// A message can become a thought when the next tool starts. Only a confirmed answer can stream in the chat.
-// Of the answers to one question, only the newest is shown, with those he replied to through a question card
-// (03/12: "I must no longer see the old answers between my last question and the current result").
+// Every message of the turn on screen is in the chat: its thoughts, the messages followed by more tools, stand above its
+// answer, while its commands stay in the status line and the actions fold (17/12: "dissociate both so u release in the
+// chat the thoughts"). Of the answers to one question, only the newest is shown, with those he replied to through a
+// question card (03/12: "I must no longer see the old answers between my last question and the current result").
 // A question sent mid-turn keeps the agent's first message after it as its answer, even as the work goes on
 // (16/12: "when asking a question in between a long thought, it can answer the small question while keeping up the work").
 export function spokenRows(part, section) {
-  const said = (part.last ? [...part.notes, part.last] : part.notes)
-    .filter(row => ended(row) || (row === part.last && !row.items.some(item => item.thought) &&
-      (!turnRows.has(row) || row.items.some(item => item.finalAnswer))));
-  const shown = said.filter((row, at) => at === said.length - 1 || part.replied.has(row));
+  const said = part.last ? [...part.notes, part.last] : part.notes;
+  const answers = said.filter(ended);
+  const newest = answers.at(-1);
+  // The turn on screen starts after the answer before it: the one before a finished turn's own, or the one a running turn follows.
+  const before = said.at(-1) === newest ? answers.at(-2) : newest;
+  const from = before ? said.indexOf(before) + 1 : 0;
+  const shown = said.filter((row, at) => at >= from || row === newest || part.replied.has(row));
   const reply = steeredReply(part, section);
   return reply && !shown.includes(reply) ? [reply, ...shown] : shown;
 }
@@ -131,36 +135,6 @@ function leavingNode(row) {
   return node;
 }
 
-// A long turn lists only its newest steps, with a count of the earlier ones.
-const STEPS_SHOWN = 6;
-
-// While a turn runs, each message it wrote before more tools is a step, one line each under the question (16/12: "the
-// thoughts prevent a feedback of what the agent is doing"). The answer replaces them when the turn ends.
-function stepsBlock(section, part, kept) {
-  const reply = steeredReply(part, section);
-  const said = [...part.notes, part.last].filter(row => row && row !== reply && turnRows.has(row) && row.items.some(item => item.thought));
-  const lines = said.map(row => firstLine(row.items.map(item => item.html || '').join(''))).filter(Boolean);
-  if (!lines.length) return null;
-  const key = `steps:${section.id}`;
-  kept.add(key);
-  let block = sectionNodes.get(key);
-  if (!block) {
-    block = make('div', 'steps');
-    sectionNodes.set(key, block);
-  }
-  const hidden = lines.length - STEPS_SHOWN;
-  const shown = (hidden > 0 ? [`${hidden} earlier ${hidden === 1 ? 'step' : 'steps'}`] : []).concat(lines.slice(-STEPS_SHOWN));
-  const drawn = [...block.children].map(node => node.textContent);
-  if (drawn.join('\n') !== shown.join('\n')) {
-    block.replaceChildren(...shown.map((line, at) => {
-      const node = make('div', at === 0 && hidden > 0 ? 'step earlier' : 'step', line);
-      if (!drawn.includes(line)) node.classList.add('enter');
-      return node;
-    }));
-  }
-  return block;
-}
-
 export const busyAt = at => Boolean(shared.meta.busy) && at === sectionList.length - 1;
 
 export function sectionChildren(section, working, kept) {
@@ -174,9 +148,11 @@ export function sectionChildren(section, working, kept) {
   const answers = part.debates.map(nodeOf);
   const spoken = spokenRows(part, section);
   const spokenNodes = spoken.map(nodeOf);
+  const reply = steeredReply(part, section);
   spoken.forEach((row, at) => {
     const node = spokenNodes[at];
     const final = row === part.last;
+    node.classList.toggle('thought', row !== reply && row.items.some(item => item.thought));
     node.classList.toggle('lead', at === 0);
     node.classList.toggle('final', final);
     node.classList.toggle('settled', final && !working);
@@ -197,8 +173,6 @@ export function sectionChildren(section, working, kept) {
   const counts = countsLine(section, part, working, kept, named ? spoken[0] : null);
   if (counts) children.push(counts);
   children.push(...answers);
-  const steps = stepsBlock(section, part, kept);
-  if (steps) children.push(steps);
   if (part.sent.length) {
     kept.add(`sent:${section.id}`);
     children.push(workBlock(`sent:${section.id}`, part.sent, 'sent'));
