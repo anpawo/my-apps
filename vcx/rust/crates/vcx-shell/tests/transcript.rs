@@ -799,6 +799,19 @@ fn opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow(page: &P
     check(shut == folded, format!("a second click left the message {shut}, first {folded}"))
 }
 
+fn opens_a_long_question_whole_in_its_place_with_no_scroll_inside_it(page: &Page) -> Result<(), String> {
+    let text = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("line {line} of a long question")).collect::<Vec<_>>().join("\n");
+    page.show(json!({"rows": [user("R1", &text), assistant("R2", "Read.", true)]}))?;
+    page.until("the question to fold", "document.querySelectorAll('.bubble.long').length", |count| *count == 1)?;
+    page.eval("(() => { const t = document.getElementById('transcript'); t.dispatchEvent(new WheelEvent('wheel', {deltaY: -1})); t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); return 0; })()")?;
+
+    page.click(".bubble.long")?;
+    page.eval(FINISH_MOTION)?;
+
+    let state = page.eval("(() => { const message = document.querySelector('.bubble.long .message'); return {open: message.parentElement.classList.contains('open'), hidden: message.scrollHeight - message.clientHeight, taller: message.clientHeight > document.getElementById('transcript').clientHeight}; })()")?;
+    check(state["open"] == true && state["taller"] == true && state["hidden"].as_i64().is_some_and(|hidden| hidden <= 1), format!("the question opened in its place is {state}"))
+}
+
 fn leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned(page: &Page) -> Result<(), String> {
     let long = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("Paragraph {line} of a long answer.")).collect::<Vec<_>>().join("\n\n");
     page.show(json!({"rows": [user("R1", &long_peer_message()), assistant("R2", &long, true)]}))?;
@@ -1194,7 +1207,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 46] = [
+const TESTS: [(&str, Test); 47] = [
     ("streams_the_first_chunk_in_the_chat_before_any_tool_starts", streams_the_first_chunk_in_the_chat_before_any_tool_starts),
     ("keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open", keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),
@@ -1203,6 +1216,7 @@ const TESTS: [(&str, Test); 46] = [
     ("keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again", keeps_the_drawn_rows_when_a_reconnect_sends_the_whole_session_again),
     ("steps_with_the_find_arrows_and_closes_with_its_button", steps_with_the_find_arrows_and_closes_with_its_button),
     ("opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow", opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow),
+    ("opens_a_long_question_whole_in_its_place_with_no_scroll_inside_it", opens_a_long_question_whole_in_its_place_with_no_scroll_inside_it),
     ("leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned", leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned),
     ("folds_a_question_made_long_by_its_paste", folds_a_question_made_long_by_its_paste),
     ("shows_no_tooltip_anywhere_in_the_conversation", shows_no_tooltip_anywhere_in_the_conversation),
