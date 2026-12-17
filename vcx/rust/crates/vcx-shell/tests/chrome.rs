@@ -2173,6 +2173,12 @@ fn opens_a_linked_sessions_chat_in_a_popup_on_click_and_shuts_it_on_escape(page:
         std::fs::write(PathBuf::from(folder).join("linked-chat.png"), png).map_err(|error| error.to_string())?;
     }
 
+    page.type_into("#linked-chat textarea", "Run the pixel checks")?;
+    page.press(input::Key::Return, NSEventModifierFlags::empty())?;
+    let sent = page.wait_post("linkedSend")?;
+    same(&sent, json!({"type": "linkedSend", "session": "A1", "text": "Run the pixel checks"}), "the message sent to the linked session")?;
+    same(&page.eval("document.querySelector('#linked-chat textarea').value")?, json!(""), "the field once sent")?;
+
     page.press(input::Key::Escape, NSEventModifierFlags::empty())?;
     page.until("window.vcxChrome.dump().linked.chat", Value::Null)?;
     same(page.posted("linkedChat").last().unwrap_or(&Value::Null), json!({"type": "linkedChat", "session": "A1", "open": false}), "the chat let go of")

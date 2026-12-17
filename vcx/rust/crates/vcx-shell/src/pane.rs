@@ -75,6 +75,7 @@ pub enum Note {
     LinkedAnswer { session: String, params: Value },
     /// The popup of a linked session's chat opened or shut.
     LinkedChat { session: String, open: bool },
+    LinkedSend { session: String, text: String },
     Closed(String),
     /// The session `end` asked for ended: none; or why the worker kept it.
     Ended(Option<String>),
@@ -293,6 +294,7 @@ impl Pane {
             }
             FromPage::Answer { session: Some(session), params } => vec![Note::LinkedAnswer { session, params }],
             FromPage::LinkedChat { session, open } => vec![Note::LinkedChat { session, open }],
+            FromPage::LinkedSend { session, text } => vec![Note::LinkedSend { session, text }],
             FromPage::Answer { session: None, params } => {
                 self.tell(Message::Act { action: "answer", params });
                 Vec::new()

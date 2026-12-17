@@ -306,10 +306,20 @@ impl App {
         win.pane.to_page(&json!({"type": "linkedRequests", "requests": requests}));
     }
 
+    fn linked_of(&self, host: &str, source: &str) -> Option<&Linked> {
+        self.linked.values().find(|link| link.entry.session_id == source && link.entry.linked_to.as_deref() == Some(host))
+    }
+
     pub(super) fn watch_linked_chat(&self, host: &str, source: &str, open: bool) {
-        let link = self.linked.values().find(|link| link.entry.session_id == source && link.entry.linked_to.as_deref() == Some(host));
-        if let Some(link) = link {
+        if let Some(link) = self.linked_of(host, source) {
             link.handle.send(Message::WatchChat(open));
+        }
+    }
+
+    /// What he typed in the popup of a linked session's chat, sent as if typed in its own window.
+    pub(super) fn send_linked(&self, host: &str, source: &str, text: String) {
+        if let Some(link) = self.linked_of(host, source) {
+            link.handle.send(Message::Act { action: "send", params: json!({"text": text, "images": []}) });
         }
     }
 
