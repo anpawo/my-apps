@@ -11,6 +11,8 @@ pub struct Window<'a> {
     pub session_id: &'a str,
     pub cwd: &'a str,
     pub summary: Option<&'a Summary>,
+    /// What its card shows (`App::shown_state`): its own state, or its linked sessions' work.
+    pub state: &'a str,
     pub window_number: Option<i64>,
 }
 
@@ -31,7 +33,7 @@ fn session(pid: u32, started_at: u64, window: &Window, now: f64) -> Value {
     let mut value = json!({
         "pid": pid, "startedAt": started_at, "sessionId": window.session_id,
         "cwd": if summary.cwd.is_empty() { window.cwd } else { &summary.cwd },
-        "state": if window.summary.is_some() { summary.state } else { "fresh" },
+        "state": window.state,
         "preview": preview, "updatedAt": now, "name": crate::tasks::name(&summary), "directory": summary.directory,
     });
     let snapshot = snapshot_path(&summary).map(Value::from);
@@ -91,7 +93,7 @@ mod tests {
     #[test]
     fn puts_the_focused_window_at_the_top_and_every_window_under_sessions() {
         let (working, waiting) = (Summary { directory: "my-apps/vcx".into(), ..summary("working", "build it") }, summary("waiting", "ask me"));
-        let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&working), window_number: Some(7) }, Window { session_id: "B", cwd: "/q", summary: Some(&waiting), window_number: None }];
+        let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&working), state: working.state, window_number: Some(7) }, Window { session_id: "B", cwd: "/q", summary: Some(&waiting), state: waiting.state, window_number: None }];
 
         let unfocused = record(1, 2, &windows, None).unwrap();
         let focused = record(1, 2, &windows, Some("A")).unwrap();
@@ -108,7 +110,7 @@ mod tests {
     fn names_each_window_by_its_label_else_by_its_first_prompt_never_a_short_follow_up() {
         let unlabelled = Summary { first_prompt: Some("dans m, c quoi les fichiers de clôtures par mail ?".into()), ..summary("ready", "base = s3 ?") };
         let labelled = Summary { context: Some("Student data".into()), ..unlabelled.clone() };
-        let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&unlabelled), window_number: None }, Window { session_id: "B", cwd: "/p", summary: Some(&labelled), window_number: None }];
+        let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&unlabelled), state: unlabelled.state, window_number: None }, Window { session_id: "B", cwd: "/p", summary: Some(&labelled), state: labelled.state, window_number: None }];
 
         let listed = record(1, 2, &windows, None).unwrap();
 
@@ -118,7 +120,7 @@ mod tests {
     #[test]
     fn points_fleet_at_the_conversation_snapshot_the_worker_saves() {
         let saved = Summary { state_directory: Some("/s".into()), conversation_directory: Some("abc".into()), record_id: Some("R".into()), ..summary("ready", "go") };
-        let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&saved), window_number: None }, Window { session_id: "B", cwd: "/q", summary: None, window_number: None }];
+        let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&saved), state: saved.state, window_number: None }, Window { session_id: "B", cwd: "/q", summary: None, state: "fresh", window_number: None }];
 
         let listed = record(1, 2, &windows, Some("A")).unwrap();
 
@@ -131,7 +133,7 @@ mod tests {
         let tasks = vec![json!({"id": "a1", "kind": "local_agent", "agent": "Explore", "description": "Map the readers", "startedAt": 5.0})];
         let pending = Summary { background: tasks.clone(), ..summary("pending", "go") };
         let idle = summary("ready", "go");
-        let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&pending), window_number: None }, Window { session_id: "B", cwd: "/p", summary: Some(&idle), window_number: None }];
+        let windows = [Window { session_id: "A", cwd: "/p", summary: Some(&pending), state: pending.state, window_number: None }, Window { session_id: "B", cwd: "/p", summary: Some(&idle), state: idle.state, window_number: None }];
 
         let listed = record(1, 2, &windows, Some("A")).unwrap();
 
@@ -143,8 +145,8 @@ mod tests {
     fn lists_only_the_windows_of_a_live_process() {
         let folder = std::env::temp_dir().join(format!("vcx-app-fleet-{}", std::process::id()));
         let me = std::process::id();
-        let live = record(me, start_time(me as i32).unwrap(), &[Window { session_id: "A", cwd: "/p", summary: None, window_number: None }], None);
-        let gone = record(me, 1, &[Window { session_id: "B", cwd: "/q", summary: None, window_number: None }], None);
+        let live = record(me, start_time(me as i32).unwrap(), &[Window { session_id: "A", cwd: "/p", summary: None, state: "fresh", window_number: None }], None);
+        let gone = record(me, 1, &[Window { session_id: "B", cwd: "/q", summary: None, state: "fresh", window_number: None }], None);
         publish(&folder, me, live).unwrap();
         vcx_config::write_private(&folder.join("1.json"), gone.unwrap().to_string().as_bytes()).unwrap();
 

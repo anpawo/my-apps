@@ -27,7 +27,7 @@ const OWN_REPORT_WAIT: Duration = Duration::from_secs(60);
 const FOCUSED_IDLE_WAIT: Duration = Duration::from_secs(60);
 const SOCKET_NAME: &str = "successor.sock";
 /// The states a task card can show, as `Summary::state` words them.
-const STATES: [&str; 6] = ["waiting", "failed", "working", "pending", "fresh", "ready"];
+const STATES: [&str; 7] = ["waiting", "failed", "working", "pending", "fresh", "ready", tasks::LINKED];
 
 /// In the app being replaced: the new build running beside it and the window on its way there.
 pub(crate) struct Successor {

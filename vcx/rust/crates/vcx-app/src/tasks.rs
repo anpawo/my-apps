@@ -12,6 +12,26 @@ pub const LONGEST_TASK: usize = 40;
 pub const TICK: Duration = Duration::from_secs(2);
 /// The state of a session whose window he closed and that still runs: its card brings the window back.
 pub const DETACHED: &str = "detached";
+/// The state of a window whose own turn is over while sessions linked to it still work (17/12: "u shouldn't be
+/// showing green when ur sessions are working").
+pub const LINKED: &str = "linked";
+
+/// The state a window shows: its own, unless it is ready and a linked session still works (`LINKED`) or waits on
+/// an approval (`waiting`).
+pub fn shown_state(own: &'static str, linked: impl IntoIterator<Item = &'static str>) -> &'static str {
+    if own != "ready" {
+        return own;
+    }
+    let mut shown = own;
+    for state in linked {
+        match state {
+            "waiting" => return "waiting",
+            "working" | "pending" | "fresh" => shown = LINKED,
+            _ => {}
+        }
+    }
+    shown
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -269,6 +289,15 @@ mod tests {
         let subs: Vec<String> = refile(entries).into_iter().map(|entry| entry.sub).collect();
 
         assert_eq!(subs, ["stele", "trade-recon", "recon", "stele", "trade-recon", "", "", "trade-recon"]);
+    }
+
+    #[test]
+    fn shows_a_ready_window_purple_while_a_linked_session_works_and_waiting_while_one_asks() {
+        let cases = [("ready", vec!["working", "ready"]), ("ready", vec!["ready", "waiting", "working"]), ("ready", vec!["ready", "failed"]), ("working", vec!["waiting"]), ("ready", vec![])];
+
+        let shown: Vec<&str> = cases.into_iter().map(|(own, linked)| shown_state(own, linked)).collect();
+
+        assert_eq!(shown, [LINKED, "waiting", "ready", "working", "ready"]);
     }
 
     #[test]

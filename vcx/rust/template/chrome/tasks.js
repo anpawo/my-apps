@@ -5,10 +5,11 @@ import { barPercent } from './parts.js';
 import { shown, state } from './state.js';
 
 const TASK_STATES = { working: 'working', ready: 'ready', waiting: 'waiting for you', failed: 'needs attention', pending: 'background agents running', fresh: 'new',
-  detached: 'window closed, still running' };
+  detached: 'window closed, still running', linked: 'linked sessions working' };
 // Fleet's session tints, pending and failed swapped (a waiting window is orange here), working the deep orange of VCX's busy dots; fresh has no hue there, grey on this white panel.
+// Linked: the window is free while its linked sessions work, in the rule sentence template's violet (17/12: "it should be purple").
 const TASK_COLORS = { working: 'rgb(222 107 0)', ready: 'rgb(61 209 89)', waiting: 'rgb(69 158 255)', failed: 'rgb(179 122 255)', pending: 'rgb(255 158 38)',
-  fresh: 'rgb(150 150 150)', detached: 'rgb(150 150 150)' };
+  fresh: 'rgb(150 150 150)', detached: 'rgb(150 150 150)', linked: 'var(--linked)' };
 
 // Projects in the order their first window opened, each keeping its windows' order.
 function groups(entries) {

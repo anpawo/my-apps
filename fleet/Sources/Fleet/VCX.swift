@@ -67,7 +67,8 @@ enum VCX {
         case "waiting": state = .awaitingAnswer
         case "failed": state = .apiError
         case "fresh": state = .fresh
-        case "pending": state = .delegated
+        // Linked: the window's own turn is over while sessions linked to it work, as a main thread free beside its agents.
+        case "pending", "linked": state = .delegated
         case "ready": state = prompt == nil ? .fresh : .ready
         default: return nil
         }
