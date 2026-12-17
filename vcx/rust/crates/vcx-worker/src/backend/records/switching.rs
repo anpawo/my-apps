@@ -1,7 +1,7 @@
 //! Moving the window to another record: the record left behind is archived once the next one is open, and put back as
 //! it was if the next one fails to open.
 
-use super::{AMBIGUOUS, GONE, Retiring, draft_is_empty, wait_for_exit};
+use super::{GONE, NO_PROFILE, Retiring, draft_is_empty, wait_for_exit};
 use crate::backend::{REQUEST_TIMEOUT, SessionBackend, text};
 use crate::fallback;
 use crate::records::{self, NativeSource, Object};
@@ -111,15 +111,13 @@ impl SessionBackend {
         }
     }
 
-    /// A new record on the first available account, or on the one profile of the provider a bare native ID names.
+    /// A new record on the first available account, or on the profile of the provider a bare native ID names.
     async fn open_named(self: &Rc<Self>, id: Option<&str>) -> Result<(), String> {
         let settings = self.settings();
         let next = match id {
             Some(id) => {
                 let provider = Provider::of_thread(id);
-                let profiles: Vec<Account> = settings.candidates(Some(provider)).into_iter().filter(|account| account.provider == provider && account.enabled).collect();
-                let [profile] = profiles.as_slice() else { return Err(AMBIGUOUS.into()) };
-                profile.clone()
+                super::resuming_profile(settings.candidates(Some(provider)), id, &vcx_config::homes::home_directory()).ok_or(NO_PROFILE)?
             }
             None => self.available(&settings).into_iter().next().ok_or(NO_ACCOUNT)?,
         };

@@ -40,6 +40,13 @@ impl Account {
         Account { id: id.into(), name: name.into(), provider, home: None, enabled: true }
     }
 
+    /// Whether this profile's home (its own, or the provider's under `user_home`) holds its transcript of `thread`.
+    pub fn keeps_transcript(&self, user_home: &Path, thread: &str) -> bool {
+        let facts = self.provider.facts();
+        let config = self.home.as_ref().map_or_else(|| user_home.join(facts.home), PathBuf::from);
+        facts.transcript.is_some_and(|has| has(&config, thread))
+    }
+
     fn from_json(value: &Json) -> Option<Self> {
         Some(Account {
             id: value.get("id")?.as_str()?.to_owned(),
