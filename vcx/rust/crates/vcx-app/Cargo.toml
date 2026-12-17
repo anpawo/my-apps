@@ -10,7 +10,7 @@ name = "vcx-rust"
 path = "src/main.rs"
 
 [features]
-default = ["webstone"]
+default = ["webkit"]
 webkit = ["vcx-shell/webkit"]
 webstone = ["vcx-shell/webstone"]
 webstone-preview = ["webstone", "vcx-config/webstone-preview"]
