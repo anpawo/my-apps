@@ -73,6 +73,8 @@ pub enum Note {
     /// A command the app runs, as typed: `/login claude`, `/window ~/projects`.
     Local(String),
     LinkedAnswer { session: String, params: Value },
+    /// The popup of a linked session's chat opened or shut.
+    LinkedChat { session: String, open: bool },
     Closed(String),
     /// The session `end` asked for ended: none; or why the worker kept it.
     Ended(Option<String>),
@@ -235,7 +237,7 @@ impl Pane {
                 vec![Note::Summary(summary)]
             }
             Output::Closed(reason) => vec![Note::Closed(reason)],
-            Output::Linked(_) => Vec::new(),
+            Output::Linked(_) | Output::LinkedChat(_) => Vec::new(),
             Output::Ended(problem) => vec![Note::Ended(problem)],
         }
     }
@@ -290,6 +292,7 @@ impl Pane {
                 Vec::new()
             }
             FromPage::Answer { session: Some(session), params } => vec![Note::LinkedAnswer { session, params }],
+            FromPage::LinkedChat { session, open } => vec![Note::LinkedChat { session, open }],
             FromPage::Answer { session: None, params } => {
                 self.tell(Message::Act { action: "answer", params });
                 Vec::new()

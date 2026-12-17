@@ -28,6 +28,8 @@ pub enum Message {
     /// The page is reloading: nothing reaches it until it reports ready again.
     PageGone,
     WatchLinked,
+    /// A linked session's chat, shown in the host's popup or no longer: while shown, its views go out as `Output::LinkedChat`.
+    WatchChat(bool),
     Act { action: &'static str, params: Value },
     Connecting(u64),
     Worker(u64, Event),
@@ -55,6 +57,8 @@ pub enum Output {
     /// What the session list and Fleet show of it changed.
     Summary(Summary),
     Linked(LinkedUpdate),
+    /// A `full` or `patch` view of a linked session's chat, the page's own messages.
+    LinkedChat(Value),
     Closed(String),
     /// The session asked to end did: none; or why the worker kept it.
     Ended(Option<String>),
@@ -173,11 +177,12 @@ struct Session<E> {
     open: bool,
     summary: Option<Summary>,
     linked: Option<LinkedUpdate>,
+    chat: bool,
 }
 
 impl<E: Fn(Output)> Session<E> {
     fn new(link: Option<Sender<Command>>, wait_for_answer: bool, emit: E) -> Self {
-        Self { emit, replica: Replica::default(), link, connection: 0, attached: false, dropped: None, page_ready: false, opening_page: None, serial: 0, link_state: None, wait_for_answer, settled: false, open: false, summary: None, linked: None }
+        Self { emit, replica: Replica::default(), link, connection: 0, attached: false, dropped: None, page_ready: false, opening_page: None, serial: 0, link_state: None, wait_for_answer, settled: false, open: false, summary: None, linked: None, chat: false }
     }
 
     fn show(&mut self, state: &Object) {
@@ -199,6 +204,10 @@ impl<E: Fn(Output)> Session<E> {
                 self.linked = Some(LinkedUpdate::default());
                 self.opening_page = None;
                 self.summarize();
+            }
+            Message::WatchChat(shown) => {
+                self.chat = shown;
+                self.chat_full();
             }
             Message::Act { action: "send", params } if self.opening_page.is_some() => {
                 // Return can reach the bridge while the composer is disabled.
@@ -237,6 +246,13 @@ impl<E: Fn(Output)> Session<E> {
                 Applied::Changed(changes) => {
                     let arrived = Instant::now();
                     let page = if self.linked.is_some() {
+                        if self.chat {
+                            let state = self.replica.state().expect("a replica that applied a patch holds a state");
+                            let view = view::patch(state, &changes);
+                            if view.as_object().is_some_and(|fields| !fields.is_empty()) {
+                                (self.emit)(Output::LinkedChat(typed("patch", view)));
+                            }
+                        }
                         None
                     } else if self.opening_page.is_some() {
                         self.full_page()
@@ -272,7 +288,14 @@ impl<E: Fn(Output)> Session<E> {
         }
         self.link_is("connected", "");
         self.full();
+        self.chat_full();
         self.summarize();
+    }
+
+    fn chat_full(&mut self) {
+        if let Some(state) = self.replica.state().filter(|_| self.chat) {
+            (self.emit)(Output::LinkedChat(typed("full", view::full(state))));
+        }
     }
 
     fn summarize(&mut self) {

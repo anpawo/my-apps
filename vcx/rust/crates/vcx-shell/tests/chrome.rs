@@ -1957,7 +1957,7 @@ fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), Stri
     same(&json!(page.posted("send")), json!([]), "nothing is sent")
 }
 
-const TESTS: [(&str, Test); 103] = [
+const TESTS: [(&str, Test); 104] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
@@ -1974,6 +1974,7 @@ const TESTS: [(&str, Test); 103] = [
     ("shows ready and the status bar of a connected session", shows_ready_and_the_status_bar_of_a_connected_session),
     ("wraps the status bar when the window is narrow", wraps_the_status_bar_when_the_window_is_narrow),
     ("shows linked sessions by name right of ready and their last lines on hover", shows_linked_sessions_by_name_right_of_ready_and_their_last_lines_on_hover),
+    ("opens a linked session chat in a popup on click and shuts it on escape", opens_a_linked_sessions_chat_in_a_popup_on_click_and_shuts_it_on_escape),
     ("moves a chip up to the first row it fits and separates only chips of a row", moves_a_chip_up_to_the_first_row_it_fits_and_separates_only_chips_of_a_row),
     ("hides the mode in bypass and the branch outside a repository", hides_the_mode_in_bypass_and_the_branch_outside_a_repository),
     ("updating tokens keeps the status bar height", updating_tokens_keeps_the_status_bar_height),
@@ -2128,7 +2129,7 @@ fn shows_linked_sessions_by_name_right_of_ready_and_their_last_lines_on_hover(pa
 
     let row = page.eval("(() => { const s = document.getElementById('status-text').getBoundingClientRect(), l = document.getElementById('status-linked').getBoundingClientRect(), bar = document.getElementById('status').getBoundingClientRect(); return [Math.abs(s.top - l.top) < 4, Math.round(l.right) === Math.round(bar.right)]; })()")?;
     same(&row, json!([true, true]), "the names on the status line, at its right end")?;
-    same(&page.dump()?["linked"], json!({"names": ["Style invalidation", "Speed build"], "peek": null}), "only the names at rest")?;
+    same(&page.dump()?["linked"], json!({"names": ["Style invalidation", "Speed build"], "peek": null, "chat": null}), "only the names at rest")?;
 
     page.eval("document.querySelector('.linked-chip').dispatchEvent(new PointerEvent('pointerenter'))")?;
     same(&page.dump()?["linked"]["peek"], json!("Style invalidation\nWorking\ncargo test -p webstone-style\n3 of 41 tests fail"), "its last lines on hover")?;
@@ -2137,6 +2138,35 @@ fn shows_linked_sessions_by_name_right_of_ready_and_their_last_lines_on_hover(pa
 
     page.deliver(json!({"type": "linkedSessions", "sessions": []}))?;
     same(&page.dump()?["linked"]["names"], json!([]), "no names once the sessions end")
+}
+
+fn opens_a_linked_sessions_chat_in_a_popup_on_click_and_shuts_it_on_escape(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "linkedSessions", "sessions": [{"id": "A1", "name": "Style invalidation", "state": "working", "lines": []}]}))?;
+    page.settle()?;
+
+    page.click(".linked-chip")?;
+    let asked = page.wait_post("linkedChat")?;
+    same(&asked, json!({"type": "linkedChat", "session": "A1", "open": true}), "the chat asked of the core")?;
+    let mut view = view::full(&SessionState::from_snapshot(demo()?.as_object().ok_or("a snapshot is an object")?));
+    view["type"] = json!("full");
+    page.deliver(json!({"type": "linkedChat", "session": "A1", "view": view}))?;
+    page.settle()?;
+    let chat = page.dump()?["linked"]["chat"].clone();
+    same(&chat["title"], json!("Style invalidation"), "the popup title")?;
+    check(chat["rows"].as_array().is_some_and(|rows| rows.len() >= 2), format!("the session rows in the popup: {chat}"))?;
+    if let Some(folder) = std::env::var_os("VCX_CHROME_PICTURES") {
+        let taken = Arc::new(Mutex::new(None));
+        let into = taken.clone();
+        vcx_shell::snapshot::take(&page.webview, move |png| *into.lock().unwrap() = Some(png));
+        page.wait("the picture", |_| taken.lock().unwrap().is_some())?;
+        let png = taken.lock().unwrap().take().unwrap_or_else(|| Err("no picture".into()))?;
+        std::fs::write(PathBuf::from(folder).join("linked-chat.png"), png).map_err(|error| error.to_string())?;
+    }
+
+    page.press(input::Key::Escape, NSEventModifierFlags::empty())?;
+    page.until("window.vcxChrome.dump().linked.chat", Value::Null)?;
+    same(page.posted("linkedChat").last().unwrap_or(&Value::Null), json!({"type": "linkedChat", "session": "A1", "open": false}), "the chat let go of")
 }
 
 fn main() -> ExitCode {
