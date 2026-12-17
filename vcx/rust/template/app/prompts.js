@@ -8,6 +8,8 @@ const SHORT_QUESTION_CHARACTERS = 150;
 // A thumbnail trims a screenshot's shadow: the picture is cut to its pixels at least this opaque.
 const OPAQUE_ALPHA = 230;
 const THUMBNAIL_PX = 360;
+// draft.js puts these blocks ahead of his message for the agent; the bubble shows what he typed.
+const DRAFT_NOTES = /^(?:\s*<draft-(edits|sent)>[\s\S]*?<\/draft-\1>)+\s*/;
 const PHOTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>';
 
 function needsQuestionMeasurement(text) {
@@ -28,8 +30,10 @@ export function canKeepShortQuestion(node, row) {
   if (item.from || item.queued ||
       (parts && (parts.length !== 1 || parts[0].type !== 'text'))) return false;
 
-  const text = parts ? parts[0].text : item.text || '';
-  if (typeof text !== 'string' || needsQuestionMeasurement(text)) return false;
+  const typed = parts ? parts[0].text : item.text || '';
+  if (typeof typed !== 'string') return false;
+  const text = typed.replace(DRAFT_NOTES, '');
+  if (needsQuestionMeasurement(text)) return false;
 
   const column = node.firstChild;
   const bubble = column?.firstChild;
@@ -69,7 +73,8 @@ function queuedHint() {
 }
 
 function userParts(item) {
-  const parts = item.content || [{ type: 'text', text: item.text || '' }];
+  const parts = (item.content || [{ type: 'text', text: item.text || '' }])
+    .map(part => part.type === 'text' && typeof part.text === 'string' ? { ...part, text: part.text.replace(DRAFT_NOTES, '') } : part);
   const named = new Map(parts.flatMap(part => part.pictures || []).map(picture => ['[' + picture.title + ']', picture]));
   const result = parts.flatMap(part => {
     if (part.type !== 'text') return [part];
