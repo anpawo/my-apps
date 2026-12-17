@@ -32,7 +32,7 @@ function guess(section) {
   const shown = [...part.debates, ...part.notices, ...part.answered, ...spokenRows(part, section)];
   let lines = 0;
   if (section.question) {
-    const text = section.question.items.map(item => item.content ? questionText(item) : item.text || '').join('');
+    const text = section.question.items.map(questionText).join('');
     lines += Math.min(FOLDED_QUESTION_LINES, Math.ceil(text.length / GUESS_LINE_CHARACTERS));
   }
   for (const row of shown) {

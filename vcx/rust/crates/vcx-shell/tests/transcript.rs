@@ -334,6 +334,15 @@ fn shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it(pag
     check(opened["shown"] == true && opened["src"] == drawn[0]["src"], format!("the preview is {opened}"))
 }
 
+fn shows_only_what_he_typed_without_the_draft_notes_vcx_put_ahead_of_it(page: &Page) -> Result<(), String> {
+    let text = "<draft-edits>\nI edited these drafts myself.\n<draft title=\"Ping Mat\">\nsalut\n</draft>\n</draft-edits>\n\n<draft-sent>\"Reviews EIP\" sent to EIP on WhatsApp at 22:36</draft-sent>\n\nwhat are the deadlines?";
+    page.show(json!({"rows": [user("R1", text)]}))?;
+
+    let drawn = page.eval("document.querySelector('.question .message').innerText")?;
+
+    check(drawn == "what are the deadlines?", format!("the bubble reads {drawn}"))
+}
+
 fn draws_a_waiting_prompt_and_a_message_from_another_window(page: &Page) -> Result<(), String> {
     let queued = json!({"id": "u1", "type": "userMessage", "queued": true, "recalled": ["24/11: one rule"], "content": [{"type": "text", "text": "next step"}]});
     let peer = json!({"id": "u2", "type": "userMessage", "content": [{"type": "text", "text": "claude from [Rust app]: \"rebuilt\""}]});
@@ -1237,7 +1246,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 48] = [
+const TESTS: [(&str, Test); 49] = [
     ("streams_the_first_chunk_in_the_chat_before_any_tool_starts", streams_the_first_chunk_in_the_chat_before_any_tool_starts),
     ("keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup", keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),
@@ -1254,6 +1263,7 @@ const TESTS: [(&str, Test); 48] = [
     ("shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it", shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it),
     ("shows_a_pasted_picture_served_by_the_core_and_previews_it", shows_a_pasted_picture_served_by_the_core_and_previews_it),
     ("draws_a_waiting_prompt_and_a_message_from_another_window", draws_a_waiting_prompt_and_a_message_from_another_window),
+    ("shows_only_what_he_typed_without_the_draft_notes_vcx_put_ahead_of_it", shows_only_what_he_typed_without_the_draft_notes_vcx_put_ahead_of_it),
     ("answers_a_question_card_by_click_and_by_number", answers_a_question_card_by_click_and_by_number),
     ("cancels_a_question_with_no_answer", cancels_a_question_with_no_answer),
     ("keeps_an_answered_question_in_the_chat_where_he_answered_it", keeps_an_answered_question_in_the_chat_where_he_answered_it),
