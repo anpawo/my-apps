@@ -240,27 +240,46 @@ details > summary::-webkit-details-marker { display: none; }
 /* A thought, a message the agent wrote before more tools, reads quieter than the answer under it. */
 .row.thought .prose { color: rgb(0 0 0 / 0.62); }
 /* One small line under a question: a dot and a count for the turn's thoughts and its actions side by side, and for the
-   hooks that fed the agent on the right under his bubble. What each counts opens below the line, the hooks' no wider
-   than a bubble. */
+   hooks that fed the agent on the right under his bubble. A click opens them all in the popup below. */
 .counts { min-height: 14px; margin-top: -6px; }
 .counts > .triggers { display: flex; align-items: center; gap: 14px; }
 .counts > .triggers:empty { display: none; }
 .counts .trigger { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: rgb(0 0 0 / 0.45); font: inherit; font-size: 11px; line-height: 14px; cursor: pointer; transition: color 120ms ease-out; }
 .counts .trigger::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.6; }
 .counts .trigger.hooks { margin-left: auto; margin-right: 6px; }
-.counts .trigger:hover, .counts:has(> .thoughts.opened) .trigger.thoughts, .counts:has(> .work.opened) .trigger.actions,
-  .counts:has(> .hooks.opened) .trigger.hooks { color: rgb(0 0 0 / 0.7); }
-.counts > details { display: flow-root; }
-.counts > details > summary { display: none; }
-.counts > details > .row { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.counts > details > .row + .row { margin-top: 6px; }
-.counts > .hooks > .row { margin-left: 56px; }
-/* The thoughts: the current one while the turn runs, none once answered, all of them opened. Gliding, they stay
-   pinned to their bottom, so the older ones come in from above. */
+.counts .trigger:hover { color: rgb(0 0 0 / 0.7); }
+/* The current thought while the turn runs, none once answered. */
 .counts > .thoughts { display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; margin-top: 8px; }
 .counts > .triggers:empty + .thoughts { margin-top: 6px; }
-.counts > .thoughts.collapsed:not(.shown, .folding) { display: none; }
-.counts > .thoughts:not(.shown) > .row:not(:last-child) { display: none; }
+.counts > .thoughts:empty, .counts > .thoughts.collapsed:not(.folding) { display: none; }
+.counts > .thoughts > .row:not(:last-child) { display: none; }
+
+/* A turn's thoughts, actions and hooks: the bar dialog (template 33, its classes in chrome.css) over the zoom popup's
+   veil (template 22), its cross in the top left; inside, one block each (WT-080), its band folding it. */
+#turn-details { position: fixed; inset: 0; z-index: 49; }
+#turn-details[hidden] { display: none; }
+#turn-details.closing, #turn-details.closing * { pointer-events: none; }
+#turn-details .veil { position: fixed; inset: 0; background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+#turn-details .veil:not(.open), #turn-details .dialog:not(.open) { visibility: hidden; }
+#turn-details .dialog { --width: 640px; font-size: 13px; line-height: 1.5; }
+#turn-details .x { position: absolute; z-index: 10; top: 13px; left: 16px; }
+#turn-details .body { gap: 12px; }
+#turn-details .part { flex: none; overflow: hidden; border: 1px solid rgb(0 0 0 / .1); border-radius: 12px; background: rgb(255 255 255 / .55); }
+#turn-details .band { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin: 0; padding: 6px 12px; border: 0;
+  border-bottom: 1px solid rgb(0 0 0 / .08); background: rgb(0 0 0 / .035); color: inherit; font: inherit; font-size: 12px; font-weight: 500; text-align: left;
+  cursor: pointer; transition: background-color 120ms ease-out; }
+#turn-details .band:hover { background: rgb(0 0 0 / .06); }
+#turn-details .band:focus-visible { outline: none; box-shadow: inset 0 0 0 2px #4c90f0; }
+#turn-details .band .mark::before { content: "›"; display: inline-block; color: rgb(0 0 0 / .5); rotate: 90deg; transition: rotate 250ms ease-out; }
+#turn-details .folded > .band { border-bottom-color: transparent; }
+#turn-details .folded > .band .mark::before { rotate: 0deg; }
+#turn-details .part-body { display: flex; flex-direction: column; gap: 12px; padding: 10px 12px 12px; }
+#turn-details .part-body[hidden] { display: none; }
+#turn-details .part-body > details > summary { display: none; }
+#turn-details .part-body > details > .row { display: flex; flex-direction: column; gap: 6px; }
+#turn-details .part-body > details > .row + .row { margin-top: 6px; }
+#turn-details .row.thought .prose { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { #turn-details .band .mark::before { transition: none; } }
 
 .action { border-radius: 8px; background: rgb(0 0 0 / 0.035); color: rgb(0 0 0 / 0.65); font-size: 12px; overflow: hidden; }
 .action > summary { display: flex; align-items: center; gap: 8px; padding: 9px 12px; }

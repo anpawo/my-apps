@@ -496,16 +496,17 @@ fn folds_a_sections_actions_into_one_block_with_each_actions_detail(page: &Page)
     let running = json!([{"id": "t3", "type": "reasoning", "description": "Thinking", "status": "inProgress", "stepStartedAt": now - 5.0}]);
     page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Looking.", false), {"id": "R4", "kind": "activity", "items": running}, assistant("R5", "Found it.", true)]}))?;
 
-    let block = page.eval("({count: document.querySelectorAll('.work').length, title: document.querySelector('.trigger.actions').textContent, open: document.querySelector('.work').open})")?;
+    let block = page.eval("({count: document.querySelectorAll('.work').length, title: document.querySelector('.trigger.actions').textContent})")?;
     page.click(".trigger.actions")?;
-    // The block glides open: in a window that draws no frames, the test ends its motion.
+    // The popup zooms in: in a window that draws no frames, the test ends its motion.
     page.eval(FINISH_MOTION)?;
+    let popup = page.eval("document.querySelectorAll('#turn-details .work').length")?;
     page.click(".action > summary")?;
     let action = page.eval("[...document.querySelectorAll('.action')].map(a => ({title: a.querySelector('.title').textContent, failed: a.classList.contains('failed'), clock: a.querySelector('.clock') && a.querySelector('.clock').textContent, detail: [...a.querySelectorAll('pre')].map(p => p.textContent), open: a.open}))")?;
     let order = page.eval("[...document.querySelector('.turn:last-child').children].map(node => node.dataset.kind || node.className.split(' ')[0])")?;
     let ticked = page.until("the running step's clock to tick", "document.querySelectorAll('.action')[2].querySelector('.clock').textContent", |clock| clock.as_str().is_some_and(|clock| clock != action[2]["clock"]))?;
 
-    check(block["count"] == 1 && block["title"] == "3 actions" && block["open"] == false, format!("the work block is {block}"))?;
+    check(block["count"] == 0 && block["title"] == "3 actions" && popup == 1, format!("the work block is {block}, {popup} in the popup"))?;
     check(action[0]["open"] == true && action[0]["title"] == "List files" && action[0]["clock"] == "1:15" && action[0]["detail"] == json!(["ls -la", "a\nb\nExit: 0"]), format!("the first action is {}", action[0]))?;
     check(action[1]["failed"] == true && action[1]["title"] == "false", format!("the failed action is {}", action[1]))?;
     check(action[2]["clock"].as_str().is_some_and(|clock| clock.starts_with("0:0")) && ticked.as_str().is_some_and(|clock| clock.starts_with("0:")), format!("the running step shows {} then {ticked}", action[2]["clock"]))?;
@@ -517,19 +518,19 @@ fn counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said(page
     asked["items"][0]["hooks"] = json!([{"event": "UserPromptSubmit", "tool": null, "text": "Reply format\nshort"}, {"event": "PreToolUse", "tool": "Bash", "text": "use grep -r"}]);
     page.show(json!({"rows": [asked, assistant("R2", "Found it.", true), user("R3", "thanks"), assistant("R4", "Welcome.", true)]}))?;
 
-    let shut = page.eval("(() => { const box = document.querySelector('details.hooks'), bubble = document.querySelector('.bubble').getBoundingClientRect(), trigger = document.querySelector('.trigger.hooks'), word = trigger.getBoundingClientRect(); return {blocks: document.querySelectorAll('details.hooks').length, text: trigger.textContent, inside: bubble.right - word.right, under: word.top - bubble.bottom, drawn: box.querySelectorAll('.action').length}; })()")?;
+    let shut = page.eval("(() => { const bubble = document.querySelector('.bubble').getBoundingClientRect(), trigger = document.querySelector('.trigger.hooks'), word = trigger.getBoundingClientRect(); return {blocks: document.querySelectorAll('details.hooks').length, text: trigger.textContent, inside: bubble.right - word.right, under: word.top - bubble.bottom}; })()")?;
     page.click(".trigger.hooks")?;
     page.eval(FINISH_MOTION)?;
-    page.click("details.hooks .action > summary")?;
+    page.click("#turn-details details.hooks .action > summary")?;
     page.eval(FINISH_MOTION)?;
-    let open = page.eval("({titles: [...document.querySelectorAll('details.hooks .title')].map(title => title.textContent), said: document.querySelector('details.hooks .action pre').textContent})")?;
+    let open = page.eval("({titles: [...document.querySelectorAll('#turn-details details.hooks .title')].map(title => title.textContent), said: document.querySelector('#turn-details details.hooks .action pre').textContent})")?;
 
-    check(shut["blocks"] == 1 && shut["text"] == "2 hooks" && shut["drawn"] == 0, format!("the shut line is {shut}"))?;
+    check(shut["blocks"] == 0 && shut["text"] == "2 hooks", format!("the shut line is {shut}"))?;
     check(shut["inside"].as_f64().is_some_and(|gap| (gap - 6.0).abs() < 0.5) && shut["under"].as_f64().is_some_and(|gap| (0.0..12.0).contains(&gap)), format!("the line stands at {shut}"))?;
     check(open == json!({"titles": ["With your message · Reply format", "Before Bash · use grep -r"], "said": "Reply format\nshort"}), format!("opened, it shows {open}"))
 }
 
-fn keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open(page: &Page) -> Result<(), String> {
+fn keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup(page: &Page) -> Result<(), String> {
     let mut asked = user("R1", "look");
     asked["items"][0]["hooks"] = json!([{"event": "UserPromptSubmit", "tool": null, "text": "Reply format"}]);
     let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
@@ -541,17 +542,16 @@ fn keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open(page: &Page
     page.click(".trigger.hooks")?;
     page.eval(FINISH_MOTION)?;
     let hooks_open = page.eval(line)?;
-    page.click(".trigger.actions")?;
-    page.eval(FINISH_MOTION)?;
-    let both_open = page.eval(line)?;
-    let stacked = page.eval("document.querySelector('.work .action').getBoundingClientRect().bottom < document.querySelector('details.hooks .action').getBoundingClientRect().top")?;
+    let blocks = page.eval("[...document.querySelectorAll('#turn-details .part')].map(part => [part.dataset.kind, part.querySelector('.band').textContent])")?;
+    let stacked = page.eval("document.querySelector('#turn-details .work .action').getBoundingClientRect().bottom < document.querySelector('#turn-details details.hooks .action').getBoundingClientRect().top")?;
 
     check(shut["left"] == 0 && shut["right"] == 6 && shut["apart"] == 0, format!("the line stands at {shut}"))?;
-    check(hooks_open == shut && both_open == shut, format!("opening moved the line from {shut} to {hooks_open} then {both_open}"))?;
-    check(stacked == true, "the opened actions stand above the opened hooks")
+    check(hooks_open == shut, format!("opening moved the line from {shut} to {hooks_open}"))?;
+    check(blocks == json!([["actions", "1 action"], ["hooks", "1 hook"]]), format!("the popup's blocks are {blocks}"))?;
+    check(stacked == true, "the actions stand above the hooks in the popup")
 }
 
-fn times_the_prompt_beside_its_actions_opens_them_upward_and_shuts_them_on_escape(page: &Page) -> Result<(), String> {
+fn times_the_prompt_beside_its_actions_opens_them_in_a_popup_and_shuts_it_on_escape(page: &Page) -> Result<(), String> {
     let long = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("Paragraph {line} of an earlier answer.")).collect::<Vec<_>>().join("\n\n");
     let items: Vec<Value> = (1..=40).map(|n| json!({"id": format!("t{n}"), "type": "commandExecution", "command": format!("echo {n}"), "exitCode": 0, "status": "completed"})).collect();
     let mut answer = assistant("R3", "Found it.", true);
@@ -566,12 +566,14 @@ fn times_the_prompt_beside_its_actions_opens_them_upward_and_shuts_them_on_escap
     page.click(".trigger.actions")?;
     page.eval(FINISH_MOTION)?;
     let after = page.eval(top)?;
-    let opened = page.eval("document.querySelector('.work').classList.contains('opened')")?;
-    let escaped = page.eval(&format!("(document.querySelector('.counts').dispatchEvent(new PointerEvent('pointerenter')), document.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', bubbles: true, cancelable: true}})), {FINISH_MOTION}, document.querySelector('.work').classList.contains('opened'))"))?;
+    let opened = page.eval("(() => { const popup = document.getElementById('turn-details'); return {shown: !popup.hidden, actions: popup.querySelectorAll('.work .action').length, title: popup.querySelector('.bar p').textContent}; })()")?;
+    let kept = page.eval("(() => { const key = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}); document.dispatchEvent(key); return key.defaultPrevented; })()")?;
+    page.eval(FINISH_MOTION)?;
+    let escaped = page.until("the popup to close", "document.getElementById('turn-details').hidden", |hidden| hidden == true)?;
 
     check(title == "40 actions in 1m 23s", format!("the actions read {title}"))?;
-    check(opened == true && before == after, format!("opened, the answer under them stayed in place: from {before} to {after}"))?;
-    check(escaped == false, "Escape over the open line shuts it")
+    check(opened == json!({"shown": true, "actions": 40, "title": "look"}) && before == after, format!("opened, the popup is {opened} and the answer moved from {before} to {after}"))?;
+    check(kept == true && escaped == true, "Escape closes the popup and leaves the turn alone")
 }
 
 fn holds_the_actions_back_until_the_turn_ends(page: &Page) -> Result<(), String> {
@@ -596,40 +598,50 @@ fn opens_a_count_on_click_or_with_command_held_over_it(page: &Page) -> Result<()
     page.show(json!({"rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, assistant("R3", "Found it.", true)]}))?;
 
     let previews = page.eval(r#"(() => {
-      const block = document.querySelector('.work'), line = document.querySelector('.counts'), word = line.querySelector('.trigger.actions');
-      const open = () => block.classList.contains('opened');
+      const line = document.querySelector('.counts'), word = line.querySelector('.trigger.actions'), popup = document.getElementById('turn-details');
+      const open = () => !popup.hidden && !popup.classList.contains('closing');
       const enter = (node, metaKey) => node.dispatchEvent(new PointerEvent('pointerenter', {metaKey}));
-      window.__leaveActions = () => {
+      const leave = () => {
         word.dispatchEvent(new PointerEvent('pointerleave'));
         line.dispatchEvent(new PointerEvent('pointerleave'));
+      };
+      const close = () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+        document.getAnimations().forEach(motion => motion.finish());
       };
       const command = () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Meta', metaKey: true}));
       enter(line, true);
       command();
       const overLine = open();
-      window.__leaveActions();
+      leave();
       enter(word, false);
       const plain = open();
-      window.__leaveActions();
+      leave();
       command();
       const away = open();
       enter(word, true);
       const commandFirst = open();
-      window.__leaveActions();
+      leave();
       const afterLeave = open();
+      close();
       enter(word, false);
       command();
-      return {overLine, plain, away, commandFirst, afterLeave, hoverFirst: open()};
+      const hoverFirst = open();
+      close();
+      leave();
+      return {overLine, plain, away, commandFirst, afterLeave, hoverFirst};
     })()"#)?;
-    check(previews == json!({"overLine": false, "plain": false, "away": false, "commandFirst": true, "afterLeave": false, "hoverFirst": true}), format!("Actions previews: {previews}"))?;
+    check(previews == json!({"overLine": false, "plain": false, "away": false, "commandFirst": true, "afterLeave": true, "hoverFirst": true}), format!("Actions opens: {previews}"))?;
 
-    page.click(".trigger.actions")?;
-    let pinned = page.eval("(window.__leaveActions(), document.querySelector('.work').classList.contains('opened'))")?;
+    page.until("the popup to close", "document.getElementById('turn-details').hidden", |hidden| hidden == true)?;
     page.click(".trigger.actions")?;
     page.eval(FINISH_MOTION)?;
-    let shut = page.eval("document.querySelector('.work').classList.contains('opened')")?;
-    check(pinned == true, "clicking the preview keeps Actions open after the pointer leaves")?;
-    check(shut == false, "a second click shuts it")
+    let clicked = page.eval("!document.getElementById('turn-details').hidden")?;
+    page.click("#turn-details .x")?;
+    page.eval(FINISH_MOTION)?;
+    let shut = page.until("the popup to close", "document.getElementById('turn-details').hidden", |_| true)?;
+    check(clicked == true, "a click opens the popup")?;
+    check(shut == true, "its cross closes it")
 }
 
 fn shows_no_tooltip_anywhere_in_the_conversation(page: &Page) -> Result<(), String> {
@@ -1041,13 +1053,13 @@ fn shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks(page: &
     check(shut["lines"] == 1, format!("the shut question shows {} lines", shut["lines"]))
 }
 
-fn keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer(page: &Page) -> Result<(), String> {
+fn keeps_following_the_answer_as_its_counts_slide_under_a_resting_pointer(page: &Page) -> Result<(), String> {
     let long = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("Paragraph {line} of an earlier answer.")).collect::<Vec<_>>().join("\n\n");
     let actions = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "aggregatedOutput": "a\nb\nc\nd\ne\nf", "exitCode": 0, "status": "completed"}]);
     page.show(json!({"rows": [user("R1", "first"), assistant("R2", &long, true), user("R3", "second"), {"id": "R4", "kind": "activity", "items": actions}, assistant("R5", "Starting.", false)]}))?;
     // A hidden window gets no mouse moves: the page is handed the events WebKit makes up at a resting pointer after
     // each scroll, an enter when the header sweeps across it and a leave when the block has gone past it.
-    page.eval(&format!("(() => {{ {FINISH_MOTION}; const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight; t.dispatchEvent(new Event('scroll')); const title = document.querySelector('.trigger.actions'), box = title.getBoundingClientRect(); const at = {{clientX: box.x + 5, clientY: box.y - {POINTER_ABOVE_BLOCK_PX}, metaKey: true}}; window.__opened = false; new MutationObserver(() => {{ if (document.querySelector('.work.opened')) window.__opened = true; }}).observe(document.getElementById('rows'), {{subtree: true, attributes: true, attributeFilter: ['class']}}); document.dispatchEvent(new PointerEvent('pointermove', at)); window.__replay = before => {{ const block = document.querySelector('.work'), now = title.getBoundingClientRect(); if (now.top <= at.clientY && before.bottom >= at.clientY) title.dispatchEvent(new PointerEvent('pointerenter', at)); if (block.getBoundingClientRect().bottom < at.clientY && block.dataset.hovered === 'true') block.closest('.counts').dispatchEvent(new PointerEvent('pointerleave', at)); }}; return 0; }})()"))?;
+    page.eval(&format!("(() => {{ {FINISH_MOTION}; const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight; t.dispatchEvent(new Event('scroll')); const title = document.querySelector('.trigger.actions'), box = title.getBoundingClientRect(); const at = {{clientX: box.x + 5, clientY: box.y - {POINTER_ABOVE_BLOCK_PX}, metaKey: true}}; const popup = document.getElementById('turn-details'); window.__opened = false; new MutationObserver(() => {{ if (!popup.hidden) window.__opened = true; }}).observe(popup, {{attributes: true}}); document.dispatchEvent(new PointerEvent('pointermove', at)); window.__replay = before => {{ const now = title.getBoundingClientRect(); if (now.top <= at.clientY && before.bottom >= at.clientY) title.dispatchEvent(new PointerEvent('pointerenter', at)); }}; return 0; }})()"))?;
 
     let mut text = String::from("Starting.");
     for step in 0..STREAM_STEPS {
@@ -1063,7 +1075,7 @@ fn keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer(p
     }
     let state = page.until("the view to settle", "(() => { const t = document.getElementById('transcript'); return {opened: window.__opened, latest: !document.getElementById('latest').hidden, top: Math.round(t.scrollTop), end: Math.round(t.scrollHeight - t.clientHeight)}; })()", |_| true)?;
 
-    check(state["opened"] == false, format!("the work block opened as it slid under a resting pointer: {state}"))?;
+    check(state["opened"] == false, format!("the popup opened as the count slid under a resting pointer: {state}"))?;
     check(state["latest"] == false && state["top"] == state["end"], format!("the view left the streaming answer: {state}"))
 }
 
@@ -1175,16 +1187,22 @@ fn draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to(page: &Pa
     let at_top = page.until("the first section", drawn, |state| state["first"].is_number())?;
     page.click("[data-section=U0] .trigger.actions")?;
     page.eval(FINISH_MOTION)?;
+    let popup = page.eval("document.querySelectorAll('#turn-details .work .action').length")?;
+    page.eval(&format!("(document.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', bubbles: true, cancelable: true}})), {FINISH_MOTION})"))?;
+    page.until("the popup to close", "document.getElementById('turn-details').hidden", |hidden| hidden == true)?;
     page.click("#latest")?;
     let back = page.until("the end", drawn, |state| state["last"].is_number() && state["gap"].as_i64().is_some_and(|gap| gap < 2))?;
     page.eval(SCROLL_TO_TOP)?;
-    let reopened = page.until("the first section again", "(() => { const block = document.querySelector('[data-section=U0] .work'); return block ? {open: block.open, actions: block.querySelectorAll('.action').length} : null; })()", |state| state.is_object())?;
+    page.until("the first section again", "document.querySelector('[data-section=U0] .trigger.actions') !== null", |drawn| drawn == true)?;
+    page.click("[data-section=U0] .trigger.actions")?;
+    page.eval(FINISH_MOTION)?;
+    let reopened = page.eval("document.querySelectorAll('#turn-details .work .action').length")?;
 
     check(at_end["first"].is_null() && at_end["last"].is_number() && at_end["rows"].as_u64().is_some_and(|rows| rows < DRAWN_ROWS_CAP), format!("at the end the page drew {at_end}"))?;
     check(held["connected"] == true && held["moved"] == 0, format!("scrolling up moved the row in view: {held}"))?;
     check(at_top["first"].as_i64().is_some_and(|top| (0..=60).contains(&top)) && at_top["last"].is_null() && at_top["latest"] == true, format!("at the top the page drew {at_top}"))?;
     check(back["first"].is_null(), format!("Back to latest left the top drawn: {back}"))?;
-    check(reopened == json!({"open": true, "actions": 1}), format!("the work block opened before its section was let go reads {reopened}"))
+    check(popup == 1 && reopened == 1, format!("the popup showed {popup} action, then {reopened} once the section was drawn again"))
 }
 
 fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> Result<(), String> {
@@ -1208,7 +1226,7 @@ type Test = fn(&Page) -> Result<(), String>;
 
 const TESTS: [(&str, Test); 47] = [
     ("streams_the_first_chunk_in_the_chat_before_any_tool_starts", streams_the_first_chunk_in_the_chat_before_any_tool_starts),
-    ("keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open", keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open),
+    ("keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup", keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
     ("finds_a_match_in_a_section_far_from_the_view_and_lands_on_it", finds_a_match_in_a_section_far_from_the_view_and_lands_on_it),
@@ -1229,7 +1247,7 @@ const TESTS: [(&str, Test); 47] = [
     ("shows_only_the_newest_of_the_answers_he_did_not_reply_to", shows_only_the_newest_of_the_answers_he_did_not_reply_to),
     ("draws_a_debate_round_with_each_model_in_its_colour", draws_a_debate_round_with_each_model_in_its_colour),
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
-    ("times_the_prompt_beside_its_actions_opens_them_upward_and_shuts_them_on_escape", times_the_prompt_beside_its_actions_opens_them_upward_and_shuts_them_on_escape),
+    ("times_the_prompt_beside_its_actions_opens_them_in_a_popup_and_shuts_it_on_escape", times_the_prompt_beside_its_actions_opens_them_in_a_popup_and_shuts_it_on_escape),
     ("holds_the_actions_back_until_the_turn_ends", holds_the_actions_back_until_the_turn_ends),
     ("opens_a_count_on_click_or_with_command_held_over_it", opens_a_count_on_click_or_with_command_held_over_it),
     ("draws_a_notice_with_its_log_and_messages_between_sessions", draws_a_notice_with_its_log_and_messages_between_sessions),
@@ -1249,7 +1267,7 @@ const TESTS: [(&str, Test); 47] = [
     ("keeps_the_question_on_top_of_its_exchange_and_offers_the_way_back", keeps_the_question_on_top_of_its_exchange_and_offers_the_way_back),
     ("unpins_the_question_while_the_next_question_is_in_view", unpins_the_question_while_the_next_question_is_in_view),
     ("shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks", shows_a_pinned_question_s_first_line_and_opens_and_shuts_it_on_clicks),
-    ("keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer", keeps_following_the_answer_as_its_work_block_slides_under_a_resting_pointer),
+    ("keeps_following_the_answer_as_its_counts_slide_under_a_resting_pointer", keeps_following_the_answer_as_its_counts_slide_under_a_resting_pointer),
     ("follows_new_rows_after_the_transcript_grew_in_a_window_drawing_no_frames", follows_new_rows_after_the_transcript_grew_in_a_window_drawing_no_frames),
     ("stays_where_the_reader_scrolled_up_as_new_rows_arrive", stays_where_the_reader_scrolled_up_as_new_rows_arrive),
     ("hides_back_to_latest_once_the_thread_no_longer_scrolls", hides_back_to_latest_once_the_thread_no_longer_scrolls),

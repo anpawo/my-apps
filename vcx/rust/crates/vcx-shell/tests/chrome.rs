@@ -437,7 +437,10 @@ fn keeps_the_command_through_a_message_sent_mid_turn_until_the_answer(page: &Pag
     same(&answered["doing"], json!(""), "no command once the answer is there")
 }
 
-const CHAT: &str = "[...document.querySelectorAll('#transcript .row[data-kind=assistant]')].map(node => [node.dataset.row, node.classList.contains('thought'), node.getClientRects().length > 0])";
+const CHAT: &str = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(node => [node.dataset.row, node.classList.contains('thought'), node.closest('#transcript') !== null && node.getClientRects().length > 0])";
+const IN_POPUP: &str = "[...document.querySelectorAll('#turn-details:not([hidden]) .row[data-kind=assistant]')].map(node => node.dataset.row)";
+const CLOSE_POPUP: &str = "(() => { const key = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}); document.dispatchEvent(key); \
+    document.getElementById('turn-details').getAnimations({subtree: true}).forEach(motion => motion.finish()); return key.defaultPrevented; })()";
 const THOUGHTS_COUNT: &str = "[...document.querySelectorAll('#transcript .trigger.thoughts')].map(node => node.textContent)";
 const OPEN_THOUGHTS: &str = "(document.querySelector('#transcript .trigger.thoughts').click(), document.getAnimations().forEach(motion => motion.finish()))";
 
@@ -449,8 +452,10 @@ fn shows_the_current_thought_and_folds_them_into_their_count_once_answered(page:
         thought("R4", "Verified #2016 and #2029."), step("R5")]}))?;
     let running = page.eval(CHAT)?;
     page.eval(OPEN_THOUGHTS)?;
-    let hovered = page.eval(CHAT)?;
-    page.eval(OPEN_THOUGHTS)?;
+    let popup = page.eval(IN_POPUP)?;
+    same(&page.eval(CLOSE_POPUP)?, json!(true), "Escape is the popup's")?;
+    page.until("document.getElementById('turn-details').hidden", json!(true))?;
+    let closed = page.eval(CHAT)?;
 
     page.patch(&mut state, json!({"items": [{"id": "R6a", "type": "agentMessage", "text": "All fixed.", "endedTurn": true}],
         "rowUpdates": [{"id": "R6", "kind": "assistant", "itemIDs": ["R6a"]}], "rowOrder": ["R1", "R2", "R3", "R4", "R5", "R6"], "meta": {"busy": false, "status": "Ready"}}))?;
@@ -458,12 +463,15 @@ fn shows_the_current_thought_and_folds_them_into_their_count_once_answered(page:
     let answered = page.eval(CHAT)?;
     let count = page.eval(THOUGHTS_COUNT)?;
     page.eval(OPEN_THOUGHTS)?;
+    let after = page.eval(IN_POPUP)?;
+    page.eval(CLOSE_POPUP)?;
 
     same(&running, json!([["R2", true, false], ["R4", true, true]]), "only the current thought while the turn runs")?;
-    same(&hovered, json!([["R2", true, true], ["R4", true, true]]), "every thought once its count is clicked")?;
+    same(&popup, json!(["R2", "R4"]), "every thought in the popup once its count is clicked")?;
+    same(&closed, running.clone(), "the current thought back in the chat once the popup closes")?;
     same(&answered, json!([["R2", true, false], ["R4", true, false], ["R6", false, true]]), "the thoughts folded once answered")?;
     same(&count, json!(["2 thoughts"]), "their count in their place")?;
-    same(&page.eval(CHAT)?, json!([["R2", true, true], ["R4", true, true], ["R6", false, true]]), "every thought once its count is clicked after the answer")
+    same(&after, json!(["R2", "R4"]), "every thought in the popup once its count is clicked after the answer")
 }
 
 fn answers_a_question_sent_mid_turn_while_the_work_goes_on(page: &Page) -> Result<(), String> {
@@ -483,7 +491,7 @@ fn answers_a_question_sent_mid_turn_while_the_work_goes_on(page: &Page) -> Resul
 }
 
 fn keeps_only_the_commands_in_a_finished_turns_actions(page: &Page) -> Result<(), String> {
-    const OPENED: &str = "(() => { const block = document.querySelector('details.work.trail'); block.firstElementChild.click(); \
+    const OPENED: &str = "(() => { document.querySelector('#transcript .trigger.actions').click(); const block = document.querySelector('#turn-details details.work.trail'); \
         return { count: block.querySelector('.count').textContent, inside: [...block.children].slice(1).map(node => node.dataset.row) }; })()";
     let user = json!({"id": "R1", "kind": "user", "items": [{"id": "R1u", "type": "userMessage", "content": [{"type": "text", "text": "fix the PRs"}]}]});
     let thought = |id: &str, text: &str| json!({"id": id, "kind": "assistant", "items": [{"id": format!("{id}a"), "type": "agentMessage", "text": text, "thought": true}]});
@@ -492,6 +500,7 @@ fn keeps_only_the_commands_in_a_finished_turns_actions(page: &Page) -> Result<()
     page.show(&json!({"ready": true, "busy": false, "status": "Ready", "rows": [user, step("R2"), thought("R3", "Found 4 PRs."), step("R4"), thought("R5", "Pushed #2045."), answer]}))?;
 
     let opened = page.eval(OPENED)?;
+    page.eval(CLOSE_POPUP)?;
 
     same(&opened, json!({"count": "2 actions", "inside": ["R2", "R4"]}), "only the commands inside the actions")?;
     same(&page.eval(CHAT)?, json!([["R3", true, false], ["R5", true, false], ["R6", false, true]]), "the thoughts folded above the answer")

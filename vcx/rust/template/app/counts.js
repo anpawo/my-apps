@@ -1,12 +1,13 @@
 // The line between a question and its answer: a dot and a count for each of the turn's thoughts, actions and hooks,
 // side by side (17/12: "put thoughts and actions on the same row"). A click on one, or the pointer on it with ⌘ held,
-// opens what it counts under the line, growing upward so the answer under it stays where it is.
+// opens the popup that holds all three, in blocks, at the one asked.
 
-import { $, make } from '../dom.js';
-import { reducedMotion, transcript } from './page.js';
+import { make } from '../dom.js';
+import { reducedMotion } from './page.js';
 import { openBody } from './actions.js';
 import { counted, resting, turnSeconds, workBlock } from './work.js';
 import { place } from './sections.js';
+import { detailsOpen, openDetails, refreshDetails } from './turn-details.js';
 import { GLIDE_EASING, sectionNodes, shared, workRows, WORK_GLIDE_MS } from './state.js';
 
 const HOOK_MOMENTS = {
@@ -14,11 +15,10 @@ const HOOK_MOMENTS = {
 };
 // The fold's rows, made once per version of the question: the same object again leaves what is open in it alone.
 const hookRows = new WeakMap();
-// What each trigger opens: `{ body, isOpen, setOpen }`.
-const targets = new WeakMap();
-// The trigger under the pointer, which ⌘ pressed there opens, and the count line the pointer is in, which Escape shuts.
+// What a click on each trigger runs: the popup opened at its block.
+const openers = new WeakMap();
+// The trigger under the pointer, which ⌘ pressed there opens.
 let hoveredTrigger = null;
-let pointedLine = null;
 
 function hookRow(section, hooks) {
   let row = hookRows.get(section.question);
@@ -34,96 +34,20 @@ function hookRow(section, hooks) {
   return row;
 }
 
-const detailsTarget = details => ({
-  body: details,
-  isOpen: () => details.classList.contains('opened'),
-  setOpen: open => {
-    if (open) openBody(details);
-    details.open = open;
-  },
-});
-
-// Opens or shuts a body smoothly; `anchored`, the line's bottom stays put on screen, so it grows upward.
-function glideUp(target, open, anchored = true) {
-  const { body, setOpen } = target;
-  const line = body.parentElement;
-  const bottom = line?.getBoundingClientRect().bottom ?? 0;
-  const keep = () => { if (anchored && line?.isConnected) transcript.scrollTop += line.getBoundingClientRect().bottom - bottom; };
-  body.getAnimations().forEach(motion => motion.cancel());
-  body.classList.toggle('opened', open);
-  if (reducedMotion.matches || !body.isConnected || document.hidden) {
-    body.classList.remove('gliding');
-    setOpen(open);
-    return keep();
-  }
-  const from = body.getBoundingClientRect().height;
-  body.classList.add('gliding');
-  setOpen(open);
-  const to = body.getBoundingClientRect().height;
-  setOpen(true);
-  const timing = { duration: WORK_GLIDE_MS, easing: GLIDE_EASING };
-  if (body.tagName === 'DETAILS') for (const child of [...body.children].slice(1)) child.animate({ opacity: open ? [0, 1] : [1, 0] }, timing);
-  const motion = body.animate({ height: [`${from}px`, `${to}px`], overflow: ['hidden', 'hidden'] }, timing);
-  let frame = requestAnimationFrame(function follow() {
-    keep();
-    frame = requestAnimationFrame(follow);
-  });
-  motion.onfinish = () => {
-    cancelAnimationFrame(frame);
-    body.classList.remove('gliding');
-    setOpen(open);
-    keep();
-  };
-}
-
-function preview(trigger) {
-  const target = targets.get(trigger);
-  if (!target || target.isOpen()) return;
-  target.body.dataset.hovered = 'true';
-  glideUp(target, true);
-}
-
-function shutPreviews(line) {
-  for (const trigger of line.querySelectorAll('.trigger')) {
-    const target = targets.get(trigger);
-    if (target?.body.dataset.hovered !== 'true') continue;
-    delete target.body.dataset.hovered;
-    glideUp(target, false);
-  }
-}
-
 function makeTrigger(kind) {
   const trigger = make('button', `trigger ${kind}`);
   trigger.type = 'button';
-  trigger.addEventListener('click', () => {
-    const target = targets.get(trigger);
-    if (!target) return;
-    // Opened by ⌘ and the pointer, a click keeps it open.
-    if (target.body.dataset.hovered === 'true') return void delete target.body.dataset.hovered;
-    glideUp(target, !target.isOpen());
-  });
+  trigger.addEventListener('click', () => openers.get(trigger)?.());
   trigger.addEventListener('pointerenter', event => {
     hoveredTrigger = trigger;
-    if (event.metaKey && !(shared.atEnd && resting(event))) preview(trigger);
+    if (event.metaKey && !(shared.atEnd && resting(event)) && !detailsOpen()) openers.get(trigger)?.();
   });
   trigger.addEventListener('pointerleave', () => { if (hoveredTrigger === trigger) hoveredTrigger = null; });
   return trigger;
 }
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Meta' && !event.repeat && hoveredTrigger?.isConnected) preview(hoveredTrigger);
-}, true);
-
-document.addEventListener('keydown', event => {
-  if (event.defaultPrevented || !window.vcxKeys.is(event, 'close') || !$('preview').hidden || !pointedLine?.isConnected) return;
-  const open = [...pointedLine.querySelectorAll('.trigger')].map(trigger => targets.get(trigger)).filter(target => target?.isOpen());
-  if (!open.length) return;
-  // Its own Escape: the turn goes on.
-  event.preventDefault();
-  for (const target of open) {
-    delete target.body.dataset.hovered;
-    glideUp(target, false);
-  }
+  if (event.key === 'Meta' && !event.repeat && hoveredTrigger?.isConnected && !detailsOpen()) openers.get(hoveredTrigger)?.();
 }, true);
 
 // The hooks that gave the agent some text for this question: their count on the right, what each one said once opened.
@@ -142,8 +66,8 @@ function hooksFold(section) {
   return { block, words: counted(hooks.length, 'hook', 'hooks') };
 }
 
-// The turn's thoughts: while it runs only the current one shows, once answered none; opened, all of them (17/12:
-// "only show the current thought, if hovered, push up the chat to display the previous thoughts").
+// The turn's thoughts: while it runs only the current one shows in the chat, once answered none (17/12: "only show
+// the current thought"); the popup shows them all.
 function thoughtsFold(section, nodes, collapsed) {
   if (!nodes.length) return null;
   const key = `thoughts:${section.id}`;
@@ -152,8 +76,7 @@ function thoughtsFold(section, nodes, collapsed) {
     block = make('div', 'thoughts');
     sectionNodes.set(key, block);
   }
-  const target = { body: block, isOpen: () => block.classList.contains('opened'), setOpen: open => block.classList.toggle('shown', open) };
-  const folding = collapsed && !block.classList.contains('collapsed') && block.isConnected && !document.hidden && !reducedMotion.matches && !target.isOpen();
+  const folding = collapsed && !block.classList.contains('collapsed') && block.isConnected && !document.hidden && !reducedMotion.matches;
   const from = folding ? block.getBoundingClientRect().height : 0;
   block.classList.toggle('collapsed', collapsed);
   // The answer arriving folds the current thought away smoothly, where it stands.
@@ -161,10 +84,9 @@ function thoughtsFold(section, nodes, collapsed) {
     block.classList.add('folding');
     block.animate({ height: [`${from}px`, '0px'], opacity: [1, 0] }, { duration: WORK_GLIDE_MS, easing: GLIDE_EASING }).onfinish = () => block.classList.remove('folding');
   }
-  place(block, nodes);
   // While the turn runs, its current thought shows without opening: the count names only what opening adds.
   const hidden = collapsed ? nodes.length : nodes.length - 1;
-  return hidden ? { block, target, words: counted(nodes.length, 'thought', 'thoughts') } : { block, target: null, words: '' };
+  return { block, nodes, words: hidden ? counted(nodes.length, 'thought', 'thoughts') : '' };
 }
 
 function keep(kept, key, create) {
@@ -173,8 +95,14 @@ function keep(kept, key, create) {
   return sectionNodes.get(key);
 }
 
-// One line per section: its triggers, then what each opens. While the turn runs, its actions are counted in the
-// status line; they come here once it ends.
+const questionLine = section => {
+  const item = section.question?.items[0];
+  const text = item?.content?.find(part => part.type === 'text')?.text ?? item?.text ?? '';
+  return text.split('\n').find(line => line.trim())?.trim() || 'This turn';
+};
+
+// One line per section: its triggers, and the current thought while the turn runs. Its actions are counted in the
+// status line while it runs; they come here once it ends.
 export function countsLine(section, part, working, kept, thoughts, collapsed) {
   const thinking = thoughtsFold(section, thoughts, collapsed);
   if (thinking) kept.add(`thoughts:${section.id}`);
@@ -183,27 +111,26 @@ export function countsLine(section, part, working, kept, thoughts, collapsed) {
   const hooks = hooksFold(section);
   if (hooks) kept.add(`hooks:${section.id}`);
   if (!thinking && !actions && !hooks) return null;
-  const line = keep(kept, `counts:${section.id}`, () => {
-    const made = make('div', 'counts');
-    made.addEventListener('pointerenter', () => { pointedLine = made; });
-    made.addEventListener('pointerleave', () => {
-      if (pointedLine === made) pointedLine = null;
-      shutPreviews(made);
-    });
-    return made;
-  });
+  const line = keep(kept, `counts:${section.id}`, () => make('div', 'counts'));
   const row = keep(kept, `triggers:${section.id}`, () => make('div', 'triggers'));
-  const shown = [
-    ['thoughts', thinking?.words, thinking?.target],
-    ['actions', actions?.querySelector('.count').textContent, actions && detailsTarget(actions)],
-    ['hooks', hooks?.words, hooks && detailsTarget(hooks.block)],
-  ].filter(([, words, target]) => words && target).map(([kind, words, target]) => {
+  const groups = [
+    { kind: 'thoughts', words: thinking?.words, nodes: thinking?.nodes },
+    { kind: 'actions', words: actions?.querySelector('.count').textContent, nodes: [actions] },
+    { kind: 'hooks', words: hooks?.words, nodes: [hooks?.block] },
+  ].filter(group => group.words);
+  // Shut, each fold goes back: the thoughts to the chat, the actions and hooks out of the page.
+  const restore = () => {
+    if (thinking) place(thinking.block, thinking.nodes);
+    for (const fold of [actions, hooks?.block]) if (fold) fold.open = false;
+  };
+  const inPopup = refreshDetails(section.id, groups, restore);
+  if (thinking && !(inPopup && thinking.words)) place(thinking.block, thinking.nodes);
+  place(row, groups.map(({ kind, words }) => {
     const trigger = keep(kept, `trigger:${kind}:${section.id}`, () => makeTrigger(kind));
     if (trigger.textContent !== words) trigger.textContent = words;
-    targets.set(trigger, target);
+    openers.set(trigger, () => openDetails(section.id, questionLine(section), groups, kind, restore));
     return trigger;
-  });
-  place(row, shown);
-  place(line, [row, thinking?.block, actions, hooks?.block].filter(Boolean));
+  }));
+  place(line, [row, thinking?.block].filter(Boolean));
   return line;
 }
