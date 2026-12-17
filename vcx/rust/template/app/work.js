@@ -8,6 +8,7 @@ import { openBody } from './actions.js';
 import { place } from './sections.js';
 import { closePreview } from './pictures.js';
 import { SECONDS_PER_MINUTE, sectionNodes, shared, workRows } from './state.js';
+import { detailsOpen } from './turn-details.js';
 
 const REVEAL_MS = 300;
 
@@ -97,7 +98,7 @@ function hoverOpens(block) {
 
 document.addEventListener('keydown', event => {
   if (!window.vcxKeys.is(event, 'close')) return;
-  const hovered = pointedWork?.isConnected && pointedWork.classList.contains('opened') ? pointedWork : null;
+  const hovered = !detailsOpen() && pointedWork?.isConnected && pointedWork.classList.contains('opened') ? pointedWork : null;
   if (!$('preview').hidden) {
     event.preventDefault();
     closePreview();

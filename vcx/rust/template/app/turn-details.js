@@ -61,6 +61,9 @@ function block(kind) {
 }
 
 function fold(part, inside, folded) {
+  // Held where it stands, so the band just clicked stays under the pointer as the card grows or shrinks.
+  card.style.top = `${card.getBoundingClientRect().top}px`;
+  card.style.translate = '-50% 0';
   inside.getAnimations().forEach(motion => motion.cancel());
   const from = inside.hidden ? 0 : inside.getBoundingClientRect().height;
   inside.hidden = false;
@@ -101,6 +104,7 @@ export function openDetails(id, title, groups, kind, restore) {
     overlay.closing = null;
     overlay.classList.remove('closing');
     returnTo = document.activeElement;
+    card.style.top = card.style.translate = '';
     overlay.hidden = false;
     fitTitle();
   }
@@ -137,6 +141,7 @@ export function closeDetails() {
     was?.restore();
   }, () => {});
   overlay.closing = closing;
+  if (card.contains(document.activeElement)) document.activeElement.blur();
   if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
   returnTo = null;
 }

@@ -262,8 +262,9 @@ details > summary::-webkit-details-marker { display: none; }
 #turn-details .veil { position: fixed; inset: 0; background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 #turn-details .veil:not(.open), #turn-details .dialog:not(.open) { visibility: hidden; }
 #turn-details .dialog { --width: 640px; font-size: 13px; line-height: 1.5; }
+#turn-details .bar p { margin: 0; }
 #turn-details .x { position: absolute; z-index: 10; top: 13px; left: 16px; }
-#turn-details .body { gap: 12px; }
+#turn-details .body { display: flex; flex-direction: column; gap: 12px; }
 #turn-details .part { flex: none; overflow: hidden; border: 1px solid rgb(0 0 0 / .1); border-radius: 12px; background: rgb(255 255 255 / .55); }
 #turn-details .band { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin: 0; padding: 6px 12px; border: 0;
   border-bottom: 1px solid rgb(0 0 0 / .08); background: rgb(0 0 0 / .035); color: inherit; font: inherit; font-size: 12px; font-weight: 500; text-align: left;
