@@ -6,8 +6,8 @@ import { shown, state } from './state.js';
 
 const TASK_STATES = { working: 'working', ready: 'ready', waiting: 'waiting for you', failed: 'needs attention', pending: 'background agents running', fresh: 'new',
   detached: 'window closed, still running' };
-// Fleet's session tints, pending and failed swapped (a waiting window is orange here); fresh has no hue there, grey on this white panel.
-const TASK_COLORS = { working: 'rgb(255 89 82)', ready: 'rgb(61 209 89)', waiting: 'rgb(69 158 255)', failed: 'rgb(179 122 255)', pending: 'rgb(255 158 38)',
+// Fleet's session tints, pending and failed swapped (a waiting window is orange here), working the deep orange of VCX's busy dots; fresh has no hue there, grey on this white panel.
+const TASK_COLORS = { working: 'rgb(222 107 0)', ready: 'rgb(61 209 89)', waiting: 'rgb(69 158 255)', failed: 'rgb(179 122 255)', pending: 'rgb(255 158 38)',
   fresh: 'rgb(150 150 150)', detached: 'rgb(150 150 150)' };
 
 // Projects in the order their first window opened, each keeping its windows' order.
