@@ -28,10 +28,10 @@ body #find { right: calc(var(--side-width) + 24px); }
 /* The status line: the status pill, then what runs and for how long, in the bar's grey. */
 /* One height idle or busy: the chat above would step up 4 px as a turn starts. */
 #status { gap: 6px; line-height: 18px; }
-/* The activity dot: 6 pt in a 12 pt slot, green when ready, orange with background work, the accent while busy,
+/* The activity dot: 6 pt in a 12 pt slot, green when ready, orange while busy or with background work,
    drifting 3 pt each way when anything runs; faded when not connected. */
 #status #dot { display: block; flex: none; width: 6px; height: 6px; margin: 0 5px 0 3px; border-radius: 50%; background: rgb(26 115 46); transition: none; animation: none; }
-#status #dot.busy { background: var(--accent); }
+#status #dot.busy { background: var(--working); }
 #status #dot.pending { background: rgb(222 107 0); }
 #status #dot.off { opacity: .35; }
 #status #dot:is(.busy, .pending) { animation: dot-drift 600ms ease-in-out infinite alternate; }
@@ -136,7 +136,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
   background: rgb(255 255 255 / .7); color: var(--ink); font-size: 11px; line-height: 16px; white-space: nowrap; cursor: default; }
 .linked-chip > span { overflow: hidden; text-overflow: ellipsis; }
 .linked-chip > i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: rgb(26 115 46); }
-.linked-chip:is([data-state="working"], [data-state="fresh"]) > i { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.linked-chip:is([data-state="working"], [data-state="fresh"]) > i { background: var(--working); animation: pulse 1.2s ease-in-out infinite; }
 .linked-chip:is([data-state="pending"], [data-state="waiting"]) > i { background: rgb(222 107 0); }
 .linked-chip[data-state="failed"] > i { background: var(--failed); }
 .peek-bubble { position: fixed; z-index: 55; display: flex; flex-direction: column; gap: 3px; width: max-content; max-width: min(460px, 70vw); padding: 8px 10px;
@@ -160,7 +160,7 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
   box-shadow: 0 12px 40px rgb(0 0 0 / .25); overflow: hidden; }
 #linked-chat header { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px 18px; border-bottom: 1px solid rgb(0 0 0 / .08); font-size: 13px; }
 #linked-chat header i { width: 7px; height: 7px; border-radius: 50%; background: rgb(26 115 46); }
-#linked-chat header:is([data-state="working"], [data-state="fresh"]) i { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+#linked-chat header:is([data-state="working"], [data-state="fresh"]) i { background: var(--working); animation: pulse 1.2s ease-in-out infinite; }
 #linked-chat header:is([data-state="pending"], [data-state="waiting"]) i { background: rgb(222 107 0); }
 #linked-chat header[data-state="failed"] i { background: var(--failed); }
 #linked-chat header .state { color: var(--muted); }
