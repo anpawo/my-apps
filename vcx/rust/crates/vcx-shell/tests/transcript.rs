@@ -845,6 +845,17 @@ fn leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinne
     page.until("the answer to come up right under the shut message", gap, |gap| gap.as_i64().is_some_and(|gap| (0..=ROW_GAP_CAP_PX).contains(&gap))).map(drop)
 }
 
+fn pins_a_short_question_whole_with_no_gap_under_its_bubble(page: &Page) -> Result<(), String> {
+    let long = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("Paragraph {line} of a long answer.")).collect::<Vec<_>>().join("\n\n");
+    page.show(json!({"rows": [user("R1", "first line\nsecond line\nthird line"), assistant("R2", &long, true)]}))?;
+    page.eval(FINISH_MOTION)?;
+    page.eval("(() => { const t = document.getElementById('transcript'); t.dispatchEvent(new WheelEvent('wheel', {deltaY: -1})); t.scrollTop = document.querySelector('[data-row=R1]').closest('.turn').getBoundingClientRect().top - t.getBoundingClientRect().top + t.scrollTop + 20; t.dispatchEvent(new Event('scroll')); return 0; })()")?;
+
+    let pinned = page.until("the question to pin", "(() => { const row = document.querySelector('[data-row=R1]'), bubble = row.querySelector('.bubble'), message = bubble.querySelector('.message'); return {stuck: row.classList.contains('stuck'), gap: Math.round(row.getBoundingClientRect().bottom - bubble.getBoundingClientRect().bottom), lines: Math.round(message.clientHeight / parseFloat(getComputedStyle(message).lineHeight))}; })()", |state| state["stuck"] == true)?;
+
+    check(pinned["lines"] == 3 && pinned["gap"].as_i64().is_some_and(|gap| gap.abs() <= 1), format!("the pinned short question is {pinned}"))
+}
+
 fn folds_a_question_made_long_by_its_paste(page: &Page) -> Result<(), String> {
     let pasted = (0..PINNED_QUESTION_LINES * 2).map(|line| format!("pasted line {line}")).collect::<Vec<_>>().join("\n");
     let text = format!("explain this\n\n{pasted} thanks");
@@ -1226,7 +1237,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 47] = [
+const TESTS: [(&str, Test); 48] = [
     ("streams_the_first_chunk_in_the_chat_before_any_tool_starts", streams_the_first_chunk_in_the_chat_before_any_tool_starts),
     ("keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup", keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),
@@ -1237,6 +1248,7 @@ const TESTS: [(&str, Test); 47] = [
     ("opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow", opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow),
     ("opens_a_long_question_whole_in_its_place_with_no_scroll_inside_it", opens_a_long_question_whole_in_its_place_with_no_scroll_inside_it),
     ("leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned", leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned),
+    ("pins_a_short_question_whole_with_no_gap_under_its_bubble", pins_a_short_question_whole_with_no_gap_under_its_bubble),
     ("folds_a_question_made_long_by_its_paste", folds_a_question_made_long_by_its_paste),
     ("shows_no_tooltip_anywhere_in_the_conversation", shows_no_tooltip_anywhere_in_the_conversation),
     ("shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it", shows_a_local_picture_of_an_answer_at_half_the_chat_width_and_enlarges_it),
