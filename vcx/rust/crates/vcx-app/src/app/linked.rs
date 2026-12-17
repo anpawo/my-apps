@@ -123,7 +123,10 @@ impl App {
         let handle = session::spawn(Source::Worker { socket: entry.socket.clone(), request }, false, move |event| {
             let _ = proxy.send_event(AppEvent::Pane(key, PaneEvent::Session(event)));
         })?;
-        self.linked.insert(key, Linked::new(entry, handle, None));
+        let mut link = Linked::new(entry, handle, None);
+        // Started here, or restored after its run was forgotten: idle with an answer, its work is over.
+        link.ran_after = Some(None);
+        self.linked.insert(key, link);
         Ok(())
     }
 
