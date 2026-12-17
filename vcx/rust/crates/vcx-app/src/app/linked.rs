@@ -209,6 +209,12 @@ impl App {
                 self.end_if_finished(key);
             }
             PaneEvent::Session(Output::Ended(problem)) => self.linked_ended(key, problem),
+            PaneEvent::Session(Output::LinkedChat(view)) => {
+                let Some(host) = link.entry.linked_to.as_deref() else { return };
+                if let Some(win) = self.windows.values().find(|win| win.session_id == host) {
+                    win.pane.to_page(&json!({"type": "linkedChat", "session": link.entry.session_id, "view": view}));
+                }
+            }
             PaneEvent::Session(Output::Linked(output)) if link.output != output => {
                 link.output = output;
                 let Some(host) = link.entry.linked_to.clone() else { return };
@@ -298,6 +304,13 @@ impl App {
             }
         }
         win.pane.to_page(&json!({"type": "linkedRequests", "requests": requests}));
+    }
+
+    pub(super) fn watch_linked_chat(&self, host: &str, source: &str, open: bool) {
+        let link = self.linked.values().find(|link| link.entry.session_id == source && link.entry.linked_to.as_deref() == Some(host));
+        if let Some(link) = link {
+            link.handle.send(Message::WatchChat(open));
+        }
     }
 
     pub(super) fn answer_linked(&self, host: &str, source: &str, params: Value) {

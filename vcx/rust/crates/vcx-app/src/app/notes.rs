@@ -64,6 +64,10 @@ impl App {
                 let host = win.session_id.clone();
                 self.answer_linked(&host, &session, params);
             }
+            Note::LinkedChat { session, open } => {
+                let host = win.session_id.clone();
+                self.watch_linked_chat(&host, &session, open);
+            }
             Note::Settled(_) | Note::Sent | Note::Edited | Note::Reloading | Note::Local(_) | Note::Reopen { .. } | Note::Ended(_) => {}
         }
     }
