@@ -9,6 +9,8 @@
   --ready: #34c759;
   --busy: #8b5cf6;
   --working: rgb(222 107 0);
+  /* A window free while its linked sessions work: the rule sentence template's violet. */
+  --linked: rgb(124 58 237);
   --attention: #ff9f0a;
   --failed: #d93025;
   --column: none;

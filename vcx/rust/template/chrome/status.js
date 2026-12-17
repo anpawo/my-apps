@@ -9,7 +9,9 @@ const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const THOUSAND = 1000;
 // The status pill's own fills (WT-037): violet, orange, grey and green.
-const TONE_FILLS = { busy: '#b4a5e7', pending: '#e28e4f', off: '#afb2b7', ready: '#88cb9e' };
+const TONE_FILLS = { busy: '#b4a5e7', pending: '#e28e4f', off: '#afb2b7', ready: '#88cb9e', linked: '#b4a5e7', waiting: '#86b3de' };
+// A linked session in one of these states still works (vcx-app `tasks::shown_state`, which colours the window's card).
+const LINKED_WORKING = ['working', 'pending', 'fresh'];
 let busySince = null;
 let ticking = null;
 
@@ -67,13 +69,23 @@ function drawProgress() {
   bar.ariaHidden = String(!on);
 }
 
+// A ready window whose linked sessions still work, or one of which waits on an approval, says so beside Ready.
+function linkedTone(meta, tone) {
+  if (tone !== 'ready' || meta.needsAttention) return { tone, more: '' };
+  const sessions = state.linkedSessions || [];
+  const waiting = sessions.filter(session => session.state === 'waiting').length;
+  const working = sessions.filter(session => LINKED_WORKING.includes(session.state)).length;
+  if (waiting) return { tone: 'waiting', more: ` · ${waiting} linked waiting on you` };
+  return working ? { tone: 'linked', more: ` · ${working} linked working` } : { tone, more: '' };
+}
+
 export function drawStatus() {
   const meta = state.meta;
   const pending = !meta.busy && !meta.needsAttention && meta.backgroundTasks > 0;
-  const tone = meta.busy ? 'busy' : !meta.ready ? 'off' : pending ? 'pending' : 'ready';
+  const { tone, more } = linkedTone(meta, meta.busy ? 'busy' : !meta.ready ? 'off' : pending ? 'pending' : 'ready');
   $('dot').className = tone;
   $('status').dataset.tone = tone;
-  const pill = $('status-pill'), word = activity(meta) || '';
+  const pill = $('status-pill'), word = (activity(meta) || '') + more;
   // app.js still writes its own word on each state; ours goes back at once unless it changed, then it swaps in.
   if (shown.status && word !== shown.status) setPill(pill, word, TONE_FILLS[tone]);
   else {

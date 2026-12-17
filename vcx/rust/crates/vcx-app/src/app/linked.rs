@@ -1,4 +1,4 @@
-use super::{App, AppEvent, Saved};
+use super::{App, AppEvent, Saved, Win};
 use crate::{requests, tasks, worker};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -155,6 +155,7 @@ impl App {
         handle.release();
         let id = entry.session_id.clone();
         self.detached.push(entry);
+        self.show_host_state();
         id
     }
 
@@ -180,6 +181,7 @@ impl App {
         match event {
             PaneEvent::Session(Output::Summary(summary)) => {
                 let before = link.entry.clone();
+                let state_changed = link.summary.as_ref().map(|old| old.state) != Some(summary.state);
                 let first = link.summary.is_none();
                 let agents_changed = link.summary.as_ref().and_then(Summary::agents) != summary.agents();
                 link.entry.opening_prompt = None;
@@ -204,6 +206,10 @@ impl App {
                     } else if agents_changed {
                         self.show_agent_counts(host);
                     }
+                }
+                // The host's card and Fleet record show its linked sessions' work (`tasks::shown_state`).
+                if state_changed {
+                    self.show_host_state();
                 }
                 requests::deliver_queue(self);
                 self.end_if_finished(key);
@@ -252,7 +258,21 @@ impl App {
             self.show_agent_counts(host);
             self.show_linked_sessions(host);
         }
+        self.show_host_state();
         self.save_now();
+    }
+
+    /// The state a window shows on its card, its status line and in Fleet: its own, or its linked sessions' work.
+    pub(super) fn shown_state(&self, win: &Win) -> &'static str {
+        let Some(summary) = win.summary.as_ref() else { return "fresh" };
+        let linked = self.linked.values().filter(|link| link.entry.linked_to.as_deref() == Some(win.session_id.as_str()))
+            .map(|link| link.summary.as_ref().map_or("fresh", |summary| summary.state));
+        tasks::shown_state(summary.state, linked)
+    }
+
+    fn show_host_state(&mut self) {
+        self.show_tasks();
+        self.schedule_publish();
     }
 
     pub(super) fn sync_linked(&self, host: &str) {

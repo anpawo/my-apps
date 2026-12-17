@@ -67,7 +67,7 @@ impl App {
         let own: Vec<tasks::Entry> = self.windows.values().filter_map(|win| {
             let summary = win.summary.as_ref()?;
             let (group, sub, loose) = tasks::placement(&win.cwd);
-            Some(tasks::Entry { id: win.session_id.clone(), group, sub, task: tasks::name(summary), state: summary.state, loose, progress: win.progress_shown["fraction"].as_f64() })
+            Some(tasks::Entry { id: win.session_id.clone(), group, sub, task: tasks::name(summary), state: self.shown_state(win), loose, progress: win.progress_shown["fraction"].as_f64() })
         }).chain(self.detached.iter().map(|entry| {
             let (group, sub, loose) = tasks::placement(&entry.cwd);
             tasks::Entry { id: entry.session_id.clone(), group, sub, task: entry.detached.clone().unwrap_or_default(), state: tasks::DETACHED, loose, progress: None }
