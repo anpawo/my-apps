@@ -1,6 +1,6 @@
 // The status line (what the agent is doing, since when) and the loading bar over the composer.
 
-import { $, firstLine, make } from '../dom.js';
+import { $, make } from '../dom.js';
 import { barPercent, progress, setPill } from './parts.js';
 import { shared, shown, state } from './state.js';
 
@@ -20,12 +20,12 @@ function activity(meta) {
   return meta.backgroundTasks > 0 ? 'Pending action' : 'Ready';
 }
 
+// The command running now, or the last one the turn ran: the thoughts are in the chat (17/12).
 function doing() {
   for (const row of window.vcx.turnRows) {
-    if (row.kind !== 'assistant') continue;
-    if (row.items.some(item => item.finalAnswer)) return '';
-    const line = firstLine(row.items.map(item => item.html || '').join(''));
-    if (line) return line;
+    if (row.kind !== 'activity' || !row.items.length) continue;
+    const item = row.items.at(-1);
+    return String(item.title || item.command || item.type || '').split('\n')[0].trim();
   }
   return '';
 }

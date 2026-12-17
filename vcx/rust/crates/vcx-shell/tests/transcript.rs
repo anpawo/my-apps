@@ -397,7 +397,7 @@ fn keeps_an_answered_question_in_the_chat_where_he_answered_it(page: &Page) -> R
     check(drawn["order"] == json!(["user", "counts", "assistant", "answered", "answered", "assistant"]) && drawn["folded"] == 0, format!("his answers stand between the agent's, outside the actions: {drawn}"))
 }
 
-fn shows_the_first_chunk_beside_thinking_before_any_tool_starts(page: &Page) -> Result<(), String> {
+fn streams_the_first_chunk_in_the_chat_before_any_tool_starts(page: &Page) -> Result<(), String> {
     let prompt = user("R1", "go");
     let mut note = assistant("R2", "Checking", false);
     let placement = "[document.getElementById('status-doing').textContent, document.querySelectorAll('.row[data-kind=assistant]').length]";
@@ -412,35 +412,40 @@ fn shows_the_first_chunk_beside_thinking_before_any_tool_starts(page: &Page) -> 
     page.show(json!({"busy": false, "rows": [prompt, assistant("R2", "Checking done.", true)]}))?;
     let done = page.eval(placement)?;
 
-    check(first == json!(["· Checking", 0]), format!("thought and chat row count on the first chunk: {first}"))?;
-    check(steered == first, format!("the same thought after a mid-turn message: {steered}"))?;
-    check(finished == json!(["", 1]), format!("only the answer after a mid-turn message: {finished}"))?;
+    check(first == json!(["", 1]), format!("no command and the chunk in the chat: {first}"))?;
+    check(steered == first, format!("the same after a mid-turn message: {steered}"))?;
+    check(finished == json!(["", 2]), format!("the thought and the answer after a mid-turn message: {finished}"))?;
     check(done == json!(["", 1]), format!("the unmarked answer once the turn ends: {done}"))
 }
 
-fn keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands(page: &Page) -> Result<(), String> {
-    let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "go"), assistant("R2", "Reading the code.", false), final_answer("R3", "⟶ It works.\n\nDetails.\n\n✓ Done: shipped.\n\n⟶ Next: ship it?", !busy)]});
-    let bands = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(row => ({id: row.dataset.row, label: row.parentElement.querySelector('.counts > .label')?.textContent, bands: [...row.querySelectorAll('.prose > p')].map(p => getComputedStyle(p).backgroundColor)}))";
+fn keeps_thoughts_in_the_chat_above_the_answer_being_written_with_its_bands(page: &Page) -> Result<(), String> {
+    let mut thought = assistant("R2", "Reading the code.", false);
+    thought["items"][0]["provider"] = json!("Codex");
+    thought["items"][0]["thought"] = json!(true);
+    let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "go"), thought.clone(), final_answer("R3", "⟶ It works.\n\nDetails.\n\n✓ Done: shipped.\n\n⟶ Next: ship it?", !busy)]});
+    let bands = "[...document.querySelectorAll('.row[data-kind=assistant]')].map(row => ({id: row.dataset.row, label: row.parentElement.querySelector('.counts > .label')?.textContent, thought: row.classList.contains('thought'), bands: [...row.querySelectorAll('.prose > p')].map(p => getComputedStyle(p).backgroundColor)}))";
     page.show(rows(true))?;
     let working = page.eval(bands)?;
-    let thought = page.eval("document.getElementById('status-doing').textContent")?;
+    let command = page.eval("document.getElementById('status-doing').textContent")?;
     page.show(rows(false))?;
     let done = page.eval(bands)?;
-    let command = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "status": "inProgress"}]);
-    page.show(json!({"busy": true, "rows": [user("R1", "go"), assistant("R2", "Checking those now.", false), {"id": "R3", "kind": "activity", "items": command}]}))?;
+    let ls = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "status": "inProgress"}]);
+    page.show(json!({"busy": true, "rows": [user("R1", "go"), assistant("R2", "Checking those now.", false), {"id": "R3", "kind": "activity", "items": ls}]}))?;
     let checking = page.eval(bands)?;
+    let running = page.eval("document.getElementById('status-doing').textContent")?;
     let note = json!({"id": "R2a", "type": "agentMessage", "text": "Now the amend.", "provider": "Claude", "endedTurn": false, "thought": true});
     page.show(json!({"busy": true, "rows": [user("R1", "go"), {"id": "R2", "kind": "assistant", "items": [note]}]}))?;
     let calling = page.eval(bands)?;
 
     let clear = "rgba(0, 0, 0, 0)";
     let (green, violet, blue) = ("color(srgb 0.239216 0.819608 0.34902 / 0.12)", "color(srgb 0.588235 0.470588 0.921569 / 0.12)", "color(srgb 0.270588 0.619608 1 / 0.12)");
-    let answer = json!([{"id": "R3", "label": "Codex", "bands": [green, clear, violet, blue]}]);
-    check(working == answer, format!("only the answer being written is in the chat, naming its provider: {working}"))?;
-    check(thought == "", format!("the final answer clears the thought: {thought}"))?;
-    check(done == answer, format!("only the finished answer is in the chat: {done}"))?;
-    check(checking == json!([]), format!("a last message that work follows stays out of the chat: {checking}"))?;
-    check(calling == json!([]), format!("a thought whose tool call is still being written stays out of the chat: {calling}"))
+    let answer = json!([{"id": "R2", "label": "Codex", "thought": true, "bands": [clear]}, {"id": "R3", "label": "Codex", "thought": false, "bands": [green, clear, violet, blue]}]);
+    check(working == answer, format!("the thought above the answer being written, naming its provider: {working}"))?;
+    check(command == "", format!("no command while none ran: {command}"))?;
+    check(done == answer, format!("the thought kept above the finished answer: {done}"))?;
+    check(checking == json!([{"id": "R2", "label": "Claude", "thought": false, "bands": [clear]}]), format!("a last message that work follows is in the chat: {checking}"))?;
+    check(running == "· ls", format!("the running command beside thinking: {running}"))?;
+    check(calling == json!([{"id": "R2", "label": "Claude", "thought": true, "bands": [clear]}]), format!("a thought whose tool call is still being written is in the chat: {calling}"))
 }
 
 fn shows_only_the_newest_of_the_answers_he_did_not_reply_to(page: &Page) -> Result<(), String> {
@@ -504,7 +509,7 @@ fn folds_a_sections_actions_into_one_block_with_each_actions_detail(page: &Page)
     check(action[0]["open"] == true && action[0]["title"] == "List files" && action[0]["clock"] == "1:15" && action[0]["detail"] == json!(["ls -la", "a\nb\nExit: 0"]), format!("the first action is {}", action[0]))?;
     check(action[1]["failed"] == true && action[1]["title"] == "false", format!("the failed action is {}", action[1]))?;
     check(action[2]["clock"].as_str().is_some_and(|clock| clock.starts_with("0:0")) && ticked.as_str().is_some_and(|clock| clock.starts_with("0:")), format!("the running step shows {} then {ticked}", action[2]["clock"]))?;
-    check(order == json!(["user", "counts", "assistant"]), format!("the section reads {order}, its note out of the chat"))
+    check(order == json!(["user", "counts", "assistant", "assistant"]), format!("the section reads {order}, its note in the chat"))
 }
 
 fn counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said(page: &Page) -> Result<(), String> {
@@ -1190,7 +1195,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 type Test = fn(&Page) -> Result<(), String>;
 
 const TESTS: [(&str, Test); 46] = [
-    ("shows_the_first_chunk_beside_thinking_before_any_tool_starts", shows_the_first_chunk_beside_thinking_before_any_tool_starts),
+    ("streams_the_first_chunk_in_the_chat_before_any_tool_starts", streams_the_first_chunk_in_the_chat_before_any_tool_starts),
     ("keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open", keeps_the_actions_on_the_left_of_the_hooks_line_whichever_is_open),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),
     ("draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to", draws_only_the_sections_near_the_view_and_far_ones_once_scrolled_to),
@@ -1207,7 +1212,7 @@ const TESTS: [(&str, Test); 46] = [
     ("answers_a_question_card_by_click_and_by_number", answers_a_question_card_by_click_and_by_number),
     ("cancels_a_question_with_no_answer", cancels_a_question_with_no_answer),
     ("keeps_an_answered_question_in_the_chat_where_he_answered_it", keeps_an_answered_question_in_the_chat_where_he_answered_it),
-    ("keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands", keeps_thoughts_out_of_the_chat_and_draws_the_answer_being_written_with_its_bands),
+    ("keeps_thoughts_in_the_chat_above_the_answer_being_written_with_its_bands", keeps_thoughts_in_the_chat_above_the_answer_being_written_with_its_bands),
     ("shows_only_the_newest_of_the_answers_he_did_not_reply_to", shows_only_the_newest_of_the_answers_he_did_not_reply_to),
     ("draws_a_debate_round_with_each_model_in_its_colour", draws_a_debate_round_with_each_model_in_its_colour),
     ("folds_a_sections_actions_into_one_block_with_each_actions_detail", folds_a_sections_actions_into_one_block_with_each_actions_detail),
