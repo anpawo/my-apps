@@ -2140,14 +2140,22 @@ fn shows_linked_sessions_by_name_right_of_ready_and_their_last_lines_on_hover(pa
     let row = page.eval("(() => { const s = document.getElementById('status-text').getBoundingClientRect(), l = document.getElementById('status-linked').getBoundingClientRect(), bar = document.getElementById('status').getBoundingClientRect(); return [Math.abs(s.top - l.top) < 4, Math.round(l.right) === Math.round(bar.right)]; })()")?;
     same(&row, json!([true, true]), "the names on the status line, at its right end")?;
     same(&page.dump()?["linked"], json!({"names": ["Style invalidation", "Speed build"], "peek": null, "chat": null}), "only the names at rest")?;
+    page.until("window.vcxChrome.dump().status", json!("Ready · 1 linked working"))?;
+    same(&page.dump()?["tone"], json!("linked"), "a ready host purple while a linked session works")?;
 
     page.eval("document.querySelector('.linked-chip').dispatchEvent(new PointerEvent('pointerenter'))")?;
     same(&page.dump()?["linked"]["peek"], json!("Style invalidation\nWorking\ncargo test -p webstone-style\n3 of 41 tests fail"), "its last lines on hover")?;
     page.eval("document.querySelector('.linked-chip').dispatchEvent(new PointerEvent('pointerleave'))")?;
     same(&page.dump()?["linked"]["peek"], Value::Null, "nothing once the pointer leaves")?;
 
+    page.deliver(json!({"type": "linkedSessions", "sessions": [{"id": "A1", "name": "Style invalidation", "state": "waiting", "lines": []}]}))?;
+    page.until("window.vcxChrome.dump().status", json!("Ready · 1 linked waiting on you"))?;
+    same(&page.dump()?["tone"], json!("waiting"), "the waiting colour while a linked session asks")?;
+
     page.deliver(json!({"type": "linkedSessions", "sessions": []}))?;
-    same(&page.dump()?["linked"]["names"], json!([]), "no names once the sessions end")
+    same(&page.dump()?["linked"]["names"], json!([]), "no names once the sessions end")?;
+    page.until("window.vcxChrome.dump().status", json!("Ready"))?;
+    same(&page.dump()?["tone"], json!("ready"), "green again once none is left")
 }
 
 fn opens_a_linked_sessions_chat_in_a_popup_on_click_and_shuts_it_on_escape(page: &Page) -> Result<(), String> {
