@@ -21,7 +21,7 @@ const STOP_POLLS: usize = 100;
 const STILL_STOPPING: &str = "The agent is still stopping; its native history has been kept.";
 const CLOSING: &str = "This conversation is closing.";
 const CHANGING: &str = "Wait for the current connection change before closing this conversation.";
-const AMBIGUOUS: &str = "Choose the exact saved conversation and profile to resume this native ID.";
+const NO_PROFILE: &str = "No enabled profile of this provider can resume this native ID.";
 const GONE: &str = "The saved conversation no longer exists.";
 const CLOSED: &str = "This runtime session is closed.";
 const REFRESH_FAILED: &str = "Could not refresh conversations or account details: ";
@@ -126,6 +126,16 @@ async fn wait_for_exit(group: Option<i32>) -> Result<(), String> {
     Err(STILL_STOPPING.into())
 }
 
+
+/// The profile a native thread resumes on: the first enabled one of its provider, in his order, whose home holds its
+/// transcript, else the first enabled one (several Claude logins can share his default home).
+fn resuming_profile(candidates: Vec<Account>, thread: &str, home: &Path) -> Option<Account> {
+    let provider = Provider::of_thread(thread);
+    let id = thread.rsplit(':').next().unwrap_or(thread);
+    let profiles: Vec<Account> = candidates.into_iter().filter(|account| account.provider == provider && account.enabled).collect();
+    let owner = profiles.iter().position(|account| account.keeps_transcript(home, id)).unwrap_or(0);
+    profiles.into_iter().nth(owner)
+}
 
 fn draft_is_empty(draft: &[Value]) -> bool {
     draft.iter().all(|piece| piece["type"] == "text" && piece["text"].as_str().is_some_and(str::is_empty))
@@ -399,7 +409,7 @@ impl SessionBackend {
         text(params, "resume").filter(|resume| !resume.is_empty() && !checkpointed && self.native_history()).map(str::to_owned)
     }
 
-    /// A saved record is restored; a native thread opens on the one profile of its
+    /// A saved record is restored; a native thread opens on the profile of its
     /// provider, `last` being the folder's Codex thread and a bare session ID found among his transcripts.
     pub(super) async fn resume_named(self: &Rc<Self>, resume: &str) -> Result<(), String> {
         let settings = self.settings();
@@ -418,15 +428,14 @@ impl SessionBackend {
         if !id.contains(':') {
             self.restore_transcript(&id).await;
             let home = vcx_config::homes::home_directory();
-            if let Some(owner) = Provider::ALL.into_iter().find(|provider| provider.facts().transcript.is_some_and(|has| has(&home, &id))) {
+            if let Some(owner) = Provider::ALL.into_iter().find(|provider| provider.facts().transcript.is_some_and(|has| has(&home.join(provider.facts().home), &id))) {
                 id = owner.native_thread(&id);
             }
         }
         // A native id of a provider that keeps no conversation is tried as the default one's.
         let provider = Some(Provider::of_thread(&id)).filter(|provider| provider.facts().features.resume).unwrap_or_default();
-        let profiles: Vec<Account> = settings.candidates(Some(provider)).into_iter().filter(|account| account.provider == provider && account.enabled).collect();
-        let [profile] = profiles.as_slice() else { return Err(AMBIGUOUS.into()) };
-        self.activate_rows(profile, Some(id), None, false).await
+        let profile = resuming_profile(settings.candidates(Some(provider)), &id, &vcx_config::homes::home_directory()).ok_or(NO_PROFILE)?;
+        self.activate_rows(&profile, Some(id), None, false).await
     }
 
     /// Brings back a Claude transcript chats.py pruned, in the default home only; a test worker never runs his chats.py.
@@ -444,3 +453,27 @@ mod archiving;
 mod listing;
 mod search;
 mod switching;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn claude(id: &str, home: Option<&Path>) -> Account {
+        Account { id: id.into(), name: id.into(), provider: Provider::Claude, home: home.map(|home| home.to_string_lossy().into_owned()), enabled: true }
+    }
+
+    #[test]
+    fn a_native_claude_thread_resumes_on_the_profile_whose_home_holds_it_else_on_the_first() {
+        let root = std::env::temp_dir().join(format!("vcx-resuming-{}", std::process::id()));
+        let (user, own) = (root.join("user"), root.join("own"));
+        std::fs::create_dir_all(own.join("projects/-work")).unwrap();
+        std::fs::write(own.join("projects/-work/kept.jsonl"), "").unwrap();
+        let profiles = || vec![claude("default", None), claude("own", Some(&own)), claude("shared", None)];
+
+        let kept = resuming_profile(profiles(), "claude:kept", &user).map(|account| account.id);
+        let unknown = resuming_profile(profiles(), "claude:unknown", &user).map(|account| account.id);
+
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!((kept.as_deref(), unknown.as_deref()), (Some("own"), Some("default")));
+    }
+}

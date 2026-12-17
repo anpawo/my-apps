@@ -39,7 +39,8 @@ pub struct Facts {
     pub rests_when_spent: bool,
     /// Whether his `chats.py` deletes its closed transcripts, which a resume writes back first.
     pub pruned_by_chats: bool,
-    /// Whether his home holds its transcript of a thread, for a provider whose ids he passes without their prefix.
+    /// Whether a home of it (`home` under his, or a profile's own) holds its transcript of a thread, for a provider whose
+    /// ids he passes without their prefix.
     pub transcript: Option<fn(&Path, &str) -> bool>,
     /// Under his home: one file per running process of it, named after its pid, with its session and when it started.
     pub processes: Option<&'static str>,

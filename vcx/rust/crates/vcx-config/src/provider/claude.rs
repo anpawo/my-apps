@@ -30,9 +30,9 @@ fn configured_effort(home: Option<&str>, cwd: &str, model: &str) -> Option<Strin
     model_effort.or(effort)
 }
 
-/// Looked for in his default folder, among every project's transcripts.
-fn has_transcript(home: &Path, id: &str) -> bool {
-    std::fs::read_dir(home.join(FACTS.home).join("projects")).into_iter().flatten().flatten().any(|project| project.path().join(format!("{id}.jsonl")).is_file())
+/// Looked for in a Claude home, among every project's transcripts.
+fn has_transcript(config: &Path, id: &str) -> bool {
+    std::fs::read_dir(config.join("projects")).into_iter().flatten().flatten().any(|project| project.path().join(format!("{id}.jsonl")).is_file())
 }
 
 pub(super) const FACTS: Facts = Facts {
