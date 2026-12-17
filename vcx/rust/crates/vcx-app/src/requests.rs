@@ -222,7 +222,7 @@ fn linked_sessions(app: &App, request: &Value) -> Result<Value, String> {
     let host = &app.windows[&addressed(app, &request["host"], request)?].session_id;
     let sessions: Vec<Value> = app.linked.values().filter(|link| link.entry.linked_to.as_ref() == Some(host)).map(|link| {
         let summary = link.summary.as_ref();
-        json!({"sessionId": link.entry.session_id, "name": link.name(), "cwd": link.entry.cwd,
+        json!({"sessionId": link.entry.session_id, "name": link.name(), "cwd": link.entry.cwd, "recordId": link.entry.record_id,
             "state": summary.map_or("connecting", |summary| if summary.ended { "ended" } else { summary.state })})
     }).collect();
     Ok(json!({"sessions": sessions}))
