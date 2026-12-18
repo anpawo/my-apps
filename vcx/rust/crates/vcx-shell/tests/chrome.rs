@@ -2091,11 +2091,12 @@ fn lists_every_connected_model_under_the_sessions_with_its_usage(page: &Page) ->
         {"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "signedIn": "me@work.example"},
         {"id": "codex-default", "name": "Codex", "provider": "codex", "enabled": false}],
         "qwen": {"url": "http://pc:8080/v1/chat/completions", "model": "qwen4"}, "connections": {}}))?;
-    page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40% - reset Thu 18h00", "account": "claude-work"}]}))?;
+    page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40% - reset Thu 18h00", "account": "claude-work"},
+        {"agent": "Antigravity · Gemini", "fiveHour": "–", "week": "88% - reset Sun 09h05", "account": "agy"}]}))?;
 
     let rows = page.eval("window.vcxChrome.dump().models")?;
 
-    same(&rows, json!(["CLAUDE", "Work Claude · 5h · 12%", "Home Claude · Not signed in", "CODEX", "Codex · Disabled", "QWEN · Local", "Qwen · pc:8080 · qwen4", "ANTIGRAVITY", "Antigravity · Not signed in"]), "a row per connection under its provider, the window's own first")?;
+    same(&rows, json!(["CLAUDE", "Work Claude · 5h · 12%", "Home Claude · Not signed in", "CODEX", "Codex · Disabled", "QWEN · Local", "Qwen · pc:8080 · qwen4", "ANTIGRAVITY", "Antigravity · wk · 88%"]), "a row per connection under its provider, the window's own first, a plan with no 5 hours on its week")?;
     let halves = page.eval("(() => { const sessions = document.getElementById('session').getBoundingClientRect(), models = document.getElementById('models').getBoundingClientRect(); return [Math.abs(sessions.height - models.height) < 1, models.top > sessions.bottom, sessions.left === models.left]; })()")?;
     same(&halves, json!([true, true, true]), "Sessions over Models, each half of the column")?;
     if let Some(folder) = std::env::var_os("VCX_CHROME_PICTURES") {

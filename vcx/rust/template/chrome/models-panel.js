@@ -11,7 +11,8 @@ import { WEEK_USED, state } from './state.js';
 // How often a shown window reads the accounts and their usage again; the app serves one usage read a minute to all
 // windows (quota.rs CACHE_LIFE), so this costs no more calls to the providers.
 const REFRESH_MS = 2 * 60 * 1000;
-const WINDOWS = [['fiveHour', '5h']];
+// The 5-hour window first; a plan with none (Antigravity on Ultra) shows its week instead.
+const WINDOWS = [['fiveHour', '5h', '5 hours'], ['week', 'wk', 'Week']];
 let drawn = '';
 
 function ask() {
@@ -40,14 +41,13 @@ export function modelsPanel() {
   return panel;
 }
 
-// The account's quota line, its share and the reset it names (`40% - reset Thu 18h00`) per window.
+// The account's share per window, the reset its line names (`40% - reset Thu 18h00`), from any of its lines.
 function usage(id) {
-  const line = (state.quota || []).find(each => each.account === id);
-  if (!line) return [];
-  return WINDOWS.map(([key, label]) => {
+  const lines = (state.quota || []).filter(each => each.account === id);
+  return WINDOWS.flatMap(([key, label, long]) => lines.map(line => {
     const text = String(line[key] || ''), share = text.match(WEEK_USED);
-    return share && { label, share: Number(share[1]), text };
-  }).filter(Boolean);
+    return share && { label, share: Number(share[1]), text: `${long}: ${text}` };
+  }).filter(Boolean).slice(0, 1));
 }
 
 function entries() {
@@ -57,7 +57,7 @@ function entries() {
   return connectionList(known).map(entry => ({ ...entry, usage: usage(entry.id), limited: entry.availableAfter > at ? entry.availableAfter : null }));
 }
 
-// The 5-hour share on the name's line, its bar under them.
+// The share on the name's line, its bar under them.
 function row(entry) {
   const node = make('li', 'model');
   node.dataset.id = entry.id;
@@ -69,7 +69,7 @@ function row(entry) {
   const until = entry.limited && new Date(entry.limited * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const used = entry.enabled && entry.usage[0];
   if (used) {
-    node.title = `5 hours: ${used.text}`;
+    node.title = used.text;
     node.style.setProperty('--tint', usageHue(used.share));
     const bar = make('span', 'bar'), fill = make('i');
     fill.style.width = `${Math.min(100, used.share)}%`;
