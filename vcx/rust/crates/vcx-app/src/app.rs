@@ -191,6 +191,8 @@ pub(crate) struct App {
     handoff_windows: HashSet<String>,
     /// Windows handed over, waiting to be drawn.
     arrivals: HashMap<u64, handoff::Arrival>,
+    /// The window that arrived last from the old app, whether it came as its key window, and when.
+    focus_target: Option<(u64, bool, std::time::Instant)>,
 }
 
 pub fn run(options: Options) -> Result<Infallible, String> {
@@ -279,6 +281,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         dock: None,
         handoff_windows: HashSet::new(),
         arrivals: HashMap::new(),
+        focus_target: None,
     };
     event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;

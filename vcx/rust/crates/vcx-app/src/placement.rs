@@ -124,9 +124,16 @@ pub fn app_active() -> bool {
     MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive())
 }
 
-/// [DEBUG-f0c5] Whether the window is its app's key window.
+/// Whether the window is its app's key window.
 pub fn is_key(window: &Window) -> bool {
     ns_window(window).is_some_and(NSWindow::isKeyWindow)
+}
+
+/// Makes the window key where it stands.
+pub fn make_key(window: &Window) {
+    if let Some(window) = ns_window(window) {
+        window.makeKeyWindow();
+    }
 }
 
 #[cfg(test)]
