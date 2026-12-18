@@ -17,6 +17,9 @@ const WINDOWS = [['fiveHour', '5h', '5 hours'], ['week', 'wk', 'Week']];
 const WEB = / web$/;
 const WEB_COUNT = /^(\d+) today/;
 const RESET_SPLIT = / - |, /;
+// The rows shown at rest, and the room kept under the last one.
+const FOLDED_ROWS = 3;
+const FOLD_MARGIN_PX = 10;
 let drawn = '';
 
 function ask() {
@@ -104,7 +107,7 @@ function row(entry) {
       node.style.setProperty('--share', `${Math.min(100, used.share)}%`);
     }
   }
-  const said = !entry.enabled ? 'Disabled' : until ? 'Limited' : used ? '' : entry.state;
+  const said = !entry.enabled ? 'Disabled' : used || until ? '' : entry.state;
   if (said) line.append(make('span', `said${reset ? ' figure' : ''}`, said));
   return node;
 }
@@ -118,6 +121,16 @@ export function drawModels() {
   $('models-empty').textContent = list ? 'No model connected' : 'Reading the connections…';
   $('models-count').textContent = list?.length ? String(list.length) : '';
   $('models-list').replaceChildren(...(list || []).map(row));
+  fold();
+}
+
+// At rest the panel shows its first rows (the one in use first); under the pointer it opens to its full 2/5.
+function fold() {
+  const panel = $('models'), list = $('models-list'), rows = list.children;
+  const last = rows[Math.min(rows.length, FOLDED_ROWS) - 1];
+  if (!last) return panel.style.removeProperty('--folded');
+  const bottom = last.getBoundingClientRect().bottom + list.scrollTop - panel.getBoundingClientRect().top;
+  panel.style.setProperty('--folded', `${Math.ceil(bottom + FOLD_MARGIN_PX)}px`);
 }
 
 export function modelsDump() {

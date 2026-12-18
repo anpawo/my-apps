@@ -2097,12 +2097,13 @@ fn lists_every_connected_model_under_the_sessions_with_its_usage(page: &Page) ->
 
     let rows = page.eval("window.vcxChrome.dump().models")?;
 
-    same(&rows, json!(["Claude Ultra · 5h · 12%", "Claude · Not signed in", "Codex · Disabled", "Qwen4 · Local", "Antigravity · wk · 88%", "Kimi · today · 40", "DeepSeek", "Grok · today · 7"]), "a row per model and plan, the window's own first, a plan with no 5 hours on its week, the web models last")?;
+    same(&rows, json!(["Claude Ultra · 5h · 12%", "Claude · Not signed in", "Codex · Disabled", "Qwen4 · pc:8080 · Local", "Antigravity · wk · 88%", "Kimi · today · 40", "DeepSeek", "Grok · today · 7"]), "a row per model and plan, the window's own first, a plan with no 5 hours on its week, the web models last")?;
     same(&page.eval("[...document.querySelectorAll('#models-list li')].filter(row => row.title).length")?, json!(0), "no native tooltip")?;
     same(&page.eval("[...document.querySelectorAll('#models-list li')].map(row => [...row.querySelectorAll('.hover')].map(part => part.textContent).join(' · ')).filter(Boolean)")?,
-        json!(["Work Claude · me@work.example", "Home Claude", "Codex", "Qwen · pc:8080", "Antigravity · Not signed in · Week reset Sun 09h05"]), "the account and the reset, shown under the pointer only")?;
-    let column = page.eval("(() => { const sessions = document.getElementById('session').getBoundingClientRect(), models = document.getElementById('models').getBoundingClientRect(); return [Math.abs(models.height - innerHeight * 0.4) < 1, models.top > sessions.bottom, sessions.left === models.left]; })()")?;
-    same(&column, json!([true, true, true]), "Sessions over Models, Models 2/5 of the window's height")?;
+        json!(["Work Claude · me@work.example", "Home Claude", "Codex", "Antigravity · Not signed in · Week reset Sun 09h05"]), "the account and the reset, shown under the pointer only")?;
+    // A page never shown draws no frames, so the fold's transition is cut to read where it ends.
+    let folded = "(() => { document.getElementById('models').style.transition = 'none'; const sessions = document.getElementById('session').getBoundingClientRect(), models = document.getElementById('models').getBoundingClientRect(), rows = document.querySelectorAll('#models-list li'); return rows[2].getBoundingClientRect().bottom <= models.bottom && rows[3].getBoundingClientRect().top >= models.bottom - 10 && models.height < innerHeight * 0.4 && models.top > sessions.bottom && sessions.left === models.left; })()";
+    page.wait("Sessions over Models, Models folded to its first three rows", |page| page.eval(folded).is_ok_and(|held| held == json!(true)))?;
     if let Some(folder) = std::env::var_os("VCX_CHROME_PICTURES") {
         let taken = Arc::new(Mutex::new(None));
         let into = taken.clone();
