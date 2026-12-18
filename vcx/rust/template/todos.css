@@ -1,6 +1,7 @@
 /* The Todos panel takes the Tasks panel's look (chrome.css); here only what Tasks has not: the plus and the field. */
 #todos-add { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin: -2px -6px -2px 0; padding: 0; border: 0; border-radius: 4px;
   background: none; color: rgb(0 0 0 / .45); cursor: pointer; transition: color 150ms, background-color 150ms; }
+#todos-add[hidden] { display: none; }
 #todos-add:hover { background: rgb(0 0 0 / .06); color: var(--ink); }
 #todos-add:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 #todos-add svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }

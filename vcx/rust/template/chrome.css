@@ -333,22 +333,23 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 /* The session panel down the window's left side. */
 /* A panel floating over the window, as one-text's side bar:
    inset from its edges, rounded, the transcript running full bleed beside it. */
-:is(#session, #session-steps, #todos) { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 10px; min-height: 0;
+:is(#session, #session-steps, #todos, #models) { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 10px; min-height: 0;
   padding: 10px; border: 1px solid var(--box-edge); border-radius: 12px; background: rgb(0 0 0 / .025);
   box-shadow: 0 4px 16px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .06); font: 13px/1.5 var(--text-font); }
+/* The left column: Sessions over Models, each half of it. */
+#side-left { position: relative; z-index: 40; grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 7px; min-width: 168px; min-height: 0; margin: 7px 0 7px 7px; }
 /* No top padding: each title centres itself in the block over its line. */
-#session { position: relative; z-index: 40; grid-column: 1; min-width: 168px; margin: 7px 0 7px 7px; padding-top: 0; }
-/* The right column: Tasks over Todos, each half of it; Tasks takes it all when the window is in no project. */
+#session { position: relative; flex: 1 1 0; min-width: 0; padding-top: 0; }
+/* The right column: Tasks over Todos, each half of it. */
 #side-right { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 7px; min-width: 0; min-height: 0; margin: 7px 7px 7px 0; }
-:is(#session-steps, #todos) { flex: 1 1 0; min-width: 0; padding-top: 0; overflow: hidden; }
-#todos[hidden] { display: none; }
+:is(#session-steps, #todos, #models) { flex: 1 1 0; min-width: 0; padding-top: 0; overflow: hidden; }
 /* The list starts right under the line (no panel gap), so its scrolled tasks pass under it, not under a strip above it. */
-:is(#session-steps, #todos) h2 { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -10px -10px; padding: 12px 16px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; text-transform: uppercase; }
+:is(#session-steps, #todos, #models) h2 { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -10px -10px; padding: 12px 16px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; text-transform: uppercase; }
 /* Each panel's title over a line of the composer's edge, from side to side, with a soft shadow under it. */
-:is(#tasks header, #session-steps h2, #todos h2) { border-bottom: 1px solid var(--box-edge); box-shadow: 0 6px 8px -6px rgb(0 0 0 / .2); }
+:is(#tasks header, #session-steps h2, #todos h2, #models h2) { border-bottom: 1px solid var(--box-edge); box-shadow: 0 6px 8px -6px rgb(0 0 0 / .2); }
 /* Only what is left to do, right-aligned as the sessions' count. */
-:is(#session-steps-count, #todos-count) { margin-left: auto; color: rgb(0 0 0 / .45); letter-spacing: 0; }
-:is(#session-steps-empty, #todos-empty) { margin: 0; padding: 10px 8px 0; color: var(--muted); }
+:is(#session-steps-count, #todos-count, #models-count) { margin-left: auto; color: rgb(0 0 0 / .45); letter-spacing: 0; }
+:is(#session-steps-empty, #todos-empty, #models-empty) { margin: 0; padding: 10px 8px 0; color: var(--muted); }
 :is(#session-steps-list, #todos-list) { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0; padding: 0 2px 2px 0; list-style: none; }
 /* A task drawn as a session card: its state's colour (the session bar's waiting blue, its ready green once done) on the
    border over a faint wash of it, a soft lift under it; the list keeps room for that shadow on its sides. */

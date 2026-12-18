@@ -12,6 +12,7 @@ import { drawPermission } from './chrome/permission.js';
 import { close, drawPopover } from './chrome/popovers.js';
 import { drawTasks } from './chrome/tasks.js';
 import { drawSession, sessionPanel } from './chrome/capabilities.js';
+import { drawModels, modelsDump, modelsPanel } from './chrome/models-panel.js';
 import { closeSettings, drawSettings, openSettings, settingsSheet } from './chrome/settings.js';
 import { ordered } from './chrome/fallback.js';
 import { drawKeys, pickShortcut } from './chrome/shortcuts.js';
@@ -87,7 +88,11 @@ function place() {
   ask.id = 'settings-ask';
   ask.role = 'alertdialog';
   ask.hidden = true;
-  document.body.append(sessionPanel(tasks), layer, veil, settingsSheet(), ask, words, agentsList(), linkedPeek(), chatPopup());
+  // The left column: Sessions over Models, each half of it.
+  const left = make('div');
+  left.id = 'side-left';
+  left.append(sessionPanel(tasks), modelsPanel());
+  document.body.append(left, layer, veil, settingsSheet(), ask, words, agentsList(), linkedPeek(), chatPopup());
 }
 
 function agentsList() {
@@ -166,6 +171,7 @@ function draw() {
   drawTasks();
   drawTitle();
   drawSession();
+  drawModels();
   drawSettings();
   drawLogin();
   if (shared.popover) drawPopover();
@@ -185,6 +191,7 @@ function dump() {
     permission: card.hidden ? null : { request: card.dataset.request, text: card.innerText, disabled: [...card.querySelectorAll('button')].filter(node => node.disabled).map(node => node.dataset.decision) },
     tasks: cards.map(node => ({ text: node.textContent, state: node.dataset.state, current: node.hasAttribute('aria-current') })),
     groups: [...$('tasks').querySelectorAll('.bar-head:not([data-ghost])')].map(node => node.textContent),
+    models: modelsDump(),
     capabilities: [...$('settings').querySelectorAll('.card[data-count]')].map(node => ({ title: node.dataset.card, count: Number(node.dataset.count), open: sheet.open && sheet.tab === node.dataset.card })),
     capability: sheet.open && CAPABILITY_TITLES.includes(sheet.tab) ? (panel => ({
       title: sheet.tab,

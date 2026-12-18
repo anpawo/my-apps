@@ -634,7 +634,7 @@ fn rows_each_model_of_a_debate_with_its_effort_tokens_and_usage(page: &Page) -> 
     let bar = page.eval("[...document.querySelectorAll('#chips > :not([hidden])')].sort((a, b) => a.style.order - b.style.order).map(node => node.dataset.chip || node.dataset.group || node.textContent).slice(0, 3)")?;
     same(&bar, json!(["directory", "|", "models"]), "the bar around the rows")?;
     same(&page.eval("document.querySelector('[data-chip=\"usage:Astra 6.3\"]').title")?, json!("reset Thu 18h00"), "when its week resets")?;
-    same(&json!(page.posted("quota").len()), json!(1), "the quota asked once for a round")
+    same(&json!(page.posted("quota").len()), json!(2), "the quota asked once for the round and once by the Models panel as it opens")
 }
 
 fn opens_the_pickers_from_the_first_row_of_a_debate(page: &Page) -> Result<(), String> {
@@ -1920,7 +1920,7 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     ]), "the waiting answer keeps its ending alone and the Done answer keeps its ending, then the task's question")
 }
 
-const TESTS: [(&str, Test); 104] = [
+const TESTS: [(&str, Test); 105] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
@@ -2022,16 +2022,17 @@ const TESTS: [(&str, Test); 104] = [
     ("keeps the sheet 680 by 675 and each value inside its block", keeps_the_sheet_680_by_675_and_each_value_inside_its_block),
     ("shows the sign-in and cancels it", shows_the_sign_in_and_cancels_it),
     ("dismisses the account status", dismisses_the_account_status),
-    ("lists the project todos under the tasks and adds one from its plus", lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus),
-    ("widens a cut todo leftwards under the pointer until it shows whole", widens_a_cut_todo_leftwards_under_the_pointer_until_it_shows_whole),
+    ("lists the project todos under the tasks, adds one from its plus and stays shown outside a project", lists_the_project_todos_under_the_tasks_adds_one_from_its_plus_and_stays_shown_outside_a_project),
+    ("lists every connected model under the sessions with its usage", lists_every_connected_model_under_the_sessions_with_its_usage),
     ("puts a project whose every session is working under the others", puts_a_project_whose_every_session_is_working_under_the_others),
+    ("widens a cut todo leftwards under the pointer until it shows whole", widens_a_cut_todo_leftwards_under_the_pointer_until_it_shows_whole),
 ];
 
-fn lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus(page: &Page) -> Result<(), String> {
+fn lists_the_project_todos_under_the_tasks_adds_one_from_its_plus_and_stays_shown_outside_a_project(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
     let asked = page.wait_post("todos")?;
     check(asked["cwd"].as_str().is_some_and(|cwd| !cwd.is_empty()), format!("the first read names the window's folder: {asked}"))?;
-    same(&page.eval("window.vcxTodos.dump().hidden")?, json!(true), "the panel before the core names a project")?;
+    same(&page.eval("window.vcxTodos.dump().hidden")?, json!(false), "the panel before the core names a project")?;
 
     page.deliver(json!({"type": "todos", "project": "VCX", "items": [
         {"id": "a", "text": "Migrate VCX to Rust"},
@@ -2057,8 +2058,44 @@ fn lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus(page: &Pag
     same(&after["count"], json!("1"), "the count once the list comes back")?;
 
     page.deliver(json!({"type": "todos", "project": null, "items": []}))?;
-    same(&page.eval("window.vcxTodos.dump().hidden")?, json!(true), "the panel outside his projects")?;
-    same(&page.eval("Math.round(document.getElementById('session-steps').getBoundingClientRect().height) > Math.round(window.innerHeight / 2)")?, json!(true), "Tasks taking the column back")
+    let outside = page.eval("window.vcxTodos.dump()")?;
+    same(&outside["hidden"], json!(false), "the panel outside his projects")?;
+    same(&outside["none"], json!("This window is in no project"), "what it says there")?;
+    same(&page.eval("document.getElementById('todos-add').hidden")?, json!(true), "no plus outside a project")
+}
+
+fn puts_a_project_whose_every_session_is_working_under_the_others(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    let entries = |fleet: &str| json!([
+        {"id": "W1", "group": "/Users/demo/self/vcx", "task": "Rust chrome", "state": "working", "current": true},
+        {"id": "W2", "group": "/Users/demo/self/vcx", "task": "Rust composer", "state": "pending", "current": false},
+        {"id": "W3", "group": "/Users/demo/self/fleet", "task": "Fix Fleet names", "state": fleet, "current": false},
+        {"id": "W4", "group": "/Users/demo/self/s14", "task": "Recon", "state": "working", "current": false},
+        {"id": "W5", "group": "/Users/demo/self/s14", "task": "Review", "state": "ready", "current": false}
+    ]);
+
+    page.deliver(json!({"type": "tasks", "entries": entries("ready")}))?;
+    let mixed = page.dump()?;
+    page.deliver(json!({"type": "tasks", "entries": entries("working")}))?;
+    let busy = page.dump()?;
+
+    same(&mixed["groups"], json!(["fleet", "s14", "vcx"]), "a busy project under the others")?;
+    same(&busy["groups"], json!(["s14", "vcx", "fleet"]), "one turning busy moves down, in opening order among the busy")
+}
+
+fn lists_every_connected_model_under_the_sessions_with_its_usage(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "settings", "accountId": "claude-work", "accounts": [
+        {"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "signedIn": "me@work.example"},
+        {"id": "codex-default", "name": "Codex", "provider": "codex", "enabled": false}],
+        "qwen": {"url": "http://pc:8080/v1/chat/completions", "model": "qwen4"}, "connections": {}}))?;
+    page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40% - reset Thu 18h00", "account": "claude-work"}]}))?;
+
+    let rows = page.eval("window.vcxChrome.dump().models")?;
+
+    same(&rows, json!(["CLAUDE", "Work Claude · This window · 5h · 12% · Wk · 40%", "CODEX", "Codex · Disabled", "QWEN · Local", "Qwen · pc:8080 · qwen4", "ANTIGRAVITY", "Antigravity · Not signed in"]), "a row per connection under its provider")?;
+    let halves = page.eval("(() => { const sessions = document.getElementById('session').getBoundingClientRect(), models = document.getElementById('models').getBoundingClientRect(); return [Math.abs(sessions.height - models.height) < 1, models.top > sessions.bottom, sessions.left === models.left]; })()")?;
+    same(&halves, json!([true, true, true]), "Sessions over Models, each half of the column")
 }
 
 fn widens_a_cut_todo_leftwards_under_the_pointer_until_it_shows_whole(page: &Page) -> Result<(), String> {
@@ -2182,23 +2219,4 @@ fn main() -> ExitCode {
         }
     }
     if failed > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
-}
-
-fn puts_a_project_whose_every_session_is_working_under_the_others(page: &Page) -> Result<(), String> {
-    page.show(&demo()?)?;
-    let entries = |fleet: &str| json!([
-        {"id": "W1", "group": "/Users/demo/self/vcx", "task": "Rust chrome", "state": "working", "current": true},
-        {"id": "W2", "group": "/Users/demo/self/vcx", "task": "Rust composer", "state": "pending", "current": false},
-        {"id": "W3", "group": "/Users/demo/self/fleet", "task": "Fix Fleet names", "state": fleet, "current": false},
-        {"id": "W4", "group": "/Users/demo/self/s14", "task": "Recon", "state": "working", "current": false},
-        {"id": "W5", "group": "/Users/demo/self/s14", "task": "Review", "state": "ready", "current": false}
-    ]);
-
-    page.deliver(json!({"type": "tasks", "entries": entries("ready")}))?;
-    let mixed = page.dump()?;
-    page.deliver(json!({"type": "tasks", "entries": entries("working")}))?;
-    let busy = page.dump()?;
-
-    same(&mixed["groups"], json!(["fleet", "s14", "vcx"]), "a busy project under the others")?;
-    same(&busy["groups"], json!(["s14", "vcx", "fleet"]), "one turning busy moves down, in opening order among the busy")
 }
