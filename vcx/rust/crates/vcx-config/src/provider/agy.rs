@@ -29,6 +29,7 @@ pub(super) const FACTS: Facts = Facts {
     fallback_effort: None,
     usage_rate_limited: false,
     rests_when_spent: false,
+    quiet_warnings: &[],
     pruned_by_chats: false,
     transcript: None,
     processes: None,

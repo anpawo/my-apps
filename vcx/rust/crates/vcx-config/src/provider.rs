@@ -37,6 +37,8 @@ pub struct Facts {
     pub usage_rate_limited: bool,
     /// Whether a used-up limit it reports rests the account until the limit resets.
     pub rests_when_spent: bool,
+    /// The starts of its warnings that tell only of its own upkeep, which the chat leaves out.
+    pub quiet_warnings: &'static [&'static str],
     /// Whether his `chats.py` deletes its closed transcripts, which a resume writes back first.
     pub pruned_by_chats: bool,
     /// Whether a home of it (`home` under his, or a profile's own) holds its transcript of a thread, for a provider whose

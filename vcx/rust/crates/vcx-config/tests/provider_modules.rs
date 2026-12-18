@@ -12,7 +12,7 @@ const CODE: [&str; 4] = ["rs", "js", "css", "html"];
 
 /// Lines of shared code that may name a provider: the file, the text that excuses the line, and why it stays. An empty
 /// text excuses the whole file.
-const ALLOWED: [(&str, &str, &str); 16] = [
+const ALLOWED: [(&str, &str, &str); 17] = [
     ("rust/crates/vcx-config/src/provider.rs", "=> codex", "the one list of providers"),
     ("rust/template/index.html", "<script src=\"providers/", "the same list for the page, compared by vcx-shell's chrome tests"),
     ("rust/crates/vcx-agents/src/protocol.rs", "codexErrorInfo", "a key of the protocol every adapter translates into, which is Codex's"),
@@ -29,6 +29,7 @@ const ALLOWED: [(&str, &str, &str); 16] = [
     ("rust/crates/vcx-shell/src/outbox.rs", ".claude/skills/checker/checker.mjs", "his checker skill, in that shared folder"),
     ("rust/crates/vcx-config/src/history.rs", "\"CLAUDE_PID\"", "set by the session around VCX, which his history import would take for its caller"),
     ("rust/crates/vcx-worker/src/cleanup/sweeps.rs", "KEPT", "Claude Code's folder in /tmp, kept whichever agent the cleaner runs for"),
+    ("rust/crates/vcx-app/src/quota.rs", "\"qwenchat\"", "the Qwen Chat website the deep skill asks, not the Qwen provider"),
 ];
 
 #[test]
