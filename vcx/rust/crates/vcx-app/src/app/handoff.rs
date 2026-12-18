@@ -335,7 +335,7 @@ impl App {
     }
 
     fn cards(&self, record: &Value) -> Vec<(tasks::Entry, Option<isize>)> {
-        record["sessions"].as_array().into_iter().flatten().filter(|session| !self.windows.values().any(|win| session["sessionId"] == win.session_id.as_str())).filter_map(|session| {
+        record["sessions"].as_array().into_iter().flatten().filter(|session| !self.windows.values().any(|win| win.summary.is_some() && session["sessionId"] == win.session_id.as_str())).filter_map(|session| {
             let state = STATES.into_iter().find(|state| session["state"] == *state)?;
             let (group, sub, loose) = tasks::placement(session["cwd"].as_str()?);
             let window = session["windowId"].as_i64().and_then(|number| isize::try_from(number).ok());
