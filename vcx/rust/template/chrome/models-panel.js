@@ -17,9 +17,9 @@ const WINDOWS = [['fiveHour', '5h', '5 hours'], ['week', 'wk', 'Week']];
 const WEB = / web$/;
 const WEB_COUNT = /^(\d+) today/;
 const RESET_SPLIT = / - |, /;
-// The rows shown at rest, and the room kept under the last one.
+// The rows shown at rest, and the room kept under the last one: the panel's padding and border, and the row's shadow.
 const FOLDED_ROWS = 3;
-const FOLD_MARGIN_PX = 10;
+const FOLD_MARGIN_PX = 15;
 let drawn = '';
 
 function ask() {
