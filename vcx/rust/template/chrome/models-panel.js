@@ -1,6 +1,6 @@
 // The Models panel under Sessions: every model VCX can run (each Claude and Codex login, Antigravity, the local
 // models) and the web models the deep skill asks (Kimi, Grok…), the one this window runs first, each named by its model
-// and plan, with the share it has used drawn as Smart Conduite's planning bar (drive-planner/ui/style.css .bar).
+// and plan, with the share it has used filling the row's background from the left, as Fleet's RAM and DISK gauges do.
 
 import { $, make } from '../dom.js';
 import { connectionList } from './accounts.js';
@@ -83,7 +83,7 @@ function entries() {
   return [...sites, ...others].sort((a, b) => Number(b.used) - Number(a.used));
 }
 
-// The model and its plan, the share over its bar; under the pointer the account takes the name's place and the reset
+// The model and its plan, the share tinting the row up to its width; under the pointer the account takes the name's place and the reset
 // the figures' (no native tooltip in VCX's chrome).
 function row(entry) {
   const node = make('li', 'model');
@@ -101,10 +101,7 @@ function row(entry) {
     line.append(make('span', 'said figure', used.label), make('b', 'share figure', used.value));
     if (used.share !== null) {
       node.style.setProperty('--tint', usageHue(used.share));
-      const bar = make('span', 'bar'), fill = make('i');
-      fill.style.width = `${Math.min(100, used.share)}%`;
-      bar.append(fill);
-      node.append(bar);
+      node.style.setProperty('--share', `${Math.min(100, used.share)}%`);
     }
   }
   const said = !entry.enabled ? 'Disabled' : until ? 'Limited' : used ? '' : entry.state;
