@@ -2,7 +2,7 @@
 
 import { list, reducedMotion, transcript } from './page.js';
 import { growDown } from './folds.js';
-import { FOLDED_QUESTION_LINES, GLIDE_EASING, shared } from './state.js';
+import { data, FOLDED_QUESTION_LINES, FRESH_QUESTION_LINES, GLIDE_EASING, rows, shared } from './state.js';
 
 const QUESTION_GLIDE_MS = 300;
 // Pinned over its exchange, an open question taller than this share of the transcript scrolls inside its bubble; in
@@ -11,16 +11,42 @@ const QUESTION_CAP = 0.6;
 // A pinned question slides off the top, or back on, in 0.2 s as the next question comes into view or leaves it.
 const PIN_SLIDE_MS = 200;
 
+let freshNode = null;
+
+function latestQuestionNode() {
+  for (let at = shared.ids.length - 1; at >= 0; at--) {
+    const row = data.get(shared.ids[at]);
+    if (row?.kind === 'user' && !row.items[0]?.from) return rows.get(row.id) ?? null;
+  }
+  return null;
+}
+
+// A question that stops being the last one he sent is measured again against the lower limit, and the new last one
+// against the higher.
+function followFreshQuestion() {
+  const fresh = latestQuestionNode();
+  if (fresh === freshNode) return;
+  for (const node of [freshNode, fresh]) {
+    const bubble = node?.querySelector('.question > .bubble');
+    if (bubble) bubble.dataset.measure = 'true';
+  }
+  freshNode = fresh;
+}
+
 // Read every height first, then fold: one layout for a whole thread, none when no question waits.
 export function measureQuestions() {
+  followFreshQuestion();
   const waiting = list.querySelectorAll('.bubble[data-measure]');
   if (!waiting.length) return;
 
   // Clear bookkeeping attributes before the first layout read.
   for (const bubble of waiting) delete bubble.dataset.measure;
 
-  const limit = FOLDED_QUESTION_LINES * parseFloat(getComputedStyle(transcript).lineHeight);
-  const tall = Array.from(waiting, bubble => bubble.querySelector('.message').scrollHeight > limit);
+  const line = parseFloat(getComputedStyle(transcript).lineHeight);
+  const tall = Array.from(waiting, bubble => {
+    const lines = freshNode?.contains(bubble) ? FRESH_QUESTION_LINES : FOLDED_QUESTION_LINES;
+    return bubble.querySelector('.message').scrollHeight > lines * line;
+  });
   waiting.forEach((bubble, index) => {
     if (bubble.classList.contains('long') !== tall[index]) {
       bubble.classList.toggle('long', tall[index]);
