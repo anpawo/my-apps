@@ -20,8 +20,6 @@ export const live = new Set();
 
 // What more than one of these files writes.
 export const shared = {
-  // `/details`: every work block and action shown open until `/focus` folds them again.
-  detailsOn: false,
   // `sent`: a message just left the composer and its row is not drawn yet; `atEnd`: the reader is at the transcript's end.
   sent: false,
   // Whether the transcript follows its end: true until the reader scrolls away from it, whatever the page measures in

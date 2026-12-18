@@ -4,7 +4,6 @@ import { $ } from './dom.js';
 import { list, post, transcript } from './app/page.js';
 import { questionText } from './app/prompts.js';
 import { answerText, nextTask, showSessionLinks } from './app/answers.js';
-import { openBody } from './app/actions.js';
 import { parts, spokenRows } from './app/sections.js';
 import { arrange, sectionList, settle, slideNow } from './app/window.js';
 import { liftPinned, toggleQuestion } from './app/pinned.js';
@@ -197,20 +196,6 @@ document.addEventListener('click', event => {
   }
 });
 
-function toggleDetails() {
-  shared.detailsOn = !shared.detailsOn;
-  for (const fold of list.querySelectorAll('details.work, details.action')) {
-    fold.getAnimations().forEach(motion => motion.cancel());
-    fold.classList.remove('gliding');
-    if (shared.detailsOn) openBody(fold);
-    fold.open = shared.detailsOn;
-    fold.classList.toggle('opened', shared.detailsOn);
-  }
-  return true;
-}
-
-window.vcx = { receive, restyle, post, previewLast, toggleDetails, findable, reveal, nextTask, toRise, turnRows };
-// Read by the app before a live update, which turns details back on in the new page.
-Object.defineProperty(window.vcx, 'details', { get: () => shared.detailsOn });
+window.vcx = { receive, restyle, post, previewLast, findable, reveal, nextTask, toRise, turnRows };
 // Once every script of the page has run: the state this asks for also goes through chrome.js and todos.js.
 document.addEventListener('DOMContentLoaded', () => post({ type: 'ready', contract: CONTRACT }));

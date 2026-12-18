@@ -407,7 +407,7 @@ fn keeps_a_window_detached_when_the_live_update_finishes() {
 }
 
 #[test]
-fn keeps_its_scroll_details_and_composer_selection_through_a_live_update() {
+fn keeps_its_scroll_and_composer_selection_through_a_live_update() {
     let mut run = Run::new("scrolled");
     let folder = run.folder("scrolled");
     run.start(&["--cwd", folder.to_str().unwrap(), "fixture:heavy:1"]);
@@ -417,7 +417,7 @@ fn keeps_its_scroll_details_and_composer_selection_through_a_live_update() {
     assert!(room > SCROLLED_PX * 2.0, "the transcript does not scroll far enough: {room} px");
     // As the reader scrolls: a wheel, then the scroll, which a window drawing no frames does not announce by itself.
     let scrolled = number(&format!("(t => (t.dispatchEvent(new WheelEvent('wheel', {{deltaY: -1}})), t.scrollTop = {SCROLLED_PX}, t.dispatchEvent(new Event('scroll')), t.scrollTop))({SCROLL_TOP})"));
-    assert_eq!(number(KEPT_DRAFT), 1.0, "the details or the draft did not take");
+    assert_eq!(number(KEPT_DRAFT), 1.0, "the draft did not take");
     // The composer saves its draft to the worker a moment after the last edit.
     thread::sleep(DRAFT_SETTLE);
     number("(i => i.setSelectionRange(5, 9))(document.getElementById('input'))");
@@ -440,16 +440,16 @@ fn keeps_its_scroll_details_and_composer_selection_through_a_live_update() {
     }
     assert!((top - scrolled).abs() <= 1.0, "scrolled to {scrolled} px before the update, {top} px after");
     let kept: String = serde_json::from_str(run.ask(&json!({"evaluate": {"to": id, "script": KEPT_STATE}})).unwrap()["result"].as_str().unwrap()).unwrap();
-    assert_eq!(kept, r#"[true,"keep this draft",5,9]"#);
+    assert_eq!(kept, r#"["keep this draft",5,9]"#);
 }
 
 /// Far enough down the transcript to be neither at its top nor at its end.
 const SCROLLED_PX: f64 = 2000.0;
 const SCROLL_TOP: &str = "document.getElementById('transcript')";
 const SCROLL_ROOM: &str = "(t => t.scrollHeight - t.clientHeight)(document.getElementById('transcript'))";
-/// Turns details on and types a draft; 1 once both took.
-const KEPT_DRAFT: &str = "(() => { const input = document.getElementById('input'); input.focus(); document.execCommand('insertText', false, 'keep this draft'); vcx.toggleDetails(); return Number(vcx.details && input.value === 'keep this draft') })()";
-const KEPT_STATE: &str = "(i => JSON.stringify([vcx.details, i.value, i.selectionStart, i.selectionEnd]))(document.getElementById('input'))";
+/// Types a draft; 1 once it took.
+const KEPT_DRAFT: &str = "(() => { const input = document.getElementById('input'); input.focus(); document.execCommand('insertText', false, 'keep this draft'); return Number(input.value === 'keep this draft') })()";
+const KEPT_STATE: &str = "(i => JSON.stringify([i.value, i.selectionStart, i.selectionEnd]))(document.getElementById('input'))";
 const DRAFT_SETTLE: Duration = Duration::from_secs(1);
 
 #[test]
@@ -848,42 +848,6 @@ fn shows_what_the_agent_waits_on_over_the_composer_and_on_its_card_until_the_fil
     until(CARD_LOADING, &|loading| loading == "false");
 
     assert!(shown.contains("% · ") && shown.ends_with(" min left") && !shown.contains("Fetching"), "{shown}");
-}
-
-/// Each action fold of the transcript: open or not.
-const ACTION_FOLDS: &str = "[...document.querySelectorAll('details.action')].map(fold => fold.open).join(',')";
-
-#[test]
-fn opens_every_action_on_details_and_folds_them_again_on_focus_without_asking_the_agent() {
-    let mut run = Run::new("details");
-    let folder = run.folder("details");
-    run.start(&["--cwd", folder.to_str().unwrap(), "show the details"]);
-    let id = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
-    let evaluate = |script: &str| -> String { serde_json::from_str(run.ask(&json!({"evaluate": {"to": id, "script": script}})).unwrap()["result"].as_str().unwrap()).unwrap() };
-    let command = |text: &str| evaluate(&format!("vcx.post({{type: 'command', text: '{text}'}}); ''"));
-    let wait_for_folds = |wanted: bool| -> String {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let folds = evaluate(ACTION_FOLDS);
-            if !folds.is_empty() && folds.split(',').all(|open| open == wanted.to_string()) {
-                return folds;
-            }
-            assert!(Instant::now() < deadline, "the action folds never turned open={wanted}: {folds}");
-            thread::sleep(POLL);
-        }
-    };
-    let before = evaluate(ACTION_FOLDS);
-
-    command("/details");
-    let opened = wait_for_folds(true);
-    command("/focus");
-    let folded = wait_for_folds(false);
-
-    let report = run.report().unwrap();
-    let actions = opened.split(',').count();
-    assert!(before.is_empty(), "a shut block already drew its actions: {before}");
-    assert_eq!((opened.matches("true").count(), folded.matches("false").count()), (actions, actions));
-    assert!(drew_turns(&windows(&report)[0], 1), "a command reached the agent: {report:#}");
 }
 
 /// Control-held mouse events on words of the fixture's answer ("Done with **bold** text."), each at the middle of its

@@ -39,7 +39,7 @@ function actionItem(item) {
   const action = actionTemplate.cloneNode(true);
   if (item.failed) action.className = 'action failed';
   action.firstElementChild.lastElementChild.textContent = item.title || item.type;
-  bindFold(action, item.id, action.className);
+  bindFold(action, item.id);
   if (item.startedAt) {
     const clock = make('span', 'clock', minutes(Date.now() / CLOCK_MS - item.startedAt));
     clock.dataset.since = item.startedAt;
