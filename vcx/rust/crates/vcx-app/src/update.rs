@@ -3,10 +3,11 @@
 
 use serde_json::{Value, json};
 
-/// The page's message; empty words hide the chip.
-pub fn message(installed: bool) -> Value {
+/// The page's message, with how many windows have yet to move; empty words hide the chip.
+pub fn message(installed: bool, left: usize) -> Value {
     if installed {
-        json!({"type": "update", "words": "installed, each window moves to it once idle", "fraction": 1.0})
+        let windows = if left == 1 { "1 window".to_owned() } else { format!("{left} windows") };
+        json!({"type": "update", "words": format!("installed, {windows} left, each moves once idle"), "fraction": 1.0})
     } else {
         json!({"type": "update", "words": ""})
     }
