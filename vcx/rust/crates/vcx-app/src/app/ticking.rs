@@ -78,7 +78,9 @@ impl App {
         let desks = self.desks(&peers);
         let held = self.task_places.clone();
         let (older, newer): (Vec<_>, Vec<_>) = peers.iter().map(|(entry, _, older)| (entry.clone(), *older)).partition(|(_, older)| *older);
-        let entries = tasks::arrange(tasks::refile(tasks::merge(older.into_iter().map(|(entry, _)| entry).collect(), own, newer.into_iter().map(|(entry, _)| entry).collect())), &mut self.task_places);
+        let merged = tasks::refile(tasks::merge(older.into_iter().map(|(entry, _)| entry).collect(), own, newer.into_iter().map(|(entry, _)| entry).collect()));
+        let updating = self.successor.is_some() || self.predecessor.is_some();
+        let entries = tasks::arrange(tasks::hold(merged, &mut self.task_seen, Instant::now(), updating), &mut self.task_places);
         if self.task_places != held && let Err(problem) = tasks::write_places(&self.homes.task_places(), &self.task_places) {
             eprintln!("vcx-rust: {problem}");
         }

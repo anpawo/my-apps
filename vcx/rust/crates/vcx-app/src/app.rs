@@ -177,6 +177,8 @@ pub(crate) struct App {
     pub(crate) linked: BTreeMap<u64, linked::Linked>,
     /// The task bar's card places (`tasks::arrange`).
     task_places: Vec<tasks::Place>,
+    /// The cards last drawn, kept a moment through a handover (`tasks::hold`).
+    task_seen: tasks::Seen,
     /// A new build is installed and starts beside this app at the next tick.
     update_ready: bool,
     /// The new build this app hands its windows to.
@@ -274,6 +276,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         detached: Vec::new(),
         linked: BTreeMap::new(),
         task_places,
+        task_seen: tasks::Seen::new(),
         update_ready: false,
         successor: None,
         predecessor,

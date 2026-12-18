@@ -4,7 +4,8 @@
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 /// The agent is asked for at most this many characters; a longer line is cut.
 pub const LONGEST_TASK: usize = 40;
@@ -156,6 +157,26 @@ fn project(parts: &[String], root: &Path, follow: bool) -> Option<String> {
 /// One list for every app of an update, the older apps' windows first, so a card keeps its place whichever app draws the bar.
 pub fn merge(older: Vec<Entry>, own: Vec<Entry>, newer: Vec<Entry>) -> Vec<Entry> {
     older.into_iter().chain(own).chain(newer).collect()
+}
+
+/// How long a card missing from an update's lists stays drawn: a window handed from one app to the other is in
+/// neither app's list for about a tick (the old app dropped it, the new one has no summary or record for it yet), and
+/// its card blinked out and back in every bar for each window handed over (18/12: "les tabs ... ne fait que bouger").
+pub const HANDOVER_GRACE: Duration = Duration::from_secs(6);
+
+/// The cards last seen, and when, so `hold` can keep one that a handover drops for a moment.
+pub type Seen = HashMap<String, (Entry, Instant)>;
+
+/// During an update (`updating`), adds back each card seen within `HANDOVER_GRACE` that `entries` lacks; outside one, a
+/// card that is gone is gone at once.
+pub fn hold(mut entries: Vec<Entry>, seen: &mut Seen, now: Instant, updating: bool) -> Vec<Entry> {
+    seen.retain(|_, (_, at)| updating && now.duration_since(*at) < HANDOVER_GRACE);
+    let kept: Vec<Entry> = seen.iter().filter(|(id, _)| !entries.iter().any(|entry| entry.id == **id)).map(|(_, (entry, _))| entry.clone()).collect();
+    for entry in &entries {
+        seen.insert(entry.id.clone(), (entry.clone(), now));
+    }
+    entries.extend(kept);
+    entries
 }
 
 /// How many gone cards keep their place, so a window reopened from its card, or after a relaunch, comes back where it was.
@@ -312,6 +333,29 @@ mod tests {
 
     fn card(id: &str, group: &str, sub: &str) -> Entry {
         Entry { id: id.into(), group: group.into(), sub: sub.into(), task: id.into(), state: "ready", loose: false, progress: None }
+    }
+
+    #[test]
+    fn keeps_a_card_a_handover_drops_for_a_tick_in_its_place() {
+        let (mut seen, start) = (Seen::new(), Instant::now());
+        let mut places = Vec::new();
+        arrange(hold(vec![card("a", "/p", ""), card("b", "/p", ""), card("c", "/p", "")], &mut seen, start, true), &mut places);
+
+        let shown = arrange(hold(vec![card("a", "/p", ""), card("c", "/p", "")], &mut seen, start + TICK, true), &mut places);
+
+        assert_eq!(shown.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn drops_a_gone_card_at_once_outside_an_update_and_after_the_grace_during_one() {
+        let (mut seen, start) = (Seen::new(), Instant::now());
+        hold(vec![card("a", "/p", ""), card("b", "/p", "")], &mut seen, start, true);
+
+        let late = hold(vec![card("a", "/p", "")], &mut seen, start + HANDOVER_GRACE, true);
+        hold(vec![card("a", "/p", ""), card("b", "/p", "")], &mut seen, start, false);
+        let calm = hold(vec![card("a", "/p", "")], &mut seen, start + TICK, false);
+
+        assert_eq!((late.len(), calm.len()), (1, 1));
     }
 
     fn ids(entries: &[Entry]) -> Vec<&str> {
