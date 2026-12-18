@@ -139,7 +139,7 @@ impl App {
             self.dock = None;
         }
         self.show_arrivals();
-        self.probe_focus();
+        self.keep_focus();
         if self.update_ready && self.successor.is_none() {
             self.update_ready = false;
             self.start_handoff();

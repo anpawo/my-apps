@@ -23,6 +23,8 @@ use vcx_proto::AttachRequest;
 
 /// How long the successor waits for a window handed to it to draw and reach its desktop before it shows it as it is.
 const ARRIVAL_WAIT: Duration = Duration::from_secs(10);
+/// How long after a window arrives the app still gives it the focus it finds no window holding.
+const FOCUS_KEEP_WAIT: Duration = Duration::from_secs(15);
 /// How long a report waits for the windows still in the old app before it answers with the successor's alone.
 const OWN_REPORT_WAIT: Duration = Duration::from_secs(60);
 /// How long he must have left keyboard and mouse alone before the window he is in moves: a key pressed during the
@@ -63,22 +65,24 @@ pub(crate) struct Arrival {
     drawn: bool,
 }
 
-/// [DEBUG-f0c5] The window that arrived focused, read again once its activation had time to land.
-static FOCUS_PROBE: std::sync::Mutex<Option<(u64, Instant)>> = std::sync::Mutex::new(None);
-const FOCUS_PROBE_AFTER: Duration = Duration::from_millis(1500);
-
 impl App {
-    /// [DEBUG-f0c5] Each tick: once the probe is due, traces whether the arrived window is key and the app active.
-    pub(super) fn probe_focus(&self) {
-        let mut probe = FOCUS_PROBE.lock().unwrap();
-        let Some((key, since)) = *probe else { return };
-        if since.elapsed() < FOCUS_PROBE_AFTER {
+    /// Each tick while windows arrive: the app active with no key window (the activation came before the window he
+    /// reads, or the old app had none key) makes the window that came focused key, else the last one that came, which
+    /// the old app hands last since it waits for him to pause (18/12: VCX in front with no window taking his keys).
+    pub(super) fn keep_focus(&mut self) {
+        let Some((key, _, since)) = self.focus_target else { return };
+        if since.elapsed() > FOCUS_KEEP_WAIT {
+            self.focus_target = None;
             return;
         }
-        *probe = None;
-        let keyed: Vec<u64> = self.windows.iter().filter(|(_, win)| placement::is_key(&win.window)).map(|(&key, _)| key).collect();
-        let shown = self.windows.get(&key).map(|win| (placement::is_key(&win.window), win.window.is_visible()));
-        trace_focus(&self.homes, &format!("probe {key}: key and visible {shown:?}, key windows {keyed:?}, app active {}", placement::app_active()));
+        if self.windowless || !placement::app_active() || self.windows.values().any(|win| placement::is_key(&win.window)) {
+            return;
+        }
+        if let Some(win) = self.windows.get(&key) {
+            placement::make_key(&win.window);
+            trace_focus(&self.homes, &format!("made {key} key"));
+        }
+        self.focus_target = None;
     }
 }
 
@@ -282,8 +286,8 @@ impl App {
                     placement::stack(&[&win.window]);
                 }
                 trace_focus(&self.homes, &format!("arrived {key}: focused {}, key {}, app active {}", arrival.focused, placement::is_key(&win.window), placement::app_active()));
-                if arrival.focused {
-                    *FOCUS_PROBE.lock().unwrap() = Some((key, Instant::now()));
+                if arrival.focused || self.focus_target.is_none_or(|(_, focused, _)| !focused) {
+                    self.focus_target = Some((key, arrival.focused, Instant::now()));
                 }
             }
             let _ = arrival.answer.send(json!({"drawn": true, "sessionId": win.session_id}));
