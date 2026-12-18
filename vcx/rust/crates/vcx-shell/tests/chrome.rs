@@ -614,18 +614,19 @@ fn leaves_a_question_to_the_question_card(page: &Page) -> Result<(), String> {
 }
 
 fn rows_each_model_of_a_debate_with_its_effort_tokens_and_usage(page: &Page) -> Result<(), String> {
-    let output = "<<debate claude>>\nmine\n<<debate codex gpt-6.3-astra effort=low tokens=20000>>\nfirst\n<<debate codex gpt-6.3-astra effort=high tokens=115435>>\ntheirs\n<<debate muse web>>\nsite\n<<debate qwen>>\nlocal";
+    let output = "<<debate claude>>\nmine\n<<debate codex gpt-6.3-astra effort=low tokens=20000>>\nfirst\n<<debate codex gpt-6.3-astra effort=high tokens=115435>>\ntheirs\n<<debate muse web>>\nsite\n<<debate deepseek web>>\nopen\n<<debate qwen>>\nlocal";
     let snapshot = json!({"model": "claude-fable-5-2", "providerLabel": "Claude", "ready": true,
         "rows": [{"id": "R1", "kind": "activity", "items": [{"id": "d1", "type": "commandExecution", "command": "ask-codex.sh brief", "aggregatedOutput": output, "exitCode": 0}]}]});
     page.show(&snapshot)?;
     page.wait_post("quota")?;
 
     page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work", "fiveHour": "12%", "week": "40%"}, {"agent": "Codex · Work", "fiveHour": "–", "week": "9% - reset Thu 18h00"},
-        {"agent": "Meta AI web", "fiveHour": "–", "week": "0/25 today - reset 00h00"}, {"agent": "Muse web", "fiveHour": "–", "week": "1/25 today - reset 00h00"}]}))?;
+        {"agent": "Meta AI web", "fiveHour": "–", "week": "0/25 today - reset 00h00"}, {"agent": "Muse web", "fiveHour": "–", "week": "1/25 today - reset 00h00"},
+        {"agent": "DeepSeek web", "fiveHour": "–", "week": "3 today, no cap"}]}))?;
     page.wait("Codex's usage", |page| page.dump().is_ok_and(|dump| *chip(&dump, "usage:Astra 6.3") == json!("9% wk")))?;
 
     let rows = page.eval("(cells => Array.from({ length: cells.length / 3 }, (_, row) => cells.slice(row * 3, row * 3 + 3)))([...document.querySelectorAll('#chips [data-group] .pill')].map(pill => pill.textContent))")?;
-    same(&rows, json!([["Fable 5.2", "0 tokens", "– wk"], ["Astra 6.3 - high", "115K tokens", "9% wk"], ["Muse web", "– tokens", "1/25 today"], ["Qwen", "– tokens", "– wk"]]), "a row per model")?;
+    same(&rows, json!([["Fable 5.2", "0 tokens", "– wk"], ["Astra 6.3 - high", "115K tokens", "9% wk"], ["Muse web", "– tokens", "1/25 today"], ["Deepseek web", "– tokens", "3 today, no cap"], ["Qwen", "– tokens", "– wk"]]), "a row per model")?;
     let lefts = page.eval("new Set([...document.querySelectorAll('#chips [data-group] .pill')].map(pill => Math.round(pill.getBoundingClientRect().left))).size")?;
     same(&lefts, json!(3), "the columns the pills start on")?;
     page.settle()?;

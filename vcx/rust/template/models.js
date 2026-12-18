@@ -32,11 +32,14 @@
   }
 
   // The quota line a debate's turn counts against, among those that could be read; none for a local model. The lines
-  // (vcx-app's quota.rs) start with a provider's label; a website's line is called as the speaker itself.
+  // (vcx-app's quota.rs) start with a provider's label; a website's line is called as the speaker, but for case and
+  // spaces ("DeepSeek web" for the speaker "deepseek", "Qwen Chat web" for "qwenchat").
   function quota(turn, meta, lines) {
-    const agent = window.vcxProviders.named(turn.speaker)?.label, website = speaker(turn, meta);
-    return lines.find(line => /^\d/.test(line.week) && (agent ? line.agent === agent || line.agent.startsWith(`${agent} · `) : line.agent === website));
+    const agent = window.vcxProviders.named(turn.speaker)?.label, website = folded(speaker(turn, meta));
+    return lines.find(line => /^\d/.test(line.week) && (agent ? line.agent === agent || line.agent.startsWith(`${agent} · `) : folded(line.agent) === website));
   }
+
+  const folded = text => text.toLowerCase().replace(/\s+/g, '');
 
   // The model a round still running asks, read from its script ("ask-qwen.sh").
   function asked(command) {
