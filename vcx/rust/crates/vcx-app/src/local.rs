@@ -2,9 +2,8 @@
 
 use crate::app::{App, AppEvent};
 use crate::login;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::path::Path;
-use tao::event_loop::EventLoopWindowTarget;
 use vcx_config::Provider;
 
 #[derive(Debug, PartialEq)]
@@ -50,7 +49,7 @@ fn login_usage() -> String {
 }
 
 /// Runs it in window `key`; the app's exit code once its last window closed.
-pub(crate) fn run(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, key: u64, text: &str) -> Option<i32> {
+pub(crate) fn run(app: &mut App, key: u64, text: &str) -> Option<i32> {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     match read(text) {
         Local::SignIn(provider) => {
