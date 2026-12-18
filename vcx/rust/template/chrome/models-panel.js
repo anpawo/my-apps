@@ -61,11 +61,15 @@ function resetOf(text, window) {
   return rest ? `${window} ${rest.trim()}` : '';
 }
 
-function web(line) {
-  const text = String(line.week || ''), capped = text.match(WEB_CAPPED), count = text.match(WEB_COUNT);
-  const used = capped ? { label: 'today', value: `${capped[1]}/${capped[2]}`, share: Math.round(100 * capped[1] / capped[2]), reset: resetOf(text, 'Today') }
+function today(text) {
+  const capped = text.match(WEB_CAPPED), count = text.match(WEB_COUNT);
+  return capped ? { label: 'today', value: `${capped[1]}/${capped[2]}`, share: Math.round(100 * capped[1] / capped[2]), reset: resetOf(text, 'Today') }
     : count ? { label: 'today', value: count[1], share: null, reset: resetOf(text, 'Today') } : null;
-  return { id: `web:${line.agent}`, title: line.agent.replace(WEB, ''), about: ['Web, ask it in any chat'], enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
+}
+
+function web(line) {
+  const text = String(line.week || ''), used = today(text);
+  return { id: `web:${line.agent}`, title: line.agent.replace(WEB, ''), about: [], enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
 }
 
 function entries() {
@@ -74,13 +78,11 @@ function entries() {
   const at = Date.now() / 1000;
   const connections = connectionList(known).map(entry => ({ ...entry, usage: usage(entry.id), limited: entry.availableAfter > at ? entry.availableAfter : null }));
   const webs = (state.quota || []).filter(line => !line.account && WEB.test(line.agent)).map(line => ({ ...web(line), limited: null }));
-  // A site a session can chat with keeps its own row and takes the day's count the deep skill's line gives it.
-  const sites = connections.map(entry => {
-    const line = entry.site && webs.find(each => each.title === entry.title);
-    return line ? { ...entry, usage: line.usage, state: line.state } : entry;
-  });
-  const others = webs.filter(each => !sites.some(entry => entry.site && entry.title === each.title));
-  return [...sites, ...others].sort((a, b) => Number(b.used) - Number(a.used));
+  // A website a session chats with is one row: its connection, with the day's messages its web line counts.
+  const rows = connections.map(entry => ({ entry, line: !entry.usage && webs.find(each => each.title === entry.title) }));
+  const merged = rows.map(({ entry, line }) => line ? { ...entry, usage: line.usage, state: line.state } : entry);
+  const others = webs.filter(each => !rows.some(({ line }) => line === each));
+  return [...merged, ...others].sort((a, b) => Number(b.used) - Number(a.used));
 }
 
 // The model and its plan, the share tinting the row up to its width; under the pointer the account takes the name's place and the reset

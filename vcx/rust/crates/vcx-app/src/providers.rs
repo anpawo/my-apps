@@ -17,3 +17,6 @@ macro_rules! quotas {
 }
 
 each_provider!(quotas);
+
+/// What every website's provider shares.
+mod website;

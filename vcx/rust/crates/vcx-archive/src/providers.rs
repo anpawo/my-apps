@@ -38,6 +38,9 @@ macro_rules! histories {
 
 each_provider!(histories);
 
+/// What every website's provider shares.
+mod website;
+
 /// The entries of a folder; none when there is no such folder or it may not be read.
 fn entries(folder: &Path) -> Result<Vec<PathBuf>> {
     if !crate::paths::is_dir(folder)? {

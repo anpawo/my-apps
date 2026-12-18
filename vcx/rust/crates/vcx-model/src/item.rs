@@ -13,7 +13,7 @@ const OUTPUT_KEYS: [&str; 5] = ["aggregatedOutput", "result", "error", "contentI
 const SUMMARY_INPUT_KEYS: [&str; 5] = ["description", "pattern", "url", "query", "skill"];
 
 /// The scripts that ask a model's website, which VCX does not run, for its turn of a round between models.
-const WEB_DEBATE_SCRIPTS: [&str; 7] = ["ask-gemini.sh", "ask-grok.sh", "ask-muse.sh", "ask-meta.sh", "ask-kimi.sh", "ask-qwenchat.sh", "ask-deepseek.sh"];
+const WEB_DEBATE_SCRIPTS: [&str; 4] = ["ask-gemini.sh", "ask-grok.sh", "ask-muse.sh", "ask-meta.sh"];
 /// The item of a round its script handed to VCX whole, in `text`: a command's output can be cut, redirected or read late.
 pub const DEBATE_ROUND: &str = "debateRound";
 const DEBATE_HEAD: &str = "<<debate ";
