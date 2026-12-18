@@ -236,13 +236,13 @@ fn shows_ready_and_the_status_bar_of_a_connected_session(page: &Page) -> Result<
     let dump = page.dump()?;
     same(&dump["status"], json!("Ready"), "the status")?;
     same(&dump["tone"], json!("ready"), "the dot")?;
-    same(&kinds(&dump), json!(["directory", "model", "mode", "tokens", "repo"]), "the chips")?;
+    same(&kinds(&dump), json!(["settings", "directory", "model", "mode", "tokens", "repo"]), "the chips")?;
     same(chip(&dump, "directory"), json!("~/projects/vcx"), "the directory")?;
     same(chip(&dump, "model"), json!("Fable 5.2 - high"), "the model and effort")?;
     same(chip(&dump, "mode"), json!("ask"), "the mode")?;
     same(chip(&dump, "tokens"), json!("42K tokens"), "the consumed tokens")?;
     same(chip(&dump, "repo"), json!("@main"), "the repository")?;
-    same(&dump["chips"][0]["color"], json!("rgb(71 92 179)"), "the directory's colour")
+    same(&dump["chips"][1]["color"], json!("rgb(71 92 179)"), "the directory's colour")
 }
 
 fn wraps_the_status_bar_when_the_window_is_narrow(page: &Page) -> Result<(), String> {
@@ -301,7 +301,7 @@ fn moves_a_chip_up_to_the_first_row_it_fits_and_separates_only_chips_of_a_row(pa
 
     let layout = page.eval(LAYOUT)?;
 
-    same(&layout, json!({"firstRow": ["directory", "model", "mode", "tokens", "pullRequest"], "between": true, "fits": true}), "the packed status bar")
+    same(&layout, json!({"firstRow": ["settings", "directory", "model", "mode", "tokens", "pullRequest"], "between": true, "fits": true}), "the packed status bar")
 }
 
 fn hides_the_mode_in_bypass_and_the_branch_outside_a_repository(page: &Page) -> Result<(), String> {
@@ -309,7 +309,7 @@ fn hides_the_mode_in_bypass_and_the_branch_outside_a_repository(page: &Page) -> 
 
     page.patch(&mut state, json!({"meta": {"activeMode": "bypass", "branch": ""}}))?;
 
-    same(&kinds(&page.dump()?), json!(["directory", "model", "tokens"]), "the remaining chips")?;
+    same(&kinds(&page.dump()?), json!(["settings", "directory", "model", "tokens"]), "the remaining chips")?;
     same(&page.eval("document.querySelectorAll('#chips .sep').length")?, json!(2), "the remaining separators")
 }
 
@@ -632,8 +632,8 @@ fn rows_each_model_of_a_debate_with_its_effort_tokens_and_usage(page: &Page) -> 
     page.settle()?;
     let cut = page.eval("[...document.querySelectorAll('#chips [data-group] .pill > span')].filter(word => word.scrollWidth > word.clientWidth).map(word => word.textContent)")?;
     same(&cut, json!([]), "the words cut while the bar has room")?;
-    let bar = page.eval("[...document.querySelectorAll('#chips > :not([hidden])')].sort((a, b) => a.style.order - b.style.order).map(node => node.dataset.chip || node.dataset.group || node.textContent).slice(0, 3)")?;
-    same(&bar, json!(["directory", "|", "models"]), "the bar around the rows")?;
+    let bar = page.eval("[...document.querySelectorAll('#chips > :not([hidden])')].sort((a, b) => a.style.order - b.style.order).map(node => node.dataset.chip || node.dataset.group || node.textContent).slice(0, 4)")?;
+    same(&bar, json!(["settings", "directory", "|", "models"]), "the bar around the rows")?;
     same(&page.eval("document.querySelector('[data-chip=\"usage:Astra 6.3\"]').title")?, json!("reset Thu 18h00"), "when its week resets")?;
     same(&json!(page.posted("quota").len()), json!(2), "the quota asked once for the round and once by the Models panel as it opens")
 }
@@ -1281,10 +1281,10 @@ fn settings() -> Value {
         "qwen": {"host": "pc", "url": "http://pc.local:11434/api/chat", "proxy": "", "model": "qwen3.5-9b-abl", "wake": false}})
 }
 
-/// Clicks the Settings box, unless the sheet is open already, then the card of `name` in its side bar.
+/// Clicks the Settings pill, unless the sheet is open already, then the card of `name` in its side bar.
 fn settings_row(page: &Page, name: &str) -> Result<(), String> {
     if page.dump()?["settings"].is_null() {
-        page.click("#settings-box")?;
+        page.click("#chips [data-chip=settings]")?;
     }
     page.click(&format!("#settings .card[data-card={name}]"))
 }
@@ -1634,18 +1634,18 @@ fn runs_a_settings_choice_behind_the_sheet_and_leaves_the_composer_alone(page: &
     same(&composer_value(page)?, json!(DRAFT), "the composer's draft")
 }
 
-fn opens_the_sheet_from_the_settings_box_with_the_session_id_and_what_the_session_loaded(page: &Page) -> Result<(), String> {
+fn opens_the_sheet_from_the_settings_pill_with_the_session_id_and_what_the_session_loaded(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
 
-    page.click("#settings-box")?;
+    page.click("#chips [data-chip=settings]")?;
     let opened = page.dump()?["settings"].clone();
     page.settle()?;
-    let box_shown = page.eval("getComputedStyle(document.getElementById('settings-box')).visibility")?;
+    let box_shown = page.eval("getComputedStyle(document.querySelector('#chips [data-chip=settings]')).visibility")?;
     let id_in_bar = page.eval("!!document.querySelector('#settings .bar #session-id')")?;
     settings_row(page, "Keys")?;
 
-    same(&opened["tab"], json!("Session"), "the tab the box opens")?;
-    same(&box_shown, json!("visible"), "the box while the sheet is open")?;
+    same(&opened["tab"], json!("Session"), "the tab the pill opens")?;
+    same(&box_shown, json!("visible"), "the pill while the sheet is open")?;
     same(&id_in_bar, json!(true), "Session ID in the sheet's title bar")?;
     same(&page.dump()?["settings"]["tab"], json!("Keys"), "the tab the Keys card opens")?;
     same(&json!(page.dump()?["capabilities"].as_array().map(Vec::len)), json!(6), "the capability cards in the side bar")?;
@@ -2002,7 +2002,7 @@ const TESTS: [(&str, Test); 105] = [
     ("names a recalled line after its ERRORS section", names_a_recalled_line_after_its_errors_section),
     ("copies the session ID through the core", copies_the_session_id_through_the_core),
     ("opens the settings on the session tab and asks the core for the rest", opens_the_settings_on_the_session_tab_and_asks_the_core_for_the_rest),
-    ("opens the sheet from the settings box with the session ID and what the session loaded", opens_the_sheet_from_the_settings_box_with_the_session_id_and_what_the_session_loaded),
+    ("opens the sheet from the settings pill with the session ID and what the session loaded", opens_the_sheet_from_the_settings_pill_with_the_session_id_and_what_the_session_loaded),
     ("keeps the side bar in place whatever the panel holds", keeps_the_side_bar_in_place_whatever_the_panel_holds),
     ("reorders the fallback accounts by drag and saves the order", reorders_the_fallback_accounts_by_drag_and_saves_the_order),
     ("shows each fallback account the usage it rests on", shows_each_fallback_account_the_usage_it_rests_on),
