@@ -480,7 +480,7 @@ impl App {
         let mut exit = None;
         for note in notes {
             match note {
-                Note::Local(text) => exit = exit.or(local::run(self, target, key, &text)),
+                Note::Local(text) => exit = exit.or(local::run(self, key, &text)),
                 Note::Reopen { session, cwd } => self.reopen(target, key, &session, &cwd),
                 Note::Focus(id, _) if self.detached.iter().any(|entry| entry.session_id.eq_ignore_ascii_case(&id)) => self.attach(target, &id),
                 note => self.noted(key, note),
