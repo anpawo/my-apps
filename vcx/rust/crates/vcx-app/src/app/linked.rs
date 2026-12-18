@@ -118,7 +118,36 @@ impl App {
         }
     }
 
-    fn connect_linked(&mut self, entry: Saved) -> Result<(), String> {
+    /// In the new build of a live update: the linked sessions of a host window that came over, from the old app's list,
+    /// as they were (`ran_after` unset, as when just linked). The old app lets each go once its lease is taken.
+    pub(super) fn adopt_linked(&mut self, host: &str) {
+        let entries = crate::windows::read(&self.homes.windows()).into_iter().filter(|entry| entry.linked_to.as_deref() == Some(host) && !entry.closing);
+        for entry in entries {
+            if self.linked.values().any(|link| link.entry.session_id == entry.session_id) {
+                continue;
+            }
+            self.handoff_windows.insert(entry.session_id.clone());
+            match self.connect_linked(entry.clone()) {
+                Ok(key) => self.linked.get_mut(&key).expect("just linked").ran_after = None,
+                Err(problem) => {
+                    eprintln!("vcx-rust: cannot take over a linked session: {problem}");
+                    self.detached.push(entry);
+                }
+            }
+        }
+    }
+
+    /// In the old app: the new build took a linked session's lease, with its host; its entry stays listed until the new
+    /// build writes the list.
+    fn moved_to_successor(&mut self, key: u64) {
+        let Linked { entry, handle, .. } = self.linked.remove(&key).expect("a matched link exists");
+        handle.release();
+        if let Some(successor) = self.successor.as_mut() {
+            successor.handed.push(entry);
+        }
+    }
+
+    fn connect_linked(&mut self, entry: Saved) -> Result<u64, String> {
         let key = self.next;
         self.next += 1;
         let request = AttachRequest { session_id: entry.session_id.clone(), cwd: entry.cwd.clone(),
@@ -131,7 +160,7 @@ impl App {
         // Started here, or restored after its run was forgotten: idle with an answer, its work is over.
         link.ran_after = Some(None);
         self.linked.insert(key, link);
-        Ok(())
+        Ok(key)
     }
 
     pub(crate) fn unlink(&mut self, target: &EventLoopWindowTarget<AppEvent>, id: &str) -> Result<Value, String> {
@@ -215,6 +244,7 @@ impl App {
                 self.end_if_finished(key);
             }
             PaneEvent::Session(Output::Ended(problem)) => self.linked_ended(key, problem),
+            PaneEvent::Session(Output::Closed(_)) if self.successor.is_some() => self.moved_to_successor(key),
             PaneEvent::Session(Output::LinkedChat(view)) => {
                 let Some(host) = link.entry.linked_to.as_deref() else { return };
                 if let Some(win) = self.windows.values().find(|win| win.session_id == host) {
