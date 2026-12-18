@@ -1156,17 +1156,32 @@ fn tells_the_link_and_the_last_problem_apart(page: &Page) -> Result<(), String> 
     page.deliver(json!({"type": "notice", "text": "The worker stopped."}))?;
     let problem = page.dump()?["notice"].clone();
     page.deliver(json!({"type": "link", "state": "reconnecting", "detail": "Reconnecting to the worker…"}))?;
+    let held = page.dump()?["notice"].clone();
+    page.until("window.vcxChrome.dump().notice", json!("Reconnecting to the worker… The worker stopped."))?;
     let both = page.dump()?["notice"].clone();
     page.deliver(json!({"type": "notice", "text": ""}))?;
     let link = page.dump()?["notice"].clone();
     page.deliver(json!({"type": "link", "state": "connected"}))?;
 
-    same(&json!([problem, both, link]), json!(["The worker stopped.", "Reconnecting to the worker… The worker stopped.", "Reconnecting to the worker…"]), "the notices")?;
+    same(&json!([problem, held, both, link]), json!(["The worker stopped.", "The worker stopped.", "Reconnecting to the worker… The worker stopped.", "Reconnecting to the worker…"]), "the notices")?;
     same(&page.dump()?["notice"], Value::Null, "the notice once connected")
+}
+
+fn shows_no_card_for_a_reconnect_that_ends_within_its_grace(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+
+    page.deliver(json!({"type": "link", "state": "reconnecting", "detail": "The session runtime is moving to a new build…"}))?;
+    page.deliver(json!({"type": "link", "state": "connected"}))?;
+    std::thread::sleep(RECONNECT_GRACE_PAST);
+    page.eval("0")?;
+
+    same(&page.dump()?["notice"], Value::Null, "the notice after a quick swap")
 }
 
 type Test = fn(&Page) -> Result<(), String>;
 
+/// Past the page's 4 s grace before a reconnect card shows.
+const RECONNECT_GRACE_PAST: std::time::Duration = std::time::Duration::from_millis(4500);
 const THREAD: &str = "019a7c3e-thread";
 
 /// What a Claude session reports it loaded, as the worker's snapshot carries it; the view passes it to the page.
@@ -1921,7 +1936,7 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     ]), "the waiting answer keeps its ending alone and the Done answer keeps its ending, then the task's question")
 }
 
-const TESTS: [(&str, Test); 104] = [
+const TESTS: [(&str, Test); 105] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
@@ -1995,6 +2010,7 @@ const TESTS: [(&str, Test); 104] = [
     ("repaints the task cards in place when only a state changes", repaints_the_task_cards_in_place_when_only_a_state_changes),
     ("centers distinct errors over the chat until dismissed", centers_distinct_errors_over_the_chat_until_dismissed),
     ("tells the link and the last problem apart", tells_the_link_and_the_last_problem_apart),
+    ("shows no card for a reconnect that ends within its grace", shows_no_card_for_a_reconnect_that_ends_within_its_grace),
     ("counts what the session loaded on its cards", counts_what_the_session_loaded_on_its_cards),
     ("opens a capability list and narrows it to what is typed", opens_a_capability_list_and_narrows_it_to_what_is_typed),
     ("leaves the provider's skills out of the commands", leaves_the_providers_skills_out_of_the_commands),
