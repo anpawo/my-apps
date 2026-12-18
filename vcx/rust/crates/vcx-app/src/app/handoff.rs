@@ -81,7 +81,11 @@ impl App {
             self.successor = None;
             eprintln!("vcx-rust: the new build quit ({status}); its windows come back here.");
             for saved in handed {
-                self.open_window(target, reopened(saved, None));
+                if saved.linked_to.is_some() {
+                    self.restore_linked(saved);
+                } else {
+                    self.open_window(target, reopened(saved, None));
+                }
             }
             self.save_now();
             return None;
@@ -167,6 +171,8 @@ impl App {
             let _ = answer.send(json!({"error": "The new build cannot open the window."}));
             return;
         };
+        let host = self.windows[&key].session_id.clone();
+        self.adopt_linked(&host);
         let minimized = hand["minimized"] == true;
         let focused = hand["focused"] == true && !minimized;
         if minimized && !self.windowless {

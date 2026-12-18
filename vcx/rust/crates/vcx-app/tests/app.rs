@@ -407,6 +407,34 @@ fn keeps_a_window_detached_when_the_live_update_finishes() {
 }
 
 #[test]
+fn a_host_window_keeps_its_working_linked_session_when_a_live_update_moves_it() {
+    let worker = vcx_testkit::built_worker();
+    let mut run = Run::on("handoff-linked", &worker);
+    let (host_folder, busy, linked_folder) = (run.folder("host"), run.folder("busy"), run.folder("linked"));
+    run.start(&["--cwd", busy.to_str().unwrap(), "fixture:hold"]);
+    run.wait_for(|report| windows(report).iter().any(|win| win["state"] == "working"));
+    let host = open(&run, &host_folder, "S14 sweep");
+    run.wait_for(|report| windows(report).iter().any(|win| win["sessionId"] == host && drew_turns(win, 1)));
+    let started = run.cli(&["--start-linked", &host, linked_folder.to_str().unwrap(), "fixture:hold"]);
+    assert!(started.status.success(), "{}", text(&started));
+    let linked = String::from_utf8_lossy(&started.stdout).trim().to_owned();
+    let listed = |answer: Option<Value>| answer.and_then(|answer| answer["sessions"].as_array().cloned()).unwrap_or_default()
+        .iter().filter(|link| link["sessionId"] == linked.as_str() && link["state"] == "working").count();
+    run.wait_for(|_| listed(run.ask(&json!({"linkedSessions": {"host": host}}))) == 1);
+    let pid = run.app.as_ref().unwrap().id();
+    let successor = run.root.join("state/successor.sock");
+
+    // SAFETY: this is the windowless frontend started by this test.
+    unsafe { libc::kill(pid as i32, libc::SIGUSR1) };
+
+    let deadline = Instant::now() + WAIT;
+    while listed(control::ask(&successor, &json!({"linkedSessions": {"host": host}}))) != 1 {
+        assert!(Instant::now() < deadline, "the new build shows the moved host without its working linked session");
+        thread::sleep(POLL);
+    }
+}
+
+#[test]
 fn keeps_its_scroll_and_composer_selection_through_a_live_update() {
     let mut run = Run::new("scrolled");
     let folder = run.folder("scrolled");
