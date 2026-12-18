@@ -1,4 +1,4 @@
-//! The open models on their websites: no skills, commands, hooks or settings of their own; the model picks the site.
+//! What every website's provider does: no skills, commands, hooks or settings of their own, one site per provider.
 
 use super::{Behaviour, Boxed, Configure, ListSkills, Sources, Update};
 use crate::capabilities::Capabilities;
@@ -6,23 +6,28 @@ use crate::provider::{Start, Started, environment};
 use serde_json::Value;
 use std::path::Path;
 use vcx_agents::Connection;
-use vcx_agents::webchat::{WebConnection, WebOptions};
-use vcx_config::Account;
+use vcx_agents::website::{WebConnection, WebOptions};
+use vcx_config::{Account, Provider};
+use std::rc::Rc;
 
-pub(crate) struct Own;
+/// The site's provider and its variant of `Connection`.
+pub(crate) struct Own {
+    pub provider: Provider,
+    pub wrap: fn(Rc<WebConnection>) -> Connection,
+}
 
-/// The site is the model the session opens its thread with; until then the first one.
-async fn connect(start: Start<'_>) -> Result<Started, String> {
+async fn connect(own: &Own, start: Start<'_>) -> Result<Started, String> {
     let home = vcx_config::homes::home_directory();
     let environment = environment(start.account, &home, start.fleet);
-    let options = WebOptions { model: String::new(), cwd: start.cwd.to_owned(), environment: Some(environment), home };
+    let options = WebOptions { provider: own.provider, cwd: start.cwd.to_owned(), environment: Some(environment), home };
     let (web, incoming) = WebConnection::start(options);
-    Ok((Connection::Webchat(web), incoming))
+    Ok(((own.wrap)(web), incoming))
 }
 
 impl Behaviour for Own {
     fn connect<'a>(&self, start: Start<'a>) -> Boxed<'a, Result<Started, String>> {
-        Box::pin(connect(start))
+        let (provider, wrap) = (self.provider, self.wrap);
+        Box::pin(async move { connect(&Own { provider, wrap }, start).await })
     }
 
     /// A website hears only his words: VCX's instructions are for agents that run commands.

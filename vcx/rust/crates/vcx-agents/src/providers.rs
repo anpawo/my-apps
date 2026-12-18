@@ -108,6 +108,9 @@ macro_rules! connections {
 
 each_provider!(connections);
 
+/// The connection every website's provider runs.
+pub mod website;
+
 impl Connection {
     /// Whether `adopt` knows the provider of a frozen connection.
     pub fn adoptable(state: &Value) -> bool {

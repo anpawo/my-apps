@@ -63,6 +63,9 @@ macro_rules! behaviours {
 
 each_provider!(behaviours);
 
+/// What every website's provider shares.
+pub(crate) mod website;
+
 #[cfg(test)]
 mod tests {
     use super::*;

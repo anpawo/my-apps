@@ -1,6 +1,7 @@
-//! The open models on their own websites: each turn is one round of the deep skill's `ask-web.mjs`, which types the
-//! message in headless Firefox signed in with his Firefox's session and reads the answer back. The site keeps the
-//! conversation; VCX keeps its URL per thread, so a reopened session goes on in the same chat.
+//! The open models on their own websites, the connection each site's provider runs: each turn is one round of the deep
+//! skill's `ask-web.mjs`, which types the message in headless Firefox signed in with his Firefox's session and reads
+//! the answer back. The site keeps the conversation; VCX keeps its URL per thread, so a reopened session goes on in
+//! the same chat.
 
 use crate::background::Background;
 use crate::connection::{AgentConnection, Plan, SignedIn};
@@ -15,7 +16,7 @@ use std::rc::Rc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use vcx_config::provider::webchat::SITES;
+use vcx_config::Provider;
 
 /// Under his home: the deep skill's runner, and one folder per thread holding the round's files and the chat's URL.
 const RUNNER: &str = ".claude/skills/deep/ask-web.mjs";
@@ -23,13 +24,12 @@ const STATE: &str = ".local/state/vcx-web";
 const PROMPT: &str = "prompt.md";
 const ANSWER: &str = "answer.md";
 const SITE_THREAD: &str = "thread";
-const SITE_FILE: &str = "site";
-const LABEL: &str = "Web chat";
 const BUSY: &str = "Stop the website's answer before sending another message. Your draft has been kept.";
 const EMPTY: &str = "Nothing to send: the websites take text only.";
 
 pub struct WebOptions {
-    pub model: String,
+    /// The site's provider, whose name is its key in `ask-web.mjs`.
+    pub provider: Provider,
     pub cwd: String,
     /// The environment the runner starts in (none inherited when set).
     pub environment: Option<Vec<(String, String)>>,
@@ -38,7 +38,6 @@ pub struct WebOptions {
 
 struct State {
     thread: String,
-    model: String,
     turn: String,
 }
 
@@ -55,14 +54,9 @@ fn failure(message: impl Into<String>) -> AgentError {
     AgentError { message: message.into(), code: None }
 }
 
-fn site(model: &str) -> Option<&'static str> {
-    SITES.iter().find(|site| site.id == model).map(|site| site.key)
-}
-
 impl WebConnection {
     pub fn start(options: WebOptions) -> (Rc<Self>, mpsc::UnboundedReceiver<Incoming>) {
-        let model = if site(&options.model).is_some() { options.model.clone() } else { SITES[0].id.to_owned() };
-        let state = State { thread: format!("webchat:{}", new_id()), model, turn: String::new() };
+        let state = State { thread: options.provider.native_thread(&new_id()), turn: String::new() };
         Self::new(options, state)
     }
 
@@ -78,15 +72,16 @@ impl WebConnection {
             return None;
         }
         let (state, options) = (self.state.borrow(), &self.options);
-        Some(json!({"thread": state.thread, "model": state.model, "options": {"model": options.model, "cwd": options.cwd, "home": options.home.to_string_lossy()}}))
+        Some(json!({"thread": state.thread, "options": {"provider": options.provider.name(), "cwd": options.cwd, "home": options.home.to_string_lossy()}}))
     }
 
     pub fn adopt(state: &Value, environment: Option<Vec<(String, String)>>) -> std::io::Result<(Rc<Self>, mpsc::UnboundedReceiver<Incoming>)> {
-        let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid adopted Web chat connection.");
+        let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid adopted website connection.");
         let text = |value: &Value| value.as_str().map(str::to_owned).ok_or_else(invalid);
         let saved = &state["options"];
-        let options = WebOptions { model: text(&saved["model"])?, cwd: text(&saved["cwd"])?, environment, home: PathBuf::from(text(&saved["home"])?) };
-        let restored = State { thread: text(&state["thread"])?, model: text(&state["model"])?, turn: String::new() };
+        let provider = Provider::named(&text(&saved["provider"])?).ok_or_else(invalid)?;
+        let options = WebOptions { provider, cwd: text(&saved["cwd"])?, environment, home: PathBuf::from(text(&saved["home"])?) };
+        let restored = State { thread: text(&state["thread"])?, turn: String::new() };
         Ok(Self::new(options, restored))
     }
 
@@ -97,27 +92,13 @@ impl WebConnection {
     /// The thread's own folder; its id is a UUID VCX made, with the provider's prefix.
     fn folder(&self) -> PathBuf {
         let thread = self.state.borrow().thread.clone();
-        let id = thread.strip_prefix("webchat:").unwrap_or(&thread).replace(['/', '.'], "_");
+        let id = Provider::session_id(&thread).replace(['/', '.'], "_");
         self.options.home.join(STATE).join(id)
     }
 
     fn emit(&self, method: &str, mut params: Value) {
         params["threadId"] = self.state.borrow().thread.clone().into();
         let _ = self.events.send(Incoming::Message(protocol::parse(object(json!({"method": method, "params": params})))));
-    }
-
-    /// A model of another site starts a new chat there: the URL kept is the old site's.
-    fn pick(&self, model: &str) -> Result<(), AgentError> {
-        if site(model).is_none() {
-            return Err(failure(format!("{model} is not one of the websites: {}.", SITES.map(|site| site.id).join(", "))));
-        }
-        let folder = self.folder();
-        let before = std::fs::read_to_string(folder.join(SITE_FILE)).unwrap_or_default();
-        if !before.is_empty() && before != model {
-            let _ = std::fs::remove_file(folder.join(SITE_THREAD));
-        }
-        self.state.borrow_mut().model = model.to_owned();
-        Ok(())
     }
 
     pub async fn request(self: &Rc<Self>, method: &str, params: Value, _timeout: Duration) -> Result<Value, AgentError> {
@@ -127,23 +108,14 @@ impl WebConnection {
             "thread/start" | "thread/resume" => {
                 if let Some(id) = text(&params, "threadId") {
                     self.state.borrow_mut().thread = id.to_owned();
-                    // A reopened chat stays on the site it was on.
-                    let kept = std::fs::read_to_string(self.folder().join(SITE_FILE)).unwrap_or_default();
-                    if site(&kept).is_some() {
-                        self.state.borrow_mut().model = kept;
-                    }
                 }
-                if let Some(model) = text(&params, "model").filter(|model| site(model).is_some()) {
-                    self.pick(model)?;
-                }
-                let state = self.state.borrow();
-                Ok(json!({"thread": {"id": state.thread}, "model": state.model}))
+                Ok(json!({"thread": {"id": self.state.borrow().thread}, "model": self.options.provider.name()}))
             }
             "thread/turns/list" | "thread/list" => Ok(json!({"data": []})),
             "account/rateLimits/read" | "config/read" => Ok(json!({})),
             "model/list" => {
-                let current = self.state.borrow().model.clone();
-                Ok(json!({"data": SITES.iter().map(|site| json!({"id": site.id, "model": site.id, "isDefault": site.id == current})).collect::<Vec<_>>()}))
+                let site = self.options.provider.name();
+                Ok(json!({"data": [{"id": site, "model": site, "isDefault": true}]}))
             }
             "vcx/mode" => Ok(json!({})),
             "turn/start" => self.start_turn(&params),
@@ -180,7 +152,7 @@ impl WebConnection {
         self.task.borrow_mut().take();
         match outcome {
             Ok(answer) => {
-                self.emit("item/completed", json!({"item": {"id": new_id(), "type": "agentMessage", "text": answer, "provider": LABEL}}));
+                self.emit("item/completed", json!({"item": {"id": new_id(), "type": "agentMessage", "text": answer, "provider": self.options.provider.label()}}));
                 self.emit("turn/completed", json!({"turn": {"id": current, "status": "completed"}}));
             }
             Err(message) => self.emit("turn/completed", json!({"turn": {"id": current, "status": "failed", "error": {"message": message}}})),
@@ -190,16 +162,14 @@ impl WebConnection {
     /// One round: the message in, the answer out, the chat's URL kept for the next.
     async fn round(&self, said: &str) -> Result<String, String> {
         let folder = self.folder();
-        let model = self.state.borrow().model.clone();
-        let key = site(&model).ok_or_else(|| format!("{model} is not one of the websites."))?;
+        let (key, label) = (self.options.provider.name(), self.options.provider.label());
         std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-        std::fs::write(folder.join(SITE_FILE), &model).map_err(|error| error.to_string())?;
         std::fs::write(folder.join(PROMPT), said).map_err(|error| error.to_string())?;
         let _ = std::fs::remove_file(folder.join(ANSWER));
         let errors = self.ask(key, &folder).await?;
         match std::fs::read_to_string(folder.join(ANSWER)) {
             Ok(answer) if !answer.trim().is_empty() => Ok(answer),
-            _ => Err(if errors.trim().is_empty() { format!("{model} wrote no answer.") } else { errors.trim().to_owned() }),
+            _ => Err(if errors.trim().is_empty() { format!("{label} wrote no answer.") } else { errors.trim().to_owned() }),
         }
     }
 
@@ -249,8 +219,6 @@ impl WebConnection {
     }
 }
 
-pub type Connection = Rc<WebConnection>;
-
 impl AgentConnection for Rc<WebConnection> {
     const SIGNED_IN: Option<SignedIn> = None;
     const PLAN: Option<Plan> = None;
@@ -296,37 +264,29 @@ impl AgentConnection for Rc<WebConnection> {
 mod tests {
     use super::*;
 
-    fn connection(home: &Path) -> (Rc<WebConnection>, mpsc::UnboundedReceiver<Incoming>) {
-        WebConnection::start(WebOptions { model: String::new(), cwd: "/".into(), environment: None, home: home.to_owned() })
+    fn connection(provider: Provider, home: &Path) -> (Rc<WebConnection>, mpsc::UnboundedReceiver<Incoming>) {
+        WebConnection::start(WebOptions { provider, cwd: "/".into(), environment: None, home: home.to_owned() })
     }
 
     #[test]
-    fn starts_on_the_first_site_and_offers_each_as_a_model() {
+    fn names_its_thread_and_its_one_model_after_the_site() {
         let home = std::env::temp_dir().join(format!("vcx-web-models-{}", std::process::id()));
-        let (web, _events) = connection(&home);
+        let (web, _events) = connection(Provider::Deepseek, &home);
 
         let listed = block_on(web.request("model/list", json!({}), Duration::from_secs(1))).unwrap();
 
         let ids: Vec<&str> = listed["data"].as_array().unwrap().iter().filter_map(|model| model["id"].as_str()).collect();
-        assert_eq!((web.state.borrow().model.as_str(), ids), ("kimi", vec!["kimi", "deepseek", "qwen-chat"]));
+        assert_eq!((Provider::of_thread(&web.thread()), ids), (Provider::Deepseek, vec!["deepseek"]));
     }
 
     #[test]
-    fn another_site_starts_a_new_chat_and_the_same_site_keeps_it() {
-        let home = std::env::temp_dir().join(format!("vcx-web-pick-{}", std::process::id()));
-        let (web, _events) = connection(&home);
-        let folder = web.folder();
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join(SITE_FILE), "kimi").unwrap();
-        std::fs::write(folder.join(SITE_THREAD), "https://www.kimi.ai/chat/1").unwrap();
+    fn comes_back_on_the_same_site_and_thread_once_adopted() {
+        let home = std::env::temp_dir().join(format!("vcx-web-adopt-{}", std::process::id()));
+        let (web, _events) = connection(Provider::Qwenchat, &home);
 
-        web.pick("kimi").unwrap();
-        let kept = folder.join(SITE_THREAD).exists();
-        web.pick("deepseek").unwrap();
-        let dropped = !folder.join(SITE_THREAD).exists();
+        let (adopted, _incoming) = WebConnection::adopt(&web.freeze().unwrap(), None).unwrap();
 
-        std::fs::remove_dir_all(&home).unwrap();
-        assert_eq!((kept, dropped, web.pick("gpt").is_err()), (true, true, true));
+        assert_eq!((adopted.options.provider, adopted.thread()), (Provider::Qwenchat, web.thread()));
     }
 
     /// A real round on his DeepSeek account: run by hand with `--ignored`.
@@ -334,10 +294,10 @@ mod tests {
     #[ignore]
     fn answers_a_turn_from_the_website_and_keeps_its_chat() {
         let home = PathBuf::from(std::env::var("HOME").unwrap());
-        let (web, mut events) = connection(&home);
+        let (web, mut events) = connection(Provider::Deepseek, &home);
 
         let answer = block_on(async {
-            web.request("thread/start", json!({"model": "deepseek"}), Duration::from_secs(1)).await.unwrap();
+            web.request("thread/start", json!({}), Duration::from_secs(1)).await.unwrap();
             web.request("turn/start", json!({"input": [{"type": "text", "text": "Reply with exactly one word: PINEAPPLE"}]}), Duration::from_secs(1)).await.unwrap();
             let mut said = String::new();
             while let Some(Incoming::Message(message)) = events.recv().await {

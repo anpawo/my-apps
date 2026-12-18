@@ -71,8 +71,6 @@ function kit() {
 
 // Every connection as plain facts, for the Models panel: what the Accounts tab draws, without its rows. `title` is
 // the model and its plan (`Claude Ultra`), `about` what the hover tells (his name for it, who it is signed in as).
-const folded = text => text.toLowerCase().replace(/[^a-z0-9]/g, '');
-
 export function connectionList(known) {
   const none = () => null, facts = { meta: state.meta || {}, kept, fact: (label, value) => ({ label, value }), entry: none, choice: none, act: none, weekUsage: none, defaultModel: none };
   const label = name => window.vcxProviders.named(name)?.label || capitalized(name);
@@ -82,15 +80,16 @@ export function connectionList(known) {
     return { id: account.id, title: titled(account.provider, account.plan), about: [account.name, who].filter(Boolean), enabled: account.enabled !== false,
       used: account.id === known.accountId, availableAfter: account.availableAfter || null, state: who ? '' : 'Not signed in' };
   });
-  const others = window.vcxProviders.all.flatMap(provider => provider.connections(known, facts).flatMap(connection => {
+  const others = window.vcxProviders.all.flatMap(provider => provider.connections(known, facts).map(connection => {
     const told = Object.fromEntries((connection.told || []).filter(Boolean).map(fact => [fact.label, fact.value]));
     const model = told.Model && window.vcxModels.name(told.Model);
     const signIn = 'Account' in told;
-    const entry = { id: connection.id, title: model || (signIn ? titled(provider.name, (known[provider.name] || {}).plan) : connection.name), about: [connection.name, told.Account].filter(Boolean),
+    const title = model || (signIn ? titled(provider.name, (known[provider.name] || {}).plan) : connection.name);
+    const about = [connection.name, told.Account].filter(Boolean);
+    // No hover that would only repeat the row's name (a website's).
+    return { id: connection.id, title, about: about.join() === title ? [] : about,
       enabled: connection.enabled !== false, availableAfter: null, state: provider.local ? 'Local' : signIn && told.Account === 'Not signed in' ? 'Not signed in' : '',
       used: connection.id === known.accountId || (connection.id === provider.name && window.vcxProviders.nameOf(state.meta || {}) === provider.name) };
-    // A connection that runs several models by name (Web chat's sites) is one row per model, the one this window runs used.
-    return connection.rows ? connection.rows.map(name => ({ ...entry, id: `${connection.id}:${name}`, title: name, site: true, used: entry.used && folded(name) === folded((state.meta || {}).model || '') })) : [entry];
   }));
   return [...logins, ...others];
 }

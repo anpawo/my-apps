@@ -14,21 +14,17 @@ pub const CACHE_LIFE: Duration = Duration::from_secs(60);
 /// MAX_PROMPTS_PER_DAY in ~/.claude/skills/deep/ask-web.mjs.
 const WEB_DAILY_CAP: u32 = 25;
 
-/// A chat website the deep skill asks; `key` names its prompt counter, `capped` follows `uncapped` in ask-web.mjs.
+/// A chat website only the deep skill asks, within its daily cap; `key` names its prompt counter.
 struct WebSite {
     key: &'static str,
     label: &'static str,
-    capped: bool,
 }
 
-const WEB_SITES: [WebSite; 7] = [
-    WebSite { key: "gemini", label: "Gemini", capped: true },
-    WebSite { key: "grok", label: "Grok", capped: true },
-    WebSite { key: "muse", label: "Muse", capped: true },
-    WebSite { key: "meta", label: "Meta AI", capped: true },
-    WebSite { key: "kimi", label: "Kimi", capped: false },
-    WebSite { key: "qwenchat", label: "Qwen Chat", capped: false },
-    WebSite { key: "deepseek", label: "DeepSeek", capped: false },
+const WEB_SITES: [WebSite; 4] = [
+    WebSite { key: "gemini", label: "Gemini" },
+    WebSite { key: "grok", label: "Grok" },
+    WebSite { key: "muse", label: "Muse" },
+    WebSite { key: "meta", label: "Meta AI" },
 ];
 const FIVE_HOURS_MINUTES: i64 = 300;
 const WEEK_MINUTES: i64 = 10_080;
@@ -149,8 +145,16 @@ fn web_count(home: &Path, site: &str, day: &str) -> u32 {
 }
 
 fn web(site: &WebSite, count: u32) -> Line {
-    let used = if site.capped { format!("{count}/{WEB_DAILY_CAP} today - reset 00h00") } else { format!("{count} today, no cap") };
-    Line::new(format!("{} web", site.label), NO_WINDOW, used)
+    Line::new(format!("{} web", site.label), NO_WINDOW, format!("{count}/{WEB_DAILY_CAP} today - reset 00h00"))
+}
+
+/// The day's messages to a website a session chats with (`uncapped` in ask-web.mjs).
+pub(crate) fn site_line(home: &Path, provider: Provider) -> Line {
+    site_line_on(home, provider, &jiff::Zoned::now().date().to_string())
+}
+
+fn site_line_on(home: &Path, provider: Provider, day: &str) -> Line {
+    Line::new(format!("{} web", provider.label()), NO_WINDOW, format!("{} today, no cap", web_count(home, provider.name(), day)))
 }
 
 #[cfg(test)]
@@ -186,7 +190,8 @@ mod tests {
         fs::write(home.join(".local/state/kimi-web/2026-11-26"), "40\n").unwrap();
         let site = |key: &str| WEB_SITES.iter().find(|site| site.key == key).unwrap();
 
-        let lines = ["grok", "meta", "kimi"].map(|key| web(site(key), web_count(&home, key, "2026-11-26")));
+        let mut lines = ["grok", "meta"].map(|key| web(site(key), web_count(&home, key, "2026-11-26"))).to_vec();
+        lines.push(site_line_on(&home, Provider::Kimi, "2026-11-26"));
 
         fs::remove_dir_all(&home).unwrap();
         assert_eq!(lines, [Line::new("Grok web", NO_WINDOW, "7/25 today - reset 00h00"), Line::new("Meta AI web", NO_WINDOW, "0/25 today - reset 00h00"), Line::new("Kimi web", NO_WINDOW, "40 today, no cap")]);
