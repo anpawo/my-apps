@@ -1920,7 +1920,7 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     ]), "the waiting answer keeps its ending alone and the Done answer keeps its ending, then the task's question")
 }
 
-const TESTS: [(&str, Test); 103] = [
+const TESTS: [(&str, Test); 104] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
@@ -2024,6 +2024,7 @@ const TESTS: [(&str, Test); 103] = [
     ("dismisses the account status", dismisses_the_account_status),
     ("lists the project todos under the tasks and adds one from its plus", lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus),
     ("widens a cut todo leftwards under the pointer until it shows whole", widens_a_cut_todo_leftwards_under_the_pointer_until_it_shows_whole),
+    ("puts a project whose every session is working under the others", puts_a_project_whose_every_session_is_working_under_the_others),
 ];
 
 fn lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus(page: &Page) -> Result<(), String> {
@@ -2181,4 +2182,23 @@ fn main() -> ExitCode {
         }
     }
     if failed > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+fn puts_a_project_whose_every_session_is_working_under_the_others(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+    let entries = |fleet: &str| json!([
+        {"id": "W1", "group": "/Users/demo/self/vcx", "task": "Rust chrome", "state": "working", "current": true},
+        {"id": "W2", "group": "/Users/demo/self/vcx", "task": "Rust composer", "state": "pending", "current": false},
+        {"id": "W3", "group": "/Users/demo/self/fleet", "task": "Fix Fleet names", "state": fleet, "current": false},
+        {"id": "W4", "group": "/Users/demo/self/s14", "task": "Recon", "state": "working", "current": false},
+        {"id": "W5", "group": "/Users/demo/self/s14", "task": "Review", "state": "ready", "current": false}
+    ]);
+
+    page.deliver(json!({"type": "tasks", "entries": entries("ready")}))?;
+    let mixed = page.dump()?;
+    page.deliver(json!({"type": "tasks", "entries": entries("working")}))?;
+    let busy = page.dump()?;
+
+    same(&mixed["groups"], json!(["fleet", "s14", "vcx"]), "a busy project under the others")?;
+    same(&busy["groups"], json!(["s14", "vcx", "fleet"]), "one turning busy moves down, in opening order among the busy")
 }

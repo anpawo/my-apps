@@ -323,6 +323,9 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
   transition: background-size 1s linear; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { #tasks .card[data-loading]::before { transition-duration: 1ms; } }
 #tasks .card:enabled:not([aria-current]):hover { --wash: 20%; }
+/* The working red reads apart from the waiting orange: a stronger wash (18/12). */
+#tasks .card[data-state=working] { --wash: 24%; }
+#tasks .card[data-state=working]:enabled:not([aria-current]):hover { --wash: 32%; }
 #tasks .card[aria-current] { --wash: 50%; font-weight: 700; }
 #tasks .card:focus-visible { box-shadow: 0 0 0 2px #4c90f0, var(--lift); }
 
