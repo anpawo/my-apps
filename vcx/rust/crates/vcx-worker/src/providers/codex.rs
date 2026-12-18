@@ -15,8 +15,6 @@ use vcx_agents::capabilities::{hook_summary, mcp_summary};
 use vcx_agents::{Agent, AgentError, Connection};
 use vcx_config::{Account, Provider};
 
-mod remote;
-
 const COMMAND: [&str; 2] = ["codex", "app-server"];
 const LOG_LIMIT: u64 = 1024 * 1024;
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(15);
@@ -165,7 +163,7 @@ impl Behaviour for Own {
     }
 
     fn configure(&self) -> Option<Configure> {
-        Some(|backend, argument| Box::pin(remote::configure(backend, argument)))
+        None
     }
 }
 

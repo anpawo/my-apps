@@ -696,15 +696,15 @@ fn opens_the_command_palette_on_a_slash_and_runs_a_value_chosen_with_tab(page: &
 }
 
 fn return_runs_a_command_typed_in_full_and_completes_a_partial_one(page: &Page) -> Result<(), String> {
-    page.keys("/stat")?;
-    page.state("the palette", |state| state["palette"]["options"][0] == "/status")?;
+    page.keys("/rep")?;
+    page.state("the palette", |state| state["palette"]["options"][0] == "/repo")?;
     page.press(Key::Return, NONE)?;
-    page.value("/status")?;
+    page.value("/repo")?;
     check(page.quiet("send"), "a partial command was sent")?;
 
     page.press(Key::Return, NONE)?;
 
-    check(page.next("send")?["text"] == "/status", "the full command ran")
+    check(page.next("send")?["text"] == "/repo", "the full command ran")
 }
 
 fn offers_the_efforts_of_a_model_listed_by_its_alias(page: &Page) -> Result<(), String> {
@@ -716,14 +716,14 @@ fn offers_the_efforts_of_a_model_listed_by_its_alias(page: &Page) -> Result<(), 
 }
 
 fn escape_closes_the_palette_until_the_query_changes(page: &Page) -> Result<(), String> {
-    page.keys("/he")?;
+    page.keys("/sk")?;
     page.state("the palette", |state| state["palette"].is_object())?;
 
     page.press(Key::Escape, NONE)?;
     page.state("the palette closed", |state| state["palette"].is_null())?;
-    page.keys("l")?;
+    page.keys("i")?;
 
-    page.state("the palette open again for /hel", |state| state["palette"]["options"][0] == "/help").map(drop)
+    page.state("the palette open again for /ski", |state| state["palette"]["options"][0] == "/skills").map(drop)
 }
 
 fn keeps_the_palette_within_the_composer_column_while_its_rows_are_walked(page: &Page) -> Result<(), String> {
@@ -1149,13 +1149,13 @@ fn fences_a_block_holding_a_fence_with_four_backticks_and_sends_each_edit_in_ord
     page.eval(&replace("ls"))?;
     page.press(Key::Escape, NONE)?;
 
-    let command = page.eval("vcxCodeEdits.attach('/status')")?;
+    let command = page.eval("vcxCodeEdits.attach('/repo')")?;
     page.eval("document.getElementById('input').focus()")?;
     page.keys("go")?;
     page.press(Key::Return, NONE)?;
     let sent = page.next("send")?;
 
-    check(command == "/status", format!("a command took the edits: {command}"))?;
+    check(command == "/repo", format!("a command took the edits: {command}"))?;
     let expected = "I edited your code block. My version:\n````\nx ```\n````\n\nI edited your code block. My version:\n```\nls\n```\n\ngo";
     check(sent["text"] == expected, format!("sent {sent}"))
 }
@@ -1184,15 +1184,15 @@ type Test = fn(&Page) -> Result<(), String>;
 fn tints_a_typed_command_and_locks_it_once_a_space_follows(page: &Page) -> Result<(), String> {
     let marks = "[...document.querySelectorAll('#composer .marks span')].map(span => `${span.className}:${span.textContent}`)";
 
-    page.keys("/status")?;
-    page.value("/status")?;
+    page.keys("/repo")?;
+    page.value("/repo")?;
     let typed = page.eval(marks)?;
     page.keys(" now /nothing")?;
-    page.value("/status now /nothing")?;
+    page.value("/repo now /nothing")?;
     let locked = page.eval(marks)?;
 
-    check(typed == json!(["command:/status"]), format!("typed {typed}"))?;
-    check(locked == json!(["locked:/status"]), format!("locked {locked}"))
+    check(typed == json!(["command:/repo"]), format!("typed {typed}"))?;
+    check(locked == json!(["locked:/repo"]), format!("locked {locked}"))
 }
 
 fn shows_the_draft_pictures_above_the_composer_with_their_numbers(page: &Page) -> Result<(), String> {

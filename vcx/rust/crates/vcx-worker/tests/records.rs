@@ -8,13 +8,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use vcx_conformance::Target;
-use vcx_conformance::peer::{Held, prompt, request_for};
+use vcx_conformance::peer::{Held, request_for};
 use vcx_model::SessionState;
 use vcx_testkit::{RustWorker, session_id};
 use vcx_worker::archive::{TEST_FLAG, TEST_VERSIONS};
 use vcx_worker::records::{RECORD_OPEN, canonical_archive_root, snapshot};
 
-const IDLE_ONLY: &str = "Stop the current response before changing session settings.";
 const ACCOUNT: &str = "codex-fixture";
 const ARCHIVE: &str = "conversations.sqlite";
 const ARCHIVE_LOCK: &str = ".archive.lock";
@@ -53,10 +52,6 @@ fn meta<'a>(state: &'a SessionState, key: &str) -> &'a Value {
 
 fn notices(state: &SessionState) -> Vec<String> {
     state.rows.iter().filter(|row| row.kind == "notice").flat_map(|row| &row.items).filter_map(|id| state.items[id]["text"].as_str().map(str::to_owned)).collect()
-}
-
-fn command(held: &mut Held, text: &str) {
-    held.lease.perform(&held.peer.client, "command", json!({"text": text})).expect("the worker takes the command");
 }
 
 fn listed(record: &str) -> impl Fn(&SessionState) -> bool {
@@ -126,24 +121,16 @@ fn a_second_window_is_refused_the_record_another_holds_and_shows_the_connection_
 }
 
 #[test]
-fn a_new_conversation_is_refused_during_a_turn_and_archives_the_old_record_after_it() {
+fn a_new_conversation_archives_the_old_record() {
     let worker = worker("records-new");
     let mut held = Held::open(&target(&worker));
     let record = answered_record(&worker, &mut held, "first conversation");
     let path = snapshot(&state_folder(&worker), worker.directory.to_str().unwrap(), &record);
 
-    held.lease.perform(&held.peer.client, "send", prompt("fixture:hold")).unwrap();
-    held.follow(|state| meta(state, "busy") == &json!(true));
-    command(&mut held, "/new");
-    held.follow(|state| notices(state).contains(&IDLE_ONLY.to_owned()));
-    let during = meta(held.replica.state().unwrap(), "recordID").clone();
-    command(&mut held, "/stop");
-    held.follow(|state| meta(state, "busy") == &json!(false));
-    command(&mut held, "/new");
+    held.lease.perform(&held.peer.client, "switchThread", json!({})).unwrap();
     held.follow(|state| meta(state, "recordID") != record.as_str() && meta(state, "ready") == &json!(true) && meta(state, "changing") == &json!(false));
     held.follow(listed(&record));
 
-    assert_eq!(during, json!(record), "the refused /new kept the record");
     assert!(!path.exists(), "the archived record left no snapshot");
     assert!(state_folder(&worker).join(ARCHIVE).is_file());
 }
@@ -335,15 +322,6 @@ fn a_resume_search_finds_a_closed_conversation_by_its_words_in_any_order_and_wit
     next.lease.perform(&next.peer.client, "searchSaved", json!({"query": "roadster tesla"})).expect("the worker searches");
 
     next.follow(|state| meta(state, "recent").as_array().is_some_and(|rows| rows.len() == 1 && rows[0]["id"] == json!(format!("native:{record}"))));
-}
-
-#[test]
-fn fork_says_so_when_codex_returns_no_forked_conversation() {
-    let worker = worker("records-fork");
-    let mut held = Held::open(&target(&worker));
-
-    command(&mut held, "/fork");
-    held.follow(|state| notices(state).contains(&"Codex did not return a forked conversation.".to_owned()));
 }
 
 /// Runs one action of the archive on the test worker's own state folder.

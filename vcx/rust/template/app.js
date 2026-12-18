@@ -3,7 +3,7 @@
 import { $ } from './dom.js';
 import { list, post, transcript } from './app/page.js';
 import { questionText } from './app/prompts.js';
-import { answerText, nextTask, showSessionLinks } from './app/answers.js';
+import { answerText, showSessionLinks } from './app/answers.js';
 import { parts, spokenRows } from './app/sections.js';
 import { arrange, sectionList, settle, slideNow } from './app/window.js';
 import { liftPinned, toggleQuestion } from './app/pinned.js';
@@ -196,6 +196,6 @@ document.addEventListener('click', event => {
   }
 });
 
-window.vcx = { receive, restyle, post, previewLast, findable, reveal, nextTask, toRise, turnRows };
+window.vcx = { receive, restyle, post, previewLast, findable, reveal, toRise, turnRows };
 // Once every script of the page has run: the state this asks for also goes through chrome.js and todos.js.
 document.addEventListener('DOMContentLoaded', () => post({ type: 'ready', contract: CONTRACT }));

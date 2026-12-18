@@ -5,7 +5,7 @@ import { icon, input, marks, pictures, strip } from './layout.js';
 import { placed, removeToken } from './text.js';
 import { catalog } from './commands.js';
 import { updatePalette } from './palette.js';
-import { REPLY_COMMAND, shared } from './state.js';
+import { shared } from './state.js';
 
 // The text: 24 pt for one line, at most 150 pt before it scrolls.
 const INPUT_MAX_HEIGHT_PX = 150;
@@ -115,7 +115,7 @@ function drawPictures() {
 
 // The session cannot take a message, a command aside.
 export function blocked() {
-  return (!input.value.startsWith('/') || REPLY_COMMAND.test(input.value)) && (!shared.meta.ready || Boolean(shared.meta.changing));
+  return !input.value.startsWith('/') && (!shared.meta.ready || Boolean(shared.meta.changing));
 }
 
 export function dimSend() {

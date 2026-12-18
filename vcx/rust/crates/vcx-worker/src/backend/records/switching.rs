@@ -2,7 +2,7 @@
 //! it was if the next one fails to open.
 
 use super::{GONE, NO_PROFILE, Retiring, draft_is_empty, wait_for_exit};
-use crate::backend::{REQUEST_TIMEOUT, SessionBackend, text};
+use crate::backend::{SessionBackend, text};
 use crate::fallback;
 use crate::records::{self, NativeSource, Object};
 use serde_json::{Value, json};
@@ -379,27 +379,6 @@ impl SessionBackend {
             let message = format!("{} {}: {reason}.{kept}", if switched { "Connected to" } else { "Reconnected to" }, session.provider_label);
             session.notice(&message);
         }
-    }
-
-    /// `/fork`: the agent copies the thread, and the window moves to the copy under a new record.
-    pub(in crate::backend) async fn fork(self: &Rc<Self>) -> Result<(), String> {
-        self.idle()?;
-        let (ready, forks, thread, planning, name, label) = {
-            let session = self.session.borrow();
-            (session.ready, session.provider.facts().features.fork, session.thread_id.clone().unwrap_or_default(), session.planning, session.conversation_name.clone(), session.provider_label.clone())
-        };
-        if !ready || !forks {
-            return Err(format!("Fork is available for {} conversations.", Provider::any_of(|provider| provider.facts().features.fork, |provider| provider.label().to_owned())));
-        }
-        let result = self.request("thread/fork", json!({"threadId": thread, "excludeTurns": true}), REQUEST_TIMEOUT).await?;
-        let id = result["thread"]["id"].as_str().ok_or_else(|| format!("{label} did not return a forked conversation."))?.to_owned();
-        if self.switch_thread(Some(&id), true).await {
-            let mut session = self.session.borrow_mut();
-            (session.planning, session.conversation_name) = (planning, name);
-            drop(session);
-            self.save();
-        }
-        Ok(())
     }
 }
 

@@ -11,8 +11,7 @@
 //! `fixture:heavy:<MiB>` answers with an agentMessage that many mebibytes long. `fixture:dropped` fails the turn as a
 //! dropped connection does; `fixture:apiretry` holds the turn as `fixture:hold` does after announcing an API retry.
 //! `fixture:question` (one question, `pick`) and `fixture:twoquestions` (`first`, `second`) hold the turn on a question and
-//! answer with the answers received. `thread/compact/start` reports the thread compacted; `review/start` runs a turn
-//! whose answer names the review target.
+//! answer with the answers received.
 //! `fixture:opened` answers with the JSON of what the last thread/start or thread/resume was given (developer
 //! instructions, dynamic tool names) and the session files in the agent's own environment.
 //! `skills/list` and `hooks/list` read `skills/<name>/SKILL.md` and `hooks.json` in its Codex home: `CODEX_HOME`, else
@@ -47,7 +46,6 @@ const QUEUED: &str = "fixture:queued";
 const PENDING_POLL: Duration = Duration::from_millis(20);
 const ROUTING_TIMEOUT_FLAG: &str = "routing-timeout";
 const HOLD_USAGE_FLAG: &str = "hold-usage";
-const ENVIRONMENT: &str = "fixture-environment";
 
 struct Agent {
     history: Option<PathBuf>,
@@ -57,12 +55,11 @@ struct Agent {
     queued: Mutex<HashSet<String>>,
     /// The thread and turn each unanswered request holds.
     awaiting: Mutex<HashMap<u64, (String, String)>>,
-    remote: Mutex<&'static str>,
 }
 
 pub fn run(arguments: &[String]) -> ExitCode {
     let history = arguments.iter().position(|argument| argument == "--history").map(|at| PathBuf::from(&arguments[at + 1]));
-    let agent = Arc::new(Agent { history, opened: Mutex::default(), queued: Mutex::default(), awaiting: Mutex::default(), remote: Mutex::new("disabled") });
+    let agent = Arc::new(Agent { history, opened: Mutex::default(), queued: Mutex::default(), awaiting: Mutex::default() });
     for message in messages() {
         let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
             turns::answered(&agent, &message);
@@ -129,7 +126,6 @@ impl Agent {
             ("skills/list", _) => Ok(home::skills(parameters)),
             ("hooks/list", _) => Ok(home::hooks()),
             ("vcx/unsend", _) => Ok(json!({"cancelled": self.queued.lock().unwrap().remove(&text(&parameters["id"]))})),
-            (remote, _) if remote.starts_with("remoteControl/") => Ok(self.remote_control(remote, parameters)),
             (method, Some(file)) => history::answer(file, method, parameters),
             (method, None) => Ok(opened_as_asked(method, result(method), parameters)),
         }
@@ -148,35 +144,8 @@ impl Agent {
                 let turn = if self.history.is_some() { parameters["turnId"].clone() } else { json!(TURN) };
                 event("turn/completed", &thread, json!({"turn": {"id": turn, "status": "interrupted"}}));
             }
-            "thread/compact/start" if self.history.is_none() => event("thread/compacted", THREAD, json!({})),
-            "review/start" if self.history.is_none() => {
-                let answer = format!("Review of {}", parameters["target"]);
-                in_background(self, move |agent| turns::play(agent, THREAD, TURN, &turns::Turn::answering(answer)));
-            }
             _ => {}
         }
-    }
-
-    fn remote_control(&self, method: &str, parameters: &Value) -> Value {
-        let mut status = self.remote.lock().unwrap();
-        match method {
-            "remoteControl/enable" | "remoteControl/disable" => {
-                assert_eq!(*parameters, json!({"ephemeral": true}));
-                *status = if method == "remoteControl/enable" { "connecting" } else { "disabled" };
-            }
-            "remoteControl/status/read" if *status == "connecting" => *status = "connected",
-            "remoteControl/client/list" => {
-                assert_eq!(parameters["environmentId"], ENVIRONMENT);
-                return json!({"data": []});
-            }
-            "remoteControl/pairing/start" => {
-                assert_eq!((*status, parameters), ("connected", &json!({"manualCode": true})));
-                return json!({"manualPairingCode": "fixture-code", "pairingCode": "private-token"});
-            }
-            _ => {}
-        }
-        let environment = if *status == "connected" { json!(ENVIRONMENT) } else { Value::Null };
-        json!({"status": *status, "serverName": "fixture-mac", "environmentId": environment})
     }
 }
 

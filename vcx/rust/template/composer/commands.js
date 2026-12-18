@@ -5,27 +5,17 @@ import { caretWord } from './text.js';
 import { shared } from './state.js';
 
 const PROVIDERS = window.vcxProviders.all;
-const anyOf = window.vcxProviders.anyOf;
 // The commands VCX itself runs: name, what it does, takes an argument.
 const APP_COMMANDS = [
-  ['r', 'Answer the next task, quoted above your answer', true],
   ['model', 'Choose provider, model, and reasoning effort', true],
-  ...PROVIDERS.flatMap(({ shortcuts }) => shortcuts.map(shortcut => [...shortcut, false])).sort(([a], [b]) => a < b ? -1 : 1),
   ['account', 'Use, enable, disable, or rename a subscription account', true], ['perms', 'Choose bypass / YOLO or ask for approval', true],
   ['dir', 'Change the working directory', true], ['window', 'Open another window, optionally in a directory', false],
-  ['new', 'Start a new conversation; current work stays saved', false], ['clear', 'Start a new conversation', false],
-  ['resume', 'Choose a saved conversation', true], ['fork', `Branch the current ${anyOf(({ forks }) => forks)} conversation`, false],
-  ['rename', 'Name the current conversation', true], ['plan', `Use ${anyOf(({ planMode }) => planMode)} plan mode; off returns to implementation`, true],
-  ['effort', 'Set reasoning effort for the active model', true], ['reconnect', 'Reconnect the current conversation', false],
-  ['stop', 'Interrupt the current response', false], ['settings', 'Show configuration and available settings commands', false],
-  ['login', `Add a ${anyOf(({ signIn }) => signIn)} subscription, or cancel sign-in`, true],
-  ...PROVIDERS.filter(({ settingsCommand }) => settingsCommand).map(({ settingsCommand }) => [...settingsCommand, true]), ['hooks', 'List provider hooks; add reload to refresh', false],
-  ['skills', 'List provider skills; add reload to refresh', false], ['mcp', 'List Model Context Protocol servers; add reload to refresh', false],
-  ['instructions', 'List discovered instruction files', false], ['tokens', 'Show reported token and context usage', false],
-  ['usage', 'Refresh subscription usage', false], ['repo', 'Show repository and branch', false], ['status', 'Show the current session', false],
+  ['resume', 'Choose a saved conversation', true], ['effort', 'Set reasoning effort for the active model', true],
+  ['reconnect', 'Reconnect the current conversation', false], ['settings', 'Show configuration and available settings commands', false],
+  ['login', `Add a ${window.vcxProviders.anyOf(({ signIn }) => signIn)} subscription, or cancel sign-in`, true],
+  ...PROVIDERS.filter(({ settingsCommand }) => settingsCommand).map(({ settingsCommand }) => [...settingsCommand, true]),
+  ['skills', 'List provider skills; add reload to refresh', false], ['repo', 'Show repository and branch', false],
   ['attach', 'Attach an image by its path', true], ['preview', 'Preview the last image in the conversation', false],
-  ['answer', 'Answer the current question from chat', true], ['allow', 'Approve the pending action', false],
-  ['decline', 'Decline the pending action', false], ['help', 'Show commands and keyboard shortcuts', false],
   ['quit', 'Save and close this instance', false], ['exit', 'Save and close this instance', false],
 ];
 
@@ -52,10 +42,6 @@ export function catalog() {
   for (const command of shared.meta.providerCommands || []) {
     if (command && typeof command.name === 'string') commands.push({ name: command.name, detail: command.detail || '', source: command.source || shared.meta.providerLabel || '', insert: command.insert || command.name, options: command.options || [] });
   }
-  if (window.vcxProviders.of(shared.meta)?.compacts) {
-    commands.push({ name: '/compact', detail: 'Compact the current context', source: shared.meta.providerLabel, insert: '/compact' });
-    commands.push({ name: '/review', detail: 'Review uncommitted changes or custom instructions', source: shared.meta.providerLabel, insert: '/review ' });
-  }
   return commands;
 }
 
@@ -63,7 +49,6 @@ window.vcxCatalog = catalog;
 
 // Exact names first, then names that start with the query, then names and details that hold it.
 export function commandOptions(query) {
-  if (/^\/r\s/i.test(query)) return replyOptions(query);
   const space = query.indexOf(' ');
   if (space >= 0) return argumentOptions(query.slice(0, space).replace('/vcx:', '/'), query.slice(space + 1).toLowerCase(), query.toLowerCase());
   const lower = query.toLowerCase();
@@ -84,13 +69,6 @@ export function commandOptions(query) {
     .map(([, command]) => command);
 }
 
-// One row that shows what `/r` answers while he writes; Return on it sends the message as typed.
-function replyOptions(query) {
-  const task = window.vcx?.nextTask?.();
-  const row = task ? { name: task.text, detail: task.label } : { name: 'No next task to answer', detail: 'The last answer leaves none open' };
-  return [{ ...row, source: '', insert: query, whole: true }];
-}
-
 function argumentOptions(verb, argument, query) {
   const option = (value, detail, label, current) => ({ name: label || value, detail, source: '', insert: `${verb} ${value}`, current: Boolean(current) });
   let choices;
@@ -100,9 +78,6 @@ function argumentOptions(verb, argument, query) {
       return modelOptions(argument, option);
     case '/perms':
       choices = [option('bypass', 'YOLO: no tool approval prompts', '', shared.meta.activeMode === 'bypass'), option('ask', 'Ask before actions that need permission', '', shared.meta.activeMode === 'ask')];
-      break;
-    case '/plan':
-      choices = [option('on', 'Plan without implementing'), option('off', 'Return to implementation')];
       break;
     case '/effort':
       choices = runningEfforts(shared.meta).map(effort => option(effort, 'Reasoning effort', '', effort === shared.meta.effort));
