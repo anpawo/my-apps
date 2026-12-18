@@ -53,12 +53,16 @@ impl SessionBackend {
             return Ok(Object::new());
         }
         let routing = self.routing(text, images, retry);
+        let linked = if retry { None } else { self.session.borrow().linked_replies_note() };
         let outgoing = self.session.borrow_mut().begin_send(text, images, draft, generation, retry);
         // The page holds the sent text over the composer until this row comes: it goes out at once, and is saved with the
         // next gathering, as the disk would keep the page waiting.
         self.hand_out();
         self.schedule();
         let Some(mut outgoing) = outgoing else { return Ok(Object::new()) };
+        if let (Some(note), Some(input)) = (linked, outgoing.params["input"].as_array_mut()) {
+            input.push(json!({"type": "text", "text": note}));
+        }
         if let Prepared::Switch(next) = &prepared {
             if let Err(error) = self.switch_for_turn(next, &mut outgoing).await {
                 self.session.borrow_mut().send_failed(&outgoing, &error);

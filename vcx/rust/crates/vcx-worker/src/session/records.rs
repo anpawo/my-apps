@@ -29,6 +29,20 @@ impl Session {
         !new
     }
 
+    /// The replies linked sessions left in this chat since his last prompt: shown for him only, they reach the agent
+    /// with his next prompt (18/12: "the main agent doesn't react to it, its for me to read").
+    pub fn linked_replies_note(&self) -> Option<String> {
+        let since = self.rows.iter().rposition(|row| row.kind == "user").map_or(0, |index| index + 1);
+        let replies: Vec<String> = self.rows[since..].iter().filter(|row| row.kind == "linked")
+            .flat_map(|row| &row.items)
+            .filter(|id| id.contains(":answer:"))
+            .filter_map(|id| self.items.get(id))
+            .filter_map(|item| Some(format!("<linked-reply session=\"{}\" id=\"{}\">\n{}\n</linked-reply>",
+                text(item, "provider")?, text(item, "linkedSource")?, text(item, "text")?)))
+            .collect();
+        (!replies.is_empty()).then(|| format!("<linked-replies>\nThese replies of sessions linked to this window showed in this chat since his last message, and he has read them; his message may answer them.\n{}\n</linked-replies>", replies.join("\n")))
+    }
+
     fn saved_rows(&self) -> Vec<Value> {
         self.rows.iter().map(|row| json!({"kind": row.kind, "items": row.items.iter().filter_map(|id| self.items.get(id)).collect::<Vec<_>>()})).collect()
     }

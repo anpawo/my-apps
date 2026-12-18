@@ -703,3 +703,17 @@ fn shows_each_hook_under_the_prompt_it_came_with_and_keeps_it_in_the_record() {
     let saved = session.record(Choices::default());
     assert_eq!(saved["rows"][0]["items"][0]["hooks"].as_array().map(Vec::len), Some(2));
 }
+
+#[test]
+fn hands_the_agent_only_the_linked_replies_shown_since_his_last_prompt() {
+    let mut session = opened();
+    session.linked_report("OLD", "answer:1", "Old task", "seen before");
+    session.begin_send("hi", &[], None, None, false).unwrap();
+    session.linked_report("NEW", "tasks", "New task", "```session-tasks\n[]\n```");
+    session.linked_report("NEW", "answer:2", "New task", "Fixed the CI");
+
+    let note = session.linked_replies_note().unwrap();
+
+    assert!(note.contains("<linked-reply session=\"New task\" id=\"NEW\">\nFixed the CI\n</linked-reply>"));
+    assert!(!note.contains("seen before") && !note.contains("session-tasks"));
+}
