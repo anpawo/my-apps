@@ -115,7 +115,7 @@ impl App {
             self.handoff_windows.insert(session_id.clone());
         }
         self.keys.insert(window.id(), key);
-        self.windows.insert(key, Win { window, pane, session_id, socket: spec.socket, cwd, record_id: spec.record_id, summary: None, arrived: BTreeMap::new(), titlebar, tasks_shown: Value::Null, progress_shown: Value::Null, progress_samples: Vec::new(), update_shown: Value::Null, running_since: None, desktop: None, scroll: spec.scroll, state_directory: spec.state_directory });
+        self.windows.insert(key, Win { window, pane, session_id, socket: spec.socket, cwd, record_id: spec.record_id, summary: None, arrived: BTreeMap::new(), titlebar, tasks_shown: Value::Null, progress_shown: Value::Null, progress_samples: Vec::new(), update_shown: Value::Null, running_since: None, desktop: None, scroll: spec.scroll, state_directory: spec.state_directory, covered_since: None });
         self.schedule_publish();
         Some(key)
     }
@@ -146,6 +146,8 @@ impl App {
         if let Some(top) = scroll {
             win.pane.to_page(&json!({"type": "tasksScroll", "top": top}));
         }
+        self.wake(key);
+        let win = &self.windows[&key];
         if !self.windowless {
             win.window.set_minimized(false);
             win.window.set_visible(true);

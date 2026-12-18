@@ -2,7 +2,7 @@
 //! window he asked for in front, one opened from outside (spawn, Watcher, an update) behind his current window.
 
 use objc2::AnyThread;
-use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSColor, NSImage, NSRunningApplication, NSScreen, NSWindow, NSWindowButton, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility};
+use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSColor, NSImage, NSRunningApplication, NSScreen, NSWindow, NSWindowButton, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility};
 use objc2_foundation::{MainThreadMarker, NSBundle, NSString};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
@@ -136,6 +136,42 @@ pub fn make_key(window: &Window) {
     }
 }
 
+/// One of the app's windows as the stack holds it: its number, its frame (x, y, width, height) and whether it is drawn
+/// on this desktop, opaque.
+pub struct Stacked {
+    pub number: isize,
+    pub frame: (f64, f64, f64, f64),
+    pub shown: bool,
+}
+
+/// The app's windows, front first.
+pub fn stacked(mtm: MainThreadMarker) -> Vec<Stacked> {
+    NSApplication::sharedApplication(mtm).orderedWindows().iter().map(|window| {
+        let frame = window.frame();
+        let shown = window.isVisible() && !window.isMiniaturized() && window.alphaValue() >= 1.0 && window.occlusionState().contains(NSWindowOcclusionState::Visible);
+        Stacked { number: window.windowNumber(), frame: (frame.origin.x, frame.origin.y, frame.size.width, frame.size.height), shown }
+    }).collect()
+}
+
+/// The shown windows a shown window in front of them holds whole. macOS calls such a window visible when the frames
+/// match: the one in front leaves its rounded corners out of what it covers, and the corners under them count as seen
+/// (18/12: 13 stacked windows all `visible`, one turned `hidden` once 30 px inside the one above).
+pub fn covered(stack: &[Stacked]) -> Vec<isize> {
+    let holds = |outer: (f64, f64, f64, f64), inner: (f64, f64, f64, f64)| {
+        inner.0 >= outer.0 && inner.1 >= outer.1 && inner.0 + inner.2 <= outer.0 + outer.2 && inner.1 + inner.3 <= outer.1 + outer.3
+    };
+    stack.iter().enumerate()
+        .filter(|(index, window)| window.shown && stack[..*index].iter().any(|front| front.shown && holds(front.frame, window.frame)))
+        .map(|(_, window)| window.number)
+        .collect()
+}
+
+/// Sends what the app changed to the screen now, so a page drawn again is up before its window comes forward.
+pub fn flush() {
+    // SAFETY: CATransaction is in QuartzCore, which AppKit loads; `flush` takes no argument.
+    unsafe { let _: () = objc2::msg_send![objc2::class!(CATransaction), flush]; }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +183,23 @@ mod tests {
         let ranks: Vec<usize> = [12, 41, 99, 7].iter().map(|number| rank(&order, *number)).collect();
 
         assert_eq!(ranks, [2, 0, 3, 1]);
+    }
+
+    #[test]
+    fn counts_as_covered_only_a_window_held_whole_by_a_shown_one_in_front() {
+        let full = (0.0, 33.0, 1470.0, 923.0);
+        let window = |number, frame, shown| Stacked { number, frame, shown };
+        let stack = [
+            window(1, full, true),
+            window(2, full, true),
+            window(3, (-20.0, 33.0, 800.0, 600.0), true),
+            window(4, (40.0, 73.0, 600.0, 400.0), false),
+            window(5, full, false),
+            window(6, (100.0, 100.0, 300.0, 300.0), true),
+        ];
+
+        let covered = covered(&stack);
+
+        assert_eq!(covered, [2, 6]);
     }
 }

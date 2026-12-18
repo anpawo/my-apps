@@ -71,6 +71,7 @@ impl App {
 
     /// Ends the window's session: the window goes at once, and comes back if the worker cannot save the session.
     pub(crate) fn close_window(&mut self, key: u64) -> Option<i32> {
+        self.wake_all();
         let win = self.windows.remove(&key)?;
         win.window.set_visible(false);
         win.pane.end();
@@ -102,6 +103,7 @@ impl App {
 
     /// Takes a window away, its session left to the frontend that took it.
     pub(crate) fn drop_window(&mut self, key: u64) {
+        self.wake_all();
         let Some(mut win) = self.windows.remove(&key) else { return };
         self.keys.remove(&win.window.id());
         win.pane.release();
