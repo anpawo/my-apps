@@ -50,14 +50,16 @@ impl App {
         }
     }
 
-    /// Every window's updating chip.
+    /// The updating chip, on the windows whose agent keeps them on this build while a newer one is installed.
     pub(super) fn show_update(&mut self) {
-        let message = update::message(self.update_ready || self.successor.is_some(), self.windows.len());
-        if message != self.update_shown {
-            for win in self.windows.values() {
+        let pending = self.update_ready || self.successor.is_some();
+        let held: Vec<u64> = if pending { self.windows.iter().filter(|(_, win)| win.summary.is_some() && self.held_by_agent(win)).map(|(&key, _)| key).collect() } else { Vec::new() };
+        for (key, win) in &mut self.windows {
+            let message = update::message(held.contains(key).then_some(held.len()));
+            if message != win.update_shown {
                 win.pane.to_page(&message);
+                win.update_shown = message;
             }
-            self.update_shown = message;
         }
     }
 
@@ -75,7 +77,8 @@ impl App {
         let peers = self.peer_tasks();
         let desks = self.desks(&peers);
         let held = self.task_places.clone();
-        let entries = tasks::arrange(tasks::refile(tasks::merge(own, peers.into_iter().map(|(entry, _)| entry).collect(), self.successor.is_none() && self.predecessor.is_some())), &mut self.task_places);
+        let (older, newer): (Vec<_>, Vec<_>) = peers.iter().map(|(entry, _, older)| (entry.clone(), *older)).partition(|(_, older)| *older);
+        let entries = tasks::arrange(tasks::refile(tasks::merge(older.into_iter().map(|(entry, _)| entry).collect(), own, newer.into_iter().map(|(entry, _)| entry).collect())), &mut self.task_places);
         if self.task_places != held && let Err(problem) = tasks::write_places(&self.homes.task_places(), &self.task_places) {
             eprintln!("vcx-rust: {problem}");
         }
@@ -93,7 +96,7 @@ impl App {
 
     /// Each card's desktops (macOS Spaces): its window's, the one a detached session was closed on, the other app's
     /// window's. A card left out is listed on every desktop.
-    fn desks(&self, peers: &[(tasks::Entry, Option<isize>)]) -> HashMap<String, Vec<u64>> {
+    fn desks(&self, peers: &[(tasks::Entry, Option<isize>, bool)]) -> HashMap<String, Vec<u64>> {
         use desktops::Spaces;
         if self.windowless {
             return HashMap::new();
@@ -102,7 +105,7 @@ impl App {
         let all = if self.detached.is_empty() { Vec::new() } else { system.desktops() };
         let own = self.windows.values().map(|win| (win.session_id.clone(), system.of(desktops::window_number(&win.window))));
         let detached = self.detached.iter().filter_map(|entry| Some((entry.session_id.clone(), vec![*all.get(entry.desktop?)?])));
-        let peers = peers.iter().filter_map(|(entry, window)| Some((entry.id.clone(), system.of((*window)?))));
+        let peers = peers.iter().filter_map(|(entry, window, _)| Some((entry.id.clone(), system.of((*window)?))));
         own.chain(detached).chain(peers).collect()
     }
 
@@ -136,7 +139,7 @@ impl App {
             self.dock = None;
         }
         self.show_arrivals();
-        if self.update_ready && self.successor.is_none() && self.predecessor.is_none() {
+        if self.update_ready && self.successor.is_none() {
             self.update_ready = false;
             self.start_handoff();
         }

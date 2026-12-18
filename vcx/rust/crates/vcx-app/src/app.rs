@@ -107,6 +107,8 @@ pub(crate) struct Win {
     /// The progress line the page has, and the file sizes read for its rate.
     progress_shown: Value,
     progress_samples: Vec<(f64, f64)>,
+    /// The updating chip the page has, shown only while its agent keeps it on the old build.
+    update_shown: Value,
     /// The desktop last read for the window, so a move to another desktop, which sends no event, is saved.
     desktop: Option<usize>,
     /// Where the transcript was scrolled before an update, put back once the rows are drawn.
@@ -165,8 +167,6 @@ pub(crate) struct App {
     /// The windows waiting for the quota read under way.
     quota_waiting: Option<Vec<u64>>,
     refreshed_at: Instant,
-    /// The updating chip every window shows.
-    update_shown: Value,
     lock: File,
     /// Windows whose session is ending, out of sight until the worker says it ended.
     ending: BTreeMap<u64, Win>,
@@ -217,7 +217,10 @@ pub fn run(options: Options) -> Result<Infallible, String> {
     menus::bind(mtm, &options.homes.shared_settings().load().map(|settings| settings.shortcuts()).unwrap_or_default());
     let to_loop = proxy.clone();
     // A successor answers the old app alone until it is gone (`handoff`).
-    let socket = if predecessor.is_some() { handoff::socket(&options.homes) } else { options.homes.control() };
+    let socket = match predecessor.and_then(|pid| u32::try_from(pid).ok()) {
+        Some(pid) => handoff::socket(&options.homes, pid),
+        None => options.homes.control(),
+    };
     control::serve(&socket, move |request| drop(to_loop.send_event(AppEvent::Control(request))))?;
     relaunch::listen();
     let to_focus = proxy.clone();
@@ -260,7 +263,6 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         quota: None,
         quota_waiting: None,
         refreshed_at: Instant::now(),
-        update_shown: Value::Null,
         lock,
         ending: BTreeMap::new(),
         closes: Vec::new(),
