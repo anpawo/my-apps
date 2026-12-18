@@ -4,6 +4,10 @@ import { $, make } from '../dom.js';
 import { button, icon, post } from './parts.js';
 
 const NOTICE_SPRING = { duration: 350, easing: 'cubic-bezier(.2, .9, .25, 1)' };
+// A reconnect shows its card only once it has lasted this long: a build swap reconnects within it, and its card
+// flashed in the middle of the window on every swap (18/12).
+const RECONNECT_GRACE_MS = 4000;
+let reconnecting = null;
 
 function noticeCard(kind, text, message) {
   const card = make('li', kind);
@@ -39,8 +43,23 @@ function noticeCard(kind, text, message) {
 }
 
 export function showNotice(message) {
-  const list = $('notice');
   const link = message.type === 'link';
+  if (link) {
+    clearTimeout(reconnecting);
+    reconnecting = null;
+    if (message.state === 'reconnecting' && !$('notice').querySelector('.connection')) {
+      reconnecting = setTimeout(() => {
+        reconnecting = null;
+        drawNotice(message, true);
+      }, RECONNECT_GRACE_MS);
+      return;
+    }
+  }
+  drawNotice(message, link);
+}
+
+function drawNotice(message, link) {
+  const list = $('notice');
   const kind = link ? 'connection' : message.retryTemplate ? 'template' : 'problem';
   const text = link ? (message.state === 'connected' ? '' : message.detail) : message.text;
   const before = new Map([...list.children].map(c => [c, c.getBoundingClientRect().top]));

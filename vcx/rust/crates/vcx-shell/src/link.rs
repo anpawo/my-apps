@@ -127,6 +127,8 @@ impl Link {
                     self.tell(Message::CommandQuery(query.to_owned()));
                 }
             }
+            // The connection closed under the request (a build swap): the reconnect that follows has its own card.
+            Err(Error::Disconnected) => {}
             Err(error) => self.tell(Message::Notice(error.to_string())),
         }
     }
