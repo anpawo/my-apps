@@ -7,19 +7,11 @@ import { closePalette } from './palette.js';
 import { prepareFlight } from './flight.js';
 import { chips, prompts, shared } from './state.js';
 
-// `/attach <image path>` runs in the window: the picture becomes a chip in the draft, never a message.
-const ATTACH_COMMAND = /^\/attach(?:\s+([\s\S]*))?$/;
 let promptOrder = [];
 
 export function submit() {
   const { text, images } = message();
   if (!text && images.length === 0) return;
-  const attaching = images.length === 0 && text.match(ATTACH_COMMAND);
-  if (attaching) {
-    post({ type: 'attachPath', path: attaching[1] || '' });
-    closePalette();
-    return setText('');
-  }
   // An open question card (questions.js) takes the typed text as its answer instead of a new message.
   const answered = Boolean(window.vcxQuestions?.open && text && images.length === 0 && window.vcxQuestions.reply(text));
   if (!answered) {

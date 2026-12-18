@@ -64,8 +64,6 @@ pub enum AppEvent {
     Login(Value),
     /// The quota popover's lines, read off the main thread.
     Quota(Value),
-    /// Whether window `key`'s page had a picture to preview.
-    Previewed(u64, bool),
     /// A File menu item chosen.
     Menu(MenuAction),
     /// The folder picked in the Open Project panel.
@@ -400,13 +398,6 @@ impl App {
                 self.save_now();
                 None
             }
-            AppEvent::Previewed(key, false) => {
-                if let Some(win) = self.windows.get_mut(&key) {
-                    win.pane.note(local::NO_PICTURE.into());
-                }
-                None
-            }
-            AppEvent::Previewed(_, true) => None,
             AppEvent::Login(message) => {
                 self.show_login(message);
                 None

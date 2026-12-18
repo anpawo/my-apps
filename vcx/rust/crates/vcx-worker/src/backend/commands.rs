@@ -15,7 +15,7 @@ use vcx_config::{Provider, SettingsFile};
 /// What a command answers: nothing, or the composer's menu to open (`/model `).
 type Reply = Option<String>;
 
-const FRONTEND_COMMANDS: [&str; 7] = ["/window", "/settings", "/login", "/attach", "/preview", "/quit", "/exit"];
+const FRONTEND_COMMANDS: [&str; 2] = ["/login", "/quit"];
 
 const MODE_TIMEOUT: Duration = Duration::from_secs(20);
 const RELEASE_DATE_DIGITS: usize = 8;
@@ -29,9 +29,9 @@ fn settings_command(name: &str) -> Option<Configure> {
 
 /// vcx's own commands, the providers' settings commands among them.
 static APP_COMMANDS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    let mut commands = vec!["model", "account", "perms", "dir", "window", "resume", "effort", "reconnect", "settings", "login"];
+    let mut commands = vec!["model", "account", "perms", "dir", "resume", "effort", "reconnect", "login"];
     commands.extend(Provider::ALL.into_iter().filter_map(|provider| provider.facts().settings_command.as_ref()).map(|own| own.command));
-    commands.extend(["skills", "repo", "attach", "preview", "quit", "exit"]);
+    commands.extend(["skills", "repo", "quit"]);
     commands
 });
 
