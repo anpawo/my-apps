@@ -63,6 +63,25 @@ pub(crate) struct Arrival {
     drawn: bool,
 }
 
+/// [DEBUG-f0c5] The window that arrived focused, read again once its activation had time to land.
+static FOCUS_PROBE: std::sync::Mutex<Option<(u64, Instant)>> = std::sync::Mutex::new(None);
+const FOCUS_PROBE_AFTER: Duration = Duration::from_millis(1500);
+
+impl App {
+    /// [DEBUG-f0c5] Each tick: once the probe is due, traces whether the arrived window is key and the app active.
+    pub(super) fn probe_focus(&self) {
+        let mut probe = FOCUS_PROBE.lock().unwrap();
+        let Some((key, since)) = *probe else { return };
+        if since.elapsed() < FOCUS_PROBE_AFTER {
+            return;
+        }
+        *probe = None;
+        let keyed: Vec<u64> = self.windows.iter().filter(|(_, win)| placement::is_key(&win.window)).map(|(&key, _)| key).collect();
+        let shown = self.windows.get(&key).map(|win| (placement::is_key(&win.window), win.window.is_visible()));
+        trace_focus(&self.homes, &format!("probe {key}: key and visible {shown:?}, key windows {keyed:?}, app active {}", placement::app_active()));
+    }
+}
+
 /// [DEBUG-f0c5] One line of the handover's focus trace (18/12: the window he was reading lost the focus to Firefox).
 fn trace_focus(homes: &vcx_config::Homes, what: &str) {
     use std::io::Write;
@@ -263,6 +282,9 @@ impl App {
                     placement::stack(&[&win.window]);
                 }
                 trace_focus(&self.homes, &format!("arrived {key}: focused {}, key {}, app active {}", arrival.focused, placement::is_key(&win.window), placement::app_active()));
+                if arrival.focused {
+                    *FOCUS_PROBE.lock().unwrap() = Some((key, Instant::now()));
+                }
             }
             let _ = arrival.answer.send(json!({"drawn": true, "sessionId": win.session_id}));
         }
