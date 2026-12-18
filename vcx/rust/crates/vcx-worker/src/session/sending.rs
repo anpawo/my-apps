@@ -1,7 +1,7 @@
 //! What the user sends: prompts, stops and answers to the agent's questions.
 
 use super::{Interrupt, Object, Outgoing, Permission, SendNow, Session, approval_policy, delivery, new_id};
-use crate::{draft, question, recall};
+use crate::{draft, question, recall, rephrase};
 use serde_json::{Value, json};
 
 impl Session {
@@ -76,6 +76,10 @@ impl Session {
     }
 
     fn turn_params(&self, id: &str, mut content: Vec<Value>, was_busy: bool) -> Value {
+        let typed = content.iter().filter_map(|piece| piece["text"].as_str()).collect::<Vec<_>>().join("\n");
+        if let Some(note) = rephrase::note(&typed) {
+            content.push(json!({"type": "text", "text": note}));
+        }
         if !self.injected_context.is_empty() {
             content.insert(0, json!({"type": "text", "text": self.injected_context}));
         }
