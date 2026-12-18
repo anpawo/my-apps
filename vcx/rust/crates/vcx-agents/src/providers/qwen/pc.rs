@@ -79,6 +79,17 @@ pub async fn discover(proxy: &str, current: &str, added: &[String]) -> Report {
 
     let mut report = Report::default();
     let mut models = HashSet::new();
+    // A hosted service is never asked what it serves: its own list holds hundreds of models, and asking costs a call.
+    for hosted in vcx_config::provider::qwen::HOSTED {
+        let keyed = crate::token::hosted_key(hosted.keychain).is_some();
+        let served: Vec<String> = if keyed { hosted.models.iter().map(|model| (*model).to_owned()).collect() } else { Vec::new() };
+        report.services.push(Service { name: hosted.name.to_owned(), url: hosted.url.to_owned(), answering: keyed, models: served.clone() });
+        for id in served {
+            if models.insert(id.clone()) {
+                report.models.push(PcModel { id, url: hosted.url.to_owned(), server: hosted.name.to_owned() });
+            }
+        }
+    }
     for (_, name, given, found) in asked {
         let (chat, served) = match found {
             Some((chat, served)) => (chat, served),
@@ -175,11 +186,11 @@ pub async fn context_window(chat_url: &str, model: &str, via: Option<&(String, u
     context_of(&tokio::time::timeout(PROBE_LIMIT, report).await.ok().flatten()?, model)
 }
 
-/// `max_model_len` of `model` in a `/v1/models` answer, as extensa and vLLM report it.
+/// `max_model_len` of `model` in a `/v1/models` answer, as extensa and vLLM report it, or OpenRouter's `context_length`.
 fn context_of(body: &[u8], model: &str) -> Option<usize> {
     let value: Value = serde_json::from_slice(body).ok()?;
     let served = value["data"].as_array()?.iter().find(|served| served["id"] == model)?;
-    usize::try_from(served["max_model_len"].as_u64()?).ok()
+    usize::try_from(served["max_model_len"].as_u64().or_else(|| served["context_length"].as_u64())?).ok()
 }
 
 #[cfg(test)]
@@ -199,6 +210,7 @@ mod tests {
         let (served, unsaid, absent) = (context_of(body, "qwen4-35b-a3b"), context_of(body, "gemma-4-26b-a4b"), context_of(body, "other"));
 
         assert_eq!((served, unsaid, absent), (Some(131072), None, None));
+        assert_eq!(context_of(br#"{"data":[{"id":"z-ai/glm-5.3","context_length":1048576}]}"#, "z-ai/glm-5.3"), Some(1048576));
     }
 
     #[test]

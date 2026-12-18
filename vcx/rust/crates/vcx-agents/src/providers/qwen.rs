@@ -245,9 +245,11 @@ impl QwenConnection {
                 }
                 if let Some(model) = text(&params, "model") {
                     state.model = model.to_owned();
-                    // A model of another PC service takes its chat URL with it; one it does not report keeps his.
-                    if let Some(found) = self.models.borrow().iter().find(|served| served.id == model) {
-                        *self.url.borrow_mut() = found.url.clone();
+                    // A model of another PC service takes its chat URL with it, a hosted one its service's even before
+                    // the menu was read; one none of them reports keeps his.
+                    let served = self.models.borrow().iter().find(|served| served.id == model).map(|served| served.url.clone());
+                    if let Some(url) = served.or_else(|| vcx_config::provider::qwen::hosted_model(model).map(|hosted| hosted.url.to_owned())) {
+                        *self.url.borrow_mut() = url;
                     }
                 }
                 Ok(json!({"thread": {"id": state.thread}, "model": state.model}))
@@ -287,7 +289,11 @@ impl QwenConnection {
         if self.task.borrow().is_some() {
             return Err(failure(BUSY));
         }
-        let endpoint = http::endpoint(&self.url()).map_err(failure)?;
+        let mut endpoint = http::endpoint(&self.url()).map_err(failure)?;
+        if let Some(hosted) = vcx_config::provider::qwen::hosted(&self.url()) {
+            let missing = || failure(format!("No {} API key in the Keychain. Save it with: security add-generic-password -s {} -a {} -w", hosted.name, hosted.keychain, hosted.keychain));
+            endpoint.bearer = Some(crate::token::hosted_key(hosted.keychain).ok_or_else(missing)?);
+        }
         let proxy = http::proxy(&self.options.proxy).map_err(|_| failure(INVALID_PROXY))?;
         if let Some(path) = text(params, "cwd") {
             if let Some(folder) = directory::working_directory(path, &self.options.cwd) {
@@ -330,7 +336,8 @@ impl QwenConnection {
     }
 
     async fn run(self: Rc<Self>, current: String, endpoint: Endpoint, proxy: Option<(String, u16)>) {
-        if let Some(ensure) = &self.options.ensure {
+        // A hosted model needs neither the PC awake nor free.
+        if let Some(ensure) = self.options.ensure.as_ref().filter(|_| !endpoint.tls) {
             let outcome = check(ensure).await;
             if !matches!(outcome, Check::Ready) {
                 self.task.borrow_mut().take();
