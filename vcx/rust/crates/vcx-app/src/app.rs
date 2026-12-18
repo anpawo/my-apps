@@ -105,8 +105,10 @@ pub(crate) struct Win {
     /// The progress line the page has, and the file sizes read for its rate.
     progress_shown: Value,
     progress_samples: Vec<(f64, f64)>,
-    /// The updating chip the page has, shown only while its agent keeps it on the old build.
+    /// The updating chip the page has, shown only while something keeps it on the old build.
     update_shown: Value,
+    /// Since when its page said a command runs in its run panel, which keeps it on this build.
+    running_since: Option<Instant>,
     /// The desktop last read for the window, so a move to another desktop, which sends no event, is saved.
     desktop: Option<usize>,
     /// Where the transcript was scrolled before an update, put back once the rows are drawn.

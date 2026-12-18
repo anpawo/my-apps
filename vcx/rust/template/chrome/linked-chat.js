@@ -80,6 +80,8 @@ function composer() {
   return form;
 }
 
+export const chatSession = () => chat.session;
+
 export function openChat(session) {
   if (chat.session === session) return;
   if (chat.session) post({ type: 'linkedChat', session: chat.session, open: false });

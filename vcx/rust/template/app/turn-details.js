@@ -91,10 +91,13 @@ function fill(groups) {
 
 export const detailsOpen = () => !overlay.hidden && !overlay.closing;
 
+// The section and block the popup shows, for a live update to open it again in the new build.
+export const detailsShown = () => (shown && detailsOpen() ? { id: shown.id, kind: shown.kind } : null);
+
 // Opens the popup on a section, its `kind` block unfolded and scrolled to.
 export function openDetails(id, title, groups, kind, restore) {
   if (shown && shown.id !== id) shown.restore();
-  shown = { id, restore };
+  shown = { id, restore, kind };
   if (heading.textContent !== title) heading.textContent = title;
   fill(groups);
   const opening = !detailsOpen();

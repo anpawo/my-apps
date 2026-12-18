@@ -50,10 +50,10 @@ impl App {
         }
     }
 
-    /// The updating chip, on the windows whose agent keeps them on this build while a newer one is installed.
+    /// The updating chip, on the windows something keeps on this build while a newer one is installed.
     pub(super) fn show_update(&mut self) {
         let pending = self.update_ready || self.successor.is_some();
-        let held: Vec<u64> = if pending { self.windows.iter().filter(|(_, win)| win.summary.is_some() && self.held_by_agent(win)).map(|(&key, _)| key).collect() } else { Vec::new() };
+        let held: Vec<u64> = if pending { self.windows.iter().filter(|(_, win)| self.held(win)).map(|(&key, _)| key).collect() } else { Vec::new() };
         for (key, win) in &mut self.windows {
             let message = update::message(held.contains(key).then_some(held.len()));
             if message != win.update_shown {

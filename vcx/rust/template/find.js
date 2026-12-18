@@ -190,5 +190,11 @@ import { highlight } from './highlight.js';
     event.stopPropagation();
   }, true);
 
-  window.vcxFind = { open, close, refresh, step, get state() { return { query: input.value, count: matches.length, current, shown: count.textContent } } };
+  // A live update opens the bar again in the new build on the query it had.
+  function show(query) {
+    input.value = query;
+    open();
+  }
+
+  window.vcxFind = { open, close, refresh, step, show, get openQuery() { return bar.hidden ? null : input.value }, get state() { return { query: input.value, count: matches.length, current, shown: count.textContent } } };
 })();
