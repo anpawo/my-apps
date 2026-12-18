@@ -79,8 +79,6 @@ static APP_COMMANDS: LazyLock<Vec<(&'static str, String)>> = LazyLock::new(|| {
         ("usage", "Refresh subscription usage".to_owned()),
         ("repo", "Show repository and branch".to_owned()),
         ("status", "Show the current session".to_owned()),
-        ("details", "Expand or collapse action details".to_owned()),
-        ("focus", "Expand or collapse action details".to_owned()),
         ("attach", "Attach an image by its path".to_owned()),
         ("preview", "Preview the last image in the conversation".to_owned()),
         ("answer", "Answer the current question from chat".to_owned()),
@@ -276,7 +274,6 @@ impl SessionBackend {
             "/hooks" | "/skills" | "/mcp" | "/instructions" | "/tokens" | "/usage" | "/repo" | "/status" | "/help" => self.report(verb, argument).await.map(|()| None),
             "/compact" | "/review" => self.native_action(verb, argument).await.map(|()| None),
             "/allow" | "/decline" | "/answer" => self.answer_pending(verb, argument).map(|()| None),
-            "/details" | "/focus" => Ok(None),
             _ if provider.facts().catalogs.first().is_some_and(|catalog| catalog.lists(&verb[1..])) => {
                 let catalog = provider.facts().catalogs[0].described;
                 self.session.borrow_mut().notice(&format!("{verb} is listed from {catalog} but is not implemented in vcx. It was not sent to the model. Use /help for available vcx actions."));

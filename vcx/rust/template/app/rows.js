@@ -89,7 +89,7 @@ function content(row, previous) {
     case 'notice': return items.map(noticeItem);
     case 'answered': return items.map(answeredItem);
     case 'peer': return items.map(peerItem);
-    default: return actionContent(items, shared.detailsOn ? undefined : previous?.items);
+    default: return actionContent(items, previous?.items);
   }
 }
 

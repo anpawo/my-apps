@@ -9,7 +9,6 @@ const ACTION_GLIDE_MS = 250;
 // A work block the reader opens keeps its place and grows down: the end is not followed until its glide is over.
 const GROW_DOWN_MS = WORK_GLIDE_MS + 100;
 export let unpinnedUntil = 0;
-const DETAILED = /^(work|action)\b/;
 
 // A fold remembers that the reader opened it, so a redraw of its row does not close it. `opened` is where it is
 // going: a fold shutting stays open until its glide ends. One shared listener per event, its key read from here.
@@ -34,8 +33,8 @@ function clickFold(event) {
   glide(details, opening);
 }
 
-export function bindFold(details, key, className) {
-  details.open = unfolded.has(key) || (shared.detailsOn && DETAILED.test(className));
+export function bindFold(details, key) {
+  details.open = unfolded.has(key);
   if (details.open) details.classList.add('opened');
   foldKeys.set(details, key);
   details.addEventListener('toggle', rememberFold);
@@ -48,7 +47,7 @@ export function fold(key, className, ...title) {
   const summary = make('summary');
   summary.append(...title);
   details.append(summary);
-  return bindFold(details, key, className);
+  return bindFold(details, key);
 }
 
 // Followed at its end, the transcript would keep the end in place and push an opening fold's first steps up out of view.

@@ -1,17 +1,16 @@
-//! Where a window's transcript was scrolled, kept across a live update with its details toggle and composer
-//! selection: the page is read for the row at its top
+//! Where a window's transcript was scrolled, kept across a live update with its composer selection: the page is read for the row at its top
 //! edge and how far that row sits above it, and the new image's page is scrolled so the same row sits there again
 //! once it is drawn.
 
 use serde_json::Value;
 
 /// The page's anchor: `{pinned}` at the end, `{row, offset}` for the row at the top edge, `{top}` with no row; with
-/// whether details are on and the composer's selection.
+/// the composer's selection.
 pub const READ: &str = r#"(() => {
   const t = document.getElementById('transcript');
   if (!t) return null;
   const input = document.getElementById('input');
-  const kept = { details: Boolean(window.vcx && vcx.details), selection: input ? [input.selectionStart, input.selectionEnd] : null, draftLength: input?.value.length };
+  const kept = { selection: input ? [input.selectionStart, input.selectionEnd] : null, draftLength: input?.value.length };
   if (t.scrollHeight - t.scrollTop - t.clientHeight < 2) return { ...kept, pinned: true };
   const top = t.getBoundingClientRect().top;
   // A sticky row (a turn's heading) sits at the top edge wherever the transcript is scrolled.
@@ -27,7 +26,6 @@ pub fn restore(anchor: &Value) -> String {
         r#"((a) => {{
   const t = document.getElementById('transcript');
   if (!t) return false;
-  if (a.details && window.vcx && !vcx.details) vcx.toggleDetails();
   window.composer?.restoreSelection?.(a.selection, a.draftLength);
   if (a.pinned) {{ t.scrollTop = t.scrollHeight; return true; }}
   document.dispatchEvent(new CustomEvent('vcx:reading'));

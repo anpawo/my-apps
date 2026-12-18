@@ -23,7 +23,6 @@ const APP_COMMANDS = [
   ['skills', 'List provider skills; add reload to refresh', false], ['mcp', 'List Model Context Protocol servers; add reload to refresh', false],
   ['instructions', 'List discovered instruction files', false], ['tokens', 'Show reported token and context usage', false],
   ['usage', 'Refresh subscription usage', false], ['repo', 'Show repository and branch', false], ['status', 'Show the current session', false],
-  ['details', 'Expand or collapse action details', false], ['focus', 'Expand or collapse action details', false],
   ['attach', 'Attach an image by its path', true], ['preview', 'Preview the last image in the conversation', false],
   ['answer', 'Answer the current question from chat', true], ['allow', 'Approve the pending action', false],
   ['decline', 'Decline the pending action', false], ['help', 'Show commands and keyboard shortcuts', false],
