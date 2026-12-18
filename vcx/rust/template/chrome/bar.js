@@ -1,10 +1,11 @@
 // The status bar: its chips, packed in the width it has.
 
 import { $, make } from '../dom.js';
-import { barPercent, button, cutWords, post, progress, setPill } from './parts.js';
+import { barPercent, button, cutWords, icon, post, progress, setPill } from './parts.js';
 import { contextChip, directoryLabel, modelLoading, modelStatus, repositoryColor, repositoryLabel, showsUsage, usageChip } from './facts.js';
 import { debateModels, debateRow } from './debate.js';
 import { openQuota, statusCommand, toggle } from './popovers.js';
+import { openSettings } from './settings.js';
 import { COLORS, NO_FIGURE, shown, state } from './state.js';
 
 // The update comes in from the left, the pull request from the right.
@@ -17,6 +18,7 @@ const UPDATE_BUBBLE_GAP_PX = 6;
 export function chips() {
   const meta = state.meta, list = [];
   if (state.update) list.push({ kind: 'update', glide: true, label: 'updating', text: cutWords(state.update.words || ''), fraction: state.update.fraction || 0 });
+  list.push({ kind: 'settings', text: '', icon: 'settings', label: 'Settings', color: COLORS.plain });
   list.push({ kind: 'directory', text: directoryLabel(meta), color: COLORS.directory });
   const model = { kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta) };
   const tokens = contextChip(meta), usage = showsUsage(meta) ? usageChip(meta) : null, others = [...debateModels()];
@@ -36,6 +38,7 @@ export function chips() {
 }
 
 const CHIP_ACTIONS = {
+  settings: () => openSettings(),
   directory: () => post({ type: 'chooseDirectory' }),
   model: () => toggle('model'),
   mode: () => statusCommand('/perms '),
@@ -66,6 +69,10 @@ function newChip(spec) {
   const action = CHIP_ACTIONS[spec.kind];
   const node = action ? button('pill react', '', action) : make('span', 'pill');
   node.append(make('span'));
+  if (spec.icon) {
+    node.firstElementChild.innerHTML = icon(spec.icon, 'glyph');
+    node.ariaLabel = spec.label;
+  }
   if (spec.kind === 'agents') {
     node.addEventListener('pointerenter', () => showAgents(true));
     node.addEventListener('pointerleave', () => showAgents(false));
@@ -93,7 +100,7 @@ function drawChip(spec) {
     else node.removeAttribute('title');
     if (known && known.text !== spec.text && spec.kind !== 'tokens') setPill(node, spec.text, wash(spec.color)).then(packBar);
     else {
-      node.querySelector('span').textContent = spec.text;
+      if (!spec.icon) node.querySelector('span').textContent = spec.text;
       node.style.setProperty('--fill', wash(spec.color));
     }
   }
@@ -149,6 +156,11 @@ function finalWidth(node) {
   return grow ? parseFloat(grow) : node.getBoundingClientRect().width;
 }
 
+// The "|" between two chips of a row, if they have one: the settings and directory chips have none of their own.
+function separatorBetween(before, chip) {
+  return shown.separators.get(CHIP_SIDES[before.dataset.chip] < 0 ? before.dataset.chip : chip.dataset.chip || chip.dataset.group);
+}
+
 // Each chip goes on the first row it still fits in, so a short chip after a wrapped long one moves up, and a "|"
 // shows only between two chips of the same row. The bar's flex order places them; the last chip of a row takes the
 // rest of the row as its margin, so the browser breaks the row where this did.
@@ -163,17 +175,16 @@ function packBar() {
   const sepWidth = seps.length ? seps[0].getBoundingClientRect().width : 0;
   const rows = [];
   for (const chip of chips) {
-    const width = finalWidth(chip), step = gap + sepWidth + gap + width;
-    const row = rows.find(row => row.used + step <= room);
-    if (row) row.used += step, row.chips.push(chip);
+    const width = finalWidth(chip), step = row => gap + (separatorBetween(row.chips.at(-1), chip) ? sepWidth + gap : 0) + width;
+    const row = rows.find(row => row.used + step(row) <= room);
+    if (row) row.used += step(row), row.chips.push(chip);
     else rows.push({ used: width, chips: [chip] });
   }
   const shownSeps = new Set();
   let order = 0;
   for (const row of rows) {
     row.chips.forEach((chip, index) => {
-      const before = row.chips[index - 1];
-      const sep = before && shown.separators.get(CHIP_SIDES[before.dataset.chip] < 0 ? before.dataset.chip : chip.dataset.chip || chip.dataset.group);
+      const sep = index > 0 && separatorBetween(row.chips[index - 1], chip);
       if (sep) sep.style.order = order++, shownSeps.add(sep);
       chip.style.order = order++;
     });
@@ -188,7 +199,7 @@ function packBar() {
 function barNodes(list, models) {
   return list.flatMap(spec => {
     const chip = spec.rows ? models.node : drawChip(spec);
-    if (spec.kind === 'directory') return [chip];
+    if (spec.kind === 'settings' || spec.kind === 'directory') return [chip];
     return CHIP_SIDES[spec.kind] < 0 ? [chip, separator(spec.kind)] : [separator(spec.kind), chip];
   });
 }

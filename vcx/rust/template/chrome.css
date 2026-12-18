@@ -76,6 +76,7 @@ body:has(#notice:not([hidden])) #empty { visibility: hidden; }
 #chips .pill { position: relative; padding: 5px 6px; border: 0; border-radius: 5px; box-shadow: 0 2px 6px rgb(0 0 0 / .22);
   font: 500 10.5px/13px ui-monospace, "SF Mono", Menlo, monospace; max-width: 100%; white-space: nowrap; }
 #chips .pill > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+#chips .pill[data-chip=settings] svg { display: block; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* A debate's models, one line each, the pills of a column starting together. */
 #chips [data-group] { display: grid; grid-template-columns: minmax(0, auto) auto auto; max-width: 100%; }
 #chips .cell { display: flex; align-items: center; min-width: 0; }
@@ -401,16 +402,11 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 }
 /* ---- End of effect ---- */
 /* On the window's white: the outline in light greys, the bar's own small size. */
-#session .b, #settings .b { color: #1c2127; }
-:is(#session, #settings) .b-outline { border-color: var(--box-edge); border-radius: 12px; background-color: var(--box-fill); box-shadow: var(--lift); }
-:is(#session, #settings) .b-outline:hover { background-color: color-mix(in srgb, var(--box-fill), black 4%); }
-#session .b.wide { width: 100%; justify-content: flex-start; height: 38px; padding: 0 12px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; }
-#session .b.wide svg { width: 13px; height: 13px; }
+#settings .b { color: #1c2127; }
+#settings .b-outline { border-color: var(--box-edge); border-radius: 12px; background-color: var(--box-fill); box-shadow: var(--lift); }
+#settings .b-outline:hover { background-color: color-mix(in srgb, var(--box-fill), black 4%); }
 #settings .b-ghost:hover { background-color: rgb(0 0 0 / .06); }
 
-/* Settings at the panel's foot, as the composer's box. */
-#settings-box { flex: none; cursor: pointer; }
-#settings-box svg { order: -1; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* Session ID in the sheet's title bar, beside its round close, as the same box. */
 #settings .bar #session-id { height: 34px; padding: 0 12px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; }
 #settings .bar #session-id svg { width: 13px; height: 13px; }

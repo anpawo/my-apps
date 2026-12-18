@@ -3,20 +3,16 @@
 import { $, make } from '../dom.js';
 import { button, icon, post } from './parts.js';
 import { tableFilter } from './widgets.js';
-import { openSettings } from './settings.js';
 import { SETTINGS_LABELS, state } from './state.js';
 
 // An ERRORS line starts with its date, then a colon or a dash.
 const RULE_DATE = /^[0-9/, -]+?(: | \u2014 )/;
 
-// The left side: every window's task, then Settings as the composer's box, which opens the Settings sheet.
+// The left side: every window's task; Settings opens from its pill in the status bar.
 export function sessionPanel(tasks) {
   const panel = make('aside');
   panel.id = 'session';
-  const box = button('b b-outline wide', '', () => openSettings());
-  box.id = 'settings-box';
-  box.innerHTML = `${icon('settings')}<b>SETTINGS</b>`;
-  panel.append(tasks, box);
+  panel.append(tasks);
   return panel;
 }
 
