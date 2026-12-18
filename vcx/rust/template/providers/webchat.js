@@ -7,7 +7,8 @@
   function connections(known, { kept, fact }) {
     const own = kept(known, NAME), sites = known[NAME];
     if (own.removed || !sites) return [];
-    return [{ id: NAME, name: own.name || LABEL, provider: LABEL, enabled: own.enabled !== false, side: 'No cap',
+    // `rows`: the Models panel lists each site on its own row, never one vague Web chat row.
+    return [{ id: NAME, name: own.name || LABEL, provider: LABEL, enabled: own.enabled !== false, side: 'No cap', rows: sites.models || [],
       told: [fact('Models', (sites.models || []).join(', ')), fact('Signed in through', 'Firefox')], settings: [] }];
   }
 
