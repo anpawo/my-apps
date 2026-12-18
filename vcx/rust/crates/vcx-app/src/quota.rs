@@ -11,10 +11,7 @@ use vcx_config::{Account, Provider, Settings};
 
 /// A usage endpoint can answer HTTP 429 when polled, so a reopened popover within a minute shows the last read.
 pub const CACHE_LIFE: Duration = Duration::from_secs(60);
-/// MAX_PROMPTS_PER_DAY in ~/.claude/skills/deep/ask-web.mjs.
-const WEB_DAILY_CAP: u32 = 25;
-
-/// A chat website only the deep skill asks, within its daily cap; `key` names its prompt counter.
+/// A chat website only the deep skill asks; `key` names its prompt counter.
 struct WebSite {
     key: &'static str,
     label: &'static str,
@@ -103,7 +100,7 @@ pub fn quick(settings: &Settings, home: &Path, state: &Path, now: f64) -> Vec<Li
 
 fn web_lines(home: &Path) -> [Line; WEB_SITES.len()] {
     let today = jiff::Zoned::now().date().to_string();
-    WEB_SITES.map(|site| web(&site, web_count(home, site.key, &today)))
+    WEB_SITES.map(|site| web(site.label, web_count(home, site.key, &today)))
 }
 
 pub(crate) fn account_name(account: &Account) -> String {
@@ -144,17 +141,17 @@ fn web_count(home: &Path, site: &str, day: &str) -> u32 {
     fs::read_to_string(home.join(".local/state").join(format!("{site}-web")).join(day)).ok().and_then(|text| text.trim().parse().ok()).unwrap_or(0)
 }
 
-fn web(site: &WebSite, count: u32) -> Line {
-    Line::new(format!("{} web", site.label), NO_WINDOW, format!("{count}/{WEB_DAILY_CAP} today - reset 00h00"))
+fn web(label: &str, count: u32) -> Line {
+    Line::new(format!("{label} web"), NO_WINDOW, format!("{count} today"))
 }
 
-/// The day's messages to a website a session chats with (`uncapped` in ask-web.mjs).
+/// The day's messages to a website a session chats with.
 pub(crate) fn site_line(home: &Path, provider: Provider) -> Line {
     site_line_on(home, provider, &jiff::Zoned::now().date().to_string())
 }
 
 fn site_line_on(home: &Path, provider: Provider, day: &str) -> Line {
-    Line::new(format!("{} web", provider.label()), NO_WINDOW, format!("{} today, no cap", web_count(home, provider.name(), day)))
+    web(provider.label(), web_count(home, provider.name(), day))
 }
 
 #[cfg(test)]
@@ -182,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_the_web_prompts_of_the_day_against_the_daily_cap_unless_the_site_has_none() {
+    fn counts_the_web_prompts_of_the_day_with_no_cap() {
         let home = std::env::temp_dir().join(format!("vcx-app-quota-web-{}", std::process::id()));
         fs::create_dir_all(home.join(".local/state/grok-web")).unwrap();
         fs::write(home.join(".local/state/grok-web/2026-11-26"), "7\n").unwrap();
@@ -190,11 +187,11 @@ mod tests {
         fs::write(home.join(".local/state/kimi-web/2026-11-26"), "40\n").unwrap();
         let site = |key: &str| WEB_SITES.iter().find(|site| site.key == key).unwrap();
 
-        let mut lines = ["grok", "meta"].map(|key| web(site(key), web_count(&home, key, "2026-11-26"))).to_vec();
+        let mut lines = ["grok", "meta"].map(|key| web(site(key).label, web_count(&home, key, "2026-11-26"))).to_vec();
         lines.push(site_line_on(&home, Provider::Kimi, "2026-11-26"));
 
         fs::remove_dir_all(&home).unwrap();
-        assert_eq!(lines, [Line::new("Grok web", NO_WINDOW, "7/25 today - reset 00h00"), Line::new("Meta AI web", NO_WINDOW, "0/25 today - reset 00h00"), Line::new("Kimi web", NO_WINDOW, "40 today, no cap")]);
+        assert_eq!(lines, [Line::new("Grok web", NO_WINDOW, "7 today"), Line::new("Meta AI web", NO_WINDOW, "0 today"), Line::new("Kimi web", NO_WINDOW, "40 today")]);
     }
 
     #[test]

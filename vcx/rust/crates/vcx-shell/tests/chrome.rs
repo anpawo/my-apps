@@ -621,12 +621,12 @@ fn rows_each_model_of_a_debate_with_its_effort_tokens_and_usage(page: &Page) -> 
     page.wait_post("quota")?;
 
     page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work", "fiveHour": "12%", "week": "40%"}, {"agent": "Codex · Work", "fiveHour": "–", "week": "9% - reset Thu 18h00"},
-        {"agent": "Meta AI web", "fiveHour": "–", "week": "0/25 today - reset 00h00"}, {"agent": "Muse web", "fiveHour": "–", "week": "1/25 today - reset 00h00"},
-        {"agent": "DeepSeek web", "fiveHour": "–", "week": "3 today, no cap"}]}))?;
+        {"agent": "Meta AI web", "fiveHour": "–", "week": "0 today"}, {"agent": "Muse web", "fiveHour": "–", "week": "1 today"},
+        {"agent": "DeepSeek web", "fiveHour": "–", "week": "3 today"}]}))?;
     page.wait("Codex's usage", |page| page.dump().is_ok_and(|dump| *chip(&dump, "usage:Astra 6.3") == json!("9% wk")))?;
 
     let rows = page.eval("(cells => Array.from({ length: cells.length / 3 }, (_, row) => cells.slice(row * 3, row * 3 + 3)))([...document.querySelectorAll('#chips [data-group] .pill')].map(pill => pill.textContent))")?;
-    same(&rows, json!([["Fable 5.2", "0 tokens", "– wk"], ["Astra 6.3 - high", "115K tokens", "9% wk"], ["Muse web", "– tokens", "1/25 today"], ["Deepseek web", "– tokens", "3 today, no cap"], ["Qwen", "– tokens", "– wk"]]), "a row per model")?;
+    same(&rows, json!([["Fable 5.2", "0 tokens", "– wk"], ["Astra 6.3 - high", "115K tokens", "9% wk"], ["Muse web", "– tokens", "1 today"], ["Deepseek web", "– tokens", "3 today"], ["Qwen", "– tokens", "– wk"]]), "a row per model")?;
     let lefts = page.eval("new Set([...document.querySelectorAll('#chips [data-group] .pill')].map(pill => Math.round(pill.getBoundingClientRect().left))).size")?;
     same(&lefts, json!(3), "the columns the pills start on")?;
     page.settle()?;
@@ -848,7 +848,7 @@ fn shows_every_quota_line_whole_in_a_rounded_popover(page: &Page) -> Result<(), 
     page.open_popover("tokens", "quota")?;
     let long = json!({"agent": "Antigravity · Gemini", "fiveHour": "100% - reset 4h59m", "week": "100% - reset Wed 18h00"});
 
-    page.deliver(json!({"type": "quota", "lines": [long, {"agent": "Meta AI web", "fiveHour": "–", "week": "3/25 today - reset 00h00"}]}))?;
+    page.deliver(json!({"type": "quota", "lines": [long, {"agent": "Meta AI web", "fiveHour": "–", "week": "3 today"}]}))?;
 
     let layout = page.eval("(() => { const layer = document.getElementById('popover'), box = layer.getBoundingClientRect(); \
         const cells = [...layer.querySelectorAll('td')].map(cell => cell.getBoundingClientRect()); \
@@ -1445,7 +1445,7 @@ fn shows_each_account_its_week_in_place_of_its_state(page: &Page) -> Result<(), 
 
     page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40% - reset Thu 18h00", "account": "claude-work"},
         {"agent": "Claude · Claude account 2", "fiveHour": "–", "week": "–", "account": "claude-token"}, {"agent": "Antigravity · Gemini", "fiveHour": "–", "week": "100% - reset Sun 09h05", "account": "agy"},
-        {"agent": "Grok web", "fiveHour": "–", "week": "7/25 today - reset 00h00", "account": ""}]}))?;
+        {"agent": "Grok web", "fiveHour": "–", "week": "7 today", "account": ""}]}))?;
 
     let shown = tab(page, "Accounts")?;
     let hues = page.eval("[...document.querySelectorAll('#settings .panel.on .band .week')].map(week => getComputedStyle(week).color)")?;
@@ -1485,7 +1485,7 @@ fn shows_only_the_quota_of_the_account_this_window_runs_on(page: &Page) -> Resul
 
     page.deliver(json!({"type": "quota", "accountId": "claude-work", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40%", "account": "claude-work"},
         {"agent": "Claude · Home Claude", "fiveHour": "3%", "week": "9%", "account": "claude-home"}, {"agent": "Codex · Codex", "fiveHour": "–", "week": "100%", "account": "codex-default"},
-        {"agent": "Grok web", "fiveHour": "–", "week": "7/25 today - reset 00h00", "account": ""}]}))?;
+        {"agent": "Grok web", "fiveHour": "–", "week": "7 today", "account": ""}]}))?;
 
     let agents = page.eval("[...document.querySelectorAll('#popover .vcx-table tbody td:first-child')].map(node => node.textContent)")?;
     same(&agents, json!(["Claude · Work Claude", "Grok web"]), "the window's account, then the web prompts")
@@ -2093,14 +2093,14 @@ fn lists_every_connected_model_under_the_sessions_with_its_usage(page: &Page) ->
         "qwen": {"url": "http://pc:8080/v1/chat/completions", "model": "qwen4"}, "kimi": {}, "deepseek": {}, "connections": {}}))?;
     page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40% - reset Thu 18h00", "account": "claude-work"},
         {"agent": "Antigravity · Gemini", "fiveHour": "–", "week": "88% - reset Sun 09h05", "account": "agy"},
-        {"agent": "Kimi web", "fiveHour": "–", "week": "40 today, no cap", "account": ""}, {"agent": "Grok web", "fiveHour": "–", "week": "7/25 today - reset 00h00", "account": ""}]}))?;
+        {"agent": "Kimi web", "fiveHour": "–", "week": "40 today", "account": ""}, {"agent": "Grok web", "fiveHour": "–", "week": "7 today", "account": ""}]}))?;
 
     let rows = page.eval("window.vcxChrome.dump().models")?;
 
-    same(&rows, json!(["Claude Ultra · 5h · 12%", "Claude · Not signed in", "Codex · Disabled", "Qwen4 · Local", "Antigravity · wk · 88%", "Kimi · today · 40", "DeepSeek", "Grok · today · 7/25"]), "a row per model and plan, the window's own first, a plan with no 5 hours on its week, the web models last")?;
+    same(&rows, json!(["Claude Ultra · 5h · 12%", "Claude · Not signed in", "Codex · Disabled", "Qwen4 · Local", "Antigravity · wk · 88%", "Kimi · today · 40", "DeepSeek", "Grok · today · 7"]), "a row per model and plan, the window's own first, a plan with no 5 hours on its week, the web models last")?;
     same(&page.eval("[...document.querySelectorAll('#models-list li')].filter(row => row.title).length")?, json!(0), "no native tooltip")?;
     same(&page.eval("[...document.querySelectorAll('#models-list li')].map(row => [...row.querySelectorAll('.hover')].map(part => part.textContent).join(' · ')).filter(Boolean)")?,
-        json!(["Work Claude · me@work.example", "Home Claude", "Codex", "Qwen · pc:8080", "Antigravity · Not signed in · Week reset Sun 09h05", "Today reset 00h00"]), "the account and the reset, shown under the pointer only")?;
+        json!(["Work Claude · me@work.example", "Home Claude", "Codex", "Qwen · pc:8080", "Antigravity · Not signed in · Week reset Sun 09h05"]), "the account and the reset, shown under the pointer only")?;
     let column = page.eval("(() => { const sessions = document.getElementById('session').getBoundingClientRect(), models = document.getElementById('models').getBoundingClientRect(); return [Math.abs(models.height - innerHeight * 0.4) < 1, models.top > sessions.bottom, sessions.left === models.left]; })()")?;
     same(&column, json!([true, true, true]), "Sessions over Models, Models 2/5 of the window's height")?;
     if let Some(folder) = std::env::var_os("VCX_CHROME_PICTURES") {
