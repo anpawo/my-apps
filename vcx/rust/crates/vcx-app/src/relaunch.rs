@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 pub const LOCK_VARIABLE: &str = "VCX_RUST_APP_LOCK_FD";
 /// The successor learns which app it takes the windows over from under this name.
 const PREDECESSOR_VARIABLE: &str = "VCX_RUST_PREDECESSOR";
+/// The socket the successor answers its predecessor on, chosen by the predecessor; a build older than 18/12 sets none
+/// and asks the legacy name (`handoff::legacy_socket`).
+const SOCKET_VARIABLE: &str = "VCX_RUST_SUCCESSOR_SOCKET";
 /// `proc_bsdinfo.pbi_status` of a process that exited and was not reaped yet.
 const ZOMBIE_STATUS: u32 = 5;
 
@@ -44,7 +47,7 @@ pub fn requested() -> bool {
 }
 
 /// Starts the build at the app's own path as its successor, handing it `lock`, once it answers `--version`.
-pub fn spawn_successor(windowless: bool, lock: &File) -> Result<Child, String> {
+pub fn spawn_successor(windowless: bool, lock: &File, socket: &Path) -> Result<Child, String> {
     let image = std::env::current_exe().map_err(|error| format!("Cannot find the installed build: {error}."))?;
     preflight(&image)?;
     let descriptor = lock.as_raw_fd();
@@ -52,7 +55,7 @@ pub fn spawn_successor(windowless: bool, lock: &File) -> Result<Child, String> {
     if windowless {
         command.arg("--windowless");
     }
-    command.env(LOCK_VARIABLE, descriptor.to_string()).env(PREDECESSOR_VARIABLE, std::process::id().to_string()).stdin(Stdio::null());
+    command.env(LOCK_VARIABLE, descriptor.to_string()).env(PREDECESSOR_VARIABLE, std::process::id().to_string()).env(SOCKET_VARIABLE, socket).stdin(Stdio::null());
     // SAFETY: the closure runs in the child between fork and exec and only clears the lock's close-on-exec flag.
     unsafe {
         command.pre_exec(move || if libc::fcntl(descriptor, libc::F_SETFD, 0) == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
@@ -66,6 +69,14 @@ pub fn predecessor() -> Option<i32> {
     // SAFETY: called before the app starts a thread, so nothing reads the environment meanwhile.
     unsafe { std::env::remove_var(PREDECESSOR_VARIABLE) };
     Some(pid)
+}
+
+/// The socket the predecessor asks this successor on, when it named one; called before any thread.
+pub fn successor_socket() -> Option<std::path::PathBuf> {
+    let socket = std::env::var_os(SOCKET_VARIABLE)?;
+    // SAFETY: called before the app starts a thread, so nothing reads the environment meanwhile.
+    unsafe { std::env::remove_var(SOCKET_VARIABLE) };
+    Some(socket.into())
 }
 
 /// Whether `pid` still runs: one that exited stays listed until its parent reaps it.
