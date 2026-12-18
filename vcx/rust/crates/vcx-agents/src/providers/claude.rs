@@ -16,7 +16,7 @@ pub mod usage;
 
 use self::stream::{ClaudePaths, ClaudeStream};
 use crate::background::Background;
-use crate::connection::{AgentConnection, SignedIn};
+use crate::connection::{AgentConnection, Plan, SignedIn};
 use crate::process::{Launch, Line, Lines};
 use crate::rpc::{AgentError, Incoming};
 use crate::shape::{Effect, obj, object, text};
@@ -562,6 +562,7 @@ pub type Connection = Rc<ClaudeConnection>;
 
 impl AgentConnection for Rc<ClaudeConnection> {
     const SIGNED_IN: Option<SignedIn> = Some(identity::signed_in);
+    const PLAN: Option<Plan> = Some(identity::plan);
     const FROZEN_DURING_TURN: bool = false;
     const BACKGROUND: Option<&'static Background> = Some(&background::BACKGROUND);
 

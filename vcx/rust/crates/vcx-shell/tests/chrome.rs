@@ -2088,15 +2088,19 @@ fn lists_every_connected_model_under_the_sessions_with_its_usage(page: &Page) ->
     page.show(&demo()?)?;
     page.deliver(json!({"type": "settings", "accountId": "claude-work", "accounts": [
         {"id": "claude-home", "name": "Home Claude", "provider": "claude", "enabled": true},
-        {"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "signedIn": "me@work.example"},
+        {"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "signedIn": "me@work.example", "plan": "Ultra"},
         {"id": "codex-default", "name": "Codex", "provider": "codex", "enabled": false}],
         "qwen": {"url": "http://pc:8080/v1/chat/completions", "model": "qwen4"}, "connections": {}}))?;
     page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40% - reset Thu 18h00", "account": "claude-work"},
-        {"agent": "Antigravity · Gemini", "fiveHour": "–", "week": "88% - reset Sun 09h05", "account": "agy"}]}))?;
+        {"agent": "Antigravity · Gemini", "fiveHour": "–", "week": "88% - reset Sun 09h05", "account": "agy"},
+        {"agent": "Kimi web", "fiveHour": "–", "week": "40 today, no cap", "account": ""}, {"agent": "Grok web", "fiveHour": "–", "week": "7/25 today - reset 00h00", "account": ""}]}))?;
 
     let rows = page.eval("window.vcxChrome.dump().models")?;
 
-    same(&rows, json!(["CLAUDE", "Work Claude · 5h · 12%", "Home Claude · Not signed in", "CODEX", "Codex · Disabled", "QWEN · Local", "Qwen · pc:8080 · qwen4", "ANTIGRAVITY", "Antigravity · wk · 88%"]), "a row per connection under its provider, the window's own first, a plan with no 5 hours on its week")?;
+    same(&rows, json!(["Claude Ultra · 5h · 12%", "Claude · Not signed in", "Codex · Disabled", "Qwen4 · Local", "Antigravity · wk · 88%", "Kimi · today · 40", "Grok · today · 7/25"]), "a row per model and plan, the window's own first, a plan with no 5 hours on its week, the web models last")?;
+    same(&page.eval("[...document.querySelectorAll('#models-list li')].filter(row => row.title).length")?, json!(0), "no native tooltip")?;
+    same(&page.eval("[...document.querySelectorAll('#models-list li')].map(row => [...row.querySelectorAll('.hover')].map(part => part.textContent).join(' · ')).filter(Boolean)")?,
+        json!(["Work Claude · me@work.example", "Home Claude", "Codex", "Qwen · pc:8080", "Antigravity · Not signed in · Week reset Sun 09h05", "Web, by the deep skill", "Web, by the deep skill · Today reset 00h00"]), "the account and the reset, shown under the pointer only")?;
     let halves = page.eval("(() => { const sessions = document.getElementById('session').getBoundingClientRect(), models = document.getElementById('models').getBoundingClientRect(); return [Math.abs(sessions.height - models.height) < 1, models.top > sessions.bottom, sessions.left === models.left]; })()")?;
     same(&halves, json!([true, true, true]), "Sessions over Models, each half of the column")?;
     if let Some(folder) = std::env::var_os("VCX_CHROME_PICTURES") {

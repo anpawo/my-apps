@@ -10,7 +10,7 @@ mod text;
 use self::pc::PcModel;
 use self::text::{SHOWN_OUTPUT_LIMIT, TOOL_OUTPUT_LIMIT, WINDOW};
 use crate::background::{Background, Failure, preferences};
-use crate::connection::{AgentConnection, SignedIn};
+use crate::connection::{AgentConnection, Plan, SignedIn};
 use crate::http::{self, Endpoint};
 use crate::rpc::{AgentError, Incoming};
 use crate::shape::{new_id, now, obj, object, text};
@@ -678,6 +678,7 @@ pub type Connection = Rc<QwenConnection>;
 
 impl AgentConnection for Rc<QwenConnection> {
     const SIGNED_IN: Option<SignedIn> = None;
+    const PLAN: Option<Plan> = None;
     const FROZEN_DURING_TURN: bool = false;
     const BACKGROUND: Option<&'static Background> = Some(&background::BACKGROUND);
 

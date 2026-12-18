@@ -12,11 +12,14 @@ pub fn message(settings: &Settings, account: Option<&Value>, home: &str, now: f6
     // An account on a token has no login of its own: the default folder's email would name another account.
     for account in page["accounts"].as_array_mut().into_iter().flatten().filter(|account| account["tokenEnding"].is_null()) {
         let provider = Provider::named(account["provider"].as_str().unwrap_or_default());
-        let signed_in = provider.and_then(|provider| vcx_agents::identity::signed_in(provider, account["home"].as_str().map(Path::new), Path::new(home)));
+        let profile = account["home"].as_str().map(Path::new);
+        let signed_in = provider.and_then(|provider| vcx_agents::identity::signed_in(provider, profile, Path::new(home)));
+        account["plan"] = json!(provider.and_then(|provider| vcx_agents::identity::plan(provider, profile, Path::new(home))));
         account["signedIn"] = json!(signed_in);
     }
     for provider in Provider::ALL.into_iter().filter(|provider| provider.built_in() && vcx_agents::identity::reader(*provider).is_some()) {
         page[provider.name()]["signedIn"] = json!(vcx_agents::identity::signed_in(provider, None, Path::new(home)));
+        page[provider.name()]["plan"] = json!(vcx_agents::identity::plan(provider, None, Path::new(home)));
     }
     page["home"] = json!(home);
     page["account"] = json!(field("name"));
