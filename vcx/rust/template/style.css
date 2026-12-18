@@ -246,14 +246,15 @@ details > summary::-webkit-details-marker { display: none; }
    hooks that fed the agent on the right under his bubble. A click opens them all in the popup below. */
 .counts { min-height: 14px; margin-top: -6px; }
 .counts > .triggers { display: flex; align-items: center; gap: 14px; }
-.counts > .triggers:empty { display: none; }
+.counts:not(.working) > .triggers:empty { display: none; }
+.counts.working > .triggers { min-height: 14px; }
 .counts .trigger { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: rgb(0 0 0 / 0.45); font: inherit; font-size: 11px; line-height: 14px; cursor: pointer; transition: color 120ms ease-out; }
 .counts .trigger::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.6; }
 .counts .trigger.hooks { margin-left: auto; margin-right: 6px; }
 .counts .trigger:hover { color: rgb(0 0 0 / 0.7); }
 /* The current thought while the turn runs, none once answered. */
 .counts > .thoughts { display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; margin-top: 8px; }
-.counts > .triggers:empty + .thoughts { margin-top: 6px; }
+.counts:not(.working) > .triggers:empty + .thoughts { margin-top: 6px; }
 .counts > .thoughts:empty, .counts > .thoughts.collapsed:not(.folding) { display: none; }
 .counts > .thoughts > .row:not(:last-child) { display: none; }
 

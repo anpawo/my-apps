@@ -580,6 +580,26 @@ fn times_the_prompt_beside_its_actions_opens_them_in_a_popup_and_shuts_it_on_esc
     check(kept == true && escaped == true, "Escape closes the popup and leaves the turn alone")
 }
 
+fn leaves_the_answer_in_place_when_the_question_s_hook_arrives_mid_turn(page: &Page) -> Result<(), String> {
+    let rows = |hooks: bool| {
+        let mut asked = user("R1", "look");
+        if hooks {
+            asked["items"][0]["hooks"] = json!([{"event": "UserPromptSubmit", "tool": null, "text": "Reply format"}]);
+        }
+        json!({"busy": true, "rows": [asked, assistant("R2", "Looking.", false)]})
+    };
+    let top = "Math.round(document.querySelector('[data-row=R2]').getBoundingClientRect().top - document.querySelector('[data-row=R1] .bubble').getBoundingClientRect().bottom)";
+
+    page.show(rows(false))?;
+    page.eval(FINISH_MOTION)?;
+    let before = page.eval(top)?;
+    page.show(rows(true))?;
+    page.eval(FINISH_MOTION)?;
+    let after = page.eval(top)?;
+
+    check(before == after, format!("the hook moved the answer from {before} to {after} px under the question"))
+}
+
 fn holds_the_actions_back_until_the_turn_ends(page: &Page) -> Result<(), String> {
     let items = json!([{"id": "t1", "type": "commandExecution", "command": "ls", "exitCode": 0, "status": "completed"}]);
     let rows = |busy: bool| json!({"busy": busy, "rows": [user("R1", "look"), {"id": "R2", "kind": "activity", "items": items}, final_answer("R3", "Found it.", !busy)]});
@@ -593,7 +613,7 @@ fn holds_the_actions_back_until_the_turn_ends(page: &Page) -> Result<(), String>
     page.eval(FINISH_MOTION)?;
     let (ended, joined) = (page.eval(order)?, page.eval(line)?);
 
-    check(running == json!(["user", "assistant"]) && alone == json!([]), format!("while the turn runs the section reads {running} and {alone}"))?;
+    check(running == json!(["user", "counts", "assistant"]) && alone == json!([]), format!("while the turn runs the section reads {running} and {alone}"))?;
     check(ended == json!(["user", "counts", "assistant"]) && joined == json!(["1 action"]), format!("once it ends the section reads {ended} and {joined}"))
 }
 
@@ -1253,7 +1273,8 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 50] = [
+const TESTS: [(&str, Test); 51] = [
+    ("leaves_the_answer_in_place_when_the_question_s_hook_arrives_mid_turn", leaves_the_answer_in_place_when_the_question_s_hook_arrives_mid_turn),
     ("streams_the_first_chunk_in_the_chat_before_any_tool_starts", streams_the_first_chunk_in_the_chat_before_any_tool_starts),
     ("keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup", keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),

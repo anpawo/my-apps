@@ -119,8 +119,10 @@ export function countsLine(section, part, working, kept, thoughts, collapsed) {
   if (actions) kept.add(`work:${section.id}`);
   const hooks = hooksFold(section);
   if (hooks) kept.add(`hooks:${section.id}`);
-  if (!thinking && !actions && !hooks) return null;
+  // While the turn runs the line holds its place even empty, so a hook or a thought arriving never pushes the answer down.
+  if (!thinking && !actions && !hooks && !working) return null;
   const line = keep(kept, `counts:${section.id}`, () => make('div', 'counts'));
+  line.classList.toggle('working', working);
   const row = keep(kept, `triggers:${section.id}`, () => make('div', 'triggers'));
   const groups = [
     { kind: 'thoughts', words: thinking?.words, nodes: thinking?.nodes },
