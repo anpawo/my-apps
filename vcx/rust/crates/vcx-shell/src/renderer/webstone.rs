@@ -183,6 +183,10 @@ impl Renderer for WebView {
         let template = document(&self.store, self.titlebar)?;
         load_page(&self.emit, load, |handler| self.view.update(|page| page.reload_template(&template, handler, &[])))
     }
+
+    fn rest(&self, resting: bool) {
+        self.view.setHidden(resting);
+    }
 }
 
 impl Drop for WebView {

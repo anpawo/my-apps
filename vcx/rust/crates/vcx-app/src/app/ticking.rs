@@ -133,6 +133,7 @@ impl App {
         self.refresh_on_screen();
         self.follow_desktops();
         self.load_due_pages();
+        self.rest_covered();
         self.update_ready |= relaunch::requested();
         if self.predecessor.is_some_and(|pid| !relaunch::alive(pid)) {
             self.become_primary(target);

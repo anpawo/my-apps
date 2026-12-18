@@ -7,6 +7,7 @@ pub(crate) mod linked;
 mod notes;
 mod opening;
 mod report;
+mod resting;
 mod restoring;
 mod saving;
 mod ticking;
@@ -115,6 +116,8 @@ pub(crate) struct Win {
     scroll: Option<Value>,
     /// The worker's state folder, where its conversation record is; the app's own until the worker says.
     state_directory: Option<PathBuf>,
+    /// Since when another of the app's windows covers it whole (`resting`).
+    covered_since: Option<Instant>,
 }
 
 struct Spec {
@@ -451,8 +454,12 @@ impl App {
         let key = *self.keys.get(&id)?;
         match event {
             WindowEvent::CloseRequested => return self.detach_window(key),
-            WindowEvent::Moved(_) | WindowEvent::Resized(_) => self.schedule_save(),
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                self.rest_covered();
+                self.schedule_save();
+            }
             WindowEvent::Focused(true) => {
+                self.wake(key);
                 self.focused = Some(key);
                 self.schedule_publish();
             }
