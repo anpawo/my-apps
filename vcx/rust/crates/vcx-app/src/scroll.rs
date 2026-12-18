@@ -5,12 +5,12 @@
 use serde_json::Value;
 
 /// The page's anchor: `{pinned}` at the end, `{row, offset}` for the row at the top edge, `{top}` with no row; with
-/// the composer's selection.
+/// the composer's selection, the popups open, and whether a command runs in the window's run panel.
 pub const READ: &str = r#"(() => {
   const t = document.getElementById('transcript');
   if (!t) return null;
   const input = document.getElementById('input');
-  const kept = { selection: input ? [input.selectionStart, input.selectionEnd] : null, draftLength: input?.value.length };
+  const kept = { selection: input ? [input.selectionStart, input.selectionEnd] : null, draftLength: input?.value.length, popups: window.vcxPopups?.state() ?? null, running: Boolean(window.vcxRun?.open) };
   if (t.scrollHeight - t.scrollTop - t.clientHeight < 2) return { ...kept, pinned: true };
   const top = t.getBoundingClientRect().top;
   // A sticky row (a turn's heading) sits at the top edge wherever the transcript is scrolled.
@@ -27,15 +27,25 @@ pub fn restore(anchor: &Value) -> String {
   const t = document.getElementById('transcript');
   if (!t) return false;
   window.composer?.restoreSelection?.(a.selection, a.draftLength);
-  if (a.pinned) {{ t.scrollTop = t.scrollHeight; return true; }}
-  document.dispatchEvent(new CustomEvent('vcx:reading'));
-  if (a.row === undefined) {{ t.scrollTop = a.top; return true; }}
-  const row = [...t.querySelectorAll('[data-row]')].find(node => node.dataset.row === a.row);
-  if (!row) return false;
-  t.scrollTop += row.getBoundingClientRect().top - t.getBoundingClientRect().top - a.offset;
-  return Math.abs(row.getBoundingClientRect().top - t.getBoundingClientRect().top - a.offset) < 1;
+  const placed = () => {{
+    if (a.pinned) {{ t.scrollTop = t.scrollHeight; return true; }}
+    document.dispatchEvent(new CustomEvent('vcx:reading'));
+    if (a.row === undefined) {{ t.scrollTop = a.top; return true; }}
+    const row = [...t.querySelectorAll('[data-row]')].find(node => node.dataset.row === a.row);
+    if (!row) return false;
+    t.scrollTop += row.getBoundingClientRect().top - t.getBoundingClientRect().top - a.offset;
+    return Math.abs(row.getBoundingClientRect().top - t.getBoundingClientRect().top - a.offset) < 1;
+  }};
+  const done = placed();
+  if (done) window.vcxPopups?.restore(a.popups);
+  return done;
 }})({anchor})"#
     )
+}
+
+/// A command runs in the window's run panel: its process is this app's child, so the window stays on this build.
+pub fn running(answer: &str) -> bool {
+    anchor(answer).is_some_and(|anchor| anchor["running"] == true)
 }
 
 /// The anchor the page answered, as the web view encodes it; nothing when the page had no transcript.

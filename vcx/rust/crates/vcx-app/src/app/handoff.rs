@@ -1,8 +1,9 @@
-//! A new build taking the windows over one at a time (`relaunch`). The app it replaces hands a window over once its
-//! agent is idle, nothing waits on his answer and it is not the window he is in (or he has not touched anything for
-//! `FOCUSED_IDLE_WAIT`, when it comes over still the key window): the successor opens it at the same
-//! place, right under the old one, on the same session, and answers once it has drawn it; only then does the old
-//! window go, so the picture he sees never changes. The old app quits once it holds no window, and the successor then
+//! A new build taking the windows over one at a time (`relaunch`). The app it replaces hands a window over at once,
+//! mid-turn too (18/12: the agent runs in its worker, which a window only attaches to), unless he is typing in it
+//! (`TYPING_PAUSE`), a message or close waits on it, or a command runs in its run panel, a child of this app: the
+//! successor opens it at the same place, right under the old one, on the same session, its scroll, draft and popups
+//! as they were, and answers once it has drawn it; only then does the old window go, so the picture he sees never
+//! changes. The old app quits once it holds no window, and the successor then
 //! answers the control socket. Meanwhile the old app passes on what it cannot answer, and each task bar lists both.
 //! A build installed before the old app is gone starts beside the successor in turn, a chain whose newest build takes
 //! every new window, so a window opened mid-update never waits on windows it has nothing to do with (18/12).
@@ -24,9 +25,11 @@ use vcx_proto::AttachRequest;
 const ARRIVAL_WAIT: Duration = Duration::from_secs(10);
 /// How long a report waits for the windows still in the old app before it answers with the successor's alone.
 const OWN_REPORT_WAIT: Duration = Duration::from_secs(60);
-/// How long he must have left keyboard and mouse alone before the window he is in moves too (16/12: the front window
-/// kept a whole update waiting while he was not looking at it).
-const FOCUSED_IDLE_WAIT: Duration = Duration::from_secs(60);
+/// How long he must have left keyboard and mouse alone before the window he is in moves: a key pressed during the
+/// move would land in the old window as it goes.
+const TYPING_PAUSE: Duration = Duration::from_secs(3);
+/// How long a window whose run panel runs a command waits before its page is asked again.
+const RUNNING_RETRY: Duration = Duration::from_secs(5);
 /// The socket a successor answers its predecessor on, one per predecessor so a chain of builds never shares one.
 const SOCKET_PREFIX: &str = "successor-";
 /// The one name a build older than 18/12 asks its successor on: an install over it must still answer there, or no
@@ -131,23 +134,37 @@ impl App {
         None
     }
 
-    /// Only a window he would not see change: its turn over, no question asked, no message or close
-    /// waiting on its turn, not the window he is in unless he left the input alone long enough, and not hidden with the app (the successor's would show).
+    /// Any window attached to its session, mid-turn or asking a question too (the worker keeps both, and the new page
+    /// draws them again), unless held, he is typing in it, or it is hidden with the app (the successor's would show).
     fn may_hand_over(&self, win: &Win) -> bool {
         let shown = self.windowless || win.window.is_visible() || win.window.is_minimized();
-        let unwatched = !win.window.is_focused() || idle::since_last_input() >= FOCUSED_IDLE_WAIT;
-        !self.held_by_agent(win) && unwatched && shown
+        let typing = win.window.is_focused() && idle::since_last_input() < TYPING_PAUSE;
+        let asked_again = win.running_since.is_none_or(|since| since.elapsed() >= RUNNING_RETRY);
+        win.summary.is_some() && !self.waited_on(win) && asked_again && !typing && shown
     }
 
-    /// The window's own agent keeps it on this build: its turn under way, a question asked, a message or close waiting.
-    pub(super) fn held_by_agent(&self, win: &Win) -> bool {
-        let settled = win.summary.as_ref().is_some_and(|summary| summary.idle && !summary.deciding);
-        let waited_on = self.queue.iter().any(|queued| queued.session_id == win.session_id) || self.closing.iter().any(|(id, _)| *id == win.session_id);
-        !settled || waited_on
+    /// What keeps a window on this build for longer than a moment: a message or close waiting on its turn, or a
+    /// command running in its run panel.
+    pub(super) fn held(&self, win: &Win) -> bool {
+        self.waited_on(win) || win.running_since.is_some()
+    }
+
+    fn waited_on(&self, win: &Win) -> bool {
+        self.queue.iter().any(|queued| queued.session_id == win.session_id) || self.closing.iter().any(|(id, _)| *id == win.session_id)
     }
 
     /// The window's scroll is read: the successor is asked to open it.
     pub(super) fn hand_anchor(&mut self, key: u64, answer: &str) {
+        let running = scroll::running(answer);
+        if let Some(win) = self.windows.get_mut(&key) {
+            win.running_since = running.then(Instant::now);
+        }
+        if running {
+            if let Some(successor) = self.successor.as_mut() {
+                successor.handing = None;
+            }
+            return;
+        }
         let (Some(successor), Some(win)) = (&self.successor, self.windows.get(&key)) else { return };
         let mut saved = self.saved(win, false);
         saved.scroll = scroll::anchor(answer);

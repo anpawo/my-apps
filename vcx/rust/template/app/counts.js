@@ -17,6 +17,15 @@ const HOOK_MOMENTS = {
 const hookRows = new WeakMap();
 // What a click on each trigger runs: the popup opened at its block.
 const openers = new WeakMap();
+// The same openers by section and block, so a live update can open the popup it carries again.
+const reopeners = new Map();
+
+// Opens the popup on the section's block once that section is drawn; false until then.
+export function reopenDetails(id, kind) {
+  const open = reopeners.get(`${kind}:${id}`);
+  if (open) open();
+  return Boolean(open);
+}
 // The trigger under the pointer, which ⌘ pressed there opens.
 let hoveredTrigger = null;
 
@@ -128,7 +137,9 @@ export function countsLine(section, part, working, kept, thoughts, collapsed) {
   place(row, groups.map(({ kind, words }) => {
     const trigger = keep(kept, `trigger:${kind}:${section.id}`, () => makeTrigger(kind));
     if (trigger.textContent !== words) trigger.textContent = words;
-    openers.set(trigger, () => openDetails(section.id, questionLine(section), groups, kind, restore));
+    const opener = () => openDetails(section.id, questionLine(section), groups, kind, restore);
+    openers.set(trigger, opener);
+    reopeners.set(`${kind}:${section.id}`, opener);
     return trigger;
   }));
   place(line, [row, thinking?.block].filter(Boolean));

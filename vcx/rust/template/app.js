@@ -10,6 +10,9 @@ import { liftPinned, toggleQuestion } from './app/pinned.js';
 import { closePreview, hideImageHover, hoveredImage, preview } from './app/pictures.js';
 import { drift, glideToEnd, reachedEnd, toEnd, toRise } from './app/scroll.js';
 import { data, drawnFrom, live, rows, sectionNodes, shared, turnRows } from './app/state.js';
+import { reopenDetails } from './app/counts.js';
+import { detailsShown } from './app/turn-details.js';
+import { chatSession, openChat } from './chrome/linked-chat.js';
 import './app/work.js';
 
 const CONTRACT = 1;
@@ -197,5 +200,18 @@ document.addEventListener('click', event => {
 });
 
 window.vcx = { receive, restyle, post, findable, reveal, toRise, turnRows };
+// What a live update carries to the new build's page with the scroll (`vcx-app/src/scroll.rs`): the popups open,
+// opened again once, when the rows they need are drawn.
+let popupsCarried = false;
+window.vcxPopups = {
+  state: () => ({ find: window.vcxFind?.openQuery ?? null, chat: chatSession(), details: detailsShown() }),
+  restore(state) {
+    if (popupsCarried || !state) return;
+    popupsCarried = true;
+    if (state.find !== null) window.vcxFind?.show(state.find);
+    if (state.chat) openChat(state.chat);
+    if (state.details) reopenDetails(state.details.id, state.details.kind);
+  },
+};
 // Once every script of the page has run: the state this asks for also goes through chrome.js and todos.js.
 document.addEventListener('DOMContentLoaded', () => post({ type: 'ready', contract: CONTRACT }));

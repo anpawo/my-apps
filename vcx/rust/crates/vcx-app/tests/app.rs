@@ -323,16 +323,20 @@ fn moves_its_window_to_the_newly_installed_build_on_the_same_session_when_asked(
 }
 
 #[test]
-fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none_is_left() {
+fn moves_every_window_to_the_new_build_at_once_mid_turn_too_and_keeps_one_with_a_queued_message_until_it_is_sent() {
     let mut run = Run::new("handoff");
-    let (idle, busy) = (run.folder("idle"), run.folder("busy"));
+    let (idle, busy, queued) = (run.folder("idle"), run.folder("busy"), run.folder("queued"));
     run.start(&["--cwd", idle.to_str().unwrap(), "answered"]);
     let answered = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
-    let held = open(&run, &busy, "fixture:hold");
-    run.wait_for(|report| windows(report).iter().any(|window| window["sessionId"] == held && window["state"] == "working"));
+    let working = open(&run, &busy, "fixture:hold");
+    let waiting = open(&run, &queued, "fixture:hold");
+    run.wait_for(|report| windows(report).iter().filter(|window| window["state"] == "working").count() == 2);
+    run.ask(&json!({"send": {"to": waiting, "text": "after the hold", "from": answered}})).unwrap();
+    run.ask(&json!({"evaluate": {"to": answered, "script": "window.vcxFind.show('answer')"}})).unwrap();
     let pid = run.app.as_ref().unwrap().id();
     let successor = run.root.join(format!("state/successor-{pid}.sock"));
     let ids = |report: &Value| -> Vec<String> { let mut ids: Vec<String> = windows(report).iter().filter_map(|window| window["sessionId"].as_str().map(str::to_owned)).collect(); ids.sort(); ids };
+    let pill = |socket: &Path, id: &str| control::ask(socket, &json!({"evaluate": {"to": id, "script": "window.vcxChrome.dump().chips.some(chip => chip.kind === 'update')"}})).map(|answer| answer["result"].clone());
 
     // SAFETY: the pid is this run's own app, as cargo bundle --install signals the installed one.
     unsafe { libc::kill(pid as i32, libc::SIGUSR1) };
@@ -340,39 +344,56 @@ fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none
     let deadline = Instant::now() + WAIT;
     let moved = loop {
         let report = control::ask(&successor, &json!({"report": {}}));
-        if let Some(report) = report.filter(|report| report["windows"].as_array().is_some_and(|listed| listed.len() == 1 && drew_turns(&listed[0], 1))) {
+        // Both there, the working one drawn on its turn under way, as he sees it once the new build shows it.
+        let drawn_working = |window: &Value| window["sessionId"] != working.as_str() || (window["state"] == "working" && kinds(window).contains(&"user"));
+        if let Some(report) = report.filter(|report| report["windows"].as_array().is_some_and(|listed| listed.len() == 2 && listed.iter().all(drawn_working))) {
             break report;
         }
-        assert!(Instant::now() < deadline, "the idle window never moved to the new build");
+        assert!(Instant::now() < deadline, "the idle window and the working one, its turn still going, never moved to the new build");
         thread::sleep(POLL);
     };
-    thread::sleep(HELD_FOR);
+    let still_working = windows(&moved).iter().any(|window| window["sessionId"] == working.as_str() && window["state"] == "working");
+    let find_query = || control::ask(&successor, &json!({"evaluate": {"to": answered, "script": "window.vcxFind.openQuery"}})).map(|answer| answer["result"].clone());
+    while find_query() != Some(json!("\"answer\"")) && Instant::now() < deadline {
+        thread::sleep(POLL);
+    }
+    let carried_find = find_query();
+    let kept_pill = pill(&run.root.join("state/control.sock"), &waiting);
+    let moved_pill = pill(&successor, &answered);
     let both = run.report().unwrap();
-    let old_running = run.app.as_mut().unwrap().try_wait().unwrap().is_none();
-    let still_one = control::ask(&successor, &json!({"report": {}})).map(|report| ids(&report));
     let opened = run.ask(&json!({"open": {"cwd": idle, "resume": answered}})).unwrap();
-    run.ask(&json!({"evaluate": {"to": held, "script": "window.ipc.postMessage(JSON.stringify({type: 'stop'}))"}}));
+    run.ask(&json!({"evaluate": {"to": working, "script": "window.ipc.postMessage(JSON.stringify({type: 'stop'}))"}}));
+    let old_running = run.app.as_mut().unwrap().try_wait().unwrap().is_none();
+    run.ask(&json!({"evaluate": {"to": waiting, "script": "window.ipc.postMessage(JSON.stringify({type: 'stop'}))"}}));
     let quit = run.wait_for_exit();
-    let after = run.wait_for(|report| windows(report).len() == 2 && windows(report).iter().all(|window| window["idle"] == true));
+    let after = run.wait_for(|report| windows(report).len() == 3 && windows(report).iter().all(|window| window["idle"] == true));
 
-    assert_eq!(ids(&moved), vec![answered.clone()]);
-    assert_eq!(still_one, Some(vec![answered.clone()]), "the busy window moved while its agent worked");
-    assert!(old_running, "the old build quit while a window was still busy in it");
+    let mut moved_ids = vec![answered.clone(), working.clone()];
+    moved_ids.sort();
+    assert_eq!(ids(&moved), moved_ids);
+    assert!(still_working, "the turn under way did not go on in the new build: {moved}");
+    assert_eq!(carried_find, Some(json!("\"answer\"")), "the find bar open on its query did not come over to the new build");
+    assert_eq!(kept_pill, Some(json!("true")), "the window kept by its queued message shows no updating pill");
+    assert_eq!(moved_pill, Some(json!("false")), "a window on the new build shows the updating pill");
+    assert!(old_running, "the old build quit while a message still waited on its window");
     assert_eq!((&opened["sessionId"], &opened["pid"]), (&json!(answered), &moved["pid"]), "an open during the move names the build its window is in, which the launcher focuses");
-    let mut expected = vec![answered, held];
-    expected.sort();
-    assert_eq!(ids(&both), expected, "a report during the move lists both builds' windows");
+    let mut all = vec![answered, working, waiting];
+    all.sort();
+    assert_eq!(ids(&both), all, "a report during the move lists both builds' windows");
     assert!(quit, "the old build never quit once its last window had moved");
     assert_ne!(after["pid"], json!(pid));
-    assert_eq!(ids(&after), expected);
+    assert_eq!(ids(&after), all);
 }
 
 #[test]
-fn opens_a_new_window_on_the_newest_build_while_an_older_one_still_holds_a_busy_window() {
+fn opens_a_new_window_on_the_newest_build_while_an_older_one_still_holds_a_window() {
     let mut run = Run::new("handoff-chain");
     let (busy, fresh) = (run.folder("busy"), run.folder("fresh"));
     run.start(&["--cwd", busy.to_str().unwrap(), "fixture:hold"]);
-    run.wait_for(|report| windows(report).iter().any(|window| window["state"] == "working"));
+    let before = run.wait_for(|report| windows(report).iter().any(|window| window["state"] == "working"));
+    let held = windows(&before)[0]["sessionId"].as_str().unwrap().to_owned();
+    // A message waiting on the busy window keeps it, and so the oldest build, where it is.
+    run.ask(&json!({"send": {"to": held, "text": "after the hold", "from": held}})).unwrap();
     let pid = run.app.as_ref().unwrap().id();
     let answering = |socket: &Path| -> u32 {
         let deadline = Instant::now() + WAIT;
@@ -396,7 +417,7 @@ fn opens_a_new_window_on_the_newest_build_while_an_older_one_still_holds_a_busy_
 
     assert_ne!(newest, middle);
     assert_eq!(opened["pid"], json!(newest), "a window opened mid-update went to an older build: {opened}");
-    assert!(old_running, "the oldest build quit while its window was still busy");
+    assert!(old_running, "the oldest build quit while a message still waited on its window");
 }
 
 #[test]
@@ -409,6 +430,8 @@ fn keeps_a_window_detached_when_the_live_update_finishes() {
     let held = &windows(&before)[0]["sessionId"];
     let closed = open(&run, &idle, "close after moving");
     run.wait_for(|report| windows(report).iter().any(|win| win["sessionId"] == closed && drew_turns(win, 1)));
+    // A message waiting on the busy window keeps it, and the update, in the old build until its turn is stopped.
+    run.ask(&json!({"send": {"to": held, "text": "after the hold", "from": closed}})).unwrap();
     let pid = run.app.as_ref().unwrap().id();
     let successor = run.root.join(format!("state/successor-{pid}.sock"));
     let ask = |body: Value| control::ask(&successor, &body);
