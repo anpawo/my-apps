@@ -2087,6 +2087,7 @@ fn puts_a_project_whose_every_session_is_working_under_the_others(page: &Page) -
 fn lists_every_connected_model_under_the_sessions_with_its_usage(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
     page.deliver(json!({"type": "settings", "accountId": "claude-work", "accounts": [
+        {"id": "claude-home", "name": "Home Claude", "provider": "claude", "enabled": true},
         {"id": "claude-work", "name": "Work Claude", "provider": "claude", "enabled": true, "signedIn": "me@work.example"},
         {"id": "codex-default", "name": "Codex", "provider": "codex", "enabled": false}],
         "qwen": {"url": "http://pc:8080/v1/chat/completions", "model": "qwen4"}, "connections": {}}))?;
@@ -2094,9 +2095,18 @@ fn lists_every_connected_model_under_the_sessions_with_its_usage(page: &Page) ->
 
     let rows = page.eval("window.vcxChrome.dump().models")?;
 
-    same(&rows, json!(["CLAUDE", "Work Claude · This window · 5h · 12% · Wk · 40%", "CODEX", "Codex · Disabled", "QWEN · Local", "Qwen · pc:8080 · qwen4", "ANTIGRAVITY", "Antigravity · Not signed in"]), "a row per connection under its provider")?;
+    same(&rows, json!(["CLAUDE", "Work Claude · 5h · 12%", "Home Claude · Not signed in", "CODEX", "Codex · Disabled", "QWEN · Local", "Qwen · pc:8080 · qwen4", "ANTIGRAVITY", "Antigravity · Not signed in"]), "a row per connection under its provider, the window's own first")?;
     let halves = page.eval("(() => { const sessions = document.getElementById('session').getBoundingClientRect(), models = document.getElementById('models').getBoundingClientRect(); return [Math.abs(sessions.height - models.height) < 1, models.top > sessions.bottom, sessions.left === models.left]; })()")?;
-    same(&halves, json!([true, true, true]), "Sessions over Models, each half of the column")
+    same(&halves, json!([true, true, true]), "Sessions over Models, each half of the column")?;
+    if let Some(folder) = std::env::var_os("VCX_CHROME_PICTURES") {
+        let taken = Arc::new(Mutex::new(None));
+        let into = taken.clone();
+        vcx_shell::snapshot::take(&page.webview, move |png| *into.lock().unwrap() = Some(png));
+        page.wait("the picture", |_| taken.lock().unwrap().is_some())?;
+        let png = taken.lock().unwrap().take().unwrap_or_else(|| Err("no picture".into()))?;
+        std::fs::write(PathBuf::from(folder).join("models.png"), png).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 fn widens_a_cut_todo_leftwards_under_the_pointer_until_it_shows_whole(page: &Page) -> Result<(), String> {
