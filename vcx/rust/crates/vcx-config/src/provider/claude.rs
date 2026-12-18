@@ -1,4 +1,4 @@
-use super::{Catalog, ContextWindow, Environment, Facts, Features, Login, Shortcut, Subagents, Token};
+use super::{Catalog, ContextWindow, Environment, Facts, Features, Login, Subagents, Token};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -8,9 +8,8 @@ const NAMES: &str = "add-dir advisor agents artifact-capabilities artifact-diagr
 pub(super) const COMMANDS: Catalog = Catalog {
     namespace: "/claude:",
     names: NAMES,
-    aliases: &[("permissions", "perms"), ("config", "settings"), ("cd", "dir"), ("context", "tokens"), ("cost", "tokens"), ("memory", "instructions"), ("restart", "reconnect"), ("reload-skills", "skills"), ("reload-plugins", "reconnect")],
+    aliases: &[("permissions", "perms"), ("config", "settings"), ("cd", "dir"), ("restart", "reconnect"), ("reload-skills", "skills"), ("reload-plugins", "reconnect")],
     source: "Claude",
-    unavailable: "Claude CLI reference",
     described: "the Claude CLI reference",
 };
 
@@ -55,19 +54,14 @@ pub(super) const FACTS: Facts = Facts {
     thread_prefixed: true,
     features: Features {
         steer: true,
-        compact: false,
-        review: false,
         send_now: true,
         unsend: true,
         images: true,
         effort: true,
         resume: true,
-        fork: false,
-        rename: false,
         question_tool: false,
         turn_modes: false,
         model_switch: false,
-        slash_commands: true,
         resume_pointer: false,
         gateguard: true,
     },
@@ -84,10 +78,6 @@ pub(super) const FACTS: Facts = Facts {
     processes: Some(".claude/sessions"),
     debate_script: None,
     probe_models: false,
-    shortcuts: &[
-        Shortcut { command: "fable", detail: "Switch to Claude Fable", model: Some("fable") },
-        Shortcut { command: "opus", detail: "Switch to Claude Opus", model: Some("opus") },
-    ],
     settings_command: None,
     environment: Environment { metered: &["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"], prefix: Some("CLAUDE"), thread: Some("CLAUDE_CODE_SESSION_ID") },
     servers: None,

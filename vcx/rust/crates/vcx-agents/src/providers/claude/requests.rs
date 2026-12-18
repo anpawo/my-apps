@@ -31,8 +31,6 @@ impl ClaudeConnection {
             "vcx/sendNow" => self.send_now(&params).await,
             "vcx/mode" => self.change_mode(&params).await,
             "vcx/unsend" => self.unsend(&params).await,
-            "thread/compact/start" => Err(failure("Claude manages context compaction automatically.")),
-            "review/start" => Err(failure("Ask Claude to review your changes in a message.")),
             _ => Err(failure(format!("Unsupported Claude action: {method}"))),
         }
     }

@@ -214,11 +214,11 @@ pub(crate) mod tests {
 
     #[test]
     fn leaves_a_bare_vcx_command_to_vcx_unless_a_namespace_names_the_skill() {
-        let capabilities = codex_skill("stop", None);
+        let capabilities = codex_skill("repo", None);
 
-        assert_eq!(capabilities.skill(Provider::Codex, "/stop"), None);
-        assert_eq!(capabilities.skill(Provider::Codex, "/codex:stop").map(|skill| skill.text), Some("$stop".into()));
-        assert_eq!(capabilities.provider_commands[0].insert, "/codex:skill:stop ");
+        assert_eq!(capabilities.skill(Provider::Codex, "/repo"), None);
+        assert_eq!(capabilities.skill(Provider::Codex, "/codex:repo").map(|skill| skill.text), Some("$repo".into()));
+        assert_eq!(capabilities.provider_commands[0].insert, "/codex:skill:repo ");
     }
 
     #[test]

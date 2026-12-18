@@ -49,8 +49,6 @@ pub struct Facts {
     /// Whether a window running another provider starts a throwaway agent of it to read its models for the Settings
     /// sheet.
     pub probe_models: bool,
-    /// The commands that switch to one of its models.
-    pub shortcuts: &'static [Shortcut],
     /// The command that changes its own settings.
     pub settings_command: Option<SettingsCommand>,
     /// What it reads from the environment, withheld from everything VCX starts.
@@ -68,14 +66,6 @@ pub type ConfiguredEffort = fn(Option<&str>, &str, &str) -> Option<String>;
 
 /// From the model, the provider's folder and the window its config names.
 pub type ConfiguredWindow = fn(&str, &Path, Option<i64>) -> Option<i64>;
-
-pub struct Shortcut {
-    /// Without its slash.
-    pub command: &'static str,
-    pub detail: &'static str,
-    /// None: its newest.
-    pub model: Option<&'static str>,
-}
 
 pub struct SettingsCommand {
     /// Without its slash.
@@ -128,8 +118,6 @@ pub struct Servers {
 pub struct Features {
     /// A message sent during a turn joins it (`turn/steer`) instead of waiting for its end.
     pub steer: bool,
-    pub compact: bool,
-    pub review: bool,
     /// A queued message can interrupt the turn to go now (`vcx/sendNow`) or be taken back (`vcx/unsend`).
     pub send_now: bool,
     pub unsend: bool,
@@ -137,10 +125,6 @@ pub struct Features {
     pub effort: bool,
     /// The agent keeps the conversation, so a reopened session continues it.
     pub resume: bool,
-    /// `thread/fork` copies the conversation.
-    pub fork: bool,
-    /// `thread/name/set` names the conversation.
-    pub rename: bool,
     /// Its thread starts with VCX's question tool (`dynamicTools`).
     pub question_tool: bool,
     /// Its turn/start carries the plan and permission modes, kept for the turns after; the adapters take a new mode
@@ -148,8 +132,6 @@ pub struct Features {
     pub turn_modes: bool,
     /// A model is changed between turns by reopening its thread, which answers with the model it had.
     pub model_switch: bool,
-    /// `/plan`, `/compact` and `/review` go to it as typed.
-    pub slash_commands: bool,
     /// `vcx --resume last` opens the folder's last thread of it, from the pointer saved when it opened.
     pub resume_pointer: bool,
     /// Its own hooks run GateGuard, which hands it his ERRORS rules; VCX sends them to one without.
@@ -164,8 +146,6 @@ pub struct Catalog {
     /// A native name and the VCX command it is.
     pub aliases: &'static [(&'static str, &'static str)],
     pub source: &'static str,
-    /// Why one VCX does not run is unavailable, in `/help`.
-    pub unavailable: &'static str,
     /// The catalog as a refused command names it.
     pub described: &'static str,
 }
@@ -346,8 +326,8 @@ mod tests {
     fn offers_steer_and_send_now_only_where_the_adapter_answers_them() {
         let [claude, codex, qwen, agy] = Provider::ALL.map(|provider| provider.facts().features);
 
-        assert!(codex.steer && codex.compact && !codex.send_now);
-        assert!(claude.steer && claude.send_now && claude.unsend && !claude.compact);
+        assert!(codex.steer && !codex.send_now);
+        assert!(claude.steer && claude.send_now && claude.unsend);
         assert!(!agy.steer && !agy.effort && agy.resume);
         assert!(!qwen.steer && !qwen.resume);
     }

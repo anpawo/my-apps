@@ -3,27 +3,17 @@
 import { input, post } from './layout.js';
 import { imageChipToken, imageToken, message, pieces, putBackDraft, save, setText } from './text.js';
 import { blocked, refresh } from './drawing.js';
-import { closePalette, updatePalette } from './palette.js';
+import { closePalette } from './palette.js';
 import { prepareFlight } from './flight.js';
-import { chips, prompts, REPLY_COMMAND, shared } from './state.js';
+import { chips, prompts, shared } from './state.js';
 
 // `/attach <image path>` runs in the window: the picture becomes a chip in the draft, never a message.
 const ATTACH_COMMAND = /^\/attach(?:\s+([\s\S]*))?$/;
 let promptOrder = [];
 
-function quoted(task, answer) {
-  return `> ${task.label}\n> ${task.text}\n\n${answer}`;
-}
-
 export function submit() {
-  const { text: typed, images } = message();
-  if (!typed && images.length === 0) return;
-  const reply = typed.match(REPLY_COMMAND);
-  const task = reply && window.vcx?.nextTask?.();
-  // With no answer yet, or no task to quote, it waits in the composer, where its row says what it answers.
-  if (reply && !reply[1]) return setText('/r ');
-  if (reply && !task) return updatePalette();
-  const text = reply ? quoted(task, reply[1]) : typed;
+  const { text, images } = message();
+  if (!text && images.length === 0) return;
   const attaching = images.length === 0 && text.match(ATTACH_COMMAND);
   if (attaching) {
     post({ type: 'attachPath', path: attaching[1] || '' });
@@ -51,7 +41,7 @@ export function submit() {
   closePalette();
   // The empty composer shrinks at once, so the bubble's place is measured with the composer at its final size.
   refresh(true);
-  if (typed.startsWith('/')) putBackDraft();
+  if (text.startsWith('/')) putBackDraft();
   document.dispatchEvent(new CustomEvent('vcx:sent'));
 }
 

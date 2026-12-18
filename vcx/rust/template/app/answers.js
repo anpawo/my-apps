@@ -22,25 +22,6 @@ function answerHtml(item) {
   return item.html + band.outerHTML;
 }
 
-// The next task under the last answer, as its band says it: what `/r` quotes above his reply.
-export function nextTask() {
-  for (let index = shared.ids.length - 1; index >= 0; index--) {
-    const row = data.get(shared.ids[index]);
-    if (!row || row.kind === 'user') return null;
-    if (row.kind !== 'assistant') continue;
-    const item = row.items.findLast(item => item.type === 'agentMessage');
-    if (!item?.endedTurn) return null;
-    const box = document.createElement('template');
-    box.innerHTML = answerHtml(item);
-    const band = [...box.content.querySelectorAll('p.answer.next, p.answer.task')].pop();
-    if (!band) return null;
-    const label = band.querySelector('.task-label');
-    label?.remove();
-    return { label: label?.textContent || NEXT_TASK, text: band.textContent.trim().replace(/\s+/g, ' ') };
-  }
-  return null;
-}
-
 // A streamed answer is redrawn in place: its unchanged blocks stay, so a chart frame in it is not loaded again.
 export function answerItem(item) {
   let kept = drawing?.firstElementChild;

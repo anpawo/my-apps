@@ -27,14 +27,9 @@
     signIn: 'boolean',
     // What a token he pastes in place of a sign-in is, for its field.
     tokenHint: 'string?',
-    // Whether it compacts and reviews from a command.
-    compacts: 'boolean',
-    forks: 'boolean',
-    planMode: 'boolean',
     // Whether it reports what it left running after a reply, and starts a turn when one ends.
     leavesWork: 'boolean',
-    // `[command, what it does]`: those that switch to one of its models, and the one that changes its own settings.
-    shortcuts: 'object',
+    // `[command, what it does]`: the one that changes its own settings.
     settingsCommand: 'object?',
     // `(known, kit)`: its blocks of the Accounts tab beside his saved accounts, then the rows it adds to Add.
     connections: 'function',

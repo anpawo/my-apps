@@ -672,12 +672,11 @@ fn knows_each_provider_as_the_app_does(page: &Page) -> Result<(), String> {
     let stated: Vec<Value> = Provider::ALL.into_iter().map(|provider| {
         let facts = provider.facts();
         json!({"name": facts.name, "label": facts.label, "isDefault": provider == Provider::default(), "signIn": facts.login.is_some(), "token": provider.token().is_some(),
-            "fallbackEffort": facts.fallback_effort, "compacts": facts.features.compact || facts.features.slash_commands, "forks": facts.features.fork, "planMode": facts.features.turn_modes,
-            "leavesWork": facts.subagents == Subagents::Background, "shortcuts": facts.shortcuts.iter().map(|own| json!([own.command, own.detail])).collect::<Vec<_>>(),
-            "settingsCommand": facts.settings_command.as_ref().map(|own| json!([own.command, own.detail]))})
+            "fallbackEffort": facts.fallback_effort,
+            "leavesWork": facts.subagents == Subagents::Background, "settingsCommand": facts.settings_command.as_ref().map(|own| json!([own.command, own.detail]))})
     }).collect();
 
-    let drawn = page.eval("window.vcxProviders.all.map(({ name, label, isDefault, signIn, tokenHint, fallbackEffort, compacts, forks, planMode, leavesWork, shortcuts, settingsCommand }) => ({ name, label, isDefault, signIn, token: tokenHint !== null, fallbackEffort, compacts, forks, planMode, leavesWork, shortcuts, settingsCommand }))")?;
+    let drawn = page.eval("window.vcxProviders.all.map(({ name, label, isDefault, signIn, tokenHint, fallbackEffort, leavesWork, settingsCommand }) => ({ name, label, isDefault, signIn, token: tokenHint !== null, fallbackEffort, leavesWork, settingsCommand }))")?;
 
     check(loaded.iter().all(Option::is_some) && loaded.is_sorted(), format!("index.html loads each provider's file, in their order: {loaded:?}"))?;
     same(&drawn, Value::Array(stated), "the providers")
@@ -1232,7 +1231,7 @@ fn leaves_the_providers_skills_out_of_the_commands(page: &Page) -> Result<(), St
 
     let rows = names(&page.dump()?["capability"]["rows"]);
     check(!rows.as_array().unwrap().iter().any(|name| name == "council" || name == "deep"), format!("no skill among the commands: {rows}"))?;
-    check(rows.as_array().unwrap().iter().any(|name| name == "compact"), format!("the provider's own commands are there: {rows}"))
+    check(rows.as_array().unwrap().iter().any(|name| name == "model"), format!("vcx's own commands are there: {rows}"))
 }
 
 fn opens_an_md_file_from_its_list(page: &Page) -> Result<(), String> {
@@ -1930,46 +1929,9 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     ]), "the waiting answer keeps its ending alone and the Done answer keeps its ending, then the task's question")
 }
 
-fn r_sends_the_next_task_quoted_above_his_answer(page: &Page) -> Result<(), String> {
-    let task = "```session-tasks\n[{\"id\":\"keep\",\"title\":\"Keep text\",\"status\":\"todo\",\"next\":\"Should I store the typed text?\"}]\n```";
-    let answer = |text: &str| json!({"id": "answer", "kind": "assistant", "items": [{"id": "reply", "type": "agentMessage", "endedTurn": true, "text": text}]});
-    let submit = |page: &Page, text: &str| -> Result<(), String> {
-        page.type_into("#input", text)?;
-        page.eval("document.getElementById('input').form.requestSubmit()").map(drop)
-    };
-    let sent = |page: &Page, text: &str| -> Result<Value, String> {
-        submit(page, text)?;
-        Ok(page.wait_post("send")?["text"].clone())
-    };
-    let row = "[...document.querySelectorAll('#palette.open .palette-option')].map(row => [...row.querySelectorAll('.palette-option-text > *')].map(node => node.textContent))";
-
-    page.show(&json!({"ready": true, "rows": [answer("Built.\n\n⟶ Next: Ship it to the store?")]}))?;
-    page.type_into("#input", "/r yes")?;
-    same(&page.eval(row)?, json!([["Ship it to the store?", "Next task"]]), "what he answers, shown while he writes")?;
-    same(&sent(page, "/r yes,\nboth")?, json!("> Next task\n> Ship it to the store?\n\nyes,\nboth"), "the answer's own Next")?;
-
-    page.reload()?;
-    page.show(&json!({"ready": true, "rows": [answer(&format!("Built.\n\n{task}\n\n✓ Done: Built."))]}))?;
-    same(&sent(page, "/r yes")?, json!("> Next task: Keep text\n> Should I store the typed text?\n\nyes"), "the next task under a Done answer")?;
-
-    page.reload()?;
-    page.show(&json!({"ready": true, "rows": [answer("Built.\n\n⟶ Next: Ship it?")]}))?;
-    submit(page, "/r")?;
-    same(&composer_value(page)?, json!("/r "), "no answer yet: the command waits for it")?;
-    same(&sent(page, "yes")?, json!("yes"), "a plain message goes as typed")?;
-
-    page.reload()?;
-    page.show(&json!({"ready": true, "rows": [answer("Built.\n\n⟶ Waiting: the build.")]}))?;
-    submit(page, "/r yes")?;
-    same(&page.eval(row)?, json!([["No next task to answer", "The last answer leaves none open"]]), "nothing to quote under a Waiting band")?;
-    same(&composer_value(page)?, json!("/r yes"), "his words stay in the composer")?;
-    same(&json!(page.posted("send")), json!([]), "nothing is sent")
-}
-
-const TESTS: [(&str, Test); 105] = [
+const TESTS: [(&str, Test); 104] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
-    ("/r sends the next task quoted above his answer", r_sends_the_next_task_quoted_above_his_answer),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),

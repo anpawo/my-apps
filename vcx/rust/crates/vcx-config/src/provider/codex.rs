@@ -1,4 +1,4 @@
-use super::{Catalog, ContextWindow, Environment, Facts, Features, Login, SettingsCommand, Shortcut, Subagents, claude};
+use super::{Catalog, ContextWindow, Environment, Facts, Features, Login, Subagents, claude};
 use serde_json::Value;
 use std::path::Path;
 
@@ -10,9 +10,8 @@ const NAMES: &str = "model presets daybreak ide permissions keymap vim setup-def
 const COMMANDS: Catalog = Catalog {
     namespace: "/codex:",
     names: NAMES,
-    aliases: &[("pwd", "dir"), ("cwd", "dir"), ("clean", "stop")],
+    aliases: &[("pwd", "dir"), ("cwd", "dir")],
     source: "Codex",
-    unavailable: "Codex terminal action",
     described: "the Codex terminal catalog",
 };
 
@@ -42,19 +41,14 @@ pub(super) const FACTS: Facts = Facts {
     thread_prefixed: false,
     features: Features {
         steer: true,
-        compact: true,
-        review: true,
         send_now: false,
         unsend: false,
         images: true,
         effort: true,
         resume: true,
-        fork: true,
-        rename: true,
         question_tool: true,
         turn_modes: true,
         model_switch: true,
-        slash_commands: false,
         resume_pointer: true,
         gateguard: true,
     },
@@ -72,8 +66,7 @@ pub(super) const FACTS: Facts = Facts {
     processes: None,
     debate_script: Some("ask-codex.sh"),
     probe_models: true,
-    shortcuts: &[Shortcut { command: "codex", detail: "Switch to Codex and its newest model", model: None }],
-    settings_command: Some(SettingsCommand { command: "rc", detail: "Connect this Mac to ChatGPT Remote for Codex · on, pair, status, off" }),
+    settings_command: None,
     environment: Environment { metered: &["OPENAI_API_KEY", "CODEX_API_KEY"], prefix: None, thread: None },
     servers: None,
     settings_page: None,

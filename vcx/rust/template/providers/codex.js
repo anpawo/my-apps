@@ -12,12 +12,8 @@ window.vcxProviders.add({
   fallbackEffort: null,
   signIn: true,
   tokenHint: null,
-  compacts: true,
-  forks: true,
-  planMode: true,
   leavesWork: false,
-  shortcuts: [['codex', 'Switch to Codex and its newest model']],
-  settingsCommand: ['rc', 'Connect this Mac to ChatGPT Remote for Codex · on, pair, status, off'],
+  settingsCommand: null,
   connections: () => [],
   add: () => [],
 });
