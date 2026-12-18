@@ -1,15 +1,11 @@
 //! The HTTP calls Qwen needs: a JSON POST to its model server, and the GET that asks one what it serves, over plain
-//! http through a SOCKS5 proxy when one is set (his PC's servers sit behind one), or over https with an API key to a
-//! hosted service, the answer read whole or line by line as it streams.
+//! http, through a SOCKS5 proxy when one is set (his PC's servers sit behind one), the answer read whole or line by
+//! line as it streams.
 
 use std::io;
-use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
-use tokio_rustls::TlsConnector;
-use tokio_rustls::rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const HEADER_LIMIT: usize = 64 * 1024;
@@ -17,32 +13,20 @@ const SOCKS_VERSION: u8 = 5;
 const SOCKS_NO_AUTH: u8 = 0;
 const SOCKS_CONNECT: u8 = 1;
 const SOCKS_DOMAIN: u8 = 3;
-const HTTP_PORT: u16 = 80;
-const HTTPS_PORT: u16 = 443;
 
 pub struct Endpoint {
     pub host: String,
     pub port: u16,
     pub path: String,
-    /// An https server: on the internet, so reached directly, never through his tailnet's proxy.
-    pub tls: bool,
-    /// The API key a hosted service is asked with.
-    pub bearer: Option<String>,
 }
 
-/// `http://host[:port][/path]`, or `https://` for a hosted service.
+/// `http://host[:port][/path]`; https would need TLS, which an Ollama on the tailnet does not use.
 pub fn endpoint(url: &str) -> Result<Endpoint, String> {
     let lower = url.to_ascii_lowercase();
-    let (rest, tls) = if lower.starts_with("http://") {
-        (&url[7..], false)
-    } else if lower.starts_with("https://") {
-        (&url[8..], true)
-    } else {
-        return Err("Set an http:// Ollama URL in Settings.".into());
-    };
+    let rest = if lower.starts_with("http://") { &url[7..] } else { return Err("Set an http:// Ollama URL in Settings.".into()) };
     let (authority, path) = rest.find('/').map_or((rest, "/"), |slash| (&rest[..slash], &rest[slash..]));
-    let (host, port) = split_port(authority, if tls { HTTPS_PORT } else { HTTP_PORT }).ok_or("Set a valid Ollama URL in Settings.")?;
-    Ok(Endpoint { host, port, path: path.to_owned(), tls, bearer: None })
+    let (host, port) = split_port(authority, 80).ok_or("Set a valid Ollama URL in Settings.")?;
+    Ok(Endpoint { host, port, path: path.to_owned() })
 }
 
 /// A proxy setting no request can go through; the provider says how it is set.
@@ -73,26 +57,9 @@ fn split_port(authority: &str, default: u16) -> Option<(String, u16)> {
     (!host.is_empty()).then(|| (host.to_owned(), port))
 }
 
-trait Stream: AsyncRead + AsyncWrite + Unpin {}
-impl<T: AsyncRead + AsyncWrite + Unpin> Stream for T {}
-
-type Connection = Pin<Box<dyn Stream>>;
-
-/// The public roots, built once: Mozilla's list, as curl's own bundle carries it.
-fn tls() -> TlsConnector {
-    static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
-    let config = CONFIG.get_or_init(|| {
-        let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-        let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
-        let config = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().expect("aws-lc supports the default TLS versions");
-        Arc::new(config.with_root_certificates(roots).with_no_client_auth())
-    });
-    TlsConnector::from(Arc::clone(config))
-}
-
 pub struct Response {
     pub status: u16,
-    reader: BufReader<Connection>,
+    reader: BufReader<TcpStream>,
     chunked: bool,
     /// Bytes of the current chunk (chunked) or of the whole body (Content-Length) still to read.
     left: Option<u64>,
@@ -110,25 +77,18 @@ pub async fn get(endpoint: &Endpoint, via: Option<&(String, u16)>) -> io::Result
 }
 
 async fn send(method: &str, endpoint: &Endpoint, via: Option<&(String, u16)>, body: Option<&[u8]>) -> io::Result<Response> {
-    let mut stream: Connection = match via.filter(|_| !endpoint.tls) {
+    let mut stream = match via {
         Some((host, port)) => {
             let mut stream = connect(host, *port).await?;
             socks(&mut stream, &endpoint.host, endpoint.port).await?;
-            Box::pin(stream)
+            stream
         }
-        None if endpoint.tls => {
-            let stream = connect(&endpoint.host, endpoint.port).await?;
-            let name = ServerName::try_from(endpoint.host.clone()).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-            Box::pin(tokio::time::timeout(CONNECT_TIMEOUT, tls().connect(name, stream)).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, format!("{} did not finish its TLS handshake.", endpoint.host)))??)
-        }
-        None => Box::pin(connect(&endpoint.host, endpoint.port).await?),
+        None => connect(&endpoint.host, endpoint.port).await?,
     };
-    let default_port = if endpoint.tls { HTTPS_PORT } else { HTTP_PORT };
-    let host = if endpoint.port == default_port { endpoint.host.clone() } else { format!("{}:{}", endpoint.host, endpoint.port) };
-    let auth = endpoint.bearer.as_ref().map_or_else(String::new, |key| format!("Authorization: Bearer {key}\r\n"));
+    let host = if endpoint.port == 80 { endpoint.host.clone() } else { format!("{}:{}", endpoint.host, endpoint.port) };
     let head = match body {
-        Some(body) => format!("{method} {} HTTP/1.1\r\nHost: {host}\r\n{auth}Content-Type: application/json\r\nAccept: application/x-ndjson, application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", endpoint.path, body.len()),
-        None => format!("{method} {} HTTP/1.1\r\nHost: {host}\r\n{auth}Accept: application/json\r\nConnection: close\r\n\r\n", endpoint.path),
+        Some(body) => format!("{method} {} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nAccept: application/x-ndjson, application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", endpoint.path, body.len()),
+        None => format!("{method} {} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nConnection: close\r\n\r\n", endpoint.path),
     };
     stream.write_all(head.as_bytes()).await?;
     if let Some(body) = body {
@@ -176,7 +136,7 @@ async fn socks(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<()> 
     Ok(())
 }
 
-async fn read_head(reader: &mut BufReader<Connection>) -> io::Result<(u16, Vec<(String, String)>)> {
+async fn read_head(reader: &mut BufReader<TcpStream>) -> io::Result<(u16, Vec<(String, String)>)> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "The server sent no HTTP answer.");
     let (mut total, mut status, mut headers) = (0, None, Vec::new());
     loop {
@@ -274,18 +234,10 @@ mod tests {
 
         assert_eq!((url.host.as_str(), url.port, url.path.as_str()), ("mr-pc", 11434, "/api/chat"));
         assert_eq!((bare.port, bare.path.as_str()), (80, "/"));
-        assert!(endpoint("ftp://host/api/chat").is_err());
+        assert!(endpoint("https://host/api/chat").is_err());
         assert_eq!(proxy("socks5h://127.0.0.1:1056").unwrap(), Some(("127.0.0.1".into(), 1056)));
         assert_eq!(proxy("").unwrap(), None);
         assert!(proxy("socks5://user:pass@host:1").is_err());
         assert!(proxy("http://host:1").is_err());
-    }
-
-    #[test]
-    fn reads_a_hosted_https_url_on_port_443() {
-        let hosted = endpoint("https://openrouter.ai/api/v1/chat/completions").unwrap();
-
-        assert_eq!((hosted.host.as_str(), hosted.port, hosted.path.as_str(), hosted.tls), ("openrouter.ai", 443, "/api/v1/chat/completions", true));
-        assert!(!endpoint("http://localhost").unwrap().tls);
     }
 }
