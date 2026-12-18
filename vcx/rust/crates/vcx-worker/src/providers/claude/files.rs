@@ -16,6 +16,29 @@ pub(crate) fn command_prompt(name: &str, path: &str, argument: &str) -> String {
     format!("Run the Claude command /{name} from {path} using the available tools. Read the complete command file first. Substitute $ARGUMENTS with the following arguments, and $1, $2, etc. with their positional values. Preserve the command's restrictions and use normal approval checks for shell commands. If an instruction cannot be enforced, stop and explain it.\nArguments: {argument}")
 }
 
+/// The prompt that carries a skill or command file's text for a provider that cannot read it nor run tools.
+pub(crate) fn inline_prompt(name: &str, path: &str, argument: &str) -> String {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    format!("Apply the skill /{name} below to this conversation. You cannot run commands or read files: do what the conversation already lets you do, and say in one line which of its steps need tools you lack.\nArguments: {argument}\n\n{}", without_frontmatter(&text))
+}
+
+fn without_frontmatter(text: &str) -> &str {
+    text.strip_prefix("---\n").and_then(|rest| rest.split_once("\n---\n")).map_or(text, |(_, body)| body).trim()
+}
+
+/// Each `skills/<name>/SKILL.md` of his Claude folder and of the project folders, a project's over his own.
+pub(crate) fn skills(claude: &Path, cwd: &Path) -> BTreeMap<String, String> {
+    let roots = std::iter::once(claude.join("skills")).chain(project_folders(cwd).into_iter().map(|folder| folder.join(".claude/skills")));
+    let mut skills = BTreeMap::new();
+    for entry in roots.flat_map(|root| std::fs::read_dir(root).into_iter().flatten().flatten()) {
+        let file = entry.path().join("SKILL.md");
+        if let (Ok(name), true) = (entry.file_name().into_string(), file.is_file()) {
+            skills.insert(name, file.to_string_lossy().into_owned());
+        }
+    }
+    skills
+}
+
 /// `ClaudeCompatibility.commands`: `name` or `group:name` for each command file, a project's over his own.
 pub(crate) fn commands(claude: &Path, cwd: &Path) -> BTreeMap<String, String> {
     let roots = std::iter::once(claude.join("commands")).chain(project_folders(cwd).into_iter().map(|folder| folder.join(".claude/commands")));

@@ -33,6 +33,8 @@ pub struct Capabilities {
     pub skill_paths: BTreeMap<String, String>,
     /// His Claude commands the provider has no skill for, sent as a prompt that runs their file.
     pub legacy_command_paths: BTreeMap<String, String>,
+    /// His Claude skills and commands for a provider that cannot read files: their text goes inside the message.
+    pub inline_skill_paths: BTreeMap<String, String>,
     pub provider_commands: Vec<Command>,
 }
 
@@ -62,12 +64,17 @@ fn hint_options(hint: &str) -> Vec<String> {
 
 /// The `argument-hint` of a skill or command file's frontmatter.
 pub(crate) fn file_hint(path: &Path) -> String {
+    file_field(path, "argument-hint")
+}
+
+/// The value of `key` in a skill or command file's frontmatter.
+pub(crate) fn file_field(path: &Path, key: &str) -> String {
     let Ok(text) = std::fs::read_to_string(path) else { return String::new() };
     let mut lines = text.lines();
     if lines.next().map(str::trim) != Some("---") {
         return String::new();
     }
-    let value = lines.take_while(|line| line.trim() != "---").find_map(|line| line.strip_prefix("argument-hint:"));
+    let value = lines.take_while(|line| line.trim() != "---").find_map(|line| line.strip_prefix(key)?.strip_prefix(':'));
     value.map(|value| value.trim().trim_matches(['"', '\'']).to_owned()).unwrap_or_default()
 }
 
@@ -94,6 +101,9 @@ impl Capabilities {
         let found = self.provider_commands.iter().find(|command| command.name == verb && (verb != original || !owned))?;
         let name = &found.name[1..];
         let shown = without_namespace(source);
+        if let Some(path) = self.inline_skill_paths.get(name) {
+            return Some(Skill { text: claude::files::inline_prompt(name, path, argument), piece: None, shown });
+        }
         if let Some(path) = self.legacy_command_paths.get(name) {
             let text = claude::files::command_prompt(name, path, argument);
             return Some(Skill { text, piece: None, shown });
