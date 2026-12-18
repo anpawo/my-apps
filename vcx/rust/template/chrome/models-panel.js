@@ -65,7 +65,7 @@ function web(line) {
   const text = String(line.week || ''), capped = text.match(WEB_CAPPED), count = text.match(WEB_COUNT);
   const used = capped ? { label: 'today', value: `${capped[1]}/${capped[2]}`, share: Math.round(100 * capped[1] / capped[2]), reset: resetOf(text, 'Today') }
     : count ? { label: 'today', value: count[1], share: null, reset: resetOf(text, 'Today') } : null;
-  return { id: `web:${line.agent}`, title: line.agent.replace(WEB, ''), about: ['Web, by the deep skill'], enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
+  return { id: `web:${line.agent}`, title: line.agent.replace(WEB, ''), about: ['Web, ask it in any chat'], enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
 }
 
 function entries() {
