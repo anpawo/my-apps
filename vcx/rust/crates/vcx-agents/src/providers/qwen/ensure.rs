@@ -88,6 +88,10 @@ fn busy(reason: &str) -> Failure {
 
 impl Machine<'_> {
     fn ready(&mut self, settings: &Json) -> Result<(), Failure> {
+        // A hosted service answers for itself, and a turn on it says so when it does not.
+        if vcx_config::provider::qwen::hosted(url(settings)).is_some() {
+            return Ok(());
+        }
         self.reach(settings)?;
         self.pc_busy(url(settings))?.map_or(Ok(()), |reason| Err(busy(&reason)))
     }

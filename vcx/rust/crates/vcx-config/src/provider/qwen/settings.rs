@@ -23,6 +23,45 @@ pub const PC_SERVICES: [(&str, &str, &str); 4] = [
 /// The `/qwen` host: the PC through the tailnet's SOCKS (on the server of its model); the Mac runs no model.
 pub const HOSTS: [(&str, &str, &str); 1] = [("pc", URL, PROXY)];
 
+/// A hosted service: https, asked with the API key his Keychain holds for it, reached directly rather than through the
+/// PC's proxy, and offering only the models listed here (OpenRouter serves 471, 18/12/2026).
+pub struct Hosted {
+    pub name: &'static str,
+    /// Its OpenAI chat URL.
+    pub url: &'static str,
+    /// The Keychain service its API key is saved under (`security add-generic-password -s <it> -a <it> -w`).
+    pub keychain: &'static str,
+    pub models: &'static [&'static str],
+}
+
+/// The open-weight coding models he asked for on 18/12/2026, newest release of each family on OpenRouter.
+pub const HOSTED: [Hosted; 1] = [Hosted {
+    name: "openrouter",
+    url: "https://openrouter.ai/api/v1/chat/completions",
+    keychain: "vcx-openrouter",
+    models: &[
+        "z-ai/glm-5.3",
+        "moonshotai/kimi-k3.1-pro",
+        "moonshotai/kimi-k3",
+        "qwen/qwen3.8-2.4t-a95b",
+        "qwen/qwen3.8-27b",
+        "deepseek/deepseek-v4-pro-0813",
+        "deepseek/deepseek-v4.1-flash",
+        "minimax/minimax-m4",
+        "minimax/minimax-m3",
+    ],
+}];
+
+/// The hosted service `url` is one of.
+pub fn hosted(url: &str) -> Option<&'static Hosted> {
+    HOSTED.iter().find(|hosted| url.trim().trim_end_matches('/').eq_ignore_ascii_case(hosted.url))
+}
+
+/// The hosted service that serves `model`.
+pub fn hosted_model(model: &str) -> Option<&'static Hosted> {
+    HOSTED.iter().find(|hosted| hosted.models.contains(&model))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Qwen {
     pub url: String,
@@ -121,10 +160,15 @@ impl Settings {
         true
     }
 
-    /// Picks `model`; on the PC, Qwen moves to the server that model is on.
+    /// Picks `model`; Qwen moves to the hosted service or the PC server that model is on.
     pub fn set_qwen_model(&mut self, model: &str) {
         let current = self.qwen();
-        let url = if current.host() == "pc" && PC_MODELS.iter().any(|(name, _)| *name == model) { pc_url(model).to_owned() } else { current.url.clone() };
+        let on_pc = PC_MODELS.iter().any(|(name, _)| *name == model);
+        let url = match hosted_model(model) {
+            Some(hosted) => hosted.url.to_owned(),
+            None if on_pc && (current.host() == "pc" || hosted(&current.url).is_some()) => pc_url(model).to_owned(),
+            None => current.url.clone(),
+        };
         self.set_qwen(&Qwen { url, model: model.to_owned(), ..current });
     }
 
@@ -149,6 +193,18 @@ mod tests {
 
         assert_eq!((small.url.as_str(), small.host()), ("http://mr-pc:11434/api/chat", "pc"));
         assert_eq!((settings.qwen().url.as_str(), settings.qwen().model.as_str()), (URL, MODEL));
+    }
+
+    #[test]
+    fn moves_qwen_to_openrouter_for_a_hosted_model_and_back_to_the_pc() {
+        let mut settings = Settings::parse(b"").unwrap();
+
+        settings.set_qwen_model("z-ai/glm-5.3");
+        let hosted = settings.qwen().url;
+        settings.set_qwen_model(MODEL);
+
+        assert_eq!(hosted, HOSTED[0].url);
+        assert_eq!((settings.qwen().url.as_str(), settings.qwen().host()), (URL, "pc"));
     }
 
     #[test]
