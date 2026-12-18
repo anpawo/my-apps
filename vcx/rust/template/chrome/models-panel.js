@@ -13,9 +13,8 @@ import { WEEK_USED, state } from './state.js';
 const REFRESH_MS = 2 * 60 * 1000;
 // The 5-hour window first; a plan with none (Ultra) shows its week instead.
 const WINDOWS = [['fiveHour', '5h', '5 hours'], ['week', 'wk', 'Week']];
-// A web model's line (quota.rs): `7/25 today - reset 00h00`, or `40 today, no cap`.
+// A web model's line (quota.rs): `40 today`.
 const WEB = / web$/;
-const WEB_CAPPED = /^(\d+)\/(\d+) today/;
 const WEB_COUNT = /^(\d+) today/;
 const RESET_SPLIT = / - |, /;
 let drawn = '';
@@ -62,9 +61,8 @@ function resetOf(text, window) {
 }
 
 function today(text) {
-  const capped = text.match(WEB_CAPPED), count = text.match(WEB_COUNT);
-  return capped ? { label: 'today', value: `${capped[1]}/${capped[2]}`, share: Math.round(100 * capped[1] / capped[2]), reset: resetOf(text, 'Today') }
-    : count ? { label: 'today', value: count[1], share: null, reset: resetOf(text, 'Today') } : null;
+  const count = text.match(WEB_COUNT);
+  return count ? { label: 'today', value: count[1], share: null, reset: '' } : null;
 }
 
 function web(line) {
