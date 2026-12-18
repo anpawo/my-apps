@@ -12,7 +12,10 @@ import { WEEK_USED, state } from './state.js';
 // windows (quota.rs CACHE_LIFE), so this costs no more calls to the providers.
 const REFRESH_MS = 2 * 60 * 1000;
 // The 5-hour window first; a plan with none (Ultra) shows its week instead.
-const WINDOWS = [['fiveHour', '5h', '5 hours'], ['week', 'wk', 'Week']];
+// The week names no window: its share alone stands for it (18/12: "remove the wk").
+const WINDOWS = [['fiveHour', '5h', '5 hours'], ['week', '', 'Week']];
+// The row's fill from a fresh account to a spent one: calm green, amber, then coral.
+const FILL_STOPS = [[0, [52, 168, 120]], [60, [232, 168, 48]], [100, [232, 84, 64]]];
 // A web model's line (quota.rs): `40 today`.
 const WEB = / web$/;
 const WEB_COUNT = /^(\d+) today/;
@@ -86,6 +89,13 @@ function entries() {
   return [...merged, ...others].sort((a, b) => Number(b.used) - Number(a.used));
 }
 
+function fillOf(share) {
+  const at = Math.min(100, Math.max(0, share));
+  const upper = FILL_STOPS.findIndex(([stop]) => stop >= at), [from, low] = FILL_STOPS[Math.max(0, upper - 1)], [to, high] = FILL_STOPS[upper];
+  const part = to === from ? 0 : (at - from) / (to - from);
+  return `rgb(${low.map((channel, index) => Math.round(channel + (high[index] - channel) * part)).join(' ')})`;
+}
+
 // The model and its plan, the share tinting the row up to its width; under the pointer the account takes the name's place and the reset
 // the figures' (no native tooltip in VCX's chrome).
 function row(entry) {
@@ -101,9 +111,11 @@ function row(entry) {
   if (entry.about.length) line.append(make('span', 'name hover', entry.about.join(' · ')));
   if (reset) line.append(make('span', 'said hover', reset));
   if (used) {
-    line.append(make('span', 'said figure', used.label), make('b', 'share figure', used.value));
+    if (used.label) line.append(make('span', 'said figure', used.label));
+    line.append(make('b', 'share figure', used.value));
     if (used.share !== null) {
       node.style.setProperty('--tint', usageHue(used.share));
+      node.style.setProperty('--fill', fillOf(used.share));
       node.style.setProperty('--share', `${Math.min(100, used.share)}%`);
     }
   }
