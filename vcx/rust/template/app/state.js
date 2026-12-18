@@ -9,6 +9,8 @@ export const unfolded = new Set();
 
 // A question taller than this many lines shows only its first until a click opens it.
 export const FOLDED_QUESTION_LINES = 3.5;
+// The question he sent last folds only past this many: he has just written it and reads its answer under it.
+export const FRESH_QUESTION_LINES = 10;
 export const SECONDS_PER_MINUTE = 60;
 export const data = new Map();
 // The row each node was drawn from: a node is drawn again only when its row changed.

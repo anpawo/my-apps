@@ -821,6 +821,20 @@ fn opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow(page: &P
     check(shut == folded, format!("a second click left the message {shut}, first {folded}"))
 }
 
+fn keeps_the_question_he_sent_last_whole_and_folds_it_once_another_follows(page: &Page) -> Result<(), String> {
+    let text = (0..6).map(|line| format!("line {line} of a question")).collect::<Vec<_>>().join("\n");
+    let first = json!({"rows": [user("R1", &text), assistant("R2", "Read.", true)]});
+    let folded = "document.querySelector('[data-row=\"R1\"] .bubble').classList.contains('long')";
+    page.show(first)?;
+    page.until("the first question to be measured", "document.querySelectorAll('.bubble[data-measure]').length", |count| *count == 0)?;
+    let last = page.eval(folded)?;
+
+    page.show(json!({"rows": [user("R1", &text), assistant("R2", "Read.", true), user("R3", "next"), assistant("R4", "Done.", true)]}))?;
+    page.until("the earlier question to fold", folded, |long| *long == json!(true))?;
+
+    check(last == json!(false), "the question he sent last folded at six lines")
+}
+
 fn opens_a_long_question_whole_in_its_place_with_no_scroll_inside_it(page: &Page) -> Result<(), String> {
     let text = (0..LONG_ANSWER_PARAGRAPHS).map(|line| format!("line {line} of a long question")).collect::<Vec<_>>().join("\n");
     page.show(json!({"rows": [user("R1", &text), assistant("R2", "Read.", true)]}))?;
@@ -1246,7 +1260,7 @@ fn finds_a_match_in_a_section_far_from_the_view_and_lands_on_it(page: &Page) -> 
 
 type Test = fn(&Page) -> Result<(), String>;
 
-const TESTS: [(&str, Test); 49] = [
+const TESTS: [(&str, Test); 50] = [
     ("streams_the_first_chunk_in_the_chat_before_any_tool_starts", streams_the_first_chunk_in_the_chat_before_any_tool_starts),
     ("keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup", keeps_the_actions_on_the_left_of_the_hooks_and_above_them_in_the_popup),
     ("counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said", counts_the_hooks_of_a_question_under_its_bubble_and_opens_what_each_said),
@@ -1256,6 +1270,7 @@ const TESTS: [(&str, Test); 49] = [
     ("steps_with_the_find_arrows_and_closes_with_its_button", steps_with_the_find_arrows_and_closes_with_its_button),
     ("opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow", opens_and_shuts_another_agent_s_long_message_on_clicks_with_no_arrow),
     ("opens_a_long_question_whole_in_its_place_with_no_scroll_inside_it", opens_a_long_question_whole_in_its_place_with_no_scroll_inside_it),
+    ("keeps_the_question_he_sent_last_whole_and_folds_it_once_another_follows", keeps_the_question_he_sent_last_whole_and_folds_it_once_another_follows),
     ("leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned", leaves_no_hole_under_a_long_message_opened_in_its_place_then_shut_while_pinned),
     ("pins_a_short_question_whole_with_no_gap_under_its_bubble", pins_a_short_question_whole_with_no_gap_under_its_bubble),
     ("folds_a_question_made_long_by_its_paste", folds_a_question_made_long_by_its_paste),
