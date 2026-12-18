@@ -24,7 +24,10 @@ pub const PREVIEW: Edition = Edition {
     environment: ENVIRONMENT,
     local_command: true, cargo: &["--no-default-features", "--features", "vcx-app/webstone-preview"],
 };
-const WORKSPACE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+/// The package's folder as built; `cargo run` names the one it runs, which wins: a build another checkout left in the
+/// shared target or sccache keeps that checkout's path, and installed its code (18/12).
+const BUILT_MANIFEST: &str = env!("CARGO_MANIFEST_DIR");
+const MANIFEST_VARIABLE: &str = "CARGO_MANIFEST_DIR";
 
 pub struct Places {
     pub edition: Edition,
@@ -41,7 +44,7 @@ impl Places {
     pub fn from_env(edition: Edition) -> Self {
         let bundle = format!("{}.app", edition.name);
         let folder = |variable: &str, default: &str| std::env::var_os(variable).map_or_else(|| home_directory().join(default), PathBuf::from);
-        let workspace = Path::new(WORKSPACE).canonicalize().expect("the workspace this was built from");
+        let workspace = workspace(std::env::var_os(MANIFEST_VARIABLE));
         Places {
             built: workspace.join("../dist").join(&bundle),
             installed: folder("VCX_RUST_INSTALL_DIR", "Applications").join(&bundle),
@@ -57,7 +60,29 @@ impl Places {
     }
 }
 
+fn workspace(running: Option<std::ffi::OsString>) -> PathBuf {
+    let manifest = running.map_or_else(|| PathBuf::from(BUILT_MANIFEST), PathBuf::from);
+    manifest.join("../..").canonicalize().expect("the workspace of vcx-bundle")
+}
+
 /// An executable of `bundle`.
 pub fn program(bundle: &Path, name: &str) -> PathBuf {
     bundle.join("Contents/MacOS").join(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_the_workspace_of_the_checkout_cargo_runs_over_the_one_it_was_built_in() {
+        let checkout = std::env::temp_dir().join(format!("vcx-bundle-places-{}", std::process::id()));
+        let manifest = checkout.join("crates/vcx-bundle");
+        std::fs::create_dir_all(&manifest).unwrap();
+
+        let found = workspace(Some(manifest.into_os_string()));
+
+        assert_eq!(found, checkout.canonicalize().unwrap());
+        std::fs::remove_dir_all(&checkout).unwrap();
+    }
 }
