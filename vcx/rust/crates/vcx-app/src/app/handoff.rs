@@ -66,12 +66,15 @@ pub(crate) fn socket(homes: &vcx_config::Homes, predecessor: u32) -> PathBuf {
 }
 
 /// Where the predecessor `pid` asks its successor: the socket it named, else both names an older build may ask (the
-/// legacy one before 18/12, the per-pid one of ee8536d, which named none).
+/// legacy one before 18/12, the per-pid one of ee8536d, which named none). A legacy socket another build still answers
+/// on stays its own: taken over, the older build would hand its windows and its primacy here past the one between.
 pub(crate) fn sockets_asked_by(homes: &vcx_config::Homes, pid: i32, named: Option<PathBuf>) -> Vec<PathBuf> {
-    match named {
-        Some(named) => vec![named],
-        None => vec![socket(homes, u32::try_from(pid).unwrap_or_default()), homes.state.join(LEGACY_SOCKET_NAME)],
+    if let Some(named) = named {
+        return vec![named];
     }
+    let legacy = homes.state.join(LEGACY_SOCKET_NAME);
+    let answered = std::os::unix::net::UnixStream::connect(&legacy).is_ok();
+    std::iter::once(socket(homes, u32::try_from(pid).unwrap_or_default())).chain((!answered).then_some(legacy)).collect()
 }
 
 impl App {
@@ -348,5 +351,20 @@ mod tests {
 
         assert_eq!(unnamed, [socket(&homes, 7), homes.state.join("successor.sock")]);
         assert_eq!(told, [named]);
+    }
+
+    #[test]
+    fn leaves_the_legacy_socket_to_the_build_still_answering_on_it() {
+        let root = std::env::temp_dir().join(format!("vcx-handoff-legacy-{}", std::process::id()));
+        let homes = vcx_config::Homes::under(&root);
+        std::fs::create_dir_all(&homes.state).unwrap();
+        let legacy = homes.state.join("successor.sock");
+        let _ = std::fs::remove_file(&legacy);
+        let _held = std::os::unix::net::UnixListener::bind(&legacy).unwrap();
+
+        let unnamed = sockets_asked_by(&homes, 7, None);
+
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(unnamed, [socket(&homes, 7)]);
     }
 }
