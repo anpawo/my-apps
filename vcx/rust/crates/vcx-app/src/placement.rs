@@ -2,8 +2,8 @@
 //! window he asked for in front, one opened from outside (spawn, Watcher, an update) behind his current window.
 
 use objc2::AnyThread;
-use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSAutoresizingMaskOptions, NSColor, NSImage, NSRunningApplication, NSScreen, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask};
-use objc2_foundation::{MainThreadMarker, NSBundle, NSPoint, NSRect, NSSize, NSString};
+use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSColor, NSImage, NSRunningApplication, NSScreen, NSWindow, NSWindowButton, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility};
+use objc2_foundation::{MainThreadMarker, NSBundle, NSString};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
 
@@ -15,10 +15,17 @@ fn ns_window(window: &Window) -> Option<&NSWindow> {
     unsafe { (window.ns_window() as *const NSWindow).as_ref() }
 }
 
-/// The window's look: a transparent title bar on a white window, in the light appearance.
+/// The window's look: no title nor buttons over the page, which runs to the top edge, on a white window in the light
+/// appearance. The page moves the window from its top band (`drag.js`).
 pub fn dress(window: &Window) {
     let Some(ns_window) = ns_window(window) else { return };
     ns_window.setTitlebarAppearsTransparent(true);
+    ns_window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+    for kind in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+        if let Some(button) = ns_window.standardWindowButton(kind) {
+            button.setHidden(true);
+        }
+    }
     // The page runs under the title bar, so its background shows there rather than the window's white. AppKit keeps
     // the content's size through the change, which would shrink the frame by the title bar: the frame is put back.
     let frame = ns_window.frame();
@@ -28,18 +35,6 @@ pub fn dress(window: &Window) {
     let aqua = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua });
     ns_window.setAppearance(aqua.as_deref());
     ns_window.setBackgroundColor(Some(&NSColor::whiteColor()));
-}
-
-/// Keeps the title bar a place to drag the window from once the page runs under it: a clear view over the page's top
-/// band, which AppKit lets move the window (a view that is not opaque can), as the title bar did.
-pub fn grip(window: &Window, height: f64) {
-    let (Some(ns_window), Some(mtm)) = (ns_window(window), MainThreadMarker::new()) else { return };
-    let Some(content) = ns_window.contentView() else { return };
-    let bounds = content.bounds();
-    let (y, margin) = if content.isFlipped() { (0.0, NSAutoresizingMaskOptions::ViewMaxYMargin) } else { (bounds.size.height - height, NSAutoresizingMaskOptions::ViewMinYMargin) };
-    let band = NSView::initWithFrame(mtm.alloc(), NSRect::new(NSPoint::new(0.0, y), NSSize::new(bounds.size.width, height)));
-    band.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | margin);
-    content.addSubview(&band);
 }
 
 /// Shows a window built hidden, first filling the main screen's usable area when `place`: in front and active when

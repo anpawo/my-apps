@@ -49,6 +49,8 @@ impl App {
                 let proxy = self.proxy.clone();
                 folder::choose(&win.cwd, move |path| drop(proxy.send_event(AppEvent::Chosen(key, path))));
             }
+            Note::DragWindow if self.windowless => {}
+            Note::DragWindow => drop(win.window.drag_window()),
             Note::Settings => match self.homes.shared_settings().load() {
                 Ok(settings) => {
                     let (home, now) = (std::env::var("HOME").unwrap_or_else(|_| "/".into()), SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64()));

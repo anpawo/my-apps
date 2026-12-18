@@ -77,6 +77,8 @@ pub enum FromPage {
     /// The worker action that reads `what` again: `refreshUsage`, `refreshRepository`, `refreshCapabilities`, `refreshCatalog`.
     Refresh { action: &'static str },
     ChooseDirectory,
+    /// A press on the page's top band, where the title bar was: the window follows the mouse.
+    DragWindow,
 }
 
 /// What a link in the transcript opens.
@@ -136,6 +138,7 @@ pub fn parse(body: &str) -> Option<FromPage> {
         "searchSaved" => Some(FromPage::SearchSaved { query: text("query")? }),
         "refresh" => Some(FromPage::Refresh { action: REFRESHES.iter().find(|(what, _)| Some(*what) == message.get("what").and_then(Value::as_str))?.1 }),
         "chooseDirectory" => Some(FromPage::ChooseDirectory),
+        "dragWindow" => Some(FromPage::DragWindow),
         _ => None,
     }
 }
