@@ -10,24 +10,25 @@ use vcx_agents::website::{WebConnection, WebOptions};
 use vcx_config::{Account, Provider};
 use std::rc::Rc;
 
-/// The site's provider and its variant of `Connection`.
+/// The site's provider, the deep skill's script its rounds run, and its variant of `Connection`.
 pub(crate) struct Own {
     pub provider: Provider,
+    pub runner: &'static str,
     pub wrap: fn(Rc<WebConnection>) -> Connection,
 }
 
 async fn connect(own: &Own, start: Start<'_>) -> Result<Started, String> {
     let home = vcx_config::homes::home_directory();
     let environment = environment(start.account, &home, start.fleet);
-    let options = WebOptions { provider: own.provider, cwd: start.cwd.to_owned(), environment: Some(environment), home };
+    let options = WebOptions { provider: own.provider, runner: own.runner.into(), cwd: start.cwd.to_owned(), environment: Some(environment), home };
     let (web, incoming) = WebConnection::start(options);
     Ok(((own.wrap)(web), incoming))
 }
 
 impl Behaviour for Own {
     fn connect<'a>(&self, start: Start<'a>) -> Boxed<'a, Result<Started, String>> {
-        let (provider, wrap) = (self.provider, self.wrap);
-        Box::pin(async move { connect(&Own { provider, wrap }, start).await })
+        let (provider, runner, wrap) = (self.provider, self.runner, self.wrap);
+        Box::pin(async move { connect(&Own { provider, runner, wrap }, start).await })
     }
 
     /// A website hears only his words: VCX's instructions are for agents that run commands.

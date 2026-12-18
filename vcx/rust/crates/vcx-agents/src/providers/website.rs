@@ -18,8 +18,10 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vcx_config::Provider;
 
-/// Under his home: the deep skill's runner, and one folder per thread holding the round's files and the chat's URL.
-const RUNNER: &str = ".claude/skills/deep/ask-web.mjs";
+/// Under his home: the deep skill's runners, and one folder per thread holding the round's files and the chat's URL.
+const DEEP: &str = ".claude/skills/deep";
+/// The runner of every chat website; a model reached another way has its own, called the same way.
+pub const SITES: &str = "ask-web.mjs";
 const STATE: &str = ".local/state/vcx-web";
 const PROMPT: &str = "prompt.md";
 const ANSWER: &str = "answer.md";
@@ -30,6 +32,8 @@ const EMPTY: &str = "Nothing to send: the websites take text only.";
 pub struct WebOptions {
     /// The site's provider, whose name is its key in `ask-web.mjs`.
     pub provider: Provider,
+    /// The deep skill's script each round runs.
+    pub runner: String,
     pub cwd: String,
     /// The environment the runner starts in (none inherited when set).
     pub environment: Option<Vec<(String, String)>>,
@@ -72,7 +76,7 @@ impl WebConnection {
             return None;
         }
         let (state, options) = (self.state.borrow(), &self.options);
-        Some(json!({"thread": state.thread, "options": {"provider": options.provider.name(), "cwd": options.cwd, "home": options.home.to_string_lossy()}}))
+        Some(json!({"thread": state.thread, "options": {"provider": options.provider.name(), "runner": options.runner, "cwd": options.cwd, "home": options.home.to_string_lossy()}}))
     }
 
     pub fn adopt(state: &Value, environment: Option<Vec<(String, String)>>) -> std::io::Result<(Rc<Self>, mpsc::UnboundedReceiver<Incoming>)> {
@@ -80,7 +84,9 @@ impl WebConnection {
         let text = |value: &Value| value.as_str().map(str::to_owned).ok_or_else(invalid);
         let saved = &state["options"];
         let provider = Provider::named(&text(&saved["provider"])?).ok_or_else(invalid)?;
-        let options = WebOptions { provider, cwd: text(&saved["cwd"])?, environment, home: PathBuf::from(text(&saved["home"])?) };
+        // A connection frozen before the runner was saved was a website's.
+        let runner = saved["runner"].as_str().unwrap_or(SITES).to_owned();
+        let options = WebOptions { provider, runner, cwd: text(&saved["cwd"])?, environment, home: PathBuf::from(text(&saved["home"])?) };
         let restored = State { thread: text(&state["thread"])?, turn: String::new() };
         Ok(Self::new(options, restored))
     }
@@ -173,9 +179,9 @@ impl WebConnection {
         }
     }
 
-    /// Runs `ask-web.mjs` in a login zsh (where node is on the PATH); returns what it printed on error.
+    /// Runs the round's script in a login zsh (where node is on the PATH); returns what it printed on error.
     async fn ask(&self, key: &str, folder: &Path) -> Result<String, String> {
-        let runner = self.options.home.join(RUNNER);
+        let runner = self.options.home.join(DEEP).join(&self.options.runner);
         let mut process = tokio::process::Command::new("/bin/zsh");
         process.arg("-lc").arg("exec node \"$@\"").arg("zsh").arg(&runner).arg(key).arg(PROMPT).arg(ANSWER).arg(SITE_THREAD);
         process.current_dir(folder).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true);
@@ -265,7 +271,7 @@ mod tests {
     use super::*;
 
     fn connection(provider: Provider, home: &Path) -> (Rc<WebConnection>, mpsc::UnboundedReceiver<Incoming>) {
-        WebConnection::start(WebOptions { provider, cwd: "/".into(), environment: None, home: home.to_owned() })
+        WebConnection::start(WebOptions { provider, runner: SITES.into(), cwd: "/".into(), environment: None, home: home.to_owned() })
     }
 
     #[test]
@@ -289,12 +295,22 @@ mod tests {
         assert_eq!((adopted.options.provider, adopted.thread()), (Provider::Qwenchat, web.thread()));
     }
 
-    /// A real round on his DeepSeek account: run by hand with `--ignored`.
     #[test]
-    #[ignore]
-    fn answers_a_turn_from_the_website_and_keeps_its_chat() {
+    fn keeps_its_own_runner_once_adopted() {
+        let home = std::env::temp_dir().join(format!("vcx-web-runner-{}", std::process::id()));
+        let options = WebOptions { provider: Provider::Glm, runner: "ask-glm.mjs".into(), cwd: "/".into(), environment: None, home };
+        let (web, _events) = WebConnection::start(options);
+
+        let (adopted, _incoming) = WebConnection::adopt(&web.freeze().unwrap(), None).unwrap();
+
+        assert_eq!(adopted.options.runner, "ask-glm.mjs");
+    }
+
+    /// One real round with his account: the answer it said, and what its thread file kept.
+    fn real_round(provider: Provider, runner: &str) -> (String, String) {
         let home = PathBuf::from(std::env::var("HOME").unwrap());
-        let (web, mut events) = connection(Provider::Deepseek, &home);
+        let options = WebOptions { provider, runner: runner.into(), cwd: "/".into(), environment: None, home };
+        let (web, mut events) = WebConnection::start(options);
 
         let answer = block_on(async {
             web.request("thread/start", json!({}), Duration::from_secs(1)).await.unwrap();
@@ -308,9 +324,27 @@ mod tests {
             said
         });
 
-        let chat = std::fs::read_to_string(web.folder().join(SITE_THREAD)).unwrap_or_default();
+        let kept = std::fs::read_to_string(web.folder().join(SITE_THREAD)).unwrap_or_default();
         std::fs::remove_dir_all(web.folder()).unwrap();
+        (answer, kept)
+    }
+
+    /// Run by hand with `--ignored`: they reach his real accounts.
+    #[test]
+    #[ignore]
+    fn answers_a_turn_from_the_website_and_keeps_its_chat() {
+        let (answer, chat) = real_round(Provider::Deepseek, SITES);
+
         assert!(answer.contains("PINEAPPLE") && chat.starts_with("https://chat.deepseek.com/"), "{answer} {chat}");
+    }
+
+    #[test]
+    #[ignore]
+    fn answers_a_turn_from_its_own_runner_and_keeps_the_conversation() {
+        let (answer, kept) = real_round(Provider::Glm, "ask-glm.mjs");
+
+        // GLM-4.7-Flash does not always say the asked word back (once "Fruit"): any answer it kept counts.
+        assert!(answer.contains(r#""provider": String("GLM")"#) && kept.contains(r#""role":"assistant""#), "{answer} {kept}");
     }
 
     fn block_on<T>(future: impl Future<Output = T>) -> T {
