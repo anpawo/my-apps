@@ -69,15 +69,25 @@ function kit() {
   return { meta: state.meta || {}, kept, fact, entry, choice, act, weekUsage, defaultModel };
 }
 
-// Every connection as plain facts, for the Models panel: what the Accounts tab draws, without its rows.
+// Every connection as plain facts, for the Models panel: what the Accounts tab draws, without its rows. `title` is
+// the model and its plan (`Claude Ultra`), `about` what the hover tells (his name for it, who it is signed in as).
 export function connectionList(known) {
   const none = () => null, facts = { meta: state.meta || {}, kept, fact: (label, value) => ({ label, value }), entry: none, choice: none, act: none, weekUsage: none, defaultModel: none };
-  const told = (side, facts) => [typeof side === 'string' && side !== 'In use' && side, ...facts.filter(fact => fact && ['Account', 'Model'].includes(fact.label)).map(fact => fact.value)].filter(Boolean).join(' · ');
-  const logins = (known.accounts || []).map(account => ({ id: account.id, name: account.name, provider: account.provider, enabled: account.enabled !== false,
-    used: account.id === known.accountId, availableAfter: account.availableAfter || null, detail: account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in' }));
-  const others = window.vcxProviders.all.flatMap(provider => provider.connections(known, facts).map(connection => ({ id: connection.id, name: connection.name, provider: provider.name,
-    enabled: connection.enabled !== false,
-    used: connection.id === known.accountId || (connection.id === provider.name && window.vcxProviders.nameOf(state.meta || {}) === provider.name), availableAfter: null, detail: told(connection.side, connection.told || []) })));
+  const label = name => window.vcxProviders.named(name)?.label || capitalized(name);
+  const titled = (name, plan) => [label(name), plan].filter(Boolean).join(' ');
+  const logins = (known.accounts || []).map(account => {
+    const who = account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn;
+    return { id: account.id, title: titled(account.provider, account.plan), about: [account.name, who].filter(Boolean), enabled: account.enabled !== false,
+      used: account.id === known.accountId, availableAfter: account.availableAfter || null, state: who ? '' : 'Not signed in' };
+  });
+  const others = window.vcxProviders.all.flatMap(provider => provider.connections(known, facts).map(connection => {
+    const told = Object.fromEntries((connection.told || []).filter(Boolean).map(fact => [fact.label, fact.value]));
+    const model = told.Model && window.vcxModels.name(told.Model);
+    const signIn = 'Account' in told;
+    return { id: connection.id, title: model || (signIn ? titled(provider.name, (known[provider.name] || {}).plan) : connection.name), about: [connection.name, told.Account].filter(Boolean),
+      enabled: connection.enabled !== false, availableAfter: null, state: provider.local ? 'Local' : signIn && told.Account === 'Not signed in' ? 'Not signed in' : '',
+      used: connection.id === known.accountId || (connection.id === provider.name && window.vcxProviders.nameOf(state.meta || {}) === provider.name) };
+  }));
   return [...logins, ...others];
 }
 

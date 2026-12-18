@@ -1,6 +1,6 @@
-// The Models panel under Sessions: every connection VCX can run (each Claude and Codex login, Antigravity, the local
-// models), grouped by provider, the one this window runs first, with the 5-hour share each has used when its provider
-// reports one, drawn as Smart Conduite's planning bars (drive-planner/ui/style.css .bar): the figures over the bar.
+// The Models panel under Sessions: every model VCX can run (each Claude and Codex login, Antigravity, the local
+// models) and the web models the deep skill asks (Kimi, Grok…), the one this window runs first, each named by its model
+// and plan, with the share it has used drawn as Smart Conduite's planning bar (drive-planner/ui/style.css .bar).
 
 import { $, make } from '../dom.js';
 import { connectionList } from './accounts.js';
@@ -11,8 +11,13 @@ import { WEEK_USED, state } from './state.js';
 // How often a shown window reads the accounts and their usage again; the app serves one usage read a minute to all
 // windows (quota.rs CACHE_LIFE), so this costs no more calls to the providers.
 const REFRESH_MS = 2 * 60 * 1000;
-// The 5-hour window first; a plan with none (Antigravity on Ultra) shows its week instead.
+// The 5-hour window first; a plan with none (Ultra) shows its week instead.
 const WINDOWS = [['fiveHour', '5h', '5 hours'], ['week', 'wk', 'Week']];
+// A web model's line (quota.rs): `7/25 today - reset 00h00`, or `40 today, no cap`.
+const WEB = / web$/;
+const WEB_CAPPED = /^(\d+)\/(\d+) today/;
+const WEB_COUNT = /^(\d+) today/;
+const RESET_SPLIT = / - |, /;
 let drawn = '';
 
 function ask() {
@@ -46,47 +51,59 @@ function usage(id) {
   const lines = (state.quota || []).filter(each => each.account === id);
   return WINDOWS.flatMap(([key, label, long]) => lines.map(line => {
     const text = String(line[key] || ''), share = text.match(WEEK_USED);
-    return share && { label, share: Number(share[1]), text: `${long}: ${text}` };
-  }).filter(Boolean).slice(0, 1));
+    return share && { label, value: `${share[1]}%`, share: Number(share[1]), reset: resetOf(text, long) };
+  }).filter(Boolean).slice(0, 1))[0] || null;
+}
+
+// What a quota line says after its figure (`40% - reset Thu 18h00` is `reset Thu 18h00`), named after its window.
+function resetOf(text, window) {
+  const rest = text.split(RESET_SPLIT).slice(1).find(part => part.startsWith('reset'));
+  return rest ? `${window} ${rest.trim()}` : '';
+}
+
+function web(line) {
+  const text = String(line.week || ''), capped = text.match(WEB_CAPPED), count = text.match(WEB_COUNT);
+  const used = capped ? { label: 'today', value: `${capped[1]}/${capped[2]}`, share: Math.round(100 * capped[1] / capped[2]), reset: resetOf(text, 'Today') }
+    : count ? { label: 'today', value: count[1], share: null, reset: resetOf(text, 'Today') } : null;
+  return { id: `web:${line.agent}`, title: line.agent.replace(WEB, ''), about: ['Web, by the deep skill'], enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
 }
 
 function entries() {
   const known = state.settings;
   if (!known) return null;
   const at = Date.now() / 1000;
-  return connectionList(known).map(entry => ({ ...entry, usage: usage(entry.id), limited: entry.availableAfter > at ? entry.availableAfter : null }));
+  const connections = connectionList(known).map(entry => ({ ...entry, usage: usage(entry.id), limited: entry.availableAfter > at ? entry.availableAfter : null }));
+  const webs = (state.quota || []).filter(line => !line.account && WEB.test(line.agent)).map(line => ({ ...web(line), limited: null }));
+  return [...connections, ...webs].sort((a, b) => Number(b.used) - Number(a.used));
 }
 
-// The share on the name's line, its bar under them.
+// The model and its plan, the share over its bar; under the pointer the account takes the name's place and the reset
+// the figures' (no native tooltip in VCX's chrome).
 function row(entry) {
   const node = make('li', 'model');
   node.dataset.id = entry.id;
   node.toggleAttribute('data-off', !entry.enabled);
-  node.style.setProperty('--provider', `rgb(${window.vcxProviders.named(entry.provider)?.color || '150, 150, 150'})`);
   const line = make('div', 'line');
-  line.append(make('span', 'name', entry.name));
+  line.append(make('span', 'name', entry.title));
   node.append(line);
   const until = entry.limited && new Date(entry.limited * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const used = entry.enabled && entry.usage[0];
+  const used = entry.enabled && entry.usage;
+  const reset = until ? `Limited until ${until}` : used?.reset;
+  if (entry.about.length) line.append(make('span', 'name hover', entry.about.join(' · ')));
+  if (reset) line.append(make('span', 'said hover', reset));
   if (used) {
-    node.title = used.text;
-    node.style.setProperty('--tint', usageHue(used.share));
-    const bar = make('span', 'bar'), fill = make('i');
-    fill.style.width = `${Math.min(100, used.share)}%`;
-    bar.append(fill);
-    line.append(make('span', 'said', used.label), make('b', 'share', `${used.share}%`));
-    node.append(bar);
+    line.append(make('span', 'said figure', used.label), make('b', 'share figure', used.value));
+    if (used.share !== null) {
+      node.style.setProperty('--tint', usageHue(used.share));
+      const bar = make('span', 'bar'), fill = make('i');
+      fill.style.width = `${Math.min(100, used.share)}%`;
+      bar.append(fill);
+      node.append(bar);
+    }
   }
-  const said = !entry.enabled ? 'Disabled' : until ? `Limited until ${until}` : used ? '' : entry.detail || 'No usage figure';
-  if (said) line.append(make('span', 'said', said));
+  const said = !entry.enabled ? 'Disabled' : until ? 'Limited' : used ? '' : entry.state;
+  if (said) line.append(make('span', `said${reset ? ' figure' : ''}`, said));
   return node;
-}
-
-function group(provider, rows) {
-  const own = window.vcxProviders.named(provider);
-  const head = make('li', 'models-head', own ? own.label : provider);
-  if (own?.local) head.append(make('span', 'local', 'Local'));
-  return [head, ...rows.map(row)];
 }
 
 export function drawModels() {
@@ -97,11 +114,9 @@ export function drawModels() {
   $('models-empty').hidden = Boolean(list?.length);
   $('models-empty').textContent = list ? 'No model connected' : 'Reading the connections…';
   $('models-count').textContent = list?.length ? String(list.length) : '';
-  const ordered = [...(list || [])].sort((a, b) => Number(b.used) - Number(a.used));
-  const providers = [...new Set(ordered.map(entry => entry.provider))];
-  $('models-list').replaceChildren(...providers.flatMap(provider => group(provider, ordered.filter(entry => entry.provider === provider))));
+  $('models-list').replaceChildren(...(list || []).map(row));
 }
 
 export function modelsDump() {
-  return [...document.querySelectorAll('#models-list li')].map(node => node.innerText.trim().split('\n').filter(Boolean).join(' · '));
+  return [...document.querySelectorAll('#models-list li')].map(node => [...node.querySelectorAll('.line > :not(.hover)')].map(part => part.textContent).join(' · '));
 }

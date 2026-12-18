@@ -1,12 +1,8 @@
 /* The Models panel (chrome/models-panel.js) takes the Tasks panel's look (chrome.css); here its rows: a short card per
-   connection, its provider's colour on the left edge, its usage as Smart Conduite's planning bar with the figures over it. */
+   model, its usage as Smart Conduite's planning bar with the figures over it. */
 #models-empty[hidden] { display: none; }
 #models-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0 -8px; padding: 12px 8px 16px; list-style: none; }
-#models-list .models-head { display: flex; align-items: center; gap: 5px; margin: 8px 2px 4px; color: rgb(0 0 0 / .45);
-  font: 600 9.5px/12px var(--text-font); letter-spacing: .05em; text-transform: uppercase; }
-#models-list .models-head:first-child { margin-top: 0; }
-#models-list .local { padding: 0 4px; border-radius: 3px; background: rgb(0 0 0 / .06); letter-spacing: 0; text-transform: none; }
-#models-list .model { display: flex; flex-direction: column; gap: 3px; padding: 4px 8px; border: 1px solid var(--box-edge); border-left: 3px solid var(--provider);
+#models-list .model { display: flex; flex-direction: column; gap: 3px; padding: 4px 8px; border: 1px solid var(--box-edge);
   border-radius: var(--card-radius); background: var(--box-fill); box-shadow: var(--lift); color: #1f2328; font: 12px/1.35 var(--text-font); }
 #models-list .model + .model { margin-top: 4px; }
 #models-list .model[data-off] { opacity: .55; }
@@ -16,3 +12,7 @@
 #models-list .share { flex: none; color: var(--tint); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #models-list .bar { height: 6px; margin-bottom: 1px; border-radius: 3px; background: #eef0f3; overflow: hidden; }
 #models-list .bar i { display: block; height: 100%; border-radius: 3px; background: var(--tint); }
+/* Under the pointer the account replaces the name and the reset the figures. */
+#models-list .model .hover, #models-list .model:hover:has(.name.hover) .line > .name:not(.hover), #models-list .model:hover:has(.said.hover) .figure { display: none; }
+#models-list .model:hover .hover { display: inline; }
+#models-list .model:hover .name.hover { font-weight: 500; color: var(--muted); }

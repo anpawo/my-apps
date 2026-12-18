@@ -15,6 +15,11 @@ pub fn signed_in(provider: Provider, profile: Option<&Path>, home: &Path) -> Opt
     reader(provider)?(profile, home)
 }
 
+/// The plan of the login in `profile`, or in the provider's default folder under `home` when there is none.
+pub fn plan(provider: Provider, profile: Option<&Path>, home: &Path) -> Option<String> {
+    crate::providers::plan(provider)?(profile, home)
+}
+
 pub(crate) fn read(file: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(file).ok()?).ok()
 }

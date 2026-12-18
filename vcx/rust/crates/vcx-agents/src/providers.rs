@@ -2,7 +2,7 @@
 //! its module, or with a piece of `AgentConnection` missing, does not build.
 
 use crate::background::Background;
-use crate::connection::{AgentConnection, SignedIn};
+use crate::connection::{AgentConnection, Plan, SignedIn};
 use crate::rpc::{Agent, AgentError, Incoming};
 use serde_json::Value;
 use std::io;
@@ -30,6 +30,12 @@ macro_rules! connections {
         pub(crate) fn signed_in(provider: Provider) -> Option<SignedIn> {
             match provider {
                 $(Provider::$variant => <$module::Connection as AgentConnection>::SIGNED_IN),+
+            }
+        }
+
+        pub(crate) fn plan(provider: Provider) -> Option<Plan> {
+            match provider {
+                $(Provider::$variant => <$module::Connection as AgentConnection>::PLAN),+
             }
         }
 

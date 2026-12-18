@@ -4,7 +4,7 @@ mod background;
 mod identity;
 
 use crate::background::Background;
-use crate::connection::{AgentConnection, SignedIn};
+use crate::connection::{AgentConnection, Plan, SignedIn};
 use crate::rpc::{Agent, AgentError, Incoming};
 use serde_json::{Value, json};
 use std::io;
@@ -15,6 +15,7 @@ pub type Connection = Agent;
 
 impl AgentConnection for Agent {
     const SIGNED_IN: Option<SignedIn> = Some(identity::signed_in);
+    const PLAN: Option<Plan> = Some(identity::plan);
     const FROZEN_DURING_TURN: bool = true;
     const BACKGROUND: Option<&'static Background> = Some(&background::BACKGROUND);
 
