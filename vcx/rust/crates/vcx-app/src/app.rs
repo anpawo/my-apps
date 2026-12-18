@@ -183,6 +183,8 @@ pub(crate) struct App {
     successor: Option<handoff::Successor>,
     /// The app this one takes the windows over from, until it is gone.
     predecessor: Option<i32>,
+    /// The socket this successor answers its predecessor on, removed once it is the primary.
+    handoff_socket: Option<PathBuf>,
     /// The way to the pinned Dock tile once that app is gone.
     dock: Option<dock::Claim>,
     /// Sessions shown by this build whose older saved window must not override a close during the handoff.
@@ -217,10 +219,8 @@ pub fn run(options: Options) -> Result<Infallible, String> {
     menus::bind(mtm, &options.homes.shared_settings().load().map(|settings| settings.shortcuts()).unwrap_or_default());
     let to_loop = proxy.clone();
     // A successor answers the old app alone until it is gone (`handoff`).
-    let socket = match predecessor.and_then(|pid| u32::try_from(pid).ok()) {
-        Some(pid) => handoff::socket(&options.homes, pid),
-        None => options.homes.control(),
-    };
+    let handoff_socket = predecessor.map(|_| relaunch::successor_socket().unwrap_or_else(|| handoff::legacy_socket(&options.homes)));
+    let socket = handoff_socket.clone().unwrap_or_else(|| options.homes.control());
     control::serve(&socket, move |request| drop(to_loop.send_event(AppEvent::Control(request))))?;
     relaunch::listen();
     let to_focus = proxy.clone();
@@ -272,6 +272,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         update_ready: false,
         successor: None,
         predecessor,
+        handoff_socket,
         dock: None,
         handoff_windows: HashSet::new(),
         arrivals: HashMap::new(),

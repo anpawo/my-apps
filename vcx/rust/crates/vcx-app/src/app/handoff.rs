@@ -29,6 +29,9 @@ const OWN_REPORT_WAIT: Duration = Duration::from_secs(60);
 const FOCUSED_IDLE_WAIT: Duration = Duration::from_secs(60);
 /// The socket a successor answers its predecessor on, one per predecessor so a chain of builds never shares one.
 const SOCKET_PREFIX: &str = "successor-";
+/// The one name a build older than 18/12 asks its successor on: an install over it must still answer there, or no
+/// window ever moves (18/12: eleven windows stayed nine hours on the old build, each handover unanswered).
+const LEGACY_SOCKET_NAME: &str = "successor.sock";
 /// The states a task card can show, as `Summary::state` words them.
 const STATES: [&str; 7] = ["waiting", "failed", "working", "pending", "fresh", "ready", tasks::LINKED];
 
@@ -62,11 +65,16 @@ pub(crate) fn socket(homes: &vcx_config::Homes, predecessor: u32) -> PathBuf {
     homes.state.join(format!("{SOCKET_PREFIX}{predecessor}.sock"))
 }
 
+pub(crate) fn legacy_socket(homes: &vcx_config::Homes) -> PathBuf {
+    homes.state.join(LEGACY_SOCKET_NAME)
+}
+
 impl App {
     /// A new build is installed: it starts beside this app, which stays on its build when it cannot.
     pub(super) fn start_handoff(&mut self) {
-        match relaunch::spawn_successor(self.windowless, &self.lock) {
-            Ok(child) => self.successor = Some(Successor { child, socket: socket(&self.homes, std::process::id()), handing: None, handing_focused: false, taken: false, handed: Vec::new() }),
+        let socket = socket(&self.homes, std::process::id());
+        match relaunch::spawn_successor(self.windowless, &self.lock, &socket) {
+            Ok(child) => self.successor = Some(Successor { child, socket, handing: None, handing_focused: false, taken: false, handed: Vec::new() }),
             Err(problem) => {
                 eprintln!("vcx-rust: {problem}");
                 for win in self.windows.values_mut() {
@@ -233,7 +241,9 @@ impl App {
         if let Err(problem) = control::serve(&self.homes.control(), move |request| drop(to_loop.send_event(AppEvent::Control(request)))) {
             eprintln!("vcx-rust: {problem}");
         }
-        let _ = std::fs::remove_file(socket(&self.homes, u32::try_from(old).unwrap_or_default()));
+        if let Some(served) = self.handoff_socket.take() {
+            let _ = std::fs::remove_file(served);
+        }
         self.restore(target);
         self.save_now();
         self.publish_now();
