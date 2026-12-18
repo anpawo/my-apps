@@ -626,7 +626,7 @@ fn rows_each_model_of_a_debate_with_its_effort_tokens_and_usage(page: &Page) -> 
     page.wait("Codex's usage", |page| page.dump().is_ok_and(|dump| *chip(&dump, "usage:Astra 6.3") == json!("9% wk")))?;
 
     let rows = page.eval("(cells => Array.from({ length: cells.length / 3 }, (_, row) => cells.slice(row * 3, row * 3 + 3)))([...document.querySelectorAll('#chips [data-group] .pill')].map(pill => pill.textContent))")?;
-    same(&rows, json!([["Fable 5.2", "0 tokens", "– wk"], ["Astra 6.3 - high", "115K tokens", "9% wk"], ["Muse web", "– tokens", "1 today"], ["Deepseek web", "– tokens", "3 today"], ["Qwen", "– tokens", "– wk"]]), "a row per model")?;
+    same(&rows, json!([["Fable 5.2", "0 tokens", "– wk"], ["Astra 6.3 - high", "115K tokens", "9% wk"], ["Muse web", "– tokens", "1 today"], ["DeepSeek web", "– tokens", "3 today"], ["Qwen", "– tokens", "– wk"]]), "a row per model")?;
     let lefts = page.eval("new Set([...document.querySelectorAll('#chips [data-group] .pill')].map(pill => Math.round(pill.getBoundingClientRect().left))).size")?;
     same(&lefts, json!(3), "the columns the pills start on")?;
     page.settle()?;
@@ -712,7 +712,7 @@ fn opens_a_model_picker_from_the_model_chip_with_the_one_in_use_marked(page: &Pa
 
     let shown = page.dump()?["popover"]["text"].clone();
     let lines: Vec<&str> = shown.as_str().unwrap_or_default().lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    same(&json!(lines), json!(["PROVIDER", "Claude", "Codex", "Qwen", "Antigravity", "Kimi", "DeepSeek", "Qwen Chat", "MODEL", "Opus 5.5", "opus", "Fable 5.2", "fable", "claude-sonnet-5-5", "EFFORT", "low", "high", "max"]), "the picker")?;
+    same(&json!(lines), json!(["PROVIDER", "Claude", "Codex", "Qwen", "Antigravity", "Kimi", "DeepSeek", "Qwen", "MODEL", "Opus 5.5", "opus", "Fable 5.2", "fable", "claude-sonnet-5-5", "EFFORT", "low", "high", "max"]), "the picker")?;
     same(&pressed(page)?, json!(["Claude", "Opus 5.5opus", "high"]), "what is in use")?;
     let covered = page.eval("[...document.querySelectorAll('#popover button')].filter(node => { const box = node.getBoundingClientRect(); return !document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('#popover'); }).map(node => node.textContent)")?;
     same(&covered, json!([]), "the picker's buttons drawn over the chat")?;

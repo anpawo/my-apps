@@ -8,6 +8,8 @@
   const MAKERS = window.vcxProviders.all.flatMap(({ makers }) => makers);
   const ACRONYMS = ['gpt'];
   const NOT_CONNECTED = 'Not connected';
+  // The model word the deep skill's website rounds carry (show-round.sh: "<site> web").
+  const WEB = 'web';
 
   const capitalized = word => ACRONYMS.includes(word.toLowerCase()) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
 
@@ -28,12 +30,15 @@
   function speaker(turn, meta) {
     const host = window.vcxProviders.host();
     if (turn.speaker === host.name) return own(meta, host.label);
-    return /\d/.test(turn.model) ? name(turn.model) : [capitalized(turn.speaker), turn.model].filter(Boolean).join(' ');
+    if (/\d/.test(turn.model)) return name(turn.model);
+    // A website's round ("qwenchat web") goes by its provider's name: "Qwen web".
+    const label = turn.model === WEB ? window.vcxProviders.named(turn.speaker)?.label : '';
+    return [label || capitalized(turn.speaker), turn.model].filter(Boolean).join(' ');
   }
 
   // The quota line a debate's turn counts against, among those that could be read; none for a local model. The lines
   // (vcx-app's quota.rs) start with a provider's label; a website's line, its provider's too, is called as the speaker,
-  // but for case and spaces ("DeepSeek web" for the speaker "deepseek", "Qwen Chat web" for "qwenchat").
+  // but for case and spaces ("DeepSeek web" for the speaker "deepseek", "Qwen web" for "qwenchat").
   function quota(turn, meta, lines) {
     const agent = window.vcxProviders.named(turn.speaker)?.label, website = folded(speaker(turn, meta));
     return lines.find(line => /^\d/.test(line.week) && (agent && (line.agent === agent || line.agent.startsWith(`${agent} · `)) || folded(line.agent) === website));
