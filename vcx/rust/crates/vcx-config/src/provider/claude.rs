@@ -73,6 +73,7 @@ pub(super) const FACTS: Facts = Facts {
     fallback_effort: None,
     usage_rate_limited: true,
     rests_when_spent: false,
+    quiet_warnings: &[],
     pruned_by_chats: true,
     transcript: Some(has_transcript),
     processes: Some(".claude/sessions"),

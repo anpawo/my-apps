@@ -3,6 +3,8 @@ use serde_json::Value;
 use std::path::Path;
 
 const FULL_WINDOW_PERCENT: i64 = 100;
+/// Codex lost some of its own debug logs; the conversation is saved apart, so there is nothing to tell the user.
+const LOGS_LOST: &str = "Codex couldn't save diagnostic logs to its local database";
 
 // shortcut: Codex 0.166.0's built-ins, copied by hand; refresh it with the Claude CLI reference.
 const NAMES: &str = "model presets daybreak ide permissions keymap vim setup-default-sandbox experimental approve memories skills import hooks review rename new archive delete resume fork worktree app init compact config recap plan voice goal agents side btw copy export raw tui diff mention status daemon warnings cd pwd usage debug-config title statusline theme pets mcp apps plugins logout quit exit feedback ps stop clear subagents cwd pet clean";
@@ -61,6 +63,7 @@ pub(super) const FACTS: Facts = Facts {
     fallback_effort: None,
     usage_rate_limited: false,
     rests_when_spent: true,
+    quiet_warnings: &[LOGS_LOST],
     pruned_by_chats: false,
     transcript: None,
     processes: None,
