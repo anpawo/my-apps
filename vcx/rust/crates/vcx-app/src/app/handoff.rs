@@ -65,8 +65,13 @@ pub(crate) fn socket(homes: &vcx_config::Homes, predecessor: u32) -> PathBuf {
     homes.state.join(format!("{SOCKET_PREFIX}{predecessor}.sock"))
 }
 
-pub(crate) fn legacy_socket(homes: &vcx_config::Homes) -> PathBuf {
-    homes.state.join(LEGACY_SOCKET_NAME)
+/// Where the predecessor `pid` asks its successor: the socket it named, else both names an older build may ask (the
+/// legacy one before 18/12, the per-pid one of ee8536d, which named none).
+pub(crate) fn sockets_asked_by(homes: &vcx_config::Homes, pid: i32, named: Option<PathBuf>) -> Vec<PathBuf> {
+    match named {
+        Some(named) => vec![named],
+        None => vec![socket(homes, u32::try_from(pid).unwrap_or_default()), homes.state.join(LEGACY_SOCKET_NAME)],
+    }
 }
 
 impl App {
@@ -241,7 +246,7 @@ impl App {
         if let Err(problem) = control::serve(&self.homes.control(), move |request| drop(to_loop.send_event(AppEvent::Control(request)))) {
             eprintln!("vcx-rust: {problem}");
         }
-        if let Some(served) = self.handoff_socket.take() {
+        for served in std::mem::take(&mut self.handoff_sockets) {
             let _ = std::fs::remove_file(served);
         }
         self.restore(target);
@@ -327,4 +332,21 @@ fn reopened(saved: Saved, below: Option<isize>) -> Spec {
 /// Forwards `body` to the successor and its answer to `answer`.
 pub(crate) fn forward(socket: PathBuf, body: Value, answer: Sender<Value>) {
     thread::spawn(move || drop(answer.send(vcx_cli::control::ask(&socket, &body).unwrap_or_else(|| json!({"error": "The new build did not answer."})))));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_every_name_an_older_build_may_ask_when_the_predecessor_names_no_socket() {
+        let homes = vcx_config::Homes::under(Path::new("/private/tmp/handoff"));
+        let named = homes.state.join("successor-7-named.sock");
+
+        let unnamed = sockets_asked_by(&homes, 7, None);
+        let told = sockets_asked_by(&homes, 7, Some(named.clone()));
+
+        assert_eq!(unnamed, [socket(&homes, 7), homes.state.join("successor.sock")]);
+        assert_eq!(told, [named]);
+    }
 }
