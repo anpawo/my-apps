@@ -1,20 +1,18 @@
-/* The Models panel (chrome/models-panel.js) takes the Tasks panel's look (chrome.css); here its rows: a card per
-   connection, its provider's colour on the left edge, a meter per usage window in the usage pill's hue. */
+/* The Models panel (chrome/models-panel.js) takes the Tasks panel's look (chrome.css); here its rows: a short card per
+   connection, its provider's colour on the left edge, its usage as Smart Conduite's planning bar with the figures over it. */
 #models-empty[hidden] { display: none; }
 #models-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0 -8px; padding: 12px 8px 16px; list-style: none; }
-#models-list .models-head { display: flex; align-items: center; gap: 6px; margin: 10px 2px 6px; color: rgb(0 0 0 / .5);
-  font: 600 10.5px/14px var(--text-font); letter-spacing: .05em; text-transform: uppercase; }
+#models-list .models-head { display: flex; align-items: center; gap: 5px; margin: 8px 2px 4px; color: rgb(0 0 0 / .45);
+  font: 600 9.5px/12px var(--text-font); letter-spacing: .05em; text-transform: uppercase; }
 #models-list .models-head:first-child { margin-top: 0; }
-#models-list .local { padding: 0 5px; border-radius: 4px; background: rgb(0 0 0 / .06); letter-spacing: 0; text-transform: none; }
-#models-list .model { display: flex; flex-direction: column; gap: 3px; padding: 7px 10px; border: 1px solid var(--box-edge); border-left: 3px solid var(--provider);
-  border-radius: var(--card-radius); background: var(--box-fill); box-shadow: var(--lift); color: #1f2328; font: 12.5px/1.4 var(--text-font); }
-#models-list .model + .model { margin-top: 6px; }
+#models-list .local { padding: 0 4px; border-radius: 3px; background: rgb(0 0 0 / .06); letter-spacing: 0; text-transform: none; }
+#models-list .model { display: flex; flex-direction: column; gap: 3px; padding: 4px 8px; border: 1px solid var(--box-edge); border-left: 3px solid var(--provider);
+  border-radius: var(--card-radius); background: var(--box-fill); box-shadow: var(--lift); color: #1f2328; font: 12px/1.35 var(--text-font); }
+#models-list .model + .model { margin-top: 4px; }
 #models-list .model[data-off] { opacity: .55; }
-#models-list .top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#models-list .line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 #models-list .name { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-#models-list .tag { flex: none; padding: 0 5px; border-radius: 4px; background: color-mix(in srgb, var(--provider) 12%, white); color: var(--provider); font-size: 10.5px; font-weight: 600; }
-#models-list .said { overflow: hidden; color: var(--muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
-#models-list .meter { display: grid; grid-template-columns: 20px 1fr 34px; align-items: center; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
-#models-list .meter b { color: rgb(0 0 0 / .5); font-weight: 600; }
-#models-list .meter i { height: 5px; border-radius: 3px; background: linear-gradient(var(--tint) 0 0) 0 / var(--share) 100% no-repeat, rgb(0 0 0 / .08); }
-#models-list .meter .share { color: var(--tint); font-weight: 600; text-align: right; }
+#models-list .said { flex: none; max-width: 60%; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+#models-list .share { flex: none; color: var(--tint); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#models-list .bar { height: 6px; margin-bottom: 1px; border-radius: 3px; background: #eef0f3; overflow: hidden; }
+#models-list .bar i { display: block; height: 100%; border-radius: 3px; background: var(--tint); }

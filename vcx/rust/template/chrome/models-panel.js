@@ -1,5 +1,6 @@
 // The Models panel under Sessions: every connection VCX can run (each Claude and Codex login, Antigravity, the local
-// models), grouped by provider, with the 5-hour and weekly share each one has used when its provider reports one.
+// models), grouped by provider, the one this window runs first, with the 5-hour share each has used when its provider
+// reports one, drawn as Smart Conduite's planning bars (drive-planner/ui/style.css .bar): the figures over the bar.
 
 import { $, make } from '../dom.js';
 import { connectionList } from './accounts.js';
@@ -10,7 +11,7 @@ import { WEEK_USED, state } from './state.js';
 // How often a shown window reads the accounts and their usage again; the app serves one usage read a minute to all
 // windows (quota.rs CACHE_LIFE), so this costs no more calls to the providers.
 const REFRESH_MS = 2 * 60 * 1000;
-const WINDOWS = [['fiveHour', '5h'], ['week', 'Wk']];
+const WINDOWS = [['fiveHour', '5h']];
 let drawn = '';
 
 function ask() {
@@ -56,28 +57,28 @@ function entries() {
   return connectionList(known).map(entry => ({ ...entry, usage: usage(entry.id), limited: entry.availableAfter > at ? entry.availableAfter : null }));
 }
 
-function meter({ label, share, text }) {
-  const node = make('span', 'meter');
-  node.title = `${label === 'Wk' ? 'Week' : '5 hours'}: ${text}`;
-  node.style.setProperty('--tint', usageHue(share));
-  node.style.setProperty('--share', `${Math.min(100, share)}%`);
-  node.append(make('b', '', label), make('i'), make('span', 'share', `${share}%`));
-  return node;
-}
-
+// The 5-hour share on the name's line, its bar under them.
 function row(entry) {
   const node = make('li', 'model');
   node.dataset.id = entry.id;
   node.toggleAttribute('data-off', !entry.enabled);
   node.style.setProperty('--provider', `rgb(${window.vcxProviders.named(entry.provider)?.color || '150, 150, 150'})`);
-  const top = make('div', 'top');
-  top.append(make('span', 'name', entry.name));
-  if (entry.used) top.append(make('span', 'tag', 'This window'));
-  node.append(top);
+  const line = make('div', 'line');
+  line.append(make('span', 'name', entry.name));
+  node.append(line);
   const until = entry.limited && new Date(entry.limited * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const said = !entry.enabled ? 'Disabled' : until ? `Limited until ${until}` : entry.usage.length ? '' : entry.detail || 'No usage figure';
-  if (entry.enabled && entry.usage.length) node.append(...entry.usage.map(meter));
-  if (said) node.append(make('span', 'said', said));
+  const used = entry.enabled && entry.usage[0];
+  if (used) {
+    node.title = `5 hours: ${used.text}`;
+    node.style.setProperty('--tint', usageHue(used.share));
+    const bar = make('span', 'bar'), fill = make('i');
+    fill.style.width = `${Math.min(100, used.share)}%`;
+    bar.append(fill);
+    line.append(make('span', 'said', used.label), make('b', 'share', `${used.share}%`));
+    node.append(bar);
+  }
+  const said = !entry.enabled ? 'Disabled' : until ? `Limited until ${until}` : used ? '' : entry.detail || 'No usage figure';
+  if (said) line.append(make('span', 'said', said));
   return node;
 }
 
@@ -96,8 +97,9 @@ export function drawModels() {
   $('models-empty').hidden = Boolean(list?.length);
   $('models-empty').textContent = list ? 'No model connected' : 'Reading the connections…';
   $('models-count').textContent = list?.length ? String(list.length) : '';
-  const providers = [...new Set((list || []).map(entry => entry.provider))];
-  $('models-list').replaceChildren(...providers.flatMap(provider => group(provider, list.filter(entry => entry.provider === provider))));
+  const ordered = [...(list || [])].sort((a, b) => Number(b.used) - Number(a.used));
+  const providers = [...new Set(ordered.map(entry => entry.provider))];
+  $('models-list').replaceChildren(...providers.flatMap(provider => group(provider, ordered.filter(entry => entry.provider === provider))));
 }
 
 export function modelsDump() {
