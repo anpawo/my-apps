@@ -717,3 +717,14 @@ fn hands_the_agent_only_the_linked_replies_shown_since_his_last_prompt() {
     assert!(note.contains("<linked-reply session=\"New task\" id=\"NEW\">\nFixed the CI\n</linked-reply>"));
     assert!(!note.contains("seen before") && !note.contains("session-tasks"));
 }
+
+#[test]
+fn sends_a_long_request_with_the_note_asking_to_say_it_back() {
+    let request = "add a hook to VCX that makes every agent say back what I asked when it is not sure";
+
+    let long = opened().begin_send(request, &[], None, None, false).unwrap();
+    let short = opened().begin_send("send it", &[], None, None, false).unwrap();
+
+    assert!(long.params["input"][1]["text"].as_str().unwrap().starts_with(crate::recall::MARKER));
+    assert_eq!(short.params["input"].as_array().unwrap().len(), 1);
+}

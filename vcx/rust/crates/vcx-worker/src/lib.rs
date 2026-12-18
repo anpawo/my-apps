@@ -25,6 +25,7 @@ pub mod provider;
 pub mod providers;
 pub mod question;
 pub mod recall;
+pub mod rephrase;
 pub mod records;
 pub mod repository;
 pub mod server;
