@@ -337,13 +337,14 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 :is(#session, #session-steps, #todos, #models) { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 10px; min-height: 0;
   padding: 10px; border: 1px solid var(--box-edge); border-radius: 12px; background: rgb(0 0 0 / .025);
   box-shadow: 0 4px 16px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .06); font: 13px/1.5 var(--text-font); }
-/* The left column: Sessions over Models, each half of it. */
+/* The left column: Sessions over Models, Models 2/5 of the window's height. */
 #side-left { position: relative; z-index: 40; grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 7px; min-width: 168px; min-height: 0; margin: 7px 0 7px 7px; }
 /* No top padding: each title centres itself in the block over its line. */
 #session { position: relative; flex: 1 1 0; min-width: 0; padding-top: 0; }
 /* The right column: Tasks over Todos, each half of it. */
 #side-right { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 7px; min-width: 0; min-height: 0; margin: 7px 7px 7px 0; }
 :is(#session-steps, #todos, #models) { flex: 1 1 0; min-width: 0; padding-top: 0; overflow: hidden; }
+#models { flex: 0 0 40vh; }
 /* The list starts right under the line (no panel gap), so its scrolled tasks pass under it, not under a strip above it. */
 :is(#session-steps, #todos, #models) h2 { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -10px -10px; padding: 12px 16px; font: 700 11px/16px var(--text-font); letter-spacing: .1em; text-transform: uppercase; }
 /* Each panel's title over a line of the composer's edge, from side to side, with a soft shadow under it. */

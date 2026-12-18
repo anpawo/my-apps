@@ -64,6 +64,8 @@ pub enum Note {
     Reopen { session: String, cwd: String },
     /// The folder chip: ask for the session's new folder.
     ChooseDirectory,
+    /// A press where the title bar was: move the window with the mouse.
+    DragWindow,
     /// The Settings sheet opened: it asks for his accounts and what the session runs on.
     Settings,
     /// The Keys panel changed a shortcut: the app keeps it and tells every window.
@@ -372,6 +374,7 @@ impl Pane {
             FromPage::Reopen { .. } if self.quiet => Vec::new(),
             FromPage::Reopen { session, cwd } => vec![Note::Reopen { session, cwd }],
             FromPage::ChooseDirectory => vec![Note::ChooseDirectory],
+            FromPage::DragWindow => vec![Note::DragWindow],
             FromPage::Quota => vec![Note::Quota],
             FromPage::Settings => vec![Note::Settings],
             FromPage::Shortcut { id, keys, name } => vec![Note::Shortcut { id, keys, name }],
