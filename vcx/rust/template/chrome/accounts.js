@@ -84,8 +84,8 @@ export function connectionList(known) {
     const told = Object.fromEntries((connection.told || []).filter(Boolean).map(fact => [fact.label, fact.value]));
     const model = told.Model && window.vcxModels.name(told.Model);
     const signIn = 'Account' in told;
-    const title = model || (signIn ? titled(provider.name, (known[provider.name] || {}).plan) : connection.name);
-    const about = [connection.name, told.Account].filter(Boolean);
+    const title = connection.title || model || (signIn ? titled(provider.name, (known[provider.name] || {}).plan) : connection.name);
+    const about = connection.title ? [] : [connection.name, told.Account].filter(Boolean);
     // No hover that would only repeat the row's name (a website's).
     return { id: connection.id, title, about: about.join() === title ? [] : about,
       enabled: connection.enabled !== false, availableAfter: null, state: provider.local ? 'Local' : signIn && told.Account === 'Not signed in' ? 'Not signed in' : '',
