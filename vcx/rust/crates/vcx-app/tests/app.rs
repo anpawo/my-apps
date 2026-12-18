@@ -145,8 +145,9 @@ impl Run {
 impl Drop for Run {
     fn drop(&mut self) {
         // A new build started by an update runs beside the app, then in its place: it is no child of this test.
-        for socket in ["state/control.sock", "state/successor.sock"] {
-            if let Some(pid) = control::ask(&self.root.join(socket), &json!({"report": {}})).and_then(|report| report["pid"].as_i64()).filter(|pid| Some(*pid as u32) != self.app.as_ref().map(Child::id)) {
+        let successors = fs::read_dir(self.root.join("state")).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("successor-")));
+        for socket in std::iter::once(self.root.join("state/control.sock")).chain(successors) {
+            if let Some(pid) = control::ask(&socket, &json!({"report": {}})).and_then(|report| report["pid"].as_i64()).filter(|pid| Some(*pid as u32) != self.app.as_ref().map(Child::id)) {
                 // SAFETY: the pid answered on this run's own socket.
                 unsafe { libc::kill(pid as i32, libc::SIGKILL) };
             }
@@ -330,7 +331,7 @@ fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none
     let held = open(&run, &busy, "fixture:hold");
     run.wait_for(|report| windows(report).iter().any(|window| window["sessionId"] == held && window["state"] == "working"));
     let pid = run.app.as_ref().unwrap().id();
-    let successor = run.root.join("state/successor.sock");
+    let successor = run.root.join(format!("state/successor-{pid}.sock"));
     let ids = |report: &Value| -> Vec<String> { let mut ids: Vec<String> = windows(report).iter().filter_map(|window| window["sessionId"].as_str().map(str::to_owned)).collect(); ids.sort(); ids };
 
     // SAFETY: the pid is this run's own app, as cargo bundle --install signals the installed one.
@@ -367,6 +368,38 @@ fn moves_each_window_to_the_new_build_once_its_agent_is_idle_and_quits_once_none
 }
 
 #[test]
+fn opens_a_new_window_on_the_newest_build_while_an_older_one_still_holds_a_busy_window() {
+    let mut run = Run::new("handoff-chain");
+    let (busy, fresh) = (run.folder("busy"), run.folder("fresh"));
+    run.start(&["--cwd", busy.to_str().unwrap(), "fixture:hold"]);
+    run.wait_for(|report| windows(report).iter().any(|window| window["state"] == "working"));
+    let pid = run.app.as_ref().unwrap().id();
+    let answering = |socket: &Path| -> u32 {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let Some(pid) = control::ask(socket, &json!({"report": {}})).and_then(|report| report["pid"].as_u64()) {
+                return pid as u32;
+            }
+            assert!(Instant::now() < deadline, "no build answered on {}", socket.display());
+            thread::sleep(POLL);
+        }
+    };
+    // SAFETY: the pid is this run's own app, as cargo bundle --install signals the installed one.
+    unsafe { libc::kill(pid as i32, libc::SIGUSR1) };
+    let middle = answering(&run.root.join(format!("state/successor-{pid}.sock")));
+
+    // SAFETY: the pid answered on this run's own socket, as cargo bundle --install signals every running app.
+    unsafe { libc::kill(middle as i32, libc::SIGUSR1) };
+    let newest = answering(&run.root.join(format!("state/successor-{middle}.sock")));
+    let opened = run.ask(&json!({"open": {"cwd": fresh, "prompt": "after both installs"}})).unwrap();
+    let old_running = run.app.as_mut().unwrap().try_wait().unwrap().is_none();
+
+    assert_ne!(newest, middle);
+    assert_eq!(opened["pid"], json!(newest), "a window opened mid-update went to an older build: {opened}");
+    assert!(old_running, "the oldest build quit while its window was still busy");
+}
+
+#[test]
 fn keeps_a_window_detached_when_the_live_update_finishes() {
     let worker = vcx_testkit::built_worker();
     let mut run = Run::on("handoff-close", &worker);
@@ -377,7 +410,7 @@ fn keeps_a_window_detached_when_the_live_update_finishes() {
     let closed = open(&run, &idle, "close after moving");
     run.wait_for(|report| windows(report).iter().any(|win| win["sessionId"] == closed && drew_turns(win, 1)));
     let pid = run.app.as_ref().unwrap().id();
-    let successor = run.root.join("state/successor.sock");
+    let successor = run.root.join(format!("state/successor-{pid}.sock"));
     let ask = |body: Value| control::ask(&successor, &body);
 
     // SAFETY: this is the windowless frontend started by this test.
@@ -422,7 +455,7 @@ fn a_host_window_keeps_its_working_linked_session_when_a_live_update_moves_it() 
         .iter().filter(|link| link["sessionId"] == linked.as_str() && link["state"] == "working").count();
     run.wait_for(|_| listed(run.ask(&json!({"linkedSessions": {"host": host}}))) == 1);
     let pid = run.app.as_ref().unwrap().id();
-    let successor = run.root.join("state/successor.sock");
+    let successor = run.root.join(format!("state/successor-{pid}.sock"));
 
     // SAFETY: this is the windowless frontend started by this test.
     unsafe { libc::kill(pid as i32, libc::SIGUSR1) };

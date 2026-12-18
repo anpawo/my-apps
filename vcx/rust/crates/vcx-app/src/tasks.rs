@@ -153,10 +153,9 @@ fn project(parts: &[String], root: &Path, follow: bool) -> Option<String> {
     parts.first().cloned()
 }
 
-/// One list for both apps of an update, the older app's windows first, so a card keeps its place whichever app draws the bar.
-pub fn merge(own: Vec<Entry>, peers: Vec<Entry>, peer_is_older: bool) -> Vec<Entry> {
-    let (first, last) = if peer_is_older { (peers, own) } else { (own, peers) };
-    first.into_iter().chain(last).collect()
+/// One list for every app of an update, the older apps' windows first, so a card keeps its place whichever app draws the bar.
+pub fn merge(older: Vec<Entry>, own: Vec<Entry>, newer: Vec<Entry>) -> Vec<Entry> {
+    older.into_iter().chain(own).chain(newer).collect()
 }
 
 /// How many gone cards keep their place, so a window reopened from its card, or after a relaunch, comes back where it was.
@@ -304,8 +303,8 @@ mod tests {
     fn lists_the_older_apps_windows_first_in_both_apps() {
         let entry = |id: &str| Entry { id: id.into(), group: "/p".into(), sub: String::new(), task: id.into(), state: "ready", loose: false, progress: None };
 
-        let in_old = merge(vec![entry("old")], vec![entry("new")], false);
-        let in_new = merge(vec![entry("new")], vec![entry("old")], true);
+        let in_old = merge(Vec::new(), vec![entry("old")], vec![entry("new")]);
+        let in_new = merge(vec![entry("old")], vec![entry("new")], Vec::new());
 
         assert_eq!(in_old, in_new);
         assert_eq!(in_old.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ["old", "new"]);

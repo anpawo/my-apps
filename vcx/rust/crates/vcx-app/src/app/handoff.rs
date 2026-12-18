@@ -4,6 +4,8 @@
 //! place, right under the old one, on the same session, and answers once it has drawn it; only then does the old
 //! window go, so the picture he sees never changes. The old app quits once it holds no window, and the successor then
 //! answers the control socket. Meanwhile the old app passes on what it cannot answer, and each task bar lists both.
+//! A build installed before the old app is gone starts beside the successor in turn, a chain whose newest build takes
+//! every new window, so a window opened mid-update never waits on windows it has nothing to do with (18/12).
 
 use super::{App, AppEvent, Spec, Win};
 use crate::windows::{self, Saved};
@@ -25,7 +27,8 @@ const OWN_REPORT_WAIT: Duration = Duration::from_secs(60);
 /// How long he must have left keyboard and mouse alone before the window he is in moves too (16/12: the front window
 /// kept a whole update waiting while he was not looking at it).
 const FOCUSED_IDLE_WAIT: Duration = Duration::from_secs(60);
-const SOCKET_NAME: &str = "successor.sock";
+/// The socket a successor answers its predecessor on, one per predecessor so a chain of builds never shares one.
+const SOCKET_PREFIX: &str = "successor-";
 /// The states a task card can show, as `Summary::state` words them.
 const STATES: [&str; 7] = ["waiting", "failed", "working", "pending", "fresh", "ready", tasks::LINKED];
 
@@ -54,15 +57,16 @@ pub(crate) struct Arrival {
     drawn: bool,
 }
 
-pub(crate) fn socket(homes: &vcx_config::Homes) -> PathBuf {
-    homes.state.join(SOCKET_NAME)
+/// The socket the successor of the app `predecessor` answers on.
+pub(crate) fn socket(homes: &vcx_config::Homes, predecessor: u32) -> PathBuf {
+    homes.state.join(format!("{SOCKET_PREFIX}{predecessor}.sock"))
 }
 
 impl App {
     /// A new build is installed: it starts beside this app, which stays on its build when it cannot.
     pub(super) fn start_handoff(&mut self) {
         match relaunch::spawn_successor(self.windowless, &self.lock) {
-            Ok(child) => self.successor = Some(Successor { child, socket: socket(&self.homes), handing: None, handing_focused: false, taken: false, handed: Vec::new() }),
+            Ok(child) => self.successor = Some(Successor { child, socket: socket(&self.homes, std::process::id()), handing: None, handing_focused: false, taken: false, handed: Vec::new() }),
             Err(problem) => {
                 eprintln!("vcx-rust: {problem}");
                 for win in self.windows.values_mut() {
@@ -93,14 +97,16 @@ impl App {
         if successor.handing.is_some() {
             return None;
         }
-        if self.windows.is_empty() && self.ending.is_empty() {
+        // A successor still taking windows from its own predecessor stays until that one is gone, then quits as primary.
+        if self.windows.is_empty() && self.ending.is_empty() && self.predecessor.is_none() {
             let socket = successor.socket.clone();
             self.publish_now();
             // The successor also sees this app gone at its next tick, should it not answer now.
             let _ = vcx_cli::control::ask(&socket, &json!({"primary": {}}));
             return Some(0);
         }
-        let key = self.windows.iter().find(|(_, win)| self.may_hand_over(win)).map(|(&key, _)| key)?;
+        // A window still arriving from the predecessor waits until it answered that one, or both apps would keep it.
+        let key = self.windows.iter().find(|(key, win)| !self.arrivals.contains_key(key) && self.may_hand_over(win)).map(|(&key, _)| key)?;
         let focused = self.windows[&key].window.is_focused();
         let successor = self.successor.as_mut()?;
         (successor.handing, successor.handing_focused, successor.taken) = (Some(key), focused, false);
@@ -112,11 +118,16 @@ impl App {
     /// Only a window he would not see change: its turn over, no question asked, no message or close
     /// waiting on its turn, not the window he is in unless he left the input alone long enough, and not hidden with the app (the successor's would show).
     fn may_hand_over(&self, win: &Win) -> bool {
-        let settled = win.summary.as_ref().is_some_and(|summary| summary.idle && !summary.deciding);
-        let waited_on = self.queue.iter().any(|queued| queued.session_id == win.session_id) || self.closing.iter().any(|(id, _)| *id == win.session_id);
         let shown = self.windowless || win.window.is_visible() || win.window.is_minimized();
         let unwatched = !win.window.is_focused() || idle::since_last_input() >= FOCUSED_IDLE_WAIT;
-        settled && !waited_on && unwatched && shown
+        !self.held_by_agent(win) && unwatched && shown
+    }
+
+    /// The window's own agent keeps it on this build: its turn under way, a question asked, a message or close waiting.
+    pub(super) fn held_by_agent(&self, win: &Win) -> bool {
+        let settled = win.summary.as_ref().is_some_and(|summary| summary.idle && !summary.deciding);
+        let waited_on = self.queue.iter().any(|queued| queued.session_id == win.session_id) || self.closing.iter().any(|(id, _)| *id == win.session_id);
+        !settled || waited_on
     }
 
     /// The window's scroll is read: the successor is asked to open it.
@@ -222,22 +233,34 @@ impl App {
         if let Err(problem) = control::serve(&self.homes.control(), move |request| drop(to_loop.send_event(AppEvent::Control(request)))) {
             eprintln!("vcx-rust: {problem}");
         }
-        let _ = std::fs::remove_file(socket(&self.homes));
+        let _ = std::fs::remove_file(socket(&self.homes, u32::try_from(old).unwrap_or_default()));
         self.restore(target);
         self.save_now();
         self.publish_now();
     }
 
-    /// The other app of an update under way, whose windows the task bar lists too.
-    fn peer(&self) -> Option<u32> {
-        self.successor.as_ref().map(|successor| successor.child.id()).or_else(|| self.predecessor.and_then(|pid| u32::try_from(pid).ok()))
+    /// The other apps of an update under way, the whole chain of builds, read from the Fleet records of live apps
+    /// (a record whose start time differs is a dead app's, its pid reused), each with whether it is older than this one.
+    fn peers(&self) -> Vec<(Value, bool)> {
+        if self.successor.is_none() && self.predecessor.is_none() {
+            return Vec::new();
+        }
+        let own = std::process::id();
+        let Ok(entries) = std::fs::read_dir(self.homes.fleet()) else { return Vec::new() };
+        entries.flatten().filter_map(|entry| {
+            let pid: i32 = entry.path().file_stem()?.to_str()?.parse().ok()?;
+            let started = vcx_config::process::start_time(pid).filter(|_| u32::try_from(pid).ok() != Some(own) && relaunch::alive(pid))?;
+            let record: Value = serde_json::from_str(&std::fs::read_to_string(entry.path()).ok()?).ok()?;
+            (record["startedAt"].as_u64() == Some(started)).then_some((record, started < self.started_at))
+        }).collect()
     }
 
-    /// The other app's task cards, read from its Fleet record, each with its window's number.
-    pub(super) fn peer_tasks(&self) -> Vec<(tasks::Entry, Option<isize>)> {
-        let Some(pid) = self.peer() else { return Vec::new() };
-        let Ok(text) = std::fs::read_to_string(self.homes.fleet().join(format!("{pid}.json"))) else { return Vec::new() };
-        let Ok(record) = serde_json::from_str::<Value>(&text) else { return Vec::new() };
+    /// The other apps' task cards, each with its window's number and whether its app is older than this one.
+    pub(super) fn peer_tasks(&self) -> Vec<(tasks::Entry, Option<isize>, bool)> {
+        self.peers().into_iter().flat_map(|(record, older)| self.cards(&record).into_iter().map(move |(entry, window)| (entry, window, older))).collect()
+    }
+
+    fn cards(&self, record: &Value) -> Vec<(tasks::Entry, Option<isize>)> {
         record["sessions"].as_array().into_iter().flatten().filter(|session| !self.windows.values().any(|win| session["sessionId"] == win.session_id.as_str())).filter_map(|session| {
             let state = STATES.into_iter().find(|state| session["state"] == *state)?;
             let (group, sub, loose) = tasks::placement(session["cwd"].as_str()?);
@@ -249,7 +272,7 @@ impl App {
 
     /// A task card of a window in the other app brings that one up.
     pub(super) fn focus_elsewhere(&self, session_id: &str) -> bool {
-        if self.peer().is_none() || self.windows.values().any(|win| win.session_id.eq_ignore_ascii_case(session_id)) {
+        if (self.successor.is_none() && self.predecessor.is_none()) || self.windows.values().any(|win| win.session_id.eq_ignore_ascii_case(session_id)) {
             return false;
         }
         focus::post(session_id);
