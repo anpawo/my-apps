@@ -88,10 +88,9 @@ fn draws_a_saved_session_in_a_window_that_is_never_shown() {
     let report = check(&scratch.0, &["--demo", source("fixtures/demo_state.json").to_str().unwrap(), "--picture", picture.to_str().unwrap()]);
 
     assert_eq!(report["visibility"], "hidden");
-    // Tool activity folds into one closed block that shows its count: shut, its actions
-    // are not drawn.
+    // Tool activity shows as its count on the turn's line; its actions are drawn only in the popup it opens.
     assert_eq!(kinds(&report), ["user", "assistant", "notice", "user"]);
-    assert!(report["html"].as_str().unwrap().contains(r#">3 actions</span>"#));
+    assert!(report["html"].as_str().unwrap().contains(r#">3 actions</button>"#));
     assert_eq!(report["status"], "Ready");
     assert_eq!(report["chips"][0], "~/projects/vcx", "the folder chip comes first");
     let html = report["html"].as_str().unwrap();
