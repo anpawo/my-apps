@@ -1,7 +1,7 @@
 mod settings;
 
 use super::{ContextWindow, Environment, Facts, Features, SettingsCommand, Subagents};
-pub use settings::{HOSTED, HOSTS, Hosted, MODEL, PC_MODELS, PC_SERVICES, PROXY, Qwen, URL, hosted, hosted_model};
+pub use settings::{HOSTS, MODEL, PC_MODELS, PC_SERVICES, PROXY, Qwen, URL};
 
 pub(super) const FACTS: Facts = Facts {
     name: "qwen",

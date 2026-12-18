@@ -47,15 +47,6 @@ pub fn read(kind: &Token, account: &str) -> Option<String> {
     Some(token.trim().to_owned()).filter(|token| valid(kind, token))
 }
 
-/// The API key of a hosted service (`Hosted::keychain`), saved under its name as both service and account.
-pub fn hosted_key(keychain: &str) -> Option<String> {
-    if !plain(keychain) {
-        return None;
-    }
-    let security = Command::new(SECURITY).args(["find-generic-password", "-s", keychain, "-a", keychain, "-w"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    Some(finished(security)?.trim().to_owned()).filter(|key| !key.is_empty())
-}
-
 /// Takes `account`'s token out of his keychain when the account is deleted; one added by a sign-in has none there.
 pub fn forget(account: &str) {
     if !plain(account) {
