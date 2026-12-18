@@ -184,7 +184,7 @@ pub enum ContextWindow {
 macro_rules! each_provider {
     ($layer:ident) => {
         // Codex is the default: a bare thread id is its, and a session is Codex's until its account is known.
-        $layer! { Claude => claude, #[default] Codex => codex, Qwen => qwen, Agy => agy, Kimi => kimi, Deepseek => deepseek, Qwenchat => qwenchat }
+        $layer! { Claude => claude, #[default] Codex => codex, Qwen => qwen, Agy => agy, Kimi => kimi, Deepseek => deepseek, Qwenchat => qwenchat, Glm => glm }
     };
 }
 
@@ -304,14 +304,14 @@ mod tests {
     fn gives_back_the_session_id_each_provider_made_its_thread_from() {
         let threads = Provider::ALL.map(|provider| provider.native_thread("019a-7c"));
 
-        assert_eq!(threads.each_ref().map(|thread| Provider::session_id(thread)), ["019a-7c"; 7]);
+        assert_eq!(threads.each_ref().map(|thread| Provider::session_id(thread)), ["019a-7c"; 8]);
     }
 
     #[test]
     fn names_each_provider_as_his_settings_do_and_reads_them_back() {
         let names = Provider::ALL.map(Provider::name);
 
-        assert_eq!(names, ["claude", "codex", "qwen", "agy", "kimi", "deepseek", "qwenchat"]);
+        assert_eq!(names, ["claude", "codex", "qwen", "agy", "kimi", "deepseek", "qwenchat", "glm"]);
         assert_eq!(names.map(|name| Provider::named(name).unwrap()), Provider::ALL);
         assert_eq!((Provider::named("auto"), serde_json::to_value(Provider::Agy).unwrap()), (None, serde_json::json!("agy")));
     }

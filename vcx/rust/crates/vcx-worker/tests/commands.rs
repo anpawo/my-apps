@@ -212,7 +212,7 @@ fn changes_removes_and_brings_back_qwen_agy_and_a_qwen_server_like_an_account() 
     for text in [format!("/account remove {SERVER}"), "/account add qwen".into(), "/account add agy".into()] {
         command(&mut held, &text);
     }
-    held.follow(noticed("Use /account add qwen or /account add agy or /account add kimi or /account add deepseek or /account add qwenchat for one you removed"));
+    held.follow(noticed("Use /account add qwen or /account add agy or /account add kimi or /account add deepseek or /account add qwenchat or /account add glm for one you removed"));
 
     assert_eq!(changed, json!({SERVER: {"name": "Lab", "enabled": false}, "agy": {"enabled": false}, "qwen": {"removed": true}}));
     let settings = read();

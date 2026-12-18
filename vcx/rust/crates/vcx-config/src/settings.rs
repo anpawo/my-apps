@@ -571,10 +571,10 @@ mod tests {
 
         let ids = |accounts: Vec<Account>| accounts.into_iter().map(|account| account.id).collect::<Vec<_>>();
 
-        assert_eq!(ids(settings.ordered()), ["agy", "c2", "codex-default", "claude-default", "qwen", "kimi", "deepseek", "qwenchat"]);
+        assert_eq!(ids(settings.ordered()), ["agy", "c2", "codex-default", "claude-default", "qwen", "kimi", "deepseek", "qwenchat", "glm"]);
         assert_eq!(ids(settings.candidates(None)), ["codex-default", "claude-default"]);
         assert_eq!(ids(settings.candidates(Some(Provider::Claude))), ["claude-default", "codex-default"]);
-        assert_eq!(ids(settings.enabled()), ["agy", "codex-default", "claude-default", "qwen", "kimi", "deepseek", "qwenchat"]);
+        assert_eq!(ids(settings.enabled()), ["agy", "codex-default", "claude-default", "qwen", "kimi", "deepseek", "qwenchat", "glm"]);
         assert_eq!(settings.page(0.0)["fallbackOrder"][1], serde_json::json!({"id": "c2", "name": "Second", "provider": "claude", "enabled": false, "availableAfter": null}));
     }
 
