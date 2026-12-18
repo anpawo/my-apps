@@ -9,14 +9,12 @@ const PROVIDERS = window.vcxProviders.all;
 const APP_COMMANDS = [
   ['model', 'Choose provider, model, and reasoning effort', true],
   ['account', 'Use, enable, disable, or rename a subscription account', true], ['perms', 'Choose bypass / YOLO or ask for approval', true],
-  ['dir', 'Change the working directory', true], ['window', 'Open another window, optionally in a directory', false],
-  ['resume', 'Choose a saved conversation', true], ['effort', 'Set reasoning effort for the active model', true],
-  ['reconnect', 'Reconnect the current conversation', false], ['settings', 'Show configuration and available settings commands', false],
+  ['dir', 'Change the working directory', true], ['resume', 'Choose a saved conversation', true],
+  ['effort', 'Set reasoning effort for the active model', true], ['reconnect', 'Reconnect the current conversation', false],
   ['login', `Add a ${window.vcxProviders.anyOf(({ signIn }) => signIn)} subscription, or cancel sign-in`, true],
   ...PROVIDERS.filter(({ settingsCommand }) => settingsCommand).map(({ settingsCommand }) => [...settingsCommand, true]),
   ['skills', 'List provider skills; add reload to refresh', false], ['repo', 'Show repository and branch', false],
-  ['attach', 'Attach an image by its path', true], ['preview', 'Preview the last image in the conversation', false],
-  ['quit', 'Save and close this instance', false], ['exit', 'Save and close this instance', false],
+  ['quit', 'Save and close this instance', false],
 ];
 
 // Dictation ends a lone "/sm" with a period ("/sm."), which matched no command.

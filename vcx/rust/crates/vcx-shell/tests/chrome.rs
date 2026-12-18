@@ -1751,15 +1751,6 @@ fn keeps_the_sheet_680_by_675_and_each_value_inside_its_block(page: &Page) -> Re
     same(&inside, json!(true), "every value inside its block")
 }
 
-fn opens_the_settings_when_the_core_asks(page: &Page) -> Result<(), String> {
-    page.show(&demo()?)?;
-
-    page.deliver(json!({"type": "openSettings"}))?;
-
-    same(&page.dump()?["settings"]["tab"], json!("Session"), "the sheet the core opened")?;
-    same(&page.wait_post("settings")?, json!({"type": "settings"}), "the settings asked of the core")
-}
-
 fn shows_the_sign_in_and_cancels_it(page: &Page) -> Result<(), String> {
     page.show(&demo()?)?;
     page.deliver(json!({"type": "login", "text": "Complete sign-in in your browser.", "signingIn": true}))?;
@@ -1929,7 +1920,7 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     ]), "the waiting answer keeps its ending alone and the Done answer keeps its ending, then the task's question")
 }
 
-const TESTS: [(&str, Test); 104] = [
+const TESTS: [(&str, Test); 103] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
@@ -2029,7 +2020,6 @@ const TESTS: [(&str, Test); 104] = [
     ("shows only the quota of the account this window runs on", shows_only_the_quota_of_the_account_this_window_runs_on),
     ("opens the settings with command comma and closes them on Escape", opens_the_settings_with_command_comma_and_closes_them_on_escape),
     ("keeps the sheet 680 by 675 and each value inside its block", keeps_the_sheet_680_by_675_and_each_value_inside_its_block),
-    ("opens the settings when the core asks", opens_the_settings_when_the_core_asks),
     ("shows the sign-in and cancels it", shows_the_sign_in_and_cancels_it),
     ("dismisses the account status", dismisses_the_account_status),
     ("lists the project todos under the tasks and adds one from its plus", lists_the_project_todos_under_the_tasks_and_adds_one_from_its_plus),

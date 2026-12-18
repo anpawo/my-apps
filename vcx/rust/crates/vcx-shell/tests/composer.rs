@@ -972,20 +972,6 @@ fn keeps_marked_text_paste_undo_and_focus_together(page: &Page) -> Result<(), St
     check(page.next("send")?["text"] == "q仮名", format!("sent other text: {clicked}"))
 }
 
-fn attach_asks_the_core_for_the_picture_instead_of_sending_the_command(page: &Page) -> Result<(), String> {
-    page.keys("/attach shots/a.png")?;
-    page.value("/attach shots/a.png")?;
-
-    page.press(Key::Return, NONE)?;
-
-    check(page.next("attachPath")?["path"] == "shots/a.png", "the path went to the core")?;
-    page.value("")?;
-    check(page.posted("send").is_empty(), "the command went out as a message")?;
-    page.deliver(json!({"type": "attach", "items": [{"kind": "image", "path": "/work/shots/a.png"}]}))?;
-    let state = page.value("Image #1 ")?;
-    check(state["chips"] == json!(["Image #1 · a.png"]), format!("{state}"))
-}
-
 fn offers_a_shell_block_and_runs_it_only_once_run_is_clicked(page: &Page) -> Result<(), String> {
     page.deliver(full(json!({"ready": true, "cwd": "/Users/someone/work"}), json!([])))?;
     page.show(RUNNABLE_REPLY, "figure.code")?;
@@ -1466,7 +1452,7 @@ fn keeps_only_copy_on_a_draft_no_channel_sends(page: &Page) -> Result<(), String
     check(shown["ticks"] == json!([]) && shown["copy"] == "Copy" && shown["editable"] == true && shown["mention"] == "", format!("{shown}"))
 }
 
-const TESTS: [(&str, Test); 72] = [
+const TESTS: [(&str, Test); 71] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1515,7 +1501,6 @@ const TESTS: [(&str, Test); 72] = [
     ("makes a chip of image data dropped with no file",makes_a_chip_of_image_data_dropped_with_no_file),
     ("flies the sent message into its new bubble only", flies_the_sent_message_into_its_new_bubble_only),
     ("keeps marked text, paste, undo and focus together", keeps_marked_text_paste_undo_and_focus_together),
-    ("/attach asks the core for the picture instead of sending the command", attach_asks_the_core_for_the_picture_instead_of_sending_the_command),
     ("offers a shell block and runs it only once Run is clicked", offers_a_shell_block_and_runs_it_only_once_run_is_clicked),
     ("sends a password line to the run only and masks the field", sends_a_password_line_to_the_run_only_and_masks_the_field),
     ("shows the exit status and closes on Escape once finished", shows_the_exit_status_and_closes_on_escape_once_finished),

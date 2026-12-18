@@ -83,20 +83,6 @@ export function preview(source) {
   zoomPop(overlay.querySelector('.glass'), overlay.querySelector('.veil'), true);
 }
 
-// `/preview`: the last picture of the conversation, false when there is none (the core says so).
-export function previewLast() {
-  for (let at = shared.ids.length - 1; at >= 0; at--) {
-    const row = data.get(shared.ids[at]);
-    if (!row || row.kind !== 'user') continue;
-    const sources = row.items.flatMap(item => (item.content || [])
-      .filter(part => part.type === 'pictures').flatMap(part => part.pictures.filter(picture => picture.src).map(picture => picture.src)));
-    if (!sources.length) continue;
-    preview(sources[sources.length - 1]);
-    return true;
-  }
-  return false;
-}
-
 // Closing, it lets clicks through to the transcript, so an image card clicked again during the fade opens it again.
 export function closePreview() {
   const overlay = $('preview');

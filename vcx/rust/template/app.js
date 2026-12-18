@@ -7,7 +7,7 @@ import { answerText, showSessionLinks } from './app/answers.js';
 import { parts, spokenRows } from './app/sections.js';
 import { arrange, sectionList, settle, slideNow } from './app/window.js';
 import { liftPinned, toggleQuestion } from './app/pinned.js';
-import { closePreview, hideImageHover, hoveredImage, preview, previewLast } from './app/pictures.js';
+import { closePreview, hideImageHover, hoveredImage, preview } from './app/pictures.js';
 import { drift, glideToEnd, reachedEnd, toEnd, toRise } from './app/scroll.js';
 import { data, drawnFrom, live, rows, sectionNodes, shared, turnRows } from './app/state.js';
 import './app/work.js';
@@ -196,6 +196,6 @@ document.addEventListener('click', event => {
   }
 });
 
-window.vcx = { receive, restyle, post, previewLast, findable, reveal, toRise, turnRows };
+window.vcx = { receive, restyle, post, findable, reveal, toRise, turnRows };
 // Once every script of the page has run: the state this asks for also goes through chrome.js and todos.js.
 document.addEventListener('DOMContentLoaded', () => post({ type: 'ready', contract: CONTRACT }));

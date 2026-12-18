@@ -8,7 +8,7 @@ const NAMES: &str = "add-dir advisor agents artifact-capabilities artifact-diagr
 pub(super) const COMMANDS: Catalog = Catalog {
     namespace: "/claude:",
     names: NAMES,
-    aliases: &[("permissions", "perms"), ("config", "settings"), ("cd", "dir"), ("restart", "reconnect"), ("reload-skills", "skills"), ("reload-plugins", "reconnect")],
+    aliases: &[("permissions", "perms"), ("cd", "dir"), ("restart", "reconnect"), ("reload-skills", "skills"), ("reload-plugins", "reconnect")],
     source: "Claude",
     described: "the Claude CLI reference",
 };

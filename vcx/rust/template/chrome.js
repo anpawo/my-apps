@@ -143,7 +143,6 @@ function take(message) {
   else if (message.type === 'settings') state.settings = ordered(message);
   else if (message.type === 'shortcuts') window.vcxKeys.take(message.shortcuts);
   // A typed /settings: the core asks the page to open the sheet.
-  else if (message.type === 'openSettings' && !sheet.open) openSettings();
   else if (message.type === 'login') {
     state.login = message.text ? message : null;
     // A sign-in that ended may have added an account.

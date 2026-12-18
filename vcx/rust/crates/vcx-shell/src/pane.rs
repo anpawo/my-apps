@@ -25,7 +25,7 @@ const DOCUMENT_WAIT: Duration = Duration::from_secs(6);
 const READY_WAIT: Duration = Duration::from_secs(3);
 const MAX_STARTUP_ERRORS: usize = 12;
 /// What VCX runs itself, never the worker, which refuses them.
-const FRONTEND_COMMANDS: [&str; 7] = ["/window", "/settings", "/login", "/attach", "/preview", "/quit", "/exit"];
+const FRONTEND_COMMANDS: [&str; 2] = ["/login", "/quit"];
 
 /// Hands an event to the event loop, addressed to the pane it came from.
 pub type Emit = Arc<dyn Fn(PaneEvent) + Send + Sync>;
@@ -70,7 +70,7 @@ pub enum Note {
     Shortcut { id: String, keys: Option<String>, name: Option<String> },
     /// The quota popover opened: it asks for every agent's quota.
     Quota,
-    /// A command the app runs, as typed: `/login claude`, `/window ~/projects`.
+    /// A command the app runs, as typed: `/login claude`, `/quit`.
     Local(String),
     LinkedAnswer { session: String, params: Value },
     /// The popup of a linked session's chat opened or shut.
@@ -576,10 +576,10 @@ mod tests {
 
     #[test]
     fn keeps_the_app_commands_from_the_worker() {
-        let texts = ["/login claude", "/WINDOW ~/p", "/quit", "/vcx:exit", "/model claude", "/loginx", "login claude", "/compact"];
+        let texts = ["/login claude", "/QUIT", "/vcx:quit", "/model claude", "/loginx", "login claude", "/window"];
 
         let frontend: Vec<bool> = texts.iter().map(|text| is_frontend(text)).collect();
 
-        assert_eq!(frontend, [true, true, true, true, false, false, false, false]);
+        assert_eq!(frontend, [true, true, true, false, false, false, false]);
     }
 }
