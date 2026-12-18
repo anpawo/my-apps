@@ -52,7 +52,7 @@ impl App {
 
     /// Every window's updating chip.
     pub(super) fn show_update(&mut self) {
-        let message = update::message(self.update_ready || self.successor.is_some());
+        let message = update::message(self.update_ready || self.successor.is_some(), self.windows.len());
         if message != self.update_shown {
             for win in self.windows.values() {
                 win.pane.to_page(&message);
