@@ -26,6 +26,9 @@ const STATE: &str = ".local/state/vcx-web";
 const PROMPT: &str = "prompt.md";
 const ANSWER: &str = "answer.md";
 const SITE_THREAD: &str = "thread";
+/// His reply format, the one hook a website gets: VCX colours its `⟶` first line and ending.
+const REPLY_FORMAT: &str = ".claude/hooks/reply-format.md";
+const REPLY_FORMAT_HEADING: &str = "How to format your reply:";
 const BUSY: &str = "Stop the website's answer before sending another message. Your draft has been kept.";
 const EMPTY: &str = "Nothing to send: the websites take text only.";
 
@@ -140,7 +143,7 @@ impl WebConnection {
         }
         let pieces = params.get("input").and_then(Value::as_array).cloned().unwrap_or_default();
         let words: Vec<&str> = pieces.iter().filter_map(|piece| piece["text"].as_str()).collect();
-        // VCX's own notes (his rules, the project folder) stay on this Mac: only his words go to the website.
+        // VCX's own notes (his rules, the project folder) stay on this Mac: only his words and reply format go out.
         let said = notes::strip_recall(&words.join("\n")).to_owned();
         if said.trim().is_empty() {
             return Err(failure(EMPTY));
@@ -170,7 +173,7 @@ impl WebConnection {
         let folder = self.folder();
         let (key, label) = (self.options.provider.name(), self.options.provider.label());
         std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-        std::fs::write(folder.join(PROMPT), said).map_err(|error| error.to_string())?;
+        std::fs::write(folder.join(PROMPT), with_reply_format(said, &self.options.home)).map_err(|error| error.to_string())?;
         let _ = std::fs::remove_file(folder.join(ANSWER));
         let errors = self.ask(key, &folder).await?;
         match std::fs::read_to_string(folder.join(ANSWER)) {
@@ -222,6 +225,13 @@ impl WebConnection {
             task.abort();
         }
         self.kill_runner();
+    }
+}
+
+fn with_reply_format(said: &str, home: &Path) -> String {
+    match std::fs::read_to_string(home.join(REPLY_FORMAT)) {
+        Ok(rules) if !rules.trim().is_empty() => format!("{said}\n\n{REPLY_FORMAT_HEADING}\n{}", rules.trim()),
+        _ => said.to_owned(),
     }
 }
 
@@ -304,6 +314,24 @@ mod tests {
         let (adopted, _incoming) = WebConnection::adopt(&web.freeze().unwrap(), None).unwrap();
 
         assert_eq!(adopted.options.runner, "ask-glm.mjs");
+    }
+
+    #[test]
+    fn sends_his_reply_format_after_his_words() {
+        let home = std::env::temp_dir().join(format!("vcx-web-format-{}", std::process::id()));
+        std::fs::create_dir_all(home.join(".claude/hooks")).unwrap();
+        std::fs::write(home.join(REPLY_FORMAT), "Start with the answer.\n").unwrap();
+
+        let sent = with_reply_format("analyze this", &home);
+
+        assert_eq!(sent, format!("analyze this\n\n{REPLY_FORMAT_HEADING}\nStart with the answer."));
+    }
+
+    #[test]
+    fn sends_only_his_words_without_a_reply_format_file() {
+        let home = std::env::temp_dir().join(format!("vcx-web-noformat-{}", std::process::id()));
+
+        assert_eq!(with_reply_format("analyze this", &home), "analyze this");
     }
 
     /// One real round with his account: the answer it said, and what its thread file kept.

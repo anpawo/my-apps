@@ -55,9 +55,9 @@ impl Behaviour for Own {
         let (provider, claude, cwd) = (self.provider, sources.home.join(".claude"), sources.cwd.to_owned());
         let update: Update = Box::new(move |own| {
             read_skills(own, provider, &claude, &cwd);
-            own.hooks = vec!["Not supported on the websites".into()];
+            own.hooks = vec!["Only your reply format (reply-format.md) goes with each message".into()];
             own.mcp = vec!["No tools: a website cannot run commands here".into()];
-            own.instructions = vec!["Only your messages reach the website".into()];
+            own.instructions = vec!["Your messages and your reply format reach the website".into()];
             None
         });
         Box::pin(std::future::ready(Some(update)))
