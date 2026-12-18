@@ -10,7 +10,7 @@
 #models-list .name { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 #models-list .said { flex: none; max-width: 60%; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 #models-list .share { flex: none; color: var(--tint); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-#models-list .model[style*='--share'] { background: linear-gradient(to right, color-mix(in srgb, var(--tint) 22%, transparent) var(--share), transparent var(--share)), var(--box-fill); }
+#models-list .model[style*='--share'] { background: linear-gradient(to right, color-mix(in srgb, var(--fill) 30%, transparent) var(--share), transparent var(--share)), var(--box-fill); }
 /* Under the pointer the account replaces the name and the reset the figures. */
 #models-list .model .hover, #models-list .model:hover:has(.name.hover) .line > .name:not(.hover), #models-list .model:hover:has(.said.hover) .figure { display: none; }
 #models-list .model:hover .hover { display: inline; }

@@ -2097,7 +2097,7 @@ fn lists_every_connected_model_under_the_sessions_with_its_usage(page: &Page) ->
 
     let rows = page.eval("window.vcxChrome.dump().models")?;
 
-    same(&rows, json!(["Claude Ultra · 5h · 12%", "Claude · Not signed in", "Codex · Disabled", "Qwen4 · pc:8080 · Local", "Antigravity · wk · 88%", "Kimi · today · 40", "DeepSeek", "Grok · today · 7"]), "a row per model and plan, the window's own first, a plan with no 5 hours on its week, the web models last")?;
+    same(&rows, json!(["Claude Ultra · 5h · 12%", "Claude · Not signed in", "Codex · Disabled", "Qwen4 · pc:8080 · Local", "Antigravity · 88%", "Kimi · today · 40", "DeepSeek", "Grok · today · 7"]), "a row per model and plan, the window's own first, a plan with no 5 hours on its week, the web models last")?;
     same(&page.eval("[...document.querySelectorAll('#models-list li')].filter(row => row.title).length")?, json!(0), "no native tooltip")?;
     same(&page.eval("[...document.querySelectorAll('#models-list li')].map(row => [...row.querySelectorAll('.hover')].map(part => part.textContent).join(' · ')).filter(Boolean)")?,
         json!(["Work Claude · me@work.example", "Home Claude", "Codex", "Antigravity · Not signed in · Week reset Sun 09h05"]), "the account and the reset, shown under the pointer only")?;
