@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const NAME = 'qwenchat';
-  const LABEL = 'Qwen Chat';
+  const LABEL = 'Qwen';
 
   // chat.qwen.ai in headless Firefox, signed in with his Firefox's session: shown once the core names it.
   function connections(known, { kept, fact }) {
@@ -14,7 +14,7 @@
   window.vcxProviders.add({
     name: NAME,
     label: LABEL,
-    short: 'Qwen Chat',
+    short: 'Qwen',
     color: '97, 92, 237',
     makers: [],
     isDefault: false,
