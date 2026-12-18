@@ -1,7 +1,6 @@
 'use strict';
 // The Todos panel under Tasks: the open items of this window project's TODO.md (`todos.rs`), drawn as the session tasks
-// are, and a new one typed after the plus in its title. Hidden while the window is in no project, Tasks
-// then taking the whole column.
+// are, and a new one typed after the plus in its title. Always shown: a window in no project says so, without the plus.
 (() => {
   // How often an open window reads its TODO.md again, so an item an agent writes or ticks shows without a click.
   const REFRESH_MS = 10 * 1000;
@@ -108,9 +107,9 @@
       ask();
     }
     if (message.type !== 'todos') return;
-    panel.hidden = !message.project;
-    if (!message.project) return;
-    const items = message.items || [];
+    const items = message.project ? message.items || [] : [];
+    $('todos-add').hidden = !message.project;
+    if (!message.project) stopTyping();
     if (peeked) {
       peeked = null;
       peek.hidden = true;
@@ -119,7 +118,7 @@
     list.hidden = !items.length;
     $('todos-count').textContent = items.length ? String(items.length) : '';
     $('todos-empty').hidden = items.length > 0;
-    $('todos-empty').textContent = `No open todo in ${message.project}'s TODO.md`;
+    $('todos-empty').textContent = message.project ? `No open todo in ${message.project}'s TODO.md` : 'This window is in no project';
     $('todos-heading').title = message.file || '';
     $('todos-error').hidden = !message.error;
     $('todos-error').textContent = message.error || '';

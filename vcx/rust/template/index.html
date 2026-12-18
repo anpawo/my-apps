@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="codeedit.css">
 <link rel="stylesheet" href="draft.css">
 <link rel="stylesheet" href="todos.css">
+<link rel="stylesheet" href="models-panel.css">
 </head>
 <body>
 <main id="transcript">
@@ -26,10 +27,10 @@
   <p id="session-steps-empty">No tasks yet</p>
   <ul id="session-steps-list" tabindex="0" hidden></ul>
 </aside>
-<aside id="todos" aria-labelledby="todos-heading" hidden>
+<aside id="todos" aria-labelledby="todos-heading">
   <h2 id="todos-heading"><span>Todos</span><span id="todos-count"></span><button type="button" id="todos-add" aria-label="Add a todo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></h2>
   <form id="todos-new" hidden><input type="text" placeholder="New todo" aria-label="New todo" autocomplete="off" spellcheck="true"></form>
-  <p id="todos-empty"></p>
+  <p id="todos-empty">No project folder</p>
   <ul id="todos-list" tabindex="0" hidden></ul>
   <p id="todos-error" role="status" hidden></p>
 </aside>

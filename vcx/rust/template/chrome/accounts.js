@@ -69,6 +69,18 @@ function kit() {
   return { meta: state.meta || {}, kept, fact, entry, choice, act, weekUsage, defaultModel };
 }
 
+// Every connection as plain facts, for the Models panel: what the Accounts tab draws, without its rows.
+export function connectionList(known) {
+  const none = () => null, facts = { meta: state.meta || {}, kept, fact: (label, value) => ({ label, value }), entry: none, choice: none, act: none, weekUsage: none, defaultModel: none };
+  const told = (side, facts) => [typeof side === 'string' && side !== 'In use' && side, ...facts.filter(fact => fact && ['Account', 'Model'].includes(fact.label)).map(fact => fact.value)].filter(Boolean).join(' · ');
+  const logins = (known.accounts || []).map(account => ({ id: account.id, name: account.name, provider: account.provider, enabled: account.enabled !== false,
+    used: account.id === known.accountId, availableAfter: account.availableAfter || null, detail: account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in' }));
+  const others = window.vcxProviders.all.flatMap(provider => provider.connections(known, facts).map(connection => ({ id: connection.id, name: connection.name, provider: provider.name,
+    enabled: connection.enabled !== false,
+    used: connection.id === known.accountId || (connection.id === provider.name && window.vcxProviders.nameOf(state.meta || {}) === provider.name), availableAfter: null, detail: told(connection.side, connection.told || []) })));
+  return [...logins, ...others];
+}
+
 export function accountSettings() {
   const known = state.settings;
   if (!known) return waiting('Reading the accounts…');
