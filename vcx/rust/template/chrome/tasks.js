@@ -11,16 +11,12 @@ const TASK_STATES = { working: 'working', ready: 'ready', waiting: 'waiting for 
 const TASK_COLORS = { working: 'rgb(214 40 28)', ready: 'rgb(61 209 89)', waiting: 'rgb(69 158 255)', failed: 'rgb(179 122 255)', pending: 'rgb(255 158 38)',
   fresh: 'rgb(150 150 150)', detached: 'rgb(150 150 150)', linked: 'var(--linked)' };
 
-// A project whose every window is still at work goes under the others, so the ready ones show first (18/12).
-const BUSY = ['working', 'pending'];
-
-// Projects in the order their first window opened, each keeping its windows' order, the busy ones last.
+// Projects in the order their first window opened, each keeping its windows' order (18/12: a busy project moving
+// under the others reordered the panel under him; reverted).
 function groups(entries) {
   const order = [];
   for (const entry of entries) if (!order.includes(entry.group)) order.push(entry.group);
-  const all = order.map(group => ({ group, entries: entries.filter(entry => entry.group === group) }));
-  const busy = part => part.entries.every(entry => BUSY.includes(entry.state));
-  return [...all.filter(part => !busy(part)), ...all.filter(busy)];
+  return order.map(group => ({ group, entries: entries.filter(entry => entry.group === group) }));
 }
 
 // Fleet's sub-cards: inside a project, each sub-project's windows under its name, the project's own windows first.
