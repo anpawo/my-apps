@@ -111,12 +111,22 @@ pub fn show_icon(mtm: MainThreadMarker) {
 /// window: the running app cannot take it from the background ("activation count being 0" with another app in front,
 /// 13/11), and during an update the app being replaced runs too, which took it instead (14/12). Nothing happens
 /// outside the bundle, as in tests.
-pub fn hand_focus_to(pid: i32) {
+pub fn hand_focus_to(pid: i32) -> &'static str {
     if NSBundle::mainBundle().bundleIdentifier().is_none() {
-        return;
+        return "no bundle";
     }
-    let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) else { return };
-    app.activateFromApplication_options(&NSRunningApplication::currentApplication(), NSApplicationActivationOptions::empty());
+    let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) else { return "no running application" };
+    if app.activateFromApplication_options(&NSRunningApplication::currentApplication(), NSApplicationActivationOptions::empty()) { "activated" } else { "refused" }
+}
+
+/// [DEBUG-f0c5] Whether this app is the active one, for the handover's focus trace.
+pub fn app_active() -> bool {
+    MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive())
+}
+
+/// [DEBUG-f0c5] Whether the window is its app's key window.
+pub fn is_key(window: &Window) -> bool {
+    ns_window(window).is_some_and(NSWindow::isKeyWindow)
 }
 
 #[cfg(test)]
