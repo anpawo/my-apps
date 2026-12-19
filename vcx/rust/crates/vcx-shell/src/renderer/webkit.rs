@@ -1,5 +1,6 @@
 use super::*;
 use crate::{bridge, pane::PaneEvent, template};
+use objc2_app_kit::NSView;
 use objc2_foundation::NSString;
 use std::cell::Cell;
 use wry::{BackgroundThrottlingPolicy, DragDropEvent, WebViewBuilder, WebViewBuilderExtDarwin, WebViewExtMacOS};
@@ -16,6 +17,15 @@ impl Renderer for WebView {
         let view = self.webview();
         let script = NSString::from_str(&bridge::deliver(&serde_json::json!({"type": "windowKey"})));
         Some(front::watch(&self.ns_window(), move || {
+            // Keys go to the page whenever its window is key: a first responder left outside the web view (the window
+            // itself) would drop what he types.
+            if let Some(window) = view.window() {
+                let responder = window.firstResponder();
+                let inside = responder.as_deref().and_then(|responder| responder.downcast_ref::<NSView>()).is_some_and(|held| held.isDescendantOf(&view));
+                if !inside {
+                    window.makeFirstResponder(Some(&view));
+                }
+            }
             // AppKit posts this on the main thread before delivering the first click.
             unsafe { view.evaluateJavaScript_completionHandler(&script, None) };
         }))

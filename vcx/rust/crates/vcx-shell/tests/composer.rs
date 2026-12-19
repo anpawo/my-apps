@@ -541,6 +541,30 @@ fn space_paste_and_option_typing_in_the_transcript_reach_the_composer(page: &Pag
     check(spaced["value"] == "", format!("Space typed into the composer: {spaced}"))
 }
 
+fn every_character_typed_in_the_transcript_lands_in_the_composer(page: &Page) -> Result<(), String> {
+    for (key, modifiers) in [(Key::Char('h'), NONE), (Key::Char('i'), SHIFT), (Key::Char('2'), NONE), (Key::Char('.'), NONE)] {
+        page.eval("document.getElementById('input').blur()")?;
+        page.press(key, modifiers)?;
+    }
+
+    page.value("hI2.").map(drop)
+}
+
+fn gives_the_composer_the_caret_when_the_window_comes_back_unless_text_is_selected(page: &Page) -> Result<(), String> {
+    let come_back = "window.dispatchEvent(new FocusEvent('focus'))";
+    page.eval("document.getElementById('input').blur()")?;
+    page.eval(come_back)?;
+    let back = page.state("the composer to take the caret", |state| state["focused"] == true)?;
+    page.eval("(() => { const note = document.createElement('p'); note.id = 'picked'; note.textContent = 'kept'; document.body.append(note); document.getElementById('input').blur(); getSelection().selectAllChildren(note); })()")?;
+
+    page.eval(come_back)?;
+
+    let state = page.eval(STATE)?;
+    let selected = page.eval("(() => { const text = getSelection().toString(); document.getElementById('picked').remove(); return text; })()")?;
+    check(back["focused"] == true, "the composer stayed without the caret")?;
+    check(state["focused"] == false && selected == "kept", format!("coming back took the selection {selected} into the composer"))
+}
+
 // Accepted with a space, an inline prediction left a double space: WebKit offers
 // none while its configuration does not allow them, which wry leaves at WebKit's default.
 fn offers_no_inline_predictions_in_the_composer(page: &Page) -> Result<(), String> {
@@ -1452,7 +1476,7 @@ fn keeps_only_copy_on_a_draft_no_channel_sends(page: &Page) -> Result<(), String
     check(shown["ticks"] == json!([]) && shown["copy"] == "Copy" && shown["editable"] == true && shown["mention"] == "", format!("{shown}"))
 }
 
-const TESTS: [(&str, Test); 71] = [
+const TESTS: [(&str, Test); 73] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1471,6 +1495,8 @@ const TESTS: [(&str, Test); 71] = [
     ("shows the stop button in place of send while a turn runs", shows_the_stop_button_in_place_of_send_while_a_turn_runs),
     ("Escape with nothing open stops the running turn", escape_with_nothing_open_stops_the_running_turn),
     ("Space, a paste and Option typing in the transcript reach the composer", space_paste_and_option_typing_in_the_transcript_reach_the_composer),
+    ("Every character typed in the transcript lands in the composer", every_character_typed_in_the_transcript_lands_in_the_composer),
+    ("The composer takes the caret when the window comes back, unless text is selected", gives_the_composer_the_caret_when_the_window_comes_back_unless_text_is_selected),
     ("offers no inline predictions in the composer", offers_no_inline_predictions_in_the_composer),
     ("keeps quotes and dashes as typed", keeps_quotes_and_dashes_as_typed),
     ("folds a long paste into a chip and sends its text", folds_a_long_paste_into_a_chip_and_sends_its_text),

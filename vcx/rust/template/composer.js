@@ -128,6 +128,12 @@ document.addEventListener('paste', event => {
   const text = event.clipboardData && event.clipboardData.getData('text/plain');
   if (text) document.execCommand('insertText', false, text);
 });
+// The window coming back (Alt-Tab, a build swap) gives the composer the caret, unless something else has the focus
+// or he left text selected.
+addEventListener('focus', () => {
+  const holder = document.activeElement;
+  if ((!holder || holder === document.body || holder === document.documentElement) && document.getSelection().isCollapsed) input.focus({ preventScroll: true });
+});
 // A click on a blank spot focuses the composer; a click that selected text keeps its selection.
 document.addEventListener('click', event => {
   const blank = [document.body, document.documentElement, $('transcript'), $('rows'), form, form.parentElement].includes(event.target);
