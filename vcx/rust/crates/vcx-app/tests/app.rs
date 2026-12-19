@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
@@ -31,6 +32,8 @@ const THIRTEEN: usize = 13;
 struct Run {
     root: PathBuf,
     app: Option<Child>,
+    /// Each app started leads its own process group, which the new builds it starts on an update join.
+    groups: Vec<i32>,
 }
 
 impl Run {
@@ -52,7 +55,7 @@ impl Run {
         fs::write(&command, json!(fake(&["codex"])).to_string()).unwrap();
         let settings = json!({"worker": worker, "workerArguments": ["--runtime-test", "--runtime-fixture-command", command]});
         fs::write(root.join("config/settings.json"), settings.to_string()).unwrap();
-        Self { root, app: None }
+        Self { root, app: None, groups: Vec::new() }
     }
 
     fn folder(&self, name: &str) -> PathBuf {
@@ -76,7 +79,8 @@ impl Run {
 
     /// Starts the app windowless and waits for its control socket.
     fn start(&mut self, arguments: &[&str]) {
-        let child = self.command().arg("--windowless").args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
+        let child = self.command().arg("--windowless").args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).process_group(0).spawn().unwrap();
+        self.groups.push(child.id() as i32);
         self.app = Some(child);
         self.wait_for(|_| true);
     }
@@ -144,6 +148,12 @@ impl Run {
 
 impl Drop for Run {
     fn drop(&mut self) {
+        // A new build that took over cannot always be reached on its socket (a report outlasts the client's wait under
+        // load); left alive, it holds cargo's stderr open and the agent that ran the tests waits on it forever.
+        for &group in &self.groups {
+            // SAFETY: the group was led by an app this run started.
+            unsafe { libc::killpg(group, libc::SIGKILL) };
+        }
         // A new build started by an update runs beside the app, then in its place: it is no child of this test.
         let successors = fs::read_dir(self.root.join("state")).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("successor-")));
         for socket in std::iter::once(self.root.join("state/control.sock")).chain(successors) {
