@@ -5,9 +5,9 @@ use super::App;
 use crate::{desktops, occlusion, placement};
 use std::time::{Duration, Instant};
 
-/// How long a window stays covered before its page stops drawing, so the one he just left is still drawn when he goes
-/// back to it.
-const REST_AFTER: Duration = Duration::from_secs(30);
+/// How long a window stays covered before its page stops drawing: a covered page keeps its last frame, so only a window
+/// covered for a moment keeps drawing (19/12: "not even 5sec").
+const REST_AFTER: Duration = Duration::from_secs(2);
 
 impl App {
     pub(super) fn rest_covered(&mut self) {
