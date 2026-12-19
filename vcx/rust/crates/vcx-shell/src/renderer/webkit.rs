@@ -50,11 +50,6 @@ impl Renderer for WebView {
     fn reload_page(&self, load: u64) -> Result<(), String> {
         self.load_url(&format!("{}?load={load}", template::HOME)).map_err(|error| error.to_string())
     }
-
-    // A hidden view is what WebKit takes for a page out of sight: it stops drawing and says `hidden` to the page.
-    fn rest(&self, resting: bool) {
-        self.webview().setHidden(resting);
-    }
 }
 
 fn web_view(window: &Window, store: &Arc<Store>, emit: &Emit, titlebar: f64) -> Result<WebView, String> {

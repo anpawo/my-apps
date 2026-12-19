@@ -2,7 +2,7 @@
 //! window he asked for in front, one opened from outside (spawn, Watcher, an update) behind his current window.
 
 use objc2::AnyThread;
-use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSColor, NSImage, NSRunningApplication, NSScreen, NSWindow, NSWindowButton, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility};
+use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSColor, NSImage, NSRunningApplication, NSScreen, NSWindow, NSWindowButton, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility};
 use objc2_foundation::{MainThreadMarker, NSBundle, NSString};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
@@ -10,7 +10,7 @@ use tao::window::Window;
 /// `Contents/Resources/VCX.icns`, which vcx-bundle puts there.
 const ICON: &str = "VCX";
 
-fn ns_window(window: &Window) -> Option<&NSWindow> {
+pub(crate) fn ns_window(window: &Window) -> Option<&NSWindow> {
     // SAFETY: tao hands the NSWindow it owns for as long as `window` lives, which outlasts every use here.
     unsafe { (window.ns_window() as *const NSWindow).as_ref() }
 }
@@ -148,7 +148,7 @@ pub struct Stacked {
 pub fn stacked(mtm: MainThreadMarker) -> Vec<Stacked> {
     NSApplication::sharedApplication(mtm).orderedWindows().iter().map(|window| {
         let frame = window.frame();
-        let shown = window.isVisible() && !window.isMiniaturized() && window.alphaValue() >= 1.0 && window.occlusionState().contains(NSWindowOcclusionState::Visible);
+        let shown = window.isVisible() && !window.isMiniaturized() && window.alphaValue() >= 1.0 && crate::occlusion::seen(&window);
         Stacked { number: window.windowNumber(), frame: (frame.origin.x, frame.origin.y, frame.size.width, frame.size.height), shown }
     }).collect()
 }
@@ -164,12 +164,6 @@ pub fn covered(stack: &[Stacked]) -> Vec<isize> {
         .filter(|(index, window)| window.shown && stack[..*index].iter().any(|front| front.shown && holds(front.frame, window.frame)))
         .map(|(_, window)| window.number)
         .collect()
-}
-
-/// Sends what the app changed to the screen now, so a page drawn again is up before its window comes forward.
-pub fn flush() {
-    // SAFETY: CATransaction is in QuartzCore, which AppKit loads; `flush` takes no argument.
-    unsafe { let _: () = objc2::msg_send![objc2::class!(CATransaction), flush]; }
 }
 
 #[cfg(test)]

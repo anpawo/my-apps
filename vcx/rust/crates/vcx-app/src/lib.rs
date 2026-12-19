@@ -11,6 +11,7 @@ mod folder;
 mod local;
 mod login;
 mod menus;
+mod occlusion;
 pub mod metrics;
 pub mod placement;
 mod progress;

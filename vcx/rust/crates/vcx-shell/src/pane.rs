@@ -112,7 +112,6 @@ pub struct Pane {
     /// A page edit waits for the owner's `load_due_page` instead of reloading the page at once.
     hold_pages: bool,
     page_due: bool,
-    resting: bool,
     _watcher: Option<notify::RecommendedWatcher>,
     _front: Option<front::Watch>,
 }
@@ -154,7 +153,7 @@ impl Pane {
         let front = webview.watch_key();
         let mut pane = Self {
             webview, store, session: Some(session), emit, load: 0, startup: Startup::new(), ready: false, styles: 0, notices: Vec::new(), quiet: options.quiet, feeds,
-            cwd: PathBuf::new(), hold_pages: false, page_due: false, resting: false, _watcher: watcher, _front: front,
+            cwd: PathBuf::new(), hold_pages: false, page_due: false, _watcher: watcher, _front: front,
         };
         if let Some(problem) = problem {
             pane.template_problem("Could not load the template", format!("{problem} Showing the built-in template."));
@@ -178,20 +177,6 @@ impl Pane {
     /// From now on a page edit waits until `load_due_page`, so the owner picks when the page goes blank to load again.
     pub fn hold_pages(&mut self) {
         self.hold_pages = true;
-    }
-
-    /// Stops or restarts drawing the page; true when that changed.
-    pub fn rest(&mut self, resting: bool) -> bool {
-        if self.resting == resting {
-            return false;
-        }
-        self.resting = resting;
-        self.webview.rest(resting);
-        true
-    }
-
-    pub fn resting(&self) -> bool {
-        self.resting
     }
 
     pub fn page_due(&self) -> bool {

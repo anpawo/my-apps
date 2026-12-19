@@ -31,6 +31,4 @@ pub(crate) trait Renderer: Sized {
     fn receive(&self, message: &Value) -> Result<(), String>;
     fn restyle(&self, version: u64) -> Result<(), String>;
     fn reload_page(&self, load: u64) -> Result<(), String>;
-    /// Stops drawing the page while `resting`, its scripts running on, or draws it again.
-    fn rest(&self, resting: bool);
 }

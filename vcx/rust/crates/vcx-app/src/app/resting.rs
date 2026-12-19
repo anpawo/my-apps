@@ -1,8 +1,8 @@
-//! A window another of the app's windows covers stops drawing its page until it comes up again: macOS takes it for
+//! A window another of the app's windows covers is reported occluded until it comes up again: macOS takes it for
 //! visible (see `placement::covered`), so its page would draw every change unseen.
 
 use super::App;
-use crate::{desktops, placement};
+use crate::{desktops, occlusion, placement};
 use std::time::{Duration, Instant};
 
 /// How long a window stays covered before its page stops drawing, so the one he just left is still drawn when he goes
@@ -14,18 +14,15 @@ impl App {
         let Some(mtm) = objc2_foundation::MainThreadMarker::new().filter(|_| !self.windowless) else { return };
         let covered = placement::covered(&placement::stacked(mtm));
         let now = Instant::now();
-        let mut woke = false;
         for win in self.windows.values_mut() {
+            let Some(window) = placement::ns_window(&win.window) else { continue };
             if covered.contains(&desktops::window_number(&win.window)) {
                 let since = *win.covered_since.get_or_insert(now);
-                woke |= win.pane.rest(now.duration_since(since) >= REST_AFTER) && !win.pane.resting();
+                occlusion::set_covered(window, now.duration_since(since) >= REST_AFTER);
             } else {
                 win.covered_since = None;
-                woke |= win.pane.rest(false);
+                occlusion::set_covered(window, false);
             }
-        }
-        if woke {
-            placement::flush();
         }
     }
 
@@ -33,8 +30,8 @@ impl App {
     pub(super) fn wake(&mut self, key: u64) {
         let Some(win) = self.windows.get_mut(&key) else { return };
         win.covered_since = None;
-        if win.pane.rest(false) {
-            placement::flush();
+        if let Some(window) = placement::ns_window(&win.window) {
+            occlusion::set_covered(window, false);
         }
     }
 

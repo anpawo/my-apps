@@ -36,7 +36,7 @@ fn describe(win: &Win, page: Option<Value>) -> Value {
     let summary = win.summary.clone().unwrap_or_default();
     json!({
         "sessionId": win.session_id, "socket": win.socket, "cwd": win.cwd, "recordID": win.record_id,
-        "frame": [frame.x, frame.y, frame.width, frame.height], "visible": win.window.is_visible(), "onScreen": on_screen(&win.window), "resting": win.pane.resting(), "desktop": win.desktop,
+        "frame": [frame.x, frame.y, frame.width, frame.height], "visible": win.window.is_visible(), "onScreen": on_screen(&win.window), "resting": crate::placement::ns_window(&win.window).is_some_and(crate::occlusion::is_covered), "desktop": win.desktop,
         // A snapshot came from the worker.
         "attached": win.summary.is_some(), "draftGeneration": summary.draft_generation,
         "state": summary.state, "idle": summary.idle, "taskFile": summary.task_file, "progressFile": summary.progress_file, "prompt": summary.prompt, "threadId": summary.thread_id,
