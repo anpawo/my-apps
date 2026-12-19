@@ -26,18 +26,6 @@ const READY_WAIT: Duration = Duration::from_secs(3);
 const MAX_STARTUP_ERRORS: usize = 12;
 /// What VCX runs itself, never the worker, which refuses them.
 const FRONTEND_COMMANDS: [&str; 2] = ["/login", "/quit"];
-/// [DEBUG-n0t1] Every notice and link card a page is handed, with the time and the app's pid, to tell which warning a
-/// build swap shows (18/12).
-const NOTICES_LOG: &str = "notices.log";
-
-fn log_notice(message: &Value) {
-    use std::io::Write;
-    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs_f64()).unwrap_or_default();
-    let line = format!("{at:.3}\t{}\t{message}\n", std::process::id());
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(composer::state_folder().join(NOTICES_LOG)) {
-        let _ = file.write_all(line.as_bytes());
-    }
-}
 
 /// Hands an event to the event loop, addressed to the pane it came from.
 pub type Emit = Arc<dyn Fn(PaneEvent) + Send + Sync>;
@@ -425,9 +413,6 @@ impl Pane {
     }
 
     pub fn to_page(&self, message: &Value) {
-        if matches!(message["type"].as_str(), Some("notice" | "link")) {
-            log_notice(message);
-        }
         if let Err(error) = self.webview.receive(message) {
             eprintln!("vcx: the page refused a message: {error}");
         }
