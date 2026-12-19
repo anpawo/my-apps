@@ -80,18 +80,8 @@ impl App {
         }
         if let Some(win) = self.windows.get(&key) {
             placement::make_key(&win.window);
-            trace_focus(&self.homes, &format!("made {key} key"));
         }
         self.focus_target = None;
-    }
-}
-
-/// [DEBUG-f0c5] One line of the handover's focus trace (18/12: the window he was reading lost the focus to Firefox).
-fn trace_focus(homes: &vcx_config::Homes, what: &str) {
-    use std::io::Write;
-    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs_f64()).unwrap_or_default();
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(homes.state.join("handoff-focus.log")) {
-        let _ = writeln!(file, "{at:.3}\t{}\t{what}", std::process::id());
     }
 }
 
@@ -159,7 +149,6 @@ impl App {
         // A window still arriving from the predecessor waits until it answered that one, or both apps would keep it.
         let key = self.windows.iter().find(|(key, win)| !self.arrivals.contains_key(key) && self.may_hand_over(win)).map(|(&key, _)| key)?;
         let focused = self.windows[&key].window.is_focused();
-        trace_focus(&self.homes, &format!("pick {key}: focused {focused}, key {}, app active {}", placement::is_key(&self.windows[&key].window), placement::app_active()));
         let successor = self.successor.as_mut()?;
         (successor.handing, successor.handing_focused, successor.taken) = (Some(key), focused, false);
         let proxy = self.proxy.clone();
@@ -221,9 +210,7 @@ impl App {
             return;
         }
         if std::mem::take(&mut successor.handing_focused) {
-            let active = placement::app_active();
-            let outcome = placement::hand_focus_to(successor.child.id() as i32);
-            trace_focus(&self.homes, &format!("handed {key}: app active {active}, focus to {} {outcome}", successor.child.id()));
+            placement::hand_focus_to(successor.child.id() as i32);
         }
         successor.handed.push(saved);
         if let Some(mut win) = self.windows.remove(&key) {
@@ -285,7 +272,6 @@ impl App {
                 if arrival.focused {
                     placement::stack(&[&win.window]);
                 }
-                trace_focus(&self.homes, &format!("arrived {key}: focused {}, key {}, app active {}", arrival.focused, placement::is_key(&win.window), placement::app_active()));
                 if arrival.focused || self.focus_target.is_none_or(|(_, focused, _)| !focused) {
                     self.focus_target = Some((key, arrival.focused, Instant::now()));
                 }
