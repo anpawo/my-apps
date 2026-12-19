@@ -9,22 +9,25 @@ use std::time::Duration;
 use vcx_config::Provider;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// `agy -p /quota`'s last output, in the worker's state folder: it takes seconds to run.
+/// `agy usage`'s last output, in the worker's state folder: it takes seconds to run.
 pub(crate) const LAST_OUTPUT: &str = "antigravity-quota.txt";
 const LABEL: &str = Provider::Agy.label();
 /// The id his settings give the built-in connection.
 const ACCOUNT: &str = Provider::Agy.name();
+/// What `agy usage` prints on stderr when no account is signed in.
+const SIGNED_OUT_ERROR: &str = "sign in";
 const FIXED_PATH: [&str; 6] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 pub(crate) struct Own;
 
-/// `agy -p /quota`'s output, empty when it cannot run or outlives its timeout.
+/// `agy usage`'s stdout then stderr, empty when it cannot run or outlives its timeout. Not `agy -p /quota`: signed
+/// out or offline with an expired token, print mode opens a Google login tab in his browser and hangs.
 fn run(home: &Path) -> String {
     let inherited = std::env::var("PATH").unwrap_or_default();
     let local = home.join(".local/bin").to_string_lossy().into_owned();
     let path: Vec<&str> = inherited.split(':').chain([local.as_str()]).chain(FIXED_PATH).filter(|entry| !entry.is_empty()).collect();
     let mut command = Command::new("/usr/bin/env");
-    command.args(["agy", "-p", "/quota"]).env("PATH", path.join(":")).current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command.args(["agy", "usage"]).env("PATH", path.join(":")).current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let Ok(mut child) = command.spawn() else { return String::new() };
     let (finished, timed_out) = mpsc::channel::<()>();
     let pid = child.id() as i32;
@@ -37,6 +40,9 @@ fn run(home: &Path) -> String {
     let mut output = String::new();
     if let Some(mut stdout) = child.stdout.take() {
         let _ = stdout.read_to_string(&mut output);
+    }
+    if let Some(mut stderr) = child.stderr.take() {
+        let _ = stderr.read_to_string(&mut output);
     }
     let _ = finished.send(());
     let _ = watchdog.join();
@@ -59,7 +65,11 @@ fn gemini_lines(output: &str, now: f64) -> Vec<Line> {
         let agent = format!("{LABEL} · {}", fields[0].replace(" models", "").replace(" Models", ""));
         Some(if weekly { Line::new(agent, NO_WINDOW, text) } else { Line::new(agent, text, NO_WINDOW) }.of(ACCOUNT))
     }).collect();
-    if lines.is_empty() { vec![Line::new(LABEL, "Not reported", "").of(ACCOUNT)] } else { lines }
+    if !lines.is_empty() {
+        return lines;
+    }
+    let status = if output.to_lowercase().contains(SIGNED_OUT_ERROR) { "Signed out" } else { "Not reported" };
+    vec![Line::new(LABEL, status, "").of(ACCOUNT)]
 }
 
 impl Quota for Own {
@@ -93,5 +103,14 @@ mod tests {
 
         assert_eq!(lines, [Line::new("Antigravity · Gemini", NO_WINDOW, "88% - reset Sun 09h05").of(ACCOUNT)]);
         assert_eq!(gemini_lines("", NOW), [Line::new("Antigravity", "Not reported", "").of(ACCOUNT)]);
+    }
+
+    #[test]
+    fn says_signed_out_when_agy_asks_to_sign_in() {
+        let output = "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n";
+
+        let lines = gemini_lines(output, NOW);
+
+        assert_eq!(lines, [Line::new("Antigravity", "Signed out", "").of(ACCOUNT)]);
     }
 }
