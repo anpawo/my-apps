@@ -33,18 +33,13 @@ function ask() {
 export function modelsPanel() {
   const panel = make('aside');
   panel.id = 'models';
-  panel.setAttribute('aria-labelledby', 'models-heading');
-  const heading = make('h2');
-  heading.id = 'models-heading';
-  const count = make('span');
-  count.id = 'models-count';
-  heading.append(make('span', '', 'Models'), count);
+  panel.setAttribute('aria-label', 'Models');
   const list = make('ul');
   list.id = 'models-list';
   list.tabIndex = 0;
   const empty = make('p', '', 'Reading the connections…');
   empty.id = 'models-empty';
-  panel.append(heading, empty, list);
+  panel.append(empty, list);
   setTimeout(ask);
   setInterval(() => !document.hidden && ask(), REFRESH_MS);
   document.addEventListener('visibilitychange', () => !document.hidden && ask());
@@ -131,7 +126,6 @@ export function drawModels() {
   drawn = signature;
   $('models-empty').hidden = Boolean(list?.length);
   $('models-empty').textContent = list ? 'No model connected' : 'Reading the connections…';
-  $('models-count').textContent = list?.length ? String(list.length) : '';
   $('models-list').replaceChildren(...(list || []).map(row));
   fold();
 }
