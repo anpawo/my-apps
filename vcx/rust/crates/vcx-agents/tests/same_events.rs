@@ -127,6 +127,30 @@ fn keeps_the_turn_open_for_a_prompt_claude_queued_while_it_wrote_the_answer() {
 }
 
 #[test]
+fn keeps_the_turn_open_through_the_empty_result_a_resumed_claude_gives_a_stopped_background_task() {
+    let mut stream = ClaudeStream::new(PROJECT, "ask", claude_paths());
+    let line = |value: serde_json::Value| value.as_object().unwrap().clone();
+    let (_, mut effects) = stream.prompt("A", vec![json!({"type": "text", "text": "so?"})], false);
+
+    // Recorded from claude --resume after the previous process left a background shell running.
+    for message in [
+        json!({"type": "system", "subtype": "task_notification", "task_id": "bz2dhca1c", "status": "stopped"}),
+        json!({"type": "command_lifecycle", "command_uuid": "A", "state": "queued"}),
+        json!({"type": "system", "subtype": "init", "model": "claude-opus-5-5"}),
+        json!({"type": "result", "subtype": "success", "is_error": false, "num_turns": 0, "queued_turn_count": 0}),
+        json!({"type": "command_lifecycle", "command_uuid": "A", "state": "started"}),
+    ] {
+        effects.extend(stream.receive(&line(message)));
+    }
+    let before_answer = steps(&events(std::mem::take(&mut effects)));
+    effects.extend(stream.receive(&line(json!({"type": "result", "subtype": "success", "user_message_uuids": ["A"], "num_turns": 1, "queued_turn_count": 0}))));
+    let after_answer = steps(&events(effects));
+
+    assert!(!before_answer.iter().any(|step| step.starts_with("turn Completed")), "{before_answer:?}");
+    assert_eq!(after_answer, ["turn Completed"]);
+}
+
+#[test]
 fn marks_a_message_as_a_thought_once_a_tool_call_starts_after_it() {
     let line = |value: serde_json::Value| value.as_object().unwrap().clone();
     let stream_event = |event: serde_json::Value| line(json!({"type": "stream_event", "event": event}));

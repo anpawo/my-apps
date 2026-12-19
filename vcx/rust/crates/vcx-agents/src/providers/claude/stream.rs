@@ -624,9 +624,11 @@ impl ClaudeStream {
             Some(list) => list.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
             None => text(message, "user_message_uuid").map(|id| vec![id.to_owned()]).unwrap_or_default(),
         };
+        // A resumed claude answers a background task the last process left with a result of no turn, naming no
+        // prompt, while the prompt VCX sent waits in its queue: that result cannot be the queued prompt's.
         if ids.is_empty() {
-            if !self.pending_users.is_empty() {
-                self.pending_users.remove(0);
+            if let Some(first) = self.pending_users.iter().position(|id| !self.queued_users.contains(id)) {
+                self.pending_users.remove(first);
             }
         } else {
             self.pending_users.retain(|id| !ids.contains(id));
