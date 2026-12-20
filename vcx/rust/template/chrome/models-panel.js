@@ -13,13 +13,12 @@ import { WEEK_USED, state } from './state.js';
 const REFRESH_MS = 2 * 60 * 1000;
 // The 5-hour window first; a plan with none (Ultra) shows its week instead.
 // The week names no window: its share alone stands for it (18/12: "remove the wk").
-const WINDOWS = [['fiveHour', '5h', '5 hours'], ['week', '', 'Week']];
+const WINDOWS = [['fiveHour', '5h'], ['week', '']];
 // The row's fill from a fresh account to a spent one: calm green, amber, then coral.
 const FILL_STOPS = [[0, [52, 168, 120]], [60, [232, 168, 48]], [100, [232, 84, 64]]];
 // A web model's line (quota.rs): `40 today`.
 const WEB = / web$/;
 const WEB_COUNT = /^(\d+) today/;
-const RESET_SPLIT = / - |, /;
 // The rows shown at rest, and the room kept under the last one: the panel's padding and border, and the row's shadow.
 const FOLDED_ROWS = 3;
 const FOLD_MARGIN_PX = 15;
@@ -46,31 +45,25 @@ export function modelsPanel() {
   return panel;
 }
 
-// The account's share per window, the reset its line names (`40% - reset Thu 18h00`), from any of its lines.
+// The account's share per window, from any of its lines.
 function usage(id) {
   const lines = (state.quota || []).filter(each => each.account === id);
-  return WINDOWS.flatMap(([key, label, long]) => lines.map(line => {
-    const text = String(line[key] || ''), share = text.match(WEEK_USED);
-    return share && { label, value: `${share[1]}%`, share: Number(share[1]), reset: resetOf(text, long) };
+  return WINDOWS.flatMap(([key, label]) => lines.map(line => {
+    const share = String(line[key] || '').match(WEEK_USED);
+    return share && { label, value: `${share[1]}%`, share: Number(share[1]) };
   }).filter(Boolean).slice(0, 1))[0] || null;
-}
-
-// What a quota line says after its figure (`40% - reset Thu 18h00` is `reset Thu 18h00`), named after its window.
-function resetOf(text, window) {
-  const rest = text.split(RESET_SPLIT).slice(1).find(part => part.startsWith('reset'));
-  return rest ? `${window} ${rest.trim()}` : '';
 }
 
 function today(text) {
   const count = text.match(WEB_COUNT);
-  return count ? { label: 'today', value: count[1], share: null, reset: '' } : null;
+  return count ? { label: 'today', value: count[1], share: null } : null;
 }
 
 function web(line) {
   const text = String(line.week || ''), used = today(text);
   const title = line.agent.replace(WEB, '');
   // A website no provider file draws (Grok, Gemini, Meta AI) has its logo under its own name, spaces dropped.
-  return { id: `web:${line.agent}`, title, logo: `logos/${title.toLowerCase().replace(/\s+/g, '')}.svg`, shown: title, about: [], enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
+  return { id: `web:${line.agent}`, title, logo: `logos/${title.toLowerCase().replace(/\s+/g, '')}.svg`, shown: title, enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
 }
 
 function entries() {
@@ -101,8 +94,7 @@ function limitEnd(at) {
 }
 
 // The provider's logo and whose login it is (Marius, Sam), else its harness (Codex), else its model (Kimi); the share
-// tints the row up to its width; under the pointer the model, its plan and the account take the name's place and the
-// reset the figures' (no native tooltip).
+// tints the row up to its width. The pointer changes nothing in it.
 function row(entry) {
   const node = make('li', 'model');
   node.dataset.id = entry.id;
@@ -113,21 +105,17 @@ function row(entry) {
   node.append(line);
   const until = entry.limited && limitEnd(new Date(entry.limited * 1000));
   const used = entry.enabled && entry.usage;
-  const reset = until || used?.reset;
-  const about = [entry.title, ...entry.about.filter(part => part !== entry.title)];
-  line.append(make('span', 'name hover', about.join(' · ')));
-  if (reset) line.append(make('span', 'said hover', reset));
   if (used) {
-    if (used.label) line.append(make('span', 'said figure', used.label));
-    line.append(make('b', 'share figure', used.value));
+    if (used.label) line.append(make('span', 'said', used.label));
+    line.append(make('b', 'share', used.value));
     if (used.share !== null) {
       node.style.setProperty('--tint', usageHue(used.share));
       node.style.setProperty('--fill', fillOf(used.share));
       node.style.setProperty('--share', `${Math.min(100, used.share)}%`);
     }
   }
-  const said = !entry.enabled ? 'Disabled' : used || until ? '' : entry.state;
-  if (said) line.append(make('span', `said${reset ? ' figure' : ''}`, said));
+  const said = !entry.enabled ? 'Disabled' : used ? '' : until ? `Back ${until}` : entry.state;
+  if (said) line.append(make('span', 'said', said));
   return node;
 }
 
@@ -153,5 +141,5 @@ function fold() {
 
 export function modelsDump() {
   const told = part => part.matches('.logo') ? part.getAttribute('src').replace(/^logos\/|\.svg$/g, '') : part.textContent;
-  return [...document.querySelectorAll('#models-list li')].map(node => [...node.querySelectorAll('.line > :not(.hover)')].map(told).filter(Boolean).join(' · '));
+  return [...document.querySelectorAll('#models-list li')].map(node => [...node.querySelectorAll('.line > *')].map(told).filter(Boolean).join(' · '));
 }

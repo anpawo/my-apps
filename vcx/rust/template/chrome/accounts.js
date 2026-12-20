@@ -104,7 +104,7 @@ function kit() {
 }
 
 // Every connection as plain facts, for the Models panel: what the Accounts tab draws, without its rows. `title` is
-// the model and its plan (`Claude Ultra`), `about` what the hover tells (his name for it, who it is signed in as).
+// the model and its plan (`Claude Ultra`).
 export function connectionList(known) {
   const none = () => null, facts = { meta: state.meta || {}, kept, fact: (label, value) => ({ label, value }), entry: none, choice: none, act: none, weekUsage: none, defaultModel: none };
   const label = name => window.vcxProviders.named(name)?.label || capitalized(name);
@@ -112,7 +112,7 @@ export function connectionList(known) {
   const whose = owners(known.accounts);
   const logins = (known.accounts || []).map(account => {
     const who = account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn;
-    return { id: account.id, title: titled(account.provider, account.plan), about: [account.name, who].filter(Boolean), enabled: account.enabled !== false,
+    return { id: account.id, title: titled(account.provider, account.plan), enabled: account.enabled !== false,
       logo: window.vcxProviders.named(account.provider)?.logo || '', shown: whose[account.id] || window.vcxProviders.named(account.provider)?.harness || titled(account.provider, account.plan),
       used: account.id === known.accountId, availableAfter: account.availableAfter || null, state: who ? '' : 'Not signed in' };
   });
@@ -121,9 +121,7 @@ export function connectionList(known) {
     const model = told.Model && window.vcxModels.name(told.Model);
     const signIn = 'Account' in told;
     const title = connection.title || model || (signIn ? titled(provider.name, (known[provider.name] || {}).plan) : connection.name);
-    const about = connection.title ? [] : [connection.name, told.Account].filter(Boolean);
-    // No hover that would only repeat the row's name (a website's).
-    return { id: connection.id, title, about: about.join() === title ? [] : about, logo: provider.logo, shown: provider.harness || title,
+    return { id: connection.id, title, logo: provider.logo, shown: provider.harness || title,
       enabled: connection.enabled !== false, availableAfter: null, state: provider.local ? 'Local' : signIn && told.Account === 'Not signed in' ? 'Not signed in' : '',
       used: connection.id === known.accountId || (connection.id === provider.name && window.vcxProviders.nameOf(state.meta || {}) === provider.name) };
   }));

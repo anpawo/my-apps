@@ -34,8 +34,8 @@
       const settings = used ? [entry('Endpoint', { value: service.url }, url => url && url !== service.url && `/qwen url ${url}`),
         entry('Proxy', { value: qwen.proxy || '', placeholder: 'None' }, proxy => `/qwen proxy ${proxy || 'none'}`)] : [choice('Endpoint', 'Use this one', () => act(`/qwen url ${service.url}`))];
       const side = used ? 'In use' : service.answering ? 'Answering' : service.unread ? 'Not read yet' : 'No answer';
-      // Its row in Models names the model and the server it runs on, which says all its hover would.
-      const title = used && qwen.model ? `${window.vcxModels.name(qwen.model)} · ${service.name}` : undefined;
+      // Its row in Models names the model alone.
+      const title = used && qwen.model ? window.vcxModels.name(qwen.model) : undefined;
       return { id, name: own.name || `${LABEL} · ${service.name}`, provider: LABEL, enabled: own.enabled !== false, side, told, settings, title };
     });
   }
