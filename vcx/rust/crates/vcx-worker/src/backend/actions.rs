@@ -159,6 +159,7 @@ impl SessionBackend {
         if busy {
             Rc::clone(self).stop("Close Session").await;
         }
+        self.session.borrow().ended(true);
         // A failed archive keeps the record and its native history in place, so nothing is lost by
         // closing anyway: refusing left a window that could not be quit.
         match self.archive_for_close().await {

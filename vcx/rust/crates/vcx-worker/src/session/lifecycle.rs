@@ -1,7 +1,7 @@
 //! The agent behind the session: opened on a thread, lost, or recovered from a checkpoint.
 
 use super::{RECOVERED_NOTICE, Effect, Interrupt, Object, Session, text};
-use serde_json::Value;
+use serde_json::{Value, json};
 use vcx_config::provider::ContextWindow;
 
 impl Session {
@@ -17,6 +17,7 @@ impl Session {
         self.clear_retry_notice();
         let ended = params.get("ended") == Some(&Value::Bool(true));
         if params.contains_key("reason") && !ended {
+            self.ended(false);
             self.lost(false);
             return vec![Effect::Crashed(params.clone())];
         }
@@ -25,8 +26,15 @@ impl Session {
             message = format!("{message} Last error: {line}");
         }
         self.notice_linked(&message, text(params, "log"));
+        self.ended(ended);
         self.lost(ended);
         Vec::new()
+    }
+
+    /// How the agent's process ended, an `ended` line of the trace (so of the archive's `events`): `clean` is false
+    /// when it crashed, was killed, or died with the worker.
+    pub fn ended(&self, clean: bool) {
+        self.trace("ended", json!({"clean": clean}));
     }
 
     /// The agent ended: the session cannot work until it is reopened.
@@ -116,6 +124,7 @@ impl Session {
         if self.needs_attention {
             self.status = "Interrupted".into();
         }
+        self.ended(false);
         self.notice(RECOVERED_NOTICE);
     }
 }

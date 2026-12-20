@@ -104,7 +104,10 @@ impl Session {
             }
             Kind::Other if STATUS_EVENTS.contains(&method) => self.agent_status(method, params),
             Kind::Other if method == "vcx/disconnected" => effects.extend(self.agent_stopped(params)),
-            Kind::Other if method == "vcx/resumeFailed" => effects.push(Effect::ResumeFailed),
+            Kind::Other if method == "vcx/resumeFailed" => {
+                self.ended(false);
+                effects.push(Effect::ResumeFailed);
+            }
             Kind::Other if method == "vcx/apiRetry" => {
                 if params.get("done") == Some(&Value::Bool(true)) {
                     self.retry_attempt = None;

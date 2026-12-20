@@ -729,3 +729,20 @@ fn sends_a_long_request_with_the_note_asking_to_say_it_back() {
     assert!(long.params["input"][1]["text"].as_str().unwrap().starts_with(crate::recall::MARKER));
     assert_eq!(short.params["input"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn an_agent_stopped_on_purpose_ends_clean_and_a_crashed_or_recovered_one_does_not() {
+    let state = scratch();
+    let mut session = opened();
+    session.state_directory = state.to_string_lossy().into_owned();
+    session.tracing = true;
+
+    session.agent_stopped(json!({"ended": true}).as_object().unwrap());
+    session.agent_stopped(json!({"reason": "killed by signal 9"}).as_object().unwrap());
+    session.recovered(&Object::new());
+
+    let trace = std::fs::read_to_string(state.join(crate::trace::TRACE_FILE)).unwrap();
+    let _ = std::fs::remove_dir_all(&state);
+    let ends: Vec<bool> = trace.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).filter(|line| line["type"] == "ended").filter_map(|line| line["clean"].as_bool()).collect();
+    assert_eq!(ends, [true, false, false]);
+}
