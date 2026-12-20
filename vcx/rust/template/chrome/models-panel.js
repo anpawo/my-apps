@@ -99,6 +99,7 @@ function row(entry) {
   const node = make('li', 'model');
   node.dataset.id = entry.id;
   node.toggleAttribute('data-off', !entry.enabled);
+  node.toggleAttribute('data-used', entry.used);
   const line = make('div', 'line');
   if (entry.logo) line.append(logo(entry.logo));
   line.append(make('span', 'name', entry.shown));
