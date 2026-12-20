@@ -22,6 +22,8 @@ const WEB_COUNT = /^(\d+) today/;
 // The rows shown at rest, and the room kept under the last one: the panel's padding and border, and the row's shadow.
 const FOLDED_ROWS = 3;
 const FOLD_MARGIN_PX = 15;
+// The last folded height, so a page drawn again starts folded instead of open until its connections are read.
+const FOLDED_KEY = 'vcx.models.folded';
 let drawn = '';
 
 function ask() {
@@ -39,10 +41,25 @@ export function modelsPanel() {
   const empty = make('p', '', 'Reading the connections…');
   empty.id = 'models-empty';
   panel.append(empty, list);
+  try {
+    const remembered = localStorage.getItem(FOLDED_KEY);
+    if (remembered) panel.style.setProperty('--folded', remembered);
+  } catch {}
+  opensUnderPointer(panel);
   setTimeout(ask);
   setInterval(() => !document.hidden && ask(), REFRESH_MS);
   document.addEventListener('visibilitychange', () => !document.hidden && ask());
   return panel;
+}
+
+// Opened by the pointer really moving over it, not by `:hover`: WebKit keeps a hover from the last time the window was
+// used, or sets one where the pointer stands when the window comes back, and the panel opened with no move of his.
+function opensUnderPointer(panel) {
+  const close = () => delete panel.dataset.open;
+  panel.addEventListener('pointermove', event => { if (event.movementX || event.movementY) panel.dataset.open = ''; });
+  panel.addEventListener('pointerleave', close);
+  window.addEventListener('blur', close);
+  document.addEventListener('visibilitychange', close);
 }
 
 // The account's share per window, from any of its lines.
@@ -137,7 +154,9 @@ function fold() {
   const last = rows[Math.min(rows.length, FOLDED_ROWS) - 1];
   if (!last) return panel.style.removeProperty('--folded');
   const bottom = last.getBoundingClientRect().bottom + list.scrollTop - panel.getBoundingClientRect().top;
-  panel.style.setProperty('--folded', `${Math.ceil(bottom + FOLD_MARGIN_PX)}px`);
+  const height = `${Math.ceil(bottom + FOLD_MARGIN_PX)}px`;
+  panel.style.setProperty('--folded', height);
+  try { localStorage.setItem(FOLDED_KEY, height); } catch {}
 }
 
 export function modelsDump() {
