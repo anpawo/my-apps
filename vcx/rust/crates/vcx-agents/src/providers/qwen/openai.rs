@@ -8,6 +8,10 @@ use std::collections::VecDeque;
 
 /// What a failed request shows of the server's own error: enough for llama-server's template or load error.
 const ERROR_SHOWN: usize = 300;
+/// Qwen thinks at high effort by default everywhere (21/12/2026): no turn runs with thinking off.
+pub const REASONING_EFFORT: &str = "high";
+/// Ollama takes thinking as a switch, not a level.
+pub const OLLAMA_THINK: bool = true;
 
 /// The Ollama path is `/api/chat`; anything ending in `/chat/completions` speaks the OpenAI API.
 pub fn is_openai(url: &str) -> bool {
@@ -54,9 +58,9 @@ pub fn messages(history: &[Object]) -> Vec<Value> {
         .collect()
 }
 
-/// The request body; thinking off, as `think: false` asks of Ollama.
+/// The request body; thinking at REASONING_EFFORT, as `think: true` asks of Ollama.
 pub fn body(model: &str, history: &[Object], stream: bool, tools: Option<Value>) -> Value {
-    let mut body = json!({"model": model, "messages": messages(history), "stream": stream, "chat_template_kwargs": {"enable_thinking": false}});
+    let mut body = json!({"model": model, "messages": messages(history), "stream": stream, "reasoning_effort": REASONING_EFFORT});
     if stream {
         body["stream_options"] = json!({"include_usage": true});
     }

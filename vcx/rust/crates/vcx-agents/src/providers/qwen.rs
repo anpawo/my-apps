@@ -494,7 +494,7 @@ impl QwenConnection {
         body.insert("messages".into(), serde_json::to_value(outgoing).unwrap_or_default());
         body.insert("keep_alive".into(), "5m".into());
         body.insert("options".into(), json!({"num_ctx": WINDOW}));
-        body.insert("think".into(), false.into());
+        body.insert("think".into(), openai::OLLAMA_THINK.into());
         serde_json::to_vec(&body).unwrap_or_default()
     }
 

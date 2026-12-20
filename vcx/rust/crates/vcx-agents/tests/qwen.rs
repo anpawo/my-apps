@@ -229,7 +229,7 @@ fn runs_a_qwen_turn_against_an_openai_compatible_server() {
         assert_eq!(steps.iter().filter(|step| step.starts_with("message")).collect::<Vec<_>>(), ["message: I will run it once.", "message: done"]);
         ends_like_every_provider(&steps);
         let bodies = server.bodies.borrow();
-        assert_eq!((&bodies[0]["model"], &bodies[0]["chat_template_kwargs"]), (&json!("qwen3.6-35b-a3b"), &json!({"enable_thinking": false})));
+        assert_eq!((&bodies[0]["model"], &bodies[0]["reasoning_effort"]), (&json!("qwen3.6-35b-a3b"), &json!("high")));
         assert!(bodies[0].get("options").is_none() && bodies[0].get("think").is_none(), "no Ollama-only fields");
         let sent = bodies[1]["messages"].as_array().unwrap();
         assert_eq!(sent[sent.len() - 2]["tool_calls"][0]["function"]["arguments"], r#"{"command":"echo vcx"}"#);

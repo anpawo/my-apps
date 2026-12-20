@@ -89,7 +89,7 @@ fn body(run: &Run, messages: &[Object], commands: bool) -> Result<Json, Failure>
         }
         return Ok(body);
     }
-    let mut body = json!({"model": model, "messages": messages, "stream": false, "think": false, "keep_alive": "5m"});
+    let mut body = json!({"model": model, "messages": messages, "stream": false, "think": openai::OLLAMA_THINK, "keep_alive": "5m"});
     if let Some(tools) = tools {
         body["tools"] = tools;
     }

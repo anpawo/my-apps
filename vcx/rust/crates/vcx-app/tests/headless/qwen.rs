@@ -39,7 +39,7 @@ fn a_command_and_its_output_go_back_to_a_llama_server_in_its_own_shape() {
     let messages = body["messages"].as_array().unwrap();
     let [.., asked, output] = messages.as_slice() else { panic!("{messages:?}") };
     assert_eq!((status, &told["result"]), (0, &json!("done")));
-    assert_eq!((&body["chat_template_kwargs"], &body["think"]), (&json!({"enable_thinking": false}), &Value::Null));
+    assert_eq!((&body["reasoning_effort"], &body["think"]), (&json!("high"), &Value::Null));
     assert_eq!(asked["tool_calls"][0]["function"]["name"], "run_command");
     assert_eq!(output, &json!({"role": "tool", "tool_call_id": "call-1", "content": "Exit: 0\nvcx\n"}));
 }
