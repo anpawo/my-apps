@@ -16,8 +16,8 @@ impl Session {
     pub fn agent_stopped(&mut self, params: &Object) -> Vec<Effect> {
         self.clear_retry_notice();
         let ended = params.get("ended") == Some(&Value::Bool(true));
+        self.ended(false);
         if params.contains_key("reason") && !ended {
-            self.ended(false);
             self.lost(false);
             return vec![Effect::Crashed(params.clone())];
         }
@@ -26,14 +26,16 @@ impl Session {
             message = format!("{message} Last error: {line}");
         }
         self.notice_linked(&message, text(params, "log"));
-        self.ended(ended);
         self.lost(ended);
         Vec::new()
     }
 
-    /// How the agent's process ended, an `ended` line of the trace (so of the archive's `events`): `clean` is false
-    /// when it crashed, was killed, or died with the worker.
+    /// How the agent's process ended, an `ended` line of the trace (so of the archive's `events`): clean only when VCX
+    /// closed it; a TERM or HUP from anyone else (a `kill`, a shutdown) is not.
     pub fn ended(&self, clean: bool) {
+        if self.closing && !clean {
+            return;
+        }
         self.trace("ended", json!({"clean": clean}));
     }
 

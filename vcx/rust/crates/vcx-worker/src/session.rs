@@ -217,6 +217,8 @@ pub struct Session {
     project_note: Option<String>,
     /// Prompts, agent events and notices go to the trace in `state_directory`: a worker's sessions, never a test's model.
     pub tracing: bool,
+    /// VCX closes it: the TERM its agent then gets is that close, not another end.
+    pub closing: bool,
     draft_revision: u64,
     rows: Vec<Row>,
     items: HashMap<String, Object>,
