@@ -13,13 +13,18 @@ const sources = new WeakMap();
 // The text find.js searches in an answer not drawn, from its HTML.
 const answerTexts = new WeakMap();
 
+// A Done band said while a task is still open, even mid-stream, is never drawn: the worker sends the agent back.
+const DONE_BAND = /<p class="answer done">[\s\S]*?<\/p>/g;
+
 // An answer keeps its own ending; one that asks nothing is followed by its next task's question, marked as the task's.
 function answerHtml(item) {
-  const task = item.endedTurn && window.vcxSessionSteps?.task(item.id);
-  if (!task || /<p class="answer (next|waiting)">/.test(item.html)) return item.html;
+  const open = window.vcxSessionSteps?.task(item.id);
+  const html = open ? item.html.replace(DONE_BAND, '') : item.html;
+  const task = item.endedTurn && open;
+  if (!task || /<p class="answer (next|waiting)">/.test(html)) return html;
   const band = make('p', 'answer task');
   band.append(make('span', 'task-label', task.question ? `${NEXT_TASK}: ${task.title}` : NEXT_TASK), task.question || task.title);
-  return item.html + band.outerHTML;
+  return html + band.outerHTML;
 }
 
 // A streamed answer is redrawn in place: its unchanged blocks stay, so a chart frame in it is not loaded again.

@@ -197,6 +197,16 @@ impl SessionBackend {
     /// The stopped turn's waiting prompt is answered by a turn of its own.
     pub(super) async fn continue_with(self: Rc<Self>, prompt: String) {
         let params = self.session.borrow_mut().continue_with(&prompt);
+        self.start_continued(params).await;
+    }
+
+    /// The agent that ended on Done with tasks open is sent its check (`session::done_check`).
+    pub(super) async fn check_done(self: Rc<Self>, prompt: String) {
+        let params = self.session.borrow_mut().start_check(&prompt);
+        self.start_continued(params).await;
+    }
+
+    async fn start_continued(self: Rc<Self>, params: Option<Value>) {
         let Some(params) = params else { return };
         self.schedule();
         match self.request("turn/start", params, REQUEST_TIMEOUT).await {

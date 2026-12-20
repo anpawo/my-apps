@@ -11,6 +11,7 @@ use vcx_config::Provider;
 pub type Object = serde_json::Map<String, Value>;
 
 mod delivery;
+mod done_check;
 mod events;
 mod folder;
 mod items;
@@ -73,6 +74,8 @@ pub enum Effect {
     RefreshRepository,
     /// The turn was stopped for the prompt waiting on it (its id): a turn with no input now answers it.
     ContinueWith(String),
+    /// The answer said Done while Session tasks were open: a turn with this check follows, once per prompt.
+    CheckDone(String),
     /// The first prompt named no project and its answer ended at `/`: the answer's words are the last try.
     RouteByAnswer,
 }

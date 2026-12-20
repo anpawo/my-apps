@@ -169,6 +169,9 @@ impl Session {
         if *status == TurnStatus::Completed && error.is_none() && std::mem::take(&mut self.answer_route) && self.cwd == "/" {
             effects.push(Effect::RouteByAnswer);
         }
+        if *status == TurnStatus::Completed && error.is_none() && let Some(prompt) = self.done_check() {
+            effects.push(Effect::CheckDone(prompt));
+        }
         if restarting {
             effects.push(Effect::KeepGoing);
         }

@@ -134,7 +134,7 @@ impl Session {
         }
         let (Some(id), Some(kind)) = (text(&data, "id").map(str::to_owned), text(&data, "type").map(str::to_owned)) else { return };
         if let Some(existing) = self.items.get(&id) {
-            for key in ["sentAt", "endedTurn", "turnSeconds", "recalled", "hooks"] {
+            for key in ["sentAt", "endedTurn", "turnSeconds", "recalled", "hooks", super::done_check::CHECKED] {
                 if let Some(value) = existing.get(key).filter(|_| !source.contains_key(key)) {
                     data.insert(key.into(), value.clone());
                 }

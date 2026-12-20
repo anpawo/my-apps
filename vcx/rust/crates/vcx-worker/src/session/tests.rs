@@ -749,3 +749,42 @@ fn only_a_close_by_vcx_ends_clean_and_the_term_it_sends_adds_no_other_end() {
     let ends: Vec<bool> = trace.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).filter(|line| line["type"] == "ended").filter_map(|line| line["clean"].as_bool()).collect();
     assert_eq!(ends, [false, false, false, true]);
 }
+
+/// One turn answering `answer`, its item `id` completed whole.
+fn answered(session: &mut Session, id: &str, answer: &str) -> Vec<Effect> {
+    session.event(&event(json!({"method": "turn/started", "params": {"threadId": "T", "turn": {"id": "U"}}})));
+    session.event(&event(json!({"method": "item/completed", "params": {"threadId": "T", "item": {"id": id, "type": "agentMessage", "text": answer}}})));
+    session.event(&event(json!({"method": "turn/completed", "params": {"threadId": "T", "turn": {"id": "U", "status": "completed"}}})))
+}
+
+#[test]
+fn sends_back_once_an_answer_that_says_done_while_a_session_task_is_open() {
+    let mut session = opened();
+    session.begin_send("mark the columns", &[], None, None, false).unwrap();
+    let tasks = r#"```session-tasks
+[{"id":"pea","title":"Flag non-PEA products","status":"done"},{"id":"costs","title":"Add costs and cash rate","status":"todo"}]
+```"#;
+
+    let first = answered(&mut session, "a", &format!("Columns marked.\n\n{tasks}\n\n✓ Done: PEA columns marked."));
+    let params = session.start_check("check").unwrap();
+    let second = answered(&mut session, "b", "✓ Done: still done.");
+
+    let [Effect::CheckDone(prompt)] = first.as_slice() else { panic!("no check: {first:?}") };
+    assert!(prompt.contains("\"Add costs and cash rate\"") && !prompt.contains("Flag non-PEA"));
+    assert_eq!(params["input"][0]["text"], "check");
+    assert!(second.iter().all(|effect| !matches!(effect, Effect::CheckDone(_))), "a second Done is left as it is");
+    assert_eq!(kinds(&session), ["user", "assistant", "assistant"], "the check has no row of its own");
+}
+
+#[test]
+fn leaves_a_done_answer_alone_once_every_task_is_done_or_removed() {
+    let mut session = opened();
+    session.begin_send("finish it", &[], None, None, false).unwrap();
+    let tasks = r#"```session-tasks
+[{"id":"a","title":"Do A","status":"done"},{"id":"b","title":"Do B","status":"removed"}]
+```"#;
+
+    let effects = answered(&mut session, "a", &format!("{tasks}\n\n✓ Done: all of it."));
+
+    assert!(effects.iter().all(|effect| !matches!(effect, Effect::CheckDone(_))));
+}

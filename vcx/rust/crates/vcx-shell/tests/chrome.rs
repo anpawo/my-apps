@@ -1836,7 +1836,7 @@ fn shows_research_steps_and_updates_them_in_the_right_sidebar(page: &Page) -> Re
     same(&page.eval(steps)?, json!([]), "a different session starts with its own steps")
 }
 
-fn keeps_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page) -> Result<(), String> {
+fn hides_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page) -> Result<(), String> {
     let task = |status| format!("```session-tasks\n[{{\"id\":\"open\",\"title\":\"Finish the check\",\"status\":\"{status}\"}}]\n```");
     let earlier = "Checked the build.\n\n```session-tasks\n[{\"id\":\"build\",\"title\":\"Check the build\",\"status\":\"done\"}]\n```";
     let snapshot = json!({"rows": [
@@ -1851,7 +1851,7 @@ fn keeps_done_and_lists_open_tasks_first_until_all_are_finished(page: &Page) -> 
     let count = "document.getElementById('session-steps-count').textContent";
     let tasks = "[...document.querySelectorAll('#session-steps-list li')].map(node => node.dataset.status)";
 
-    same(&page.eval(done)?, json!(["Everything is finished."]), "the answer's own completion line while a task is open")?;
+    same(&page.eval(done)?, json!([]), "no Done band while a task is open")?;
     same(&page.eval(next)?, json!([]), "no Next band the answer did not write")?;
     same(&page.eval(task_bands)?, json!(["Next taskFinish the check"]), "the next task's band, labelled as a task")?;
     same(&page.eval(count)?, json!("1"), "only the open task is counted")?;
@@ -1939,8 +1939,8 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     same(&page.eval(bands)?, json!([
         ["answer waiting: the job's token counts."],
         [],
-        ["answer done: Everything is finished.", "answer task: Next task: File the ReelI file the Reel and its analysis in reels/ai.md so it shows up in the next search?"]
-    ]), "the waiting answer keeps its ending alone and the Done answer keeps its ending, then the task's question")
+        ["answer task: Next task: File the ReelI file the Reel and its analysis in reels/ai.md so it shows up in the next search?"]
+    ]), "the waiting answer keeps its ending alone and the Done said with a task open gives way to the task's question")
 }
 
 const TESTS: [(&str, Test); 105] = [
@@ -1949,7 +1949,7 @@ const TESTS: [(&str, Test); 105] = [
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
     ("only the task cross deletes it across reloads in that conversation", only_the_task_cross_deletes_it_across_reloads_in_that_conversation),
     ("up arrow recalls an unread prompt without stopping the turn", up_arrow_recalls_an_unread_prompt_without_stopping_the_turn),
-    ("keeps Done and lists open tasks first until all are finished", keeps_done_and_lists_open_tasks_first_until_all_are_finished),
+    ("hides Done and lists open tasks first until all are finished", hides_done_and_lists_open_tasks_first_until_all_are_finished),
     ("asks the core to choose a directory from its chip", asks_the_core_to_choose_a_directory_from_its_chip),
     ("refreshes the usage and opens the quota from the usage chip", refreshes_the_usage_and_opens_the_quota_from_the_usage_chip),
     ("shows every quota line whole in a rounded popover", shows_every_quota_line_whole_in_a_rounded_popover),
