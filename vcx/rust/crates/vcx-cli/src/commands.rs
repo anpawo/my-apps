@@ -46,6 +46,7 @@ pub fn run(command: Command, context: &Context, stdin: &mut dyn Read, out: &mut 
             let body = json!({"setModel": {"to": to, "provider": provider, "model": model, "effort": effort, "threads": context.threads}});
             ask(context, body).and_then(|answer| say(out, &format!("{} set.", answer["name"].as_str().unwrap_or(&to))))
         }
+        Command::SetAccount { to, account, prompt } => set_account(context, &to, &account, prompt.as_deref(), stdin, out),
         Command::Close { to } => ask(context, json!({"close": {"to": to, "threads": context.threads}})).and_then(|answer| {
             let name = answer["name"].as_str().unwrap_or(&to);
             say(out, &if answer["closing"] == true { format!("{name} closes once this turn ends.") } else { format!("Closed {name}.") })
@@ -112,6 +113,21 @@ fn send(context: &Context, to: &str, from: Option<String>, text: &str, stdin: &m
         true => say(out, &format!("Sent to {name}.")),
         false => say(out, &format!("Queued for {name}: it goes once that session is idle.")),
     }
+}
+
+/// An account his settings do not hold is refused here, with the ones they do, so the caller learns it at once.
+fn set_account(context: &Context, to: &str, account: &str, prompt: Option<&str>, stdin: &mut dyn Read, out: &mut dyn Write) -> Result<(), String> {
+    let accounts = context.homes.shared_settings().load()?.accounts();
+    let Some(known) = accounts.iter().find(|known| known.id == account || known.name.eq_ignore_ascii_case(account)) else {
+        let names: Vec<String> = accounts.iter().map(|known| format!("{} ({})", known.name, known.id)).collect();
+        return Err(format!("No account {account}. Known accounts: {}.", names.join(", ")));
+    };
+    let prompt = prompt.map(|prompt| read_message(prompt, stdin)).transpose()?;
+    let answer = ask(context, json!({"setAccount": {"to": to, "account": known.id, "prompt": prompt, "threads": context.threads}}))?;
+    let name = answer["name"].as_str().unwrap_or(to);
+    let when = if answer["waits"] == true { " once its turn ends" } else { "" };
+    let then = if prompt.is_some() { ", then gets the prompt" } else { "" };
+    say(out, &format!("{name} moves to {}{when}{then}.", known.name))
 }
 
 fn read_message(text: &str, stdin: &mut dyn Read) -> Result<String, String> {

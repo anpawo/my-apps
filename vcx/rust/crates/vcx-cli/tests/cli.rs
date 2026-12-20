@@ -12,7 +12,7 @@ use vcx_config::Homes;
 
 /// The flags a line may start with.
 const FLAGS: &[&str] = &[
-    "--focus", "-p", "--print", "--headless", "--ensure-qwen", "--send", "--set-model", "--set-dir", "--close", "--sessions",
+    "--focus", "-p", "--print", "--headless", "--ensure-qwen", "--send", "--set-model", "--set-account", "--set-dir", "--close", "--sessions",
     "--version", "--help", "--runtime-protocol", "--cwd", "-C", "--resume", "-r", "--",
 ];
 /// A background run's own flags, which follow a `-p`.
@@ -138,6 +138,19 @@ fn reads_sessions_send_set_dir_set_model_and_close() {
     assert!(parse(&words(&["--send", "18BC"]), &root).is_err());
     assert!(parse(&words(&["--set-dir", "self", "missing"]), &root).is_err());
     assert!(parse(&words(&["--close"]), &root).is_err());
+}
+
+#[test]
+fn set_account_takes_a_window_an_account_then_an_optional_prompt() {
+    let set = |line: &[&str]| parse(&words(line), Path::new("/"));
+    let account = |prompt: Option<&str>| Command::SetAccount { to: "self".into(), account: "basile".into(), prompt: prompt.map(Into::into) };
+
+    let bare = set(&["--set-account", "self", "basile"]);
+    let prompted = set(&["--set-account", "self", "basile", "list", "the", "repos"]);
+
+    assert_eq!(bare.unwrap(), account(None));
+    assert_eq!(prompted.unwrap(), account(Some("list the repos")));
+    assert!(set(&["--set-account", "self"]).is_err());
 }
 
 #[test]

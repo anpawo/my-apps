@@ -56,6 +56,8 @@ pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, re
         set_dir(app, change)
     } else if let Some(change) = body.get("setModel") {
         set_model(app, change)
+    } else if let Some(change) = body.get("setAccount") {
+        set_account(app, change)
     } else if let Some(close) = body.get("close") {
         self::close(app, close)
     } else if let Some(link) = body.get("linkSession") {
@@ -336,6 +338,19 @@ fn set_model(app: &mut App, change: &Value) -> Result<Value, String> {
     let words: Vec<&str> = ["/model", provider].into_iter().chain(["model", "effort"].iter().filter_map(|key| change[key].as_str())).collect();
     win.pane.tell(Message::Act { action: "command", params: json!({"text": words.join(" ")}) });
     Ok(json!({"sessionId": win.session_id, "name": name(win), "requested": words.join(" ")}))
+}
+
+/// Asks for `/account <account>`, the prompt on the lines after it: the worker sends it once on that account, and a
+/// busy session moves when its turn ends.
+fn set_account(app: &mut App, change: &Value) -> Result<Value, String> {
+    let account = change["account"].as_str().filter(|account| !account.is_empty()).ok_or("An account change needs an account.")?;
+    let key = addressed(app, &change["to"], change)?;
+    let win = &app.windows[&key];
+    let prompt = change["prompt"].as_str().filter(|prompt| !prompt.trim().is_empty());
+    let text = prompt.map_or_else(|| format!("/account {account}"), |prompt| format!("/account {account}\n{prompt}"));
+    win.pane.tell(Message::Act { action: "command", params: json!({"text": text}) });
+    let waits = !win.summary.as_ref().is_some_and(|summary| summary.idle);
+    Ok(json!({"sessionId": win.session_id, "name": name(win), "waits": waits}))
 }
 
 /// Closes an idle window, its conversation saved by the worker; one with something to lose stays. The caller's own is mid-turn while it asks, so it closes once that turn is over.

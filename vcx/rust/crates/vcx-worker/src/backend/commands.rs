@@ -1,5 +1,6 @@
 //! The slash commands the worker answers itself: an error becomes a notice, and a command that needs a choice answers the menu to open.
 
+use super::accounts::ACCOUNT_OPERATIONS;
 use super::{Object, SessionBackend, object};
 use crate::fallback;
 use crate::providers::{self, Configure};
@@ -164,10 +165,7 @@ impl SessionBackend {
             "/provider" | "/model" => self.change_provider(argument).await,
             "/perms" => self.change_mode(argument).await,
             "/account" if argument.is_empty() => Ok(Some("/account ".into())),
-            "/account" => {
-                self.idle()?;
-                self.change_account(argument).await.map(|()| None)
-            }
+            "/account" => self.account_command(argument).await,
             "/resume" if argument.is_empty() => {
                 self.idle()?;
                 self.refresh_catalog().await;
@@ -256,6 +254,26 @@ impl SessionBackend {
             return Err("Choose an effort from the menu.".into());
         }
         self.change_model(&args[1], args.get(2).cloned()).await.map(|()| None)
+    }
+
+    /// `/account <id or name>`, with the lines after it sent once the session runs on that account (as
+    /// `vcx --set-account` asks); during a turn the move waits for the turn to end.
+    async fn account_command(self: &Rc<Self>, argument: &str) -> Result<Reply, String> {
+        let (choice, then) = argument.split_once('\n').map_or((argument, ""), |(choice, then)| (choice.trim(), then.trim()));
+        let using = !ACCOUNT_OPERATIONS.contains(&choice.split(' ').next().unwrap_or_default());
+        if using && (self.session.borrow().busy || self.transferring.get()) {
+            let account = self.settings().accounts().into_iter().find(|account| account.id == choice || account.name.eq_ignore_ascii_case(choice));
+            let account = account.ok_or("Choose an account from /account.")?;
+            *self.pending_command.borrow_mut() = Some(format!("/account {argument}"));
+            self.session.borrow_mut().notice(&format!("Account change queued: {} applies when the current turn ends.", account.name));
+            return Ok(None);
+        }
+        self.idle()?;
+        self.change_account(choice).await?;
+        if using && !then.is_empty() {
+            Rc::clone(self).send(then, &[], None, None, false).await?;
+        }
+        Ok(None)
     }
 
     /// During a turn the current provider's menus still open; the final choice waits for the turn to end.

@@ -73,6 +73,25 @@ fn opens_menus_and_changes_model_and_effort_by_command() {
 }
 
 #[test]
+fn an_account_change_during_a_turn_waits_for_it_then_sends_its_prompt_on_that_account() {
+    let accounts = json!({"accounts": [{"id": "codex-a", "name": "A", "provider": "codex"}, {"id": "codex-b", "name": "B", "provider": "codex"}]});
+    let worker = codex("command-account", accounts);
+    let mut held = held(&worker);
+    send(&mut held, "fixture:hold");
+    held.follow(|state| meta(state, "busy") == &json!(true));
+
+    command(&mut held, "/account B\nhello from B");
+    held.follow(noticed("Account change queued: B applies when the current turn ends."));
+    held.lease.perform(&held.peer.client, "stop", json!({})).expect("the worker stops the turn");
+    held.follow(|state| meta(state, "account")["id"] == "codex-b" && user_rows(state) == 2);
+
+    let state = held.replica.state().unwrap();
+    let last = state.rows.iter().rev().find(|row| row.kind == "user").and_then(|row| row.items.first()).map(|id| Value::Object(state.items[id].clone()).to_string());
+    assert!(last.is_some_and(|item| item.contains("hello from B")), "{:?}", notices(state));
+    assert!(notices(state).contains(&"Connected to Codex: account changed. Recent messages are passed to it as context.".to_owned()), "{:?}", notices(state));
+}
+
+#[test]
 fn reports_the_repository_and_skills_without_reaching_the_model() {
     let worker = codex("command-reports", json!({}));
     let mut held = held(&worker);

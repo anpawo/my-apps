@@ -12,6 +12,9 @@ use vcx_config::{Account, Provider, Settings, SettingsFile};
 const ACCOUNT_DEFAULT_MODEL: &str = "default";
 
 /// What `/account add` refuses with.
+/// The `/account` words that change his settings; any other argument names the account to use.
+pub(super) const ACCOUNT_OPERATIONS: [&str; 6] = ["enable", "disable", "rename", "remove", "add", "model"];
+
 fn unknown_account() -> String {
     let removable = Provider::any_of(|provider| provider.built_in(), |provider| format!("/account add {provider}"));
     let added = Provider::any_of(|provider| !provider.built_in(), |provider| provider.label().to_owned());
@@ -173,7 +176,7 @@ impl SessionBackend {
     /// `/account model <id> <model|default>` change his settings, and `/account add <id>` brings back a built-in one he removed.
     pub(super) async fn change_account(self: &Rc<Self>, argument: &str) -> Result<(), String> {
         let args: Vec<&str> = argument.splitn(3, ' ').collect();
-        let operation = if ["enable", "disable", "rename", "remove", "add", "model"].contains(&args[0]) { args[0] } else { "use" };
+        let operation = if ACCOUNT_OPERATIONS.contains(&args[0]) { args[0] } else { "use" };
         let id = if operation == "use" { argument } else { args.get(1).copied().unwrap_or_default() };
         if operation == "add" {
             let mut restored = false;

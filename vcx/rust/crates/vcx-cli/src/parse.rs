@@ -20,6 +20,7 @@ fn usage() -> String {
        vcx-rust --send <window id or name> [--from <window id or name>] <message… | ->
        vcx-rust --set-dir <window id or name | self> <folder>
        vcx-rust --set-model <window id or name | self> [{every}] [model] [effort]
+       vcx-rust --set-account <window id or name | self> <account id or name> [prompt… | -]
        vcx-rust --close <window id or name>
        vcx-rust --link-session <source window id> <host window id or self>
        vcx-rust --start-linked <host window id or self> <folder> <prompt… | ->
@@ -55,6 +56,8 @@ pub enum Command {
     Send { to: String, from: Option<String>, text: String },
     SetDir { to: String, path: PathBuf },
     SetModel { to: String, provider: Option<String>, model: Option<String>, effort: Option<String> },
+    /// The prompt, if any, goes once the window runs on that account.
+    SetAccount { to: String, account: String, prompt: Option<String> },
     Close { to: String },
     LinkSession { source: String, host: String },
     StartLinked { host: String, cwd: PathBuf, prompt: String },
@@ -78,6 +81,10 @@ pub fn parse(arguments: &[String], cwd: &Path) -> Result<Command, String> {
         Some("--send") => return send(rest),
         Some("--set-dir") => return set_dir(rest, cwd),
         Some("--set-model") => return set_model(rest),
+        Some("--set-account") => return match rest {
+            [to, account, prompt @ ..] => Ok(Command::SetAccount { to: to.clone(), account: account.clone(), prompt: (!prompt.is_empty()).then(|| prompt.join(" ")) }),
+            _ => Err("--set-account needs a window and an account, then what to send on it if wanted (- reads standard input).".into()),
+        },
         Some("--close") => return close(rest),
         Some("--link-session") => return match rest {
             [source, host] => Ok(Command::LinkSession { source: source.clone(), host: host.clone() }),
