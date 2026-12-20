@@ -340,17 +340,26 @@ fn set_model(app: &mut App, change: &Value) -> Result<Value, String> {
     Ok(json!({"sessionId": win.session_id, "name": name(win), "requested": words.join(" ")}))
 }
 
-/// Asks for `/account <account>`, the prompt on the lines after it: the worker sends it once on that account, and a
-/// busy session moves when its turn ends.
+/// Asks a window or a linked session for `/account <account>`, the prompt on the lines after it: the worker sends it
+/// once on that account, and a busy session moves when its turn ends.
 fn set_account(app: &mut App, change: &Value) -> Result<Value, String> {
     let account = change["account"].as_str().filter(|account| !account.is_empty()).ok_or("An account change needs an account.")?;
-    let key = addressed(app, &change["to"], change)?;
-    let win = &app.windows[&key];
     let prompt = change["prompt"].as_str().filter(|prompt| !prompt.trim().is_empty());
     let text = prompt.map_or_else(|| format!("/account {account}"), |prompt| format!("/account {account}\n{prompt}"));
-    win.pane.tell(Message::Act { action: "command", params: json!({"text": text}) });
-    let waits = !win.summary.as_ref().is_some_and(|summary| summary.idle);
-    Ok(json!({"sessionId": win.session_id, "name": name(win), "waits": waits}))
+    let command = Message::Act { action: "command", params: json!({"text": text}) };
+    match addressed(app, &change["to"], change) {
+        Ok(key) => {
+            let win = &app.windows[&key];
+            win.pane.tell(command);
+            Ok(json!({"sessionId": win.session_id, "name": name(win), "waits": !win.summary.as_ref().is_some_and(|summary| summary.idle)}))
+        }
+        Err(error) => {
+            let key = app.find_linked(change["to"].as_str().unwrap_or_default()).ok_or(error)?;
+            let link = &app.linked[&key];
+            link.handle.send(command);
+            Ok(json!({"sessionId": link.entry.session_id, "name": link.name(), "waits": !link.summary.as_ref().is_some_and(|summary| summary.idle)}))
+        }
+    }
 }
 
 /// Closes an idle window, its conversation saved by the worker; one with something to lose stays. The caller's own is mid-turn while it asks, so it closes once that turn is over.
