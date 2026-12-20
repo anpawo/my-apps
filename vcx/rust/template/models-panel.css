@@ -3,11 +3,12 @@
 #models-empty[hidden] { display: none; }
 #models-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0 -8px; padding: 12px 8px 16px; list-style: none; }
 #models-list .model { display: flex; flex-direction: column; gap: 3px; padding: 4px 8px; border: 1px solid var(--box-edge);
-  border-radius: var(--card-radius); background: var(--box-fill); box-shadow: var(--lift); color: #1f2328; font: 12px/1.35 var(--text-font); }
+  border-radius: var(--card-radius); background: var(--box-fill); box-shadow: var(--lift); color: #1f2328; font: 12px/16px var(--text-font); }
 #models-list .model + .model { margin-top: 4px; }
 #models-list .model[data-off] { opacity: .55; }
-#models-list .line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-#models-list .logo { flex: none; align-self: center; width: 14px; height: 14px; }
+#models-list .line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* As tall as the line's text, so a row keeps its height whatever the pointer shows in it. */
+#models-list .logo { flex: none; width: 1lh; height: 1lh; }
 #models-list .name { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 #models-list .said { flex: none; max-width: 60%; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 #models-list .share { flex: none; color: var(--tint); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
