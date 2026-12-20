@@ -16,6 +16,7 @@
     name: NAME,
     label: LABEL,
     logo: 'logos/agy.svg',
+    harness: LABEL,
     short: 'Agy',
     color: '133, 77, 199',
     makers: [],

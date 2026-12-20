@@ -54,7 +54,7 @@ function kept(known, id) {
   return (known.connections || {})[id] || {};
 }
 
-// A closed block's band: the logo, the name (a login's provider, any other connection's own name) and whose it is.
+// A closed block's band: the logo, the name (a login's harness, any other connection's own name) and whose it is.
 function heading(src, label, owner) {
   const node = make('span', 'who');
   if (src) node.append(logo(src));
@@ -81,7 +81,7 @@ function connection({ id, name, label = name, owner = '', logo: src = '', provid
 
 function login(account, known, owner) {
   const own = window.vcxProviders.named(account.provider), signIn = own?.signIn;
-  return { ...account, label: own?.label || capitalized(account.provider), owner, logo: own?.logo || '', provider: capitalized(account.provider), side: weekUsage(account.id), used: account.id === known.accountId, told: [
+  return { ...account, label: own?.harness || own?.label || capitalized(account.provider), owner, logo: own?.logo || '', provider: capitalized(account.provider), side: weekUsage(account.id), used: account.id === known.accountId, told: [
     signIn && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
     account.model && fact('Default model', window.vcxModels.name(account.model)),
   ].filter(Boolean), settings: [defaultModel(account)] };
@@ -113,7 +113,7 @@ export function connectionList(known) {
   const logins = (known.accounts || []).map(account => {
     const who = account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn;
     return { id: account.id, title: titled(account.provider, account.plan), about: [account.name, who].filter(Boolean), enabled: account.enabled !== false,
-      logo: window.vcxProviders.named(account.provider)?.logo || '', owner: whose[account.id],
+      logo: window.vcxProviders.named(account.provider)?.logo || '', shown: whose[account.id] || window.vcxProviders.named(account.provider)?.harness || titled(account.provider, account.plan),
       used: account.id === known.accountId, availableAfter: account.availableAfter || null, state: who ? '' : 'Not signed in' };
   });
   const others = window.vcxProviders.all.flatMap(provider => provider.connections(known, facts).map(connection => {
@@ -123,7 +123,7 @@ export function connectionList(known) {
     const title = connection.title || model || (signIn ? titled(provider.name, (known[provider.name] || {}).plan) : connection.name);
     const about = connection.title ? [] : [connection.name, told.Account].filter(Boolean);
     // No hover that would only repeat the row's name (a website's).
-    return { id: connection.id, title, about: about.join() === title ? [] : about, logo: provider.logo, owner: '',
+    return { id: connection.id, title, about: about.join() === title ? [] : about, logo: provider.logo, shown: provider.harness || title,
       enabled: connection.enabled !== false, availableAfter: null, state: provider.local ? 'Local' : signIn && told.Account === 'Not signed in' ? 'Not signed in' : '',
       used: connection.id === known.accountId || (connection.id === provider.name && window.vcxProviders.nameOf(state.meta || {}) === provider.name) };
   }));

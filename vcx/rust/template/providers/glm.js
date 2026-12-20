@@ -15,6 +15,7 @@
     name: NAME,
     label: LABEL,
     logo: 'logos/glm.svg',
+    harness: null,
     short: 'GLM',
     color: '37, 99, 235',
     makers: [],

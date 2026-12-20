@@ -15,6 +15,7 @@
     name: NAME,
     label: LABEL,
     logo: 'logos/kimi.svg',
+    harness: null,
     short: 'Kimi',
     color: '24, 24, 27',
     makers: [],

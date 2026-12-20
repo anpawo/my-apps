@@ -15,6 +15,7 @@
     name: NAME,
     label: LABEL,
     logo: 'logos/deepseek.svg',
+    harness: null,
     short: 'DeepSeek',
     color: '77, 107, 254',
     makers: [],

@@ -15,6 +15,7 @@
     name: NAME,
     label: LABEL,
     logo: 'logos/qwen.svg',
+    harness: null,
     short: 'Qwen',
     color: '97, 92, 237',
     makers: [],

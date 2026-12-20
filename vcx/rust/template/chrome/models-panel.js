@@ -69,8 +69,8 @@ function today(text) {
 function web(line) {
   const text = String(line.week || ''), used = today(text);
   const title = line.agent.replace(WEB, '');
-  // A website no provider file draws (Grok, Gemini) has its logo under its own name.
-  return { id: `web:${line.agent}`, title, logo: `logos/${title.toLowerCase()}.svg`, owner: '', about: [], enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
+  // A website no provider file draws (Grok, Gemini, Meta AI) has its logo under its own name, spaces dropped.
+  return { id: `web:${line.agent}`, title, logo: `logos/${title.toLowerCase().replace(/\s+/g, '')}.svg`, shown: title, about: [], enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
 }
 
 function entries() {
@@ -100,15 +100,16 @@ function limitEnd(at) {
   return `${at.toLocaleDateString([], { weekday: 'short' })} ${time}`;
 }
 
-// The provider's logo and whose login it is (Marius, Sam; no one for the rest), the share tinting the row up to its width;
-// under the pointer the model, its plan and the account take the name's place and the reset the figures' (no native tooltip).
+// The provider's logo and whose login it is (Marius, Sam), else its harness (Codex), else its model (Kimi); the share
+// tints the row up to its width; under the pointer the model, its plan and the account take the name's place and the
+// reset the figures' (no native tooltip).
 function row(entry) {
   const node = make('li', 'model');
   node.dataset.id = entry.id;
   node.toggleAttribute('data-off', !entry.enabled);
   const line = make('div', 'line');
   if (entry.logo) line.append(logo(entry.logo));
-  line.append(make('span', 'name', entry.owner));
+  line.append(make('span', 'name', entry.shown));
   node.append(line);
   const until = entry.limited && limitEnd(new Date(entry.limited * 1000));
   const used = entry.enabled && entry.usage;

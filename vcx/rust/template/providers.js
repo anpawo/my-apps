@@ -9,6 +9,9 @@
     name: 'string', label: 'string',
     // Its logo, a file of `template/logos/` (from @lobehub/icons, MIT).
     logo: 'string',
+    // The agent program it runs through (Claude Code, Codex, Antigravity), named beside its logo; none for a model
+    // VCX talks to itself.
+    harness: 'string?',
     // What the agents pill counts it under.
     short: 'string',
     // Its red, green and blue, kept in every debate.

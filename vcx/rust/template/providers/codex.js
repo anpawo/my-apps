@@ -3,6 +3,7 @@ window.vcxProviders.add({
   name: 'codex',
   label: 'Codex',
   logo: 'logos/codex.svg',
+  harness: 'Codex',
   short: 'GPT',
   color: '10, 122, 102',
   makers: ['codex', 'gpt'],

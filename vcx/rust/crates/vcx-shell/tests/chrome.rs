@@ -1333,7 +1333,7 @@ fn shows_the_accounts_and_qwen_the_core_sends(page: &Page) -> Result<(), String>
     let (accounts, parts) = (shown["rows"].clone(), shown["parts"].clone());
     same(&waiting[0], json!(["Reading the accounts…"]), "the accounts before the core answers")?;
     picture(page, "accounts.png")?;
-    same(&parts, json!([["Claude"], ["Codex", "Disabled"], ["Qwen · pc.local:11434", "In use"], ["Antigravity"], ["Add"]]), "each account, the Qwen endpoint and Antigravity, bare until a week is read")?;
+    same(&parts, json!([["Claude Code"], ["Codex", "Disabled"], ["Qwen · pc.local:11434", "In use"], ["Antigravity"], ["Add"]]), "each account, the Qwen endpoint and Antigravity, bare until a week is read")?;
     same(&names(&accounts), json!(["Add model or connection"]), "closed, a block tells nothing past its band, then the one way in")?;
     same(accounts.as_array().unwrap().last().unwrap(), json!(["Add model or connection", "Claude, Codex or a local URL"]), "the one way in, under everything")?;
     open_block(page, "claude-work")?;
@@ -1366,7 +1366,7 @@ fn lists_the_connections_he_has_and_opens_the_one_way_in(page: &Page) -> Result<
     let used = tab(page, "Accounts")?;
     open_block(page, "http://10.0.0.5:9000")?;
     let added = tab(page, "Accounts")?;
-    same(&shown["parts"], json!([["Claude"], ["Codex", "Disabled"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Antigravity"], ["Add"]]), "the connections he has, then the way in")?;
+    same(&shown["parts"], json!([["Claude Code"], ["Codex", "Disabled"], ["Qwen · ollama", "In use"], ["Qwen · 10.0.0.5:9000", "Not read yet"], ["Antigravity"], ["Add"]]), "the connections he has, then the way in")?;
     same(&names(&shown["rows"]), json!(["Add model or connection"]), "closed, a connection tells nothing past its band")?;
     same(&shown["fields"], json!([]), "nothing to type over until a block is opened")?;
     same(&json!(used["rows"].as_array().map(|rows| rows[4..9].to_vec())), json!([["Name", "Rename"], ["Endpoint", "Set"], ["Proxy", "Set"], ["State", "Enabled", "Disabled"], ["Delete", "Qwen · ollama"]]), "the endpoint in use, opened: an account's rows around its own values, no model to set")?;
@@ -1427,7 +1427,7 @@ fn offers_qwen_and_antigravity_again_once_he_deleted_them(page: &Page) -> Result
     page.eval("[...document.querySelectorAll('#settings .panel.on .fact')].find(node => node.innerText.startsWith('Antigravity')).click()")?;
 
     same(&page.wait_post("command")?, json!({"type": "command", "text": "/account add agy"}), "the one brought back")?;
-    same(&shown["parts"], json!([["Claude"], ["Codex", "Disabled"], ["Add"]]), "no block for a connection he deleted")?;
+    same(&shown["parts"], json!([["Claude Code"], ["Codex", "Disabled"], ["Add"]]), "no block for a connection he deleted")?;
     same(&names(&asked["rows"]), json!(["Claude account", "Codex account", "Claude token", "Local model", "Qwen", "Antigravity", "Cancel"]), "both among the kinds of connection to add")
 }
 
@@ -1446,12 +1446,12 @@ fn opens_an_account_on_a_click_to_rename_disable_or_delete_it(page: &Page) -> Re
     page.eval("document.querySelector('#settings .panel.on .band.opens').click()")?;
     page.settle()?;
 
-    same(&json!([&opened["parts"][0], &opened["parts"][1]]), json!([["Claude", "Done"], ["Codex", "Disabled"]]), "the block clicked, open, the others as they were")?;
+    same(&json!([&opened["parts"][0], &opened["parts"][1]]), json!([["Claude Code", "Done"], ["Codex", "Disabled"]]), "the block clicked, open, the others as they were")?;
     same(&json!(opened["rows"].as_array().map(|rows| rows[..6].to_vec())), json!([["Provider", "Claude"], ["Account", "work@example.com"], ["Name", "Rename"], ["Default model", "Set"], ["State", "Enabled", "Disabled"], ["Delete", "Work Claude"]]), "open, what it tells, then what he can change of it")?;
     same(&json!([&opened["fields"], &opened["pressed"]]), json!([["Work Claude", "Provider default"], ["Enabled"]]), "its name and default model to type over, and its state")?;
     same(&question, json!(["Delete Work Claude from VCX?", "Keep", "Delete"]), "the question before it is deleted")?;
     same(&command, json!({"type": "command", "text": "/account remove claude-work"}), "the removal sent to the core")?;
-    same(&page.dump()?["settings"]["parts"][0], json!(["Claude"]), "the block once its band is clicked")
+    same(&page.dump()?["settings"]["parts"][0], json!(["Claude Code"]), "the block once its band is clicked")
 }
 
 fn shows_each_account_its_week_in_place_of_its_state(page: &Page) -> Result<(), String> {
@@ -1469,7 +1469,7 @@ fn shows_each_account_its_week_in_place_of_its_state(page: &Page) -> Result<(), 
     let shown = tab(page, "Accounts")?;
     let hues = page.eval("[...document.querySelectorAll('#settings .panel.on .band .week')].map(week => getComputedStyle(week).color)")?;
     same(&asked, json!({"type": "quota"}), "the quota asked when the sheet opens")?;
-    same(&shown["parts"], json!([["Claude", "Work Claude", "40% wk"], ["Codex", "Disabled"], ["Claude", "Claude account 2"], ["Qwen · pc.local:11434", "In use"], ["Antigravity", "100% wk"], ["Add"]]), "the week on its account, none for an unread one, even resting")?;
+    same(&shown["parts"], json!([["Claude Code", "Work Claude", "40% wk"], ["Codex", "Disabled"], ["Claude Code", "Claude account 2"], ["Qwen · pc.local:11434", "In use"], ["Antigravity", "100% wk"], ["Add"]]), "the week on its account, none for an unread one, even resting")?;
     same(&hues, json!(["rgb(95, 115, 17)", "rgb(115, 17, 17)"]), "each week in the usage pill's hue for its share: green toward red")?;
     same(&names(&shown["rows"]), json!(["Add model or connection"]), "no line for when a resting account comes back, no button to move the window")
 }
@@ -2096,14 +2096,15 @@ fn lists_every_connected_model_under_the_sessions_with_its_usage(page: &Page) ->
         "qwen": {"url": "http://pc:8080/v1/chat/completions", "model": "qwen4"}, "kimi": {}, "deepseek": {}, "connections": {}}))?;
     page.deliver(json!({"type": "quota", "lines": [{"agent": "Claude · Work Claude", "fiveHour": "12%", "week": "40% - reset Thu 18h00", "account": "claude-work"},
         {"agent": "Antigravity · Gemini", "fiveHour": "–", "week": "88% - reset Sun 09h05", "account": "agy"},
-        {"agent": "Kimi web", "fiveHour": "–", "week": "40 today", "account": ""}, {"agent": "Grok web", "fiveHour": "–", "week": "7 today", "account": ""}]}))?;
+        {"agent": "Kimi web", "fiveHour": "–", "week": "40 today", "account": ""}, {"agent": "Grok web", "fiveHour": "–", "week": "7 today", "account": ""},
+        {"agent": "Muse web", "fiveHour": "–", "week": "2 today", "account": ""}, {"agent": "Meta AI web", "fiveHour": "–", "week": "0 today", "account": ""}]}))?;
 
     let rows = page.eval("window.vcxChrome.dump().models")?;
 
-    same(&rows, json!(["claude · Marius · 5h · 12%", "claude · Sam · Not signed in", "codex · Disabled", "qwen · Local", "agy · 88%", "kimi · today · 40", "deepseek", "grok · today · 7"]), "a row per connection, its logo and whose login it is where one provider has several, the window's own first, a plan with no 5 hours on its week, the web models last")?;
+    same(&rows, json!(["claude · Marius · 5h · 12%", "claude · Sam · Not signed in", "codex · Codex · Disabled", "qwen · Qwen4 · pc:8080 · Local", "agy · Antigravity · 88%", "kimi · Kimi · today · 40", "deepseek · DeepSeek", "grok · Grok · today · 7", "muse · Muse · today · 2", "metaai · Meta AI · today · 0"]), "a row per connection, its logo, then whose login it is where one provider has several, else its harness, else its model, the window's own first, a plan with no 5 hours on its week, the web models last")?;
     same(&page.eval("[...document.querySelectorAll('#models-list li')].filter(row => row.title).length")?, json!(0), "no native tooltip")?;
     same(&page.eval("[...document.querySelectorAll('#models-list li')].map(row => [...row.querySelectorAll('.hover')].map(part => part.textContent).join(' · ')).filter(Boolean)")?,
-        json!(["Claude Ultra · Marius' Claude · me@work.example", "Claude · Sam's Claude", "Codex", "Qwen4 · pc:8080", "Antigravity · Not signed in · Week reset Sun 09h05", "Kimi", "DeepSeek", "Grok"]), "the model, its plan, the account and the reset, shown under the pointer only")?;
+        json!(["Claude Ultra · Marius' Claude · me@work.example", "Claude · Sam's Claude", "Codex", "Qwen4 · pc:8080", "Antigravity · Not signed in · Week reset Sun 09h05", "Kimi", "DeepSeek", "Grok", "Muse", "Meta AI"]), "the model, its plan, the account and the reset, shown under the pointer only")?;
     // A page never shown draws no frames, so the fold's transition is cut to read where it ends.
     let folded = "(() => { document.getElementById('models').style.transition = 'none'; const sessions = document.getElementById('session').getBoundingClientRect(), models = document.getElementById('models').getBoundingClientRect(), rows = document.querySelectorAll('#models-list li'), list = document.getElementById('models-list').getBoundingClientRect(); return rows[2].getBoundingClientRect().bottom <= list.bottom && rows[3].getBoundingClientRect().top >= list.bottom && models.height < innerHeight * 0.4 && models.top > sessions.bottom && sessions.left === models.left; })()";
     page.wait("Sessions over Models, Models folded to its first three rows", |page| page.eval(folded).is_ok_and(|held| held == json!(true)))?;
