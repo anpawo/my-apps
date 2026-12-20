@@ -109,7 +109,7 @@ function row(entry) {
   node.append(line);
   const until = entry.limited && limitEnd(new Date(entry.limited * 1000));
   const used = entry.enabled && entry.usage;
-  const reset = until ? `Limited until ${until}` : used?.reset;
+  const reset = until || used?.reset;
   if (entry.about.length) line.append(make('span', 'name hover', entry.about.join(' · ')));
   if (reset) line.append(make('span', 'said hover', reset));
   if (used) {
