@@ -59,7 +59,16 @@ function opensUnderPointer(panel) {
   panel.addEventListener('pointermove', event => { if (event.movementX || event.movementY) panel.dataset.open = ''; });
   panel.addEventListener('pointerleave', close);
   window.addEventListener('blur', close);
-  document.addEventListener('visibilitychange', close);
+  document.addEventListener('visibilitychange', () => instantly(panel, close));
+}
+
+// A change he did not make with the pointer lands without the slide: a covered window's page runs no transition, so
+// one started there (a fold read anew, a page loaded behind others) played when the window came back to the front.
+function instantly(panel, change) {
+  panel.style.transition = 'none';
+  change();
+  panel.getBoundingClientRect();
+  panel.style.removeProperty('transition');
 }
 
 // The account's share per window, from any of its lines.
@@ -152,10 +161,10 @@ export function drawModels() {
 function fold() {
   const panel = $('models'), list = $('models-list'), rows = list.children;
   const last = rows[Math.min(rows.length, FOLDED_ROWS) - 1];
-  if (!last) return panel.style.removeProperty('--folded');
+  if (!last) return instantly(panel, () => panel.style.removeProperty('--folded'));
   const bottom = last.getBoundingClientRect().bottom + list.scrollTop - panel.getBoundingClientRect().top;
   const height = `${Math.ceil(bottom + FOLD_MARGIN_PX)}px`;
-  panel.style.setProperty('--folded', height);
+  instantly(panel, () => panel.style.setProperty('--folded', height));
   try { localStorage.setItem(FOLDED_KEY, height); } catch {}
 }
 
