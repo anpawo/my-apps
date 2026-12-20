@@ -1,0 +1,1 @@
+- [ ] Find why every Sessions bar reordered at once without a build swap (18/12 at 21:13:51, 21:28:51 and 21:55:37; no card gone, cause not logged)
