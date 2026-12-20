@@ -91,6 +91,13 @@ function fillOf(share) {
   return `rgb(${low.map((channel, index) => Math.round(channel + (high[index] - channel) * part)).join(' ')})`;
 }
 
+// When a limited account comes back, its day named unless it is today (a week's limit read as tonight otherwise).
+function limitEnd(at) {
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (at.toDateString() === new Date().toDateString()) return time;
+  return `${at.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+}
+
 // The model and its plan, the share tinting the row up to its width; under the pointer the account takes the name's place and the reset
 // the figures' (no native tooltip in VCX's chrome).
 function row(entry) {
@@ -100,7 +107,7 @@ function row(entry) {
   const line = make('div', 'line');
   line.append(make('span', 'name', entry.title));
   node.append(line);
-  const until = entry.limited && new Date(entry.limited * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const until = entry.limited && limitEnd(new Date(entry.limited * 1000));
   const used = entry.enabled && entry.usage;
   const reset = until ? `Limited until ${until}` : used?.reset;
   if (entry.about.length) line.append(make('span', 'name hover', entry.about.join(' · ')));
