@@ -1175,6 +1175,19 @@ const heldLater = await page.$$eval('#thread .msg', ms => ms.map(msgText));
 check(heldOpen.includes('see you at 8 then') && !heldOpen.includes('the usual place') && heldLater.includes('the usual place'),
   `a held read does not blank the thread (${heldOpen.length} then ${heldLater.length} messages)`);
 
+// LinkedIn signs my reaction with my Beeper ID, and my only message there is that hidden reaction: it is still mine.
+await page.evaluate(() => {
+  const s1 = __msgs['te-sarah'][0];
+  s1.reactions = [{ participantID: '@me:beeper.com', reactionKey: '👍' }];
+  __msgs['te-sarah'].push({ ...s1, id: 's1r', type: 'REACTION', isHidden: true, isSender: true, senderID: '@me:beeper.com', linkedMessageID: 's1', reactions: undefined });
+  return select([...state.byId.values()].find(i => i.chats.some(c => c.id === 'te-sarah')).id);
+});
+await page.waitForSelector('#thread .msg[data-id="s1"] .reacts button');
+const myLike = await page.$eval('#thread .msg[data-id="s1"] .reacts button', b => [b.classList.contains('me'), b.textContent]);
+await page.click('#thread .msg[data-id="s1"] .reacts button');
+const likeGone = await page.$$eval('#thread .msg[data-id="s1"] .reacts button', bs => bs.length);
+check(myLike[0] && myLike[1] === '👍' && likeGone === 0, `my reaction signed with my Beeper ID counts once and a click takes it back (${JSON.stringify(myLike)}, ${likeGone} left)`);
+
 const rich = await page.evaluate(() => {
   const b = Object.assign(document.createElement('div'), { innerHTML: bubbleHTML({ text: '<ul><li>a <code>x</code> <a href="https://e.com">e</a></li></ul><img src=x onerror="window.pwned=1"><a href="javascript:void 0">j</a>' }) });
   return { li: b.querySelectorAll('li, code').length, hrefs: [...b.querySelectorAll('a[href]')].map(a => a.href), img: b.querySelectorAll('img').length };

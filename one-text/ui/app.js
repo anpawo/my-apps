@@ -604,6 +604,7 @@ async function refreshList() {
       if (now && (now.id !== shown.id || now.chats.length !== shown.chats.length)) showProfile(now);
     }
     requestAnimationFrame(() => movePill(300));
+    if (!myIDs.size) loadMyIDs();
     seedReactions();
   } catch (e) {
     $('#banner').textContent = String(e).startsWith('Beeper Server') ? e : `Beeper Server isn't answering (${e}). Retrying…`;
@@ -842,11 +843,16 @@ async function select(id) {
 }
 
 // Bridges post "X was invited", "X joined the chat" as messages with no type: the app they come from shows none.
+// My IDs on every account, and on any message of mine Beeper loaded (hidden reactions too): a chat where I wrote nothing
+// that shows still knows my reaction (LinkedIn signs it with my Beeper ID, not my LinkedIn one).
+const myIDs = new Set();
+const learnMine = items => { for (const m of items) if (m.isSender) myIDs.add(m.senderID); };
+const loadMyIDs = () => api('GET', '/v1/accounts').then(a => { for (const x of a) if (x.user?.id) myIDs.add(x.user.id); }).catch(() => {});
 const shownMsg = m => !m.isHidden && !!m.type;
 // A read Beeper's server is slow to answer can wait up to its 30 s deadline: the others are drawn after 2.5 s and the held one comes in with a later poll, instead of a blank thread until it answers.
 async function loadMessages(item) {
   const pages = await Promise.all(item.chats.map(c => Promise.race([
-    api('GET', `/v1/chats/${enc(c.id)}/messages`).then(r => (r.items || []).map(m => ({ ...m, net: netOf(c) }))).catch(() => []),
+    api('GET', `/v1/chats/${enc(c.id)}/messages`).then(r => { learnMine(r.items || []); return (r.items || []).map(m => ({ ...m, net: netOf(c) })); }).catch(() => []),
     new Promise(r => setTimeout(r, 2500, []))])));
   return keepMine(pages.flat().filter(shownMsg).sort((a, b) => a.timestamp.localeCompare(b.timestamp) || a.sortKey.localeCompare(b.sortKey)).slice(-RECENT_MESSAGE_LIMIT));
 }
@@ -856,7 +862,7 @@ function keepMine(msgs) {
   for (const p of [...myReacts]) {
     const m = msgs.find(x => x.id === p.id);
     if (!m) continue;
-    const self = new Set(msgs.filter(x => x.isSender && x.chatID === m.chatID).map(x => x.senderID));
+    const self = new Set([...myIDs, ...msgs.filter(x => x.isSender && x.chatID === m.chatID).map(x => x.senderID)]);
     const mine = r => r.reactionKey === p.key && (self.has(r.participantID) || r.participantID === 'me');
     if ((m.reactions || []).some(mine) === p.on || Date.now() - p.at > 30000) myReacts.splice(myReacts.indexOf(p), 1);
     else m.reactions = p.on ? [...(m.reactions || []), p.r] : m.reactions.filter(r => !mine(r));
@@ -1118,7 +1124,7 @@ function drawThread(enter, keep) {
 
 /* ---------- Read markers and reactions ---------- */
 
-const selfIn = chatID => new Set(state.msgs.filter(m => m.isSender && m.chatID === chatID).map(m => m.senderID));
+const selfIn = chatID => new Set([...myIDs, ...state.msgs.filter(m => m.isSender && m.chatID === chatID).map(m => m.senderID)]);
 // Under my last message, when nobody wrote after it: Seen (at what time; in a group, by how many) once the other side's
 // read marker (Beeper's `seen`, on that message or a later one) reaches it, else Sent.
 // A blue "New" line above the first unread message, until I answer (a message of mine after it) or press ⌘K.
