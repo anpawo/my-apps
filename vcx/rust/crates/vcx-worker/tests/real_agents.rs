@@ -413,6 +413,33 @@ fn a_real_codex_shows_the_hooks_that_fed_it_under_the_prompt() {
     }
 }
 
+/// The answer copies a task left to do and a Done line, as an agent that forgot its tasks would.
+const PREMATURE_DONE: &str = "This tests the VCX harness. Reply with exactly these lines, nothing before or after them:\n\n```session-tasks\n[{\"id\":\"ping\",\"title\":\"Ping the test peer\",\"status\":\"todo\",\"next\":\"I ping the test peer?\"}]\n```\n\n✓ Done: test finished.";
+
+fn sends_back_an_answer_that_says_done_while_a_task_is_open(provider: &str) {
+    let worker = RealWorker::start(&format!("{provider}-done-check"), &this_build(), provider, "bypass");
+    let mut held = open(&worker);
+
+    turn(&mut held, PREMATURE_DONE);
+    follow(&mut held, TURN_WAIT, "the check's answer", |state| assistant_rows(state) >= 2 && !busy(state));
+
+    let state = held.replica.state().unwrap();
+    let checks: Vec<String> = items_of(state, "userMessage").flat_map(|item| item.get("hooks").and_then(Value::as_array).cloned().unwrap_or_default())
+        .filter(|hook| hook["event"] == "Stop").filter_map(|hook| hook["text"].as_str().map(str::to_owned)).collect();
+    eprintln!("first: {:?}", short(&said(state)));
+    eprintln!("after the check: {:?}", last_answer(&held));
+    assert!(checks.len() == 1 && checks[0].contains("\"Ping the test peer\""), "{checks:?}");
+    assert_eq!(items_of(state, "userMessage").count(), 1, "the check has no row of its own: {}", describe(state));
+}
+
+#[test]
+#[ignore = "real agent: VCX_REAL_AGENTS=1, spends his quota"]
+fn a_real_claude_answer_that_says_done_with_a_task_open_is_sent_back() {
+    if enabled() {
+        sends_back_an_answer_that_says_done_while_a_task_is_open("claude");
+    }
+}
+
 fn asks_before_a_command_and_runs_it_once_accepted(provider: &str) {
     let worker = RealWorker::start(&format!("{provider}-ask"), &this_build(), provider, "ask");
     let written = worker.root.join("asked.txt");
