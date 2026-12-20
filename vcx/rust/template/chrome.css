@@ -525,6 +525,13 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 #settings .fact.danger .key { color: oklch(.577 .245 27.325); }
 #settings .part-body { display: flex; flex-direction: column; padding: 0 12px; }
 /* ---- End of effect ---- */
+/* A connection of the Accounts tab: closed, only its band (logo, name, whose it is, usage); a click opens the rest. */
+#settings .part.connection > .band { align-items: center; }
+#settings .part.connection:not(.editing) > .band { border-bottom: 0; }
+#settings .part.connection:not(.editing) > .part-body { display: none; }
+#settings .band .who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+#settings .band .who .logo { flex: none; width: 16px; height: 16px; }
+#settings .band .who .owner { color: rgb(0 0 0 / .55); font-weight: 400; }
 #settings .about, #settings .none { margin: 10px 0; color: rgb(0 0 0 / .6); font-size: 12px; line-height: 1.5; }
 
 /* The setting rows: the name grey on the left, the value on the right, a tint under the pointer. */

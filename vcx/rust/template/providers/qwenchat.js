@@ -14,6 +14,7 @@
   window.vcxProviders.add({
     name: NAME,
     label: LABEL,
+    logo: 'logos/qwen.svg',
     short: 'Qwen',
     color: '97, 92, 237',
     makers: [],

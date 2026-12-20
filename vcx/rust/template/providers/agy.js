@@ -15,6 +15,7 @@
   window.vcxProviders.add({
     name: NAME,
     label: LABEL,
+    logo: 'logos/agy.svg',
     short: 'Agy',
     color: '133, 77, 199',
     makers: [],

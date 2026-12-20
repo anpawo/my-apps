@@ -14,6 +14,7 @@
   window.vcxProviders.add({
     name: NAME,
     label: LABEL,
+    logo: 'logos/deepseek.svg',
     short: 'DeepSeek',
     color: '77, 107, 254',
     makers: [],

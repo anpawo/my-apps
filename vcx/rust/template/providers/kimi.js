@@ -14,6 +14,7 @@
   window.vcxProviders.add({
     name: NAME,
     label: LABEL,
+    logo: 'logos/kimi.svg',
     short: 'Kimi',
     color: '24, 24, 27',
     makers: [],

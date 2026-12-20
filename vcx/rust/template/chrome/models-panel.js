@@ -3,7 +3,7 @@
 // and plan, with the share it has used filling the row's background from the left, as Fleet's RAM and DISK gauges do.
 
 import { $, make } from '../dom.js';
-import { connectionList } from './accounts.js';
+import { connectionList, logo } from './accounts.js';
 import { usageHue } from './facts.js';
 import { post } from './parts.js';
 import { WEEK_USED, state } from './state.js';
@@ -68,7 +68,9 @@ function today(text) {
 
 function web(line) {
   const text = String(line.week || ''), used = today(text);
-  return { id: `web:${line.agent}`, title: line.agent.replace(WEB, ''), about: [], enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
+  const title = line.agent.replace(WEB, '');
+  // A website no provider file draws (Grok, Gemini) has its logo under its own name.
+  return { id: `web:${line.agent}`, title, logo: `logos/${title.toLowerCase()}.svg`, owner: '', about: [], enabled: true, used: false, availableAfter: null, state: used ? '' : text, usage: used };
 }
 
 function entries() {
@@ -98,19 +100,21 @@ function limitEnd(at) {
   return `${at.toLocaleDateString([], { weekday: 'short' })} ${time}`;
 }
 
-// The model and its plan, the share tinting the row up to its width; under the pointer the account takes the name's place and the reset
-// the figures' (no native tooltip in VCX's chrome).
+// The provider's logo and whose login it is (Marius, Sam; no one for the rest), the share tinting the row up to its width;
+// under the pointer the model, its plan and the account take the name's place and the reset the figures' (no native tooltip).
 function row(entry) {
   const node = make('li', 'model');
   node.dataset.id = entry.id;
   node.toggleAttribute('data-off', !entry.enabled);
   const line = make('div', 'line');
-  line.append(make('span', 'name', entry.title));
+  if (entry.logo) line.append(logo(entry.logo));
+  line.append(make('span', 'name', entry.owner));
   node.append(line);
   const until = entry.limited && limitEnd(new Date(entry.limited * 1000));
   const used = entry.enabled && entry.usage;
   const reset = until || used?.reset;
-  if (entry.about.length) line.append(make('span', 'name hover', entry.about.join(' · ')));
+  const about = [entry.title, ...entry.about.filter(part => part !== entry.title)];
+  line.append(make('span', 'name hover', about.join(' · ')));
   if (reset) line.append(make('span', 'said hover', reset));
   if (used) {
     if (used.label) line.append(make('span', 'said figure', used.label));
@@ -147,5 +151,6 @@ function fold() {
 }
 
 export function modelsDump() {
-  return [...document.querySelectorAll('#models-list li')].map(node => [...node.querySelectorAll('.line > :not(.hover)')].map(part => part.textContent).join(' · '));
+  const told = part => part.matches('.logo') ? part.getAttribute('src').replace(/^logos\/|\.svg$/g, '') : part.textContent;
+  return [...document.querySelectorAll('#models-list li')].map(node => [...node.querySelectorAll('.line > :not(.hover)')].map(told).filter(Boolean).join(' · '));
 }

@@ -21,6 +21,29 @@ export function usagePill(share, label) {
   return pill;
 }
 
+// Whose login it is, from the name he gave it (`Sam's Claude` is Sam's); a name that says no one stays whole.
+const OWNER = /^(.+?)['’]s?\s/;
+
+function ownerOf(name) {
+  return String(name || '').match(OWNER)?.[1] || name || '';
+}
+
+// Whose each login is, by its id, told only where one provider has several logins (his Claude and Sam's): a lone
+// login needs no name to tell it apart.
+function owners(accounts = []) {
+  const shared = provider => accounts.filter(account => account.provider === provider).length > 1;
+  return Object.fromEntries(accounts.map(account => [account.id, shared(account.provider) ? ownerOf(account.name) : '']));
+}
+
+// A connection's logo; one the page lacks leaves no broken picture.
+export function logo(src) {
+  const img = make('img', 'logo');
+  img.alt = '';
+  img.addEventListener('error', () => img.remove());
+  img.src = src;
+  return img;
+}
+
 function weekUsage(id) {
   const share = usedShare(id, 'week');
   return share === null ? '' : usagePill(share, 'wk');
@@ -31,23 +54,34 @@ function kept(known, id) {
   return (known.connections || {})[id] || {};
 }
 
+// A closed block's band: the logo, the name (a login's provider, any other connection's own name) and whose it is.
+function heading(src, label, owner) {
+  const node = make('span', 'who');
+  if (src) node.append(logo(src));
+  node.append(make('span', '', label));
+  if (owner) node.append(make('span', 'owner', owner));
+  return node;
+}
+
 // One block of the Accounts tab, whatever it connects to (a Claude or Codex login, a token, a local model,
-// Antigravity): its provider and `told` while closed; open, its name, the `settings` that are its own, its state and
-// its deletion, each changed through the same `/account` command.
-function connection({ id, name, provider, enabled, side, told, settings = [], used = false }) {
-  const node = block(id, name, enabled ? side : 'Disabled', [fact('Provider', provider), ...told], [
+// Antigravity): closed, only its band (logo, name, owner, usage); open, its provider and `told`, its name, the
+// `settings` that are its own, its state and its deletion, each changed through the same `/account` command.
+function connection({ id, name, label = name, owner = '', logo: src = '', provider, enabled, side, told, settings = [], used = false }) {
+  const node = block(id, heading(src, label, owner), enabled ? side : 'Disabled', [], [
+    fact('Provider', provider), ...told,
     entry('Name', { value: name, verb: 'Rename' }, typed => typed && typed !== name && `/account rename ${id} ${typed}`),
     ...settings,
     options('State', [['Enabled', enabled, `/account enable ${id}`], ['Disabled', !enabled, `/account disable ${id}`]]),
     removal(name, `/account remove ${id}`),
   ]);
   node.classList.toggle('in-use', used);
+  node.classList.add('connection');
   return node;
 }
 
-function login(account, known) {
-  const signIn = window.vcxProviders.named(account.provider)?.signIn;
-  return { ...account, provider: capitalized(account.provider), side: weekUsage(account.id), used: account.id === known.accountId, told: [
+function login(account, known, owner) {
+  const own = window.vcxProviders.named(account.provider), signIn = own?.signIn;
+  return { ...account, label: own?.label || capitalized(account.provider), owner, logo: own?.logo || '', provider: capitalized(account.provider), side: weekUsage(account.id), used: account.id === known.accountId, told: [
     signIn && fact('Account', account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn || 'Not signed in'),
     account.model && fact('Default model', window.vcxModels.name(account.model)),
   ].filter(Boolean), settings: [defaultModel(account)] };
@@ -75,9 +109,11 @@ export function connectionList(known) {
   const none = () => null, facts = { meta: state.meta || {}, kept, fact: (label, value) => ({ label, value }), entry: none, choice: none, act: none, weekUsage: none, defaultModel: none };
   const label = name => window.vcxProviders.named(name)?.label || capitalized(name);
   const titled = (name, plan) => [label(name), plan].filter(Boolean).join(' ');
+  const whose = owners(known.accounts);
   const logins = (known.accounts || []).map(account => {
     const who = account.tokenEnding ? `Token …${account.tokenEnding}` : account.signedIn;
     return { id: account.id, title: titled(account.provider, account.plan), about: [account.name, who].filter(Boolean), enabled: account.enabled !== false,
+      logo: window.vcxProviders.named(account.provider)?.logo || '', owner: whose[account.id],
       used: account.id === known.accountId, availableAfter: account.availableAfter || null, state: who ? '' : 'Not signed in' };
   });
   const others = window.vcxProviders.all.flatMap(provider => provider.connections(known, facts).map(connection => {
@@ -87,7 +123,7 @@ export function connectionList(known) {
     const title = connection.title || model || (signIn ? titled(provider.name, (known[provider.name] || {}).plan) : connection.name);
     const about = connection.title ? [] : [connection.name, told.Account].filter(Boolean);
     // No hover that would only repeat the row's name (a website's).
-    return { id: connection.id, title, about: about.join() === title ? [] : about,
+    return { id: connection.id, title, about: about.join() === title ? [] : about, logo: provider.logo, owner: '',
       enabled: connection.enabled !== false, availableAfter: null, state: provider.local ? 'Local' : signIn && told.Account === 'Not signed in' ? 'Not signed in' : '',
       used: connection.id === known.accountId || (connection.id === provider.name && window.vcxProviders.nameOf(state.meta || {}) === provider.name) };
   }));
@@ -97,7 +133,9 @@ export function connectionList(known) {
 export function accountSettings() {
   const known = state.settings;
   if (!known) return waiting('Reading the accounts…');
-  const parts = [...(known.accounts || []).map(account => login(account, known)), ...window.vcxProviders.all.flatMap(provider => provider.connections(known, kit()))].map(connection);
+  const whose = owners(known.accounts);
+  const theirs = provider => provider.connections(known, kit()).map(each => ({ ...each, logo: provider.logo }));
+  const parts = [...(known.accounts || []).map(account => login(account, known, whose[account.id])), ...window.vcxProviders.all.flatMap(theirs)].map(connection);
   if (state.login) parts.push(signInStatus(state.login));
   parts.push(addConnection());
   return parts;

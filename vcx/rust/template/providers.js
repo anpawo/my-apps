@@ -7,6 +7,8 @@
   const SHAPE = {
     // As his settings, records and commands name it.
     name: 'string', label: 'string',
+    // Its logo, a file of `template/logos/` (from @lobehub/icons, MIT).
+    logo: 'string',
     // What the agents pill counts it under.
     short: 'string',
     // Its red, green and blue, kept in every debate.

@@ -2,6 +2,7 @@
 window.vcxProviders.add({
   name: 'claude',
   label: 'Claude',
+  logo: 'logos/claude.svg',
   short: 'Claude',
   color: '199, 97, 56',
   makers: ['claude'],

@@ -16,7 +16,7 @@ export function part(name, children, side) {
   const block = make('div', 'part');
   if (name) {
     const band = make('p', 'band');
-    band.append(make('span', '', name));
+    band.append(typeof name === 'string' ? make('span', '', name) : name);
     if (side) band.append(typeof side === 'string' ? make('span', 'band-side', side) : side);
     block.append(band);
   }

@@ -7,6 +7,7 @@
 #models-list .model + .model { margin-top: 4px; }
 #models-list .model[data-off] { opacity: .55; }
 #models-list .line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+#models-list .logo { flex: none; align-self: center; width: 14px; height: 14px; }
 #models-list .name { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 #models-list .said { flex: none; max-width: 60%; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 #models-list .share { flex: none; color: var(--tint); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }

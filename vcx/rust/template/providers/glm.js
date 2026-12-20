@@ -14,6 +14,7 @@
   window.vcxProviders.add({
     name: NAME,
     label: LABEL,
+    logo: 'logos/glm.svg',
     short: 'GLM',
     color: '37, 99, 235',
     makers: [],
