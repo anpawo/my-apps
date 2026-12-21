@@ -81,10 +81,12 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
     /// The widest label `Speed.steps` makes.
     private static let widestSpeed = "0.25×"
     private static let volumeSliderWidth: CGFloat = 72
+    private static let playSymbol = "play.fill"
+    private static let pauseSymbol = "pause.fill"
     var perform: (Action) -> Void = { _ in }
     var setVolume: (Float) -> Void = { _ in }
     weak var media: Media? { didSet { refresh() } }
-    private lazy var playButton = button("play.fill", .playPause)
+    private lazy var playButton = button(Self.playSymbol, .playPause)
     private lazy var muteButton = button("speaker.wave.3.fill", .mute)
     private let volume = HoverSlider(value: 1, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let speed = NSTextField(labelWithString: Speed.label(1))
@@ -108,6 +110,8 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
         volume.action = #selector(volumeMoved)
         speed.alignment = .right
         let speedWidth = (Self.widestSpeed as NSString).size(withAttributes: [.font: speed.font!]).width
+        // The two symbols differ in width: the wider one's keeps the buttons beside it still.
+        let playWidth = [Self.playSymbol, Self.pauseSymbol].compactMap { symbol($0)?.size.width }.max() ?? 0
         let transport = NSStackView(views: [button("backward.end.fill", .toStart), playButton,
                                             button("forward.end.fill", .toEnd)])
         transport.spacing = 18
@@ -131,6 +135,7 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
             sound.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.padding),
             sound.centerYAnchor.constraint(equalTo: transport.centerYAnchor),
             volume.widthAnchor.constraint(equalToConstant: Self.volumeSliderWidth),
+            playButton.widthAnchor.constraint(equalToConstant: ceil(playWidth)),
             speed.widthAnchor.constraint(equalToConstant: ceil(speedWidth)),
             speed.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.padding - 4),
             speed.centerYAnchor.constraint(equalTo: transport.centerYAnchor),
@@ -145,7 +150,7 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
     required init?(coder: NSCoder) { fatalError() }
 
     func update(playing: Bool, speed label: String, volume level: Float) {
-        playButton.image = symbol(playing ? "pause.fill" : "play.fill")
+        playButton.image = symbol(playing ? Self.pauseSymbol : Self.playSymbol)
         speed.stringValue = label
         muteButton.image = symbol(volumeSymbol(level))
         if NSEvent.pressedMouseButtons == 0 { volume.floatValue = level }
