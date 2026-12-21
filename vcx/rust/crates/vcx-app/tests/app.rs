@@ -396,6 +396,33 @@ fn moves_every_window_to_the_new_build_at_once_mid_turn_too_and_keeps_one_with_a
 }
 
 #[test]
+fn changes_the_model_of_every_window_on_both_builds_during_a_live_update() {
+    let mut run = Run::new("handoff-models");
+    let (busy, idle) = (run.folder("busy"), run.folder("idle"));
+    run.start(&["--cwd", busy.to_str().unwrap(), "fixture:hold"]);
+    let before = run.wait_for(|report| windows(report).iter().any(|window| window["state"] == "working" && window["threadId"].is_string()));
+    let held = windows(&before)[0]["sessionId"].as_str().unwrap().to_owned();
+    let moved = open(&run, &idle, "answered");
+    run.wait_for(|report| windows(report).iter().any(|window| window["sessionId"] == moved.as_str() && drew_turns(window, 1)));
+    // A message waiting on the busy window keeps it on the old build.
+    run.ask(&json!({"send": {"to": held, "text": "after the hold", "from": moved}})).unwrap();
+    let pid = run.app.as_ref().unwrap().id();
+    let successor = run.root.join(format!("state/successor-{pid}.sock"));
+    // SAFETY: the pid is this run's own app, as cargo bundle --install signals the installed one.
+    unsafe { libc::kill(pid as i32, libc::SIGUSR1) };
+    let deadline = Instant::now() + WAIT;
+    while !control::ask(&successor, &json!({"report": {}})).is_some_and(|report| report["windows"].as_array().is_some_and(|listed| listed.iter().any(|window| window["sessionId"] == moved.as_str() && window["threadId"].is_string()))) {
+        assert!(Instant::now() < deadline, "the idle window never moved to the new build");
+        thread::sleep(POLL);
+    }
+
+    let answer = run.ask(&json!({"setModel": {"to": "all", "provider": "codex", "model": "any", "effort": "high"}})).unwrap();
+
+    assert!(run.app.as_mut().unwrap().try_wait().unwrap().is_none(), "the old build quit before the change was asked");
+    assert_eq!(answer["set"].as_array().map(Vec::len), Some(2), "{answer}");
+}
+
+#[test]
 fn opens_a_new_window_on_the_newest_build_while_an_older_one_still_holds_a_window() {
     let mut run = Run::new("handoff-chain");
     let (busy, fresh) = (run.folder("busy"), run.folder("fresh"));

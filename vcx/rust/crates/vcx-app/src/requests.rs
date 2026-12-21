@@ -24,8 +24,8 @@ const TASKS_SCRIPT: &str = "window.vcxSessionSteps?.tasks?.() ?? null";
 
 pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, request: Request) -> Option<i32> {
     let body = &request.body;
-    // While its windows move to a new build, new windows open there, a report lists both, a quit ends both, and what
-    // names a window this app no longer shows goes there.
+    // While its windows move to a new build, new windows open there, a report lists both, a quit ends both, a model
+    // change for every window reaches both, and what names a window this app no longer shows goes there.
     let successor = app.successor_socket();
     if let Some(socket) = &successor {
         if body.get("open").is_some() {
@@ -40,6 +40,11 @@ pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, re
             let code = app.quit_both(socket);
             let _ = request.answer.send(json!({"quit": true}));
             return Some(code);
+        }
+        if let Some(change) = body.get("setModel").filter(|change| change["to"] == EVERY_WINDOW) {
+            let own = set_every_model(app, change);
+            handoff::set_models_there_too(own, socket.clone(), body.clone(), request.answer);
+            return None;
         }
     }
     let answer = if let Some(hand) = body.get("handOver") {
@@ -200,8 +205,10 @@ fn name(win: &crate::app::Win) -> String {
 }
 
 fn provider(win: &crate::app::Win) -> &'static str {
-    let thread = win.summary.as_ref().and_then(|summary| summary.thread_id.as_deref()).unwrap_or_default();
-    thread_provider(thread)
+    let summary = win.summary.as_ref();
+    // A window whose conversation has not started has no thread yet, only its account.
+    let account = summary.and_then(|summary| Provider::named(summary.account.as_ref()?["provider"].as_str()?));
+    account.map_or_else(|| thread_provider(summary.and_then(|summary| summary.thread_id.as_deref()).unwrap_or_default()), Provider::name)
 }
 
 fn thread_provider(thread: &str) -> &'static str {

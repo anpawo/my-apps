@@ -379,9 +379,42 @@ pub(crate) fn forward(socket: PathBuf, body: Value, answer: Sender<Value>) {
     thread::spawn(move || drop(answer.send(vcx_cli::control::ask(&socket, &body).unwrap_or_else(|| json!({"error": "The new build did not answer."})))));
 }
 
+/// Asks the successor for the model change of every window this app just made on its `own`, and answers for both.
+pub(crate) fn set_models_there_too(own: Result<Value, String>, socket: PathBuf, body: Value, answer: Sender<Value>) {
+    thread::spawn(move || drop(answer.send(both_set(own, vcx_cli::control::ask(&socket, &body)))));
+}
+
+/// One build may hold no window of that provider: the other's answer then stands alone.
+fn both_set(own: Result<Value, String>, theirs: Option<Value>) -> Value {
+    let Some(theirs) = theirs else {
+        return json!({"error": "The new build did not answer: the windows already moved to it keep their model."});
+    };
+    let Ok(own) = own else { return theirs };
+    if theirs.get("error").is_some() {
+        return own;
+    }
+    let joined = |key: &str| -> Vec<Value> { [&own, &theirs].into_iter().filter_map(|answer| answer[key].as_array()).flatten().cloned().collect() };
+    json!({"set": joined("set"), "skipped": joined("skipped")})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answers_a_model_change_for_the_windows_of_both_builds() {
+        let own = || Ok(json!({"set": ["A"], "skipped": ["B"]}));
+        let none = json!({"error": "No open window runs claude."});
+
+        let joined = both_set(own(), Some(json!({"set": ["C"], "skipped": []})));
+        let only_own = both_set(own(), Some(none.clone()));
+        let only_theirs = both_set(Err("No open window runs claude.".into()), Some(json!({"set": ["C"], "skipped": []})));
+
+        assert_eq!(joined, json!({"set": ["A", "C"], "skipped": ["B"]}));
+        assert_eq!((only_own, only_theirs), (own().unwrap(), json!({"set": ["C"], "skipped": []})));
+        assert_eq!(both_set(Err("No open window runs claude.".into()), Some(none.clone())), none);
+        assert!(both_set(own(), None).get("error").is_some());
+    }
 
     #[test]
     fn answers_every_name_an_older_build_may_ask_when_the_predecessor_names_no_socket() {
