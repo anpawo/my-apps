@@ -85,6 +85,8 @@ final class Controller: NSObject {
             self?.viewer.view.layoutSubtreeIfNeeded()
             self?.media?.fit()
         }
+        fit.bottomBar = { [weak self] in self?.viewer.barHeight ?? 0 }
+        viewer.onBarChange = { [weak self] in self?.fit.barChanged() }
         viewer.controls.perform = { [weak self] in self?.perform($0) }
         viewer.controls.setVolume = { [weak self] in self?.setVolume($0); self?.updateToolbar() }
         list.onSelect = { [weak self] url in self?.library.select(url); self?.refresh() }

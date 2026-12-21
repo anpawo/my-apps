@@ -16,6 +16,9 @@ final class StageFit: NSObject, NSWindowDelegate {
     var didFit: () -> Void = {}
     /// The window delegate's close question, for unsaved text.
     var shouldClose: () -> Bool = { true }
+    /// The playback line's height under the stage, 0 when none shows.
+    var bottomBar: () -> CGFloat = { 0 }
+    private var fittedBar: CGFloat = 0
 
     init(window: NSWindow, splitView: NSSplitView, stage: @escaping () -> NSSize) {
         self.window = window
@@ -38,12 +41,27 @@ final class StageFit: NSObject, NSWindowDelegate {
     /// giving the viewer its shape, centred.
     func fillScreen() {
         guard let area = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        fittedBar = bottomBar()
         let chrome = chromeSize()
         let width = min(initialWindowSize.width, area.width) - chrome.width
         let fitted = min(width, (area.height - chrome.height) * aspect)
         let size = NSSize(width: fitted + chrome.width, height: (fitted / aspect).rounded() + chrome.height)
         window.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
                                width: size.width, height: size.height), display: true)
+        didFit()
+    }
+
+    /// The playback line came or went: the window's bottom edge moves by its height, the stage keeps its size.
+    func barChanged() {
+        let bar = bottomBar()
+        let delta = bar - fittedBar
+        guard delta != 0 else { return }
+        fittedBar = bar
+        guard window.isVisible, !window.styleMask.contains(.fullScreen) else { return }
+        var frame = window.frame
+        frame.origin.y -= delta
+        frame.size.height += delta
+        window.setFrame(frame, display: true)
         didFit()
     }
 
@@ -61,7 +79,7 @@ final class StageFit: NSObject, NSWindowDelegate {
         window.contentView?.layoutSubtreeIfNeeded()
         // The height above the stage is read off the window: the stage's own height lags while a column
         // folds, and the fit fed that back into the window (338 pt tall for one file).
-        return NSSize(width: window.frame.width - stage().width, height: window.frame.height - window.contentLayoutRect.height)
+        return NSSize(width: window.frame.width - stage().width, height: window.frame.height - window.contentLayoutRect.height + bottomBar())
     }
 }
 
