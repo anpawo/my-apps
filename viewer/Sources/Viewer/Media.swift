@@ -145,6 +145,13 @@ private final class CenteringClipView: NSClipView {
         player.volume = volume
         playerView.player = player
         playerView.controlsStyle = .none
+        let view = playerView
+        Task { @MainActor in
+            // AVFoundation plays the sound of a file whose video track is VP9 and leaves the picture blank.
+            guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+                  (try? await track.load(.isPlayable)) == false else { return }
+            centeredLabel("macOS cannot decode this video's codec (VP9?): re-encode it to H.264 or HEVC", in: view)
+        }
     }
 
     func changeSpeed(by steps: Int) -> String? {

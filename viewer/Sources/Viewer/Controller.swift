@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import Carbon.HIToolbox
 import ViewerCore
 
@@ -89,7 +90,22 @@ final class Controller: NSObject {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) ?? false } ? nil : event
         }
+        NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            MainActor.assumeIsolated { Self.overPlayback(event) } ? nil : event
+        }
         refresh()
+    }
+
+    /// A trackpad scroll over a slider or the video would change the volume, speed or frame: AppKit's
+    /// sliders and AVPlayerView act on scrolls by themselves, so those are dropped before they reach them.
+    private static func overPlayback(_ event: NSEvent) -> Bool {
+        guard let frame = event.window?.contentView?.superview else { return false }
+        var view = frame.hitTest(frame.convert(event.locationInWindow, from: nil))
+        while let current = view {
+            if current is NSSlider || current is AVPlayerView { return true }
+            view = current.superview
+        }
+        return false
     }
 
     func showSidebar() { split.splitViewItems[0].isCollapsed = false }
