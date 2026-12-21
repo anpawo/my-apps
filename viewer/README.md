@@ -13,7 +13,7 @@ Laid out like Notes: the sidebar lists the files open in the window, in the orde
 
 | In the app | Anywhere | Does |
 |---|---|---|
-| ↑ / ↓ | ⌃⌥↑ / ⌃⌥↓ | Previous / next item, in the list's order (⌃Tab / ⌃⇧Tab in a text file); on a video, GIF or song, ↑ / ↓ jump to start / end |
+| ↑ / ↓ | ⌃⌥↑ / ⌃⌥↓ | Previous / next item, in the list's order (⌃Tab / ⌃⇧Tab in a text file); on a video, GIF or song, ↑ / ↓ jump to end / start |
 | ← / → | ⌃⌥← / ⌃⌥→ | Slower / faster video or GIF (0.25× to 4×), only ⌃⌥ in-app on those; previous / next PDF page; on a video or GIF, ← / → pause and step one frame |
 | Space | ⌃⌥Space | Play / pause |
 | ⌥↑ / ⌥↓ | ⌃⌥⇧↑ / ⌃⌥⇧↓ | Volume |

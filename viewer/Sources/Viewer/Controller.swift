@@ -25,7 +25,7 @@ private let inAppKeys: [(key: Int, modifiers: NSEvent.ModifierFlags, action: Act
 
 /// Checked first while a video, GIF or song is shown: the plain arrows move through it, not the list or the speed.
 private let playbackKeys: [(key: Int, modifiers: NSEvent.ModifierFlags, action: Action)] = [
-    (kVK_UpArrow, [], .toStart), (kVK_DownArrow, [], .toEnd),
+    (kVK_UpArrow, [], .toEnd), (kVK_DownArrow, [], .toStart),
     (kVK_LeftArrow, [], .stepBack), (kVK_RightArrow, [], .stepForward),
 ]
 
