@@ -15,6 +15,8 @@ protocol Media: AnyObject {
     func togglePlay()
     func seek(by seconds: Double)
     func jump(toEnd: Bool)
+    /// Pauses, then shows the frame `frames` away.
+    func step(by frames: Int)
     func setVolume(_ volume: Float)
     func zoom(in: Bool)
     func fit()
@@ -31,6 +33,7 @@ extension Media {
     func togglePlay() {}
     func seek(by seconds: Double) {}
     func jump(toEnd: Bool) {}
+    func step(by frames: Int) {}
     func setVolume(_ volume: Float) {}
     func zoom(in: Bool) {}
     func fit() {}
@@ -173,6 +176,11 @@ private final class CenteringClipView: NSClipView {
     }
 
     func jump(toEnd: Bool) { seek(to: toEnd ? duration ?? 0 : 0) }
+
+    func step(by frames: Int) {
+        player.pause()
+        player.currentItem?.step(byCount: frames)
+    }
     func setVolume(_ volume: Float) { player.volume = volume }
     func stop() { player.pause() }
 
@@ -250,6 +258,11 @@ private final class CenteringClipView: NSClipView {
     }
 
     func jump(toEnd: Bool) { show(toEnd ? frames.count - 1 : 0) }
+
+    func step(by count: Int) {
+        playing = false
+        show(min(max(index + count, 0), frames.count - 1))
+    }
 
     func loadAspect(_ done: @escaping (CGFloat?) -> Void) {
         done(frames.first.flatMap { aspect(of: NSSize(width: $0.width, height: $0.height)) })

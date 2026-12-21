@@ -8,13 +8,13 @@ Files opened from Finder, with `open` or dropped on the window join the list of 
 
 Laid out like Notes: the sidebar lists the files open in the window, in the order they were opened, with a thumbnail and the duration, pixel size, page count or folder, an unsaved text file with a dot; the search field filters them by name. The sidebar stays hidden until the toolbar's sidebar button (or ⌃⌘S) shows it, as in Preview: it slides in over the left of the content, which shrinks to make room; the window keeps its size. A file open alone gives the window its shape, a portrait video a portrait window; a list keeps the viewer 16:9.
 
-- **Media**: a video, GIF or song gets a bar over its bottom with slower, play, faster, its speed and a seek slider; the toolbar shows the volume button then, and its "…" menu holds Reveal in Finder. Videos play through AVFoundation, so formats macOS cannot decode (WebM, MKV) show a crossed-out play button.
+- **Media**: a video, GIF or song gets a bar over its bottom with to start, play, to end, its speed and a seek slider; the toolbar shows the volume button then, and its "…" menu holds Reveal in Finder. Videos play through AVFoundation, so formats macOS cannot decode (WebM, MKV) show a crossed-out play button.
 - **Text and code**: editable, with line numbers, colored in VS Code's Dark 2026 theme by a small regex highlighter (Swift, Python, JavaScript/TypeScript, C/C++/Objective-C, Rust, Go, Java/Kotlin, shell, Ruby, SQL, Lua, Markdown, JSON, YAML, TOML/INI, HTML/XML, and CSV/TSV columns as Rainbow CSV colors them). A file that changes on disk reloads by itself while it has no unsaved edits, so it works as a live log viewer. Files over 2 MB open uncolored.
 
 | In the app | Anywhere | Does |
 |---|---|---|
-| ↑ / ↓ | ⌃⌥↑ / ⌃⌥↓ | Previous / next item, in the list's order (⌃Tab / ⌃⇧Tab in a text file) |
-| ← / → | ⌃⌥← / ⌃⌥→ | Slower / faster video or GIF (0.25× to 4×); previous / next PDF page |
+| ↑ / ↓ | ⌃⌥↑ / ⌃⌥↓ | Previous / next item, in the list's order (⌃Tab / ⌃⇧Tab in a text file); on a video, GIF or song, ↑ / ↓ jump to start / end |
+| ← / → | ⌃⌥← / ⌃⌥→ | Slower / faster video or GIF (0.25× to 4×), only ⌃⌥ in-app on those; previous / next PDF page; on a video or GIF, ← / → pause and step one frame |
 | Space | ⌃⌥Space | Play / pause |
 | ⌥↑ / ⌥↓ | ⌃⌥⇧↑ / ⌃⌥⇧↓ | Volume |
 | ⌥← / ⌥→ | ⌃⌥⇧← / ⌃⌥⇧→ | Jump to start / end |

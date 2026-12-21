@@ -5,7 +5,7 @@ import ViewerCore
 
 enum Action {
     case previous, next, slower, faster, playPause, volumeUp, volumeDown, mute
-    case toStart, toEnd, back, forward, remove, reveal, settings, fullscreen, zoomIn, zoomOut, toggleControls, sidebar
+    case toStart, toEnd, stepBack, stepForward, back, forward, remove, reveal, settings, fullscreen, zoomIn, zoomOut, toggleControls, sidebar
     case markdownPreview, markdownText
 }
 
@@ -21,6 +21,12 @@ private let inAppKeys: [(key: Int, modifiers: NSEvent.ModifierFlags, action: Act
     (kVK_ANSI_Equal, .command, .zoomIn), (kVK_ANSI_Equal, [.command, .shift], .zoomIn),
     (kVK_ANSI_Minus, .command, .zoomOut),
     (kVK_Tab, .control, .next), (kVK_Tab, [.control, .shift], .previous),
+]
+
+/// Checked first while a video, GIF or song is shown: the plain arrows move through it, not the list or the speed.
+private let playbackKeys: [(key: Int, modifiers: NSEvent.ModifierFlags, action: Action)] = [
+    (kVK_UpArrow, [], .toStart), (kVK_DownArrow, [], .toEnd),
+    (kVK_LeftArrow, [], .stepBack), (kVK_RightArrow, [], .stepForward),
 ]
 
 // Plain ⌥←/→ stays out: it is word navigation in every app.
@@ -249,12 +255,14 @@ final class Controller: NSObject {
             if !event.isARepeat { perform(text.previewsMarkdown ? .markdownText : .markdownPreview) }
             return true
         }
-        guard let binding = inAppKeys.first(where: { $0.key == Int(event.keyCode) && $0.modifiers == modifiers })
+        let typing = window.firstResponder is NSText
+        let keys = !typing && library.currentEntry?.kind.plays == true ? playbackKeys + inAppKeys : inAppKeys
+        guard let binding = keys.first(where: { $0.key == Int(event.keyCode) && $0.modifiers == modifiers })
         else { return false }
         // The editor keeps its keys (arrows move the cursor, Delete deletes) but ⌃Tab, which walks the files.
         if window.firstResponder is CodeView, !modifiers.contains(.control) { return false }
         // Typing in the search field keeps its keys, but ↑/↓ still walk the list.
-        if window.firstResponder is NSText, binding.action != .previous, binding.action != .next { return false }
+        if typing, binding.action != .previous, binding.action != .next { return false }
         perform(binding.action)
         return true
     }
@@ -272,6 +280,8 @@ final class Controller: NSObject {
         case .mute: setVolume(volume == 0 ? unmutedVolume : 0)
         case .toStart: media?.jump(toEnd: false)
         case .toEnd: media?.jump(toEnd: true)
+        case .stepBack: media?.step(by: -1)
+        case .stepForward: media?.step(by: 1)
         case .back: media?.seek(by: -Self.seekStep)
         case .forward: media?.seek(by: Self.seekStep)
         case .remove: if close(library.current) { library.removeCurrent(); refresh() }

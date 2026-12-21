@@ -61,7 +61,7 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
     private func showControls() { controls.isHidden = controlsHidden || controls.media == nil }
 }
 
-/// QuickTime's layout: the volume on the left, slower, play or pause and faster centred, the speed on the right, then the
+/// QuickTime's layout: the volume on the left, to start, play or pause and to end centred, the speed on the right, then the
 /// time on either side of the slider to seek, in a dark rounded box. The speed keeps one width, so a new
 /// speed moves nothing.
 @MainActor final class Controls: NSVisualEffectView {
@@ -107,7 +107,7 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
         volume.action = #selector(volumeMoved)
         speed.alignment = .right
         let speedWidth = (Self.widestSpeed as NSString).size(withAttributes: [.font: speed.font!]).width
-        let transport = NSStackView(views: [button("backward.fill", .slower), playButton, button("forward.fill", .faster)])
+        let transport = NSStackView(views: [button("backward.fill", .toStart), playButton, button("forward.fill", .toEnd)])
         transport.spacing = 18
         let time = NSStackView(views: [elapsed, slider, total])
         time.spacing = 10
