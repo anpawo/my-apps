@@ -186,6 +186,11 @@ do {
     expect(Language.detect(fileName: "README", firstLine: "Hello") == .plain, "no extension, no shebang")
     expect(Language.detect(fileName: "Makefile", firstLine: nil) == .shell, "known file name")
     expect(Language.detect(fileName: "prices.csv", firstLine: nil) == .csv, "extension: csv")
+    expect(Language.detect(fileName: "prompt.txt", text: "Intro\n```rust\nfn f() {}\n```\n") == .markdown,
+           "a txt holding a tagged code fence is markdown")
+    expect(Language.detect(fileName: "notes.txt", text: "Intro\n```\nplain\n```\n") == .plain,
+           "a txt with only untagged fences stays plain")
+    expect(Language.detect(fileName: "main.swift", text: "```rust\n") == .swift, "the extension wins over a fence")
 
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("text-check-\(getpid())")
     try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

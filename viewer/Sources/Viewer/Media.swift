@@ -279,7 +279,7 @@ private final class CenteringClipView: NSClipView {
 @MainActor enum Thumbnails {
     static func details(of entry: Entry, done: @escaping @MainActor (String) -> Void) {
         let url = entry.url, kind = entry.kind
-        if kind == .text { return done((url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath) }
+        if kind == .text { return done("") }
         if kind == .video || kind == .music {
             Task { @MainActor in
                 guard let duration = try? await AVURLAsset(url: url).load(.duration), duration.seconds.isFinite else { return }

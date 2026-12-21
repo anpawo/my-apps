@@ -48,6 +48,20 @@ public enum Language: String, CaseIterable, Sendable {
         return .plain
     }
 
+    /// How much of a plain-text file is searched for a code fence.
+    static let sniffedCharacters = 64 * 1024
+    private static let fence = try! NSRegularExpression(pattern: "^ {0,3}```[\\w+#.-]+[ \\t]*$",
+                                                        options: .anchorsMatchLines)
+
+    /// A plain-text file holding a tagged code fence (a prompt, a chat export) is Markdown under another name.
+    public static func detect(fileName: String, text: String) -> Language {
+        let language = detect(fileName: fileName, firstLine: FileText.firstLine(text))
+        guard language == .plain else { return language }
+        let head = String(text.prefix(sniffedCharacters))
+        let found = fence.firstMatch(in: head, range: NSRange(location: 0, length: (head as NSString).length))
+        return found == nil ? .plain : .markdown
+    }
+
     static func fromShebang(_ line: String) -> Language {
         let words = line.dropFirst(2).split(separator: " ").map(String.init)
         guard var program = words.first.map({ ($0 as NSString).lastPathComponent }) else { return .plain }

@@ -41,7 +41,7 @@ final class Document: NSObject, NSTextStorageDelegate {
         self.encoding = encoding
         readModified()
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        language = Language.detect(fileName: name, firstLine: FileText.firstLine(text))
+        language = Language.detect(fileName: name, text: text)
         highlighter = size <= Self.maxColoredBytes ? Highlighter.shared(language) : nil
         loading = true
         storage.beginEditing()

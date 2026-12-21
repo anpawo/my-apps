@@ -104,7 +104,7 @@ final class Controller: NSObject {
         let side = NSSplitViewItem(sidebarWithViewController: list)
         side.minimumThickness = Self.listWidth.min
         side.maximumThickness = Self.listWidth.max
-        side.isCollapsed = true
+        side.isCollapsed = false
         let content = NSSplitViewItem(viewController: viewer)
         content.minimumThickness = Self.viewerMinWidth
         for item in [side, content] {
@@ -283,10 +283,12 @@ final class Controller: NSObject {
 
     private func refresh() {
         list.reload(library.shown.map(\.url), current: library.current)
-        window.title = "All Files"
-        // The shown file's date sits in the title bar, not over the picture; a text file's follows its saves.
+        let current = library.currentEntry?.url
+        window.title = current?.lastPathComponent ?? "All Files"
+        // The shown file's folder and date sit in the title bar, not over the picture; a text file's date follows its saves.
+        let folder = current.map { ($0.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath }
         let modified = library.currentEntry.map { documents[$0.url]?.modified ?? $0.modified }
-        window.subtitle = ([Details.items(library.shown.count)] + [modified.map(longDate)].compactMap { $0 })
+        window.subtitle = ([folder, Details.items(library.shown.count)] + [modified.map(longDate)]).compactMap { $0 }
             .joined(separator: " · ")
         showCurrent()
         fitStage()
