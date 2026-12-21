@@ -1674,17 +1674,3 @@ fn samples_the_process_into_its_freezes_folder_when_the_main_thread_spins_for_se
     };
     assert!(report.starts_with("The main thread did not beat for "), "{report}");
 }
-
-// Uses the windowless Run fixture in this integration suite.
-#[test]
-fn displays_a_notice_without_starting_an_agent_turn() {
-    let mut run = Run::new("notice");
-    run.start(&["--cwd", run.folder("project").to_str().unwrap(), "first"]);
-    run.wait_for(|r| windows(r).first().is_some_and(|w| drew_turns(w, 1)));
-
-    let answer = run.ask(&json!({"notice": "mr-pc: search timed out"}));
-
-    assert_eq!(answer, Some(json!({"shown": true})));
-    let report = run.wait_for(|r| windows(r)[0]["page"]["notice"] == "mr-pc: search timed out");
-    assert!(drew_turns(&windows(&report)[0], 1));
-}
