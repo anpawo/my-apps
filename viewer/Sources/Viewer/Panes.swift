@@ -87,11 +87,11 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
     weak var media: Media? { didSet { refresh() } }
     private lazy var playButton = button("play.fill", .playPause)
     private lazy var muteButton = button("speaker.wave.3.fill", .mute)
-    private let volume = NSSlider(value: 1, minValue: 0, maxValue: 1, target: nil, action: nil)
+    private let volume = HoverSlider(value: 1, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let speed = NSTextField(labelWithString: Speed.label(1))
     private let elapsed = NSTextField(labelWithString: "0:00")
     private let total = NSTextField(labelWithString: "0:00")
-    private let slider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
+    private let slider = HoverSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
     private var timer: Timer?
 
     init() {
@@ -177,4 +177,40 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
     @objc private func clicked(_ sender: NSButton) { perform(actions[sender.tag]) }
     @objc private func seek() { media?.seek(to: slider.doubleValue) }
     @objc private func volumeMoved() { setVolume(volume.floatValue) }
+}
+
+/// Its knob shows only while the pointer is over it or drags it; the filled track tells the value meanwhile.
+final class HoverSlider: NSSlider {
+    override class var cellClass: AnyClass? {
+        get { KnobCell.self }
+        set {}
+    }
+
+    private final class KnobCell: NSSliderCell {
+        var showsKnob = false
+        override func drawKnob(_ knobRect: NSRect) { if showsKnob { super.drawKnob(knobRect) } }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if trackingAreas.isEmpty {
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) { showKnob(true) }
+    override func mouseExited(with event: NSEvent) { showKnob(false) }
+
+    /// The drag runs inside `super.mouseDown`; the pointer may have left by the time it ends.
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        guard let location = window?.mouseLocationOutsideOfEventStream else { return }
+        showKnob(bounds.contains(convert(location, from: nil)))
+    }
+
+    private func showKnob(_ shown: Bool) {
+        (cell as? KnobCell)?.showsKnob = shown
+        needsDisplay = true
+    }
 }
