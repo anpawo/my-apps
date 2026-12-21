@@ -76,7 +76,6 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
 /// width, so a new speed moves nothing.
 @MainActor final class Controls: NSView {
     static let height: CGFloat = 72
-    private static let refreshInterval = 0.25
     private static let padding: CGFloat = 14
     private static let rowInset: CGFloat = 12
     /// The widest label `Speed.steps` makes.
@@ -92,7 +91,8 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
     private let elapsed = NSTextField(labelWithString: "0:00")
     private let total = NSTextField(labelWithString: "0:00")
     private let slider = HoverSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
-    private var timer: Timer?
+    /// Fires on each screen refresh, so the slider glides instead of jumping a few times a second.
+    private var displayLink: CADisplayLink?
 
     init() {
         super.init(frame: .zero)
@@ -138,9 +138,8 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
             time.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.padding),
             time.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.padding),
         ])
-        timer = Timer.scheduledTimer(withTimeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
-        }
+        displayLink = displayLink(target: self, selector: #selector(refresh))
+        displayLink?.add(to: .main, forMode: .common)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -152,14 +151,21 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
         if NSEvent.pressedMouseButtons == 0 { volume.floatValue = level }
     }
 
-    private func refresh() {
+    @objc private func refresh() {
         guard !isHidden, let progress = media?.progress else { return }
-        elapsed.stringValue = Details.duration(progress.current)
-        total.stringValue = Details.duration(progress.total)
+        setText(elapsed, Details.duration(progress.current))
+        setText(total, Details.duration(progress.total))
         // A drag in progress owns the knob.
         guard NSEvent.pressedMouseButtons == 0 else { return }
-        slider.maxValue = max(progress.total, 0.01)
-        slider.doubleValue = progress.current
+        let maximum = max(progress.total, 0.01)
+        // Setting the same value redraws the slider anyway, 60 times a second on a paused video.
+        if slider.maxValue != maximum { slider.maxValue = maximum }
+        if slider.doubleValue != progress.current { slider.doubleValue = progress.current }
+    }
+
+    /// Skips the redraw when the second has not changed, as most refreshes are.
+    private func setText(_ field: NSTextField, _ text: String) {
+        if field.stringValue != text { field.stringValue = text }
     }
 
     private func symbol(_ name: String) -> NSImage? { NSImage(systemSymbolName: name, accessibilityDescription: nil) }
