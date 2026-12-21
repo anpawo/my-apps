@@ -71,15 +71,14 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
     }
 }
 
-/// A line under the video, as the title bar is over it: play or pause, the seek slider and the length.
-/// Hovering it adds the start and end buttons, the time played, the speed and the volume.
+/// QuickTime's layout in a band under the video: the volume on the left, to start, play or pause and to end
+/// centred, the speed on the right, then the time on either side of the slider to seek. The speed keeps one
+/// width, so a new speed moves nothing.
 @MainActor final class Controls: NSView {
-    static let height: CGFloat = 40
+    static let height: CGFloat = 72
     private static let refreshInterval = 0.25
     private static let padding: CGFloat = 14
-    private static let spacing: CGFloat = 10
-    private static let revealDuration = 0.25
-    private static let symbolSize: CGFloat = 13
+    private static let rowInset: CGFloat = 12
     /// The widest label `Speed.steps` makes.
     private static let widestSpeed = "0.25×"
     private static let volumeSliderWidth: CGFloat = 72
@@ -93,32 +92,32 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
     private let elapsed = NSTextField(labelWithString: "0:00")
     private let total = NSTextField(labelWithString: "0:00")
     private let slider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
-    /// Shown only while the pointer is over the line.
-    private var details: [NSView] = []
     private var timer: Timer?
 
     init() {
         super.init(frame: .zero)
         for field in [speed, elapsed, total] {
             field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-            field.textColor = .secondaryLabelColor
+            field.textColor = .labelColor
         }
         slider.controlSize = .small
         slider.target = self
         slider.action = #selector(seek)
-        slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         volume.controlSize = .small
         volume.target = self
         volume.action = #selector(volumeMoved)
         speed.alignment = .right
         let speedWidth = (Self.widestSpeed as NSString).size(withAttributes: [.font: speed.font!]).width
-        let start = button("backward.end.fill", .toStart), end = button("forward.end.fill", .toEnd)
-        details = [start, end, elapsed, speed, muteButton, volume]
-        let row = NSStackView(views: [start, playButton, end, elapsed, slider, total, speed, muteButton, volume])
-        row.spacing = Self.spacing
+        let transport = NSStackView(views: [button("backward.end.fill", .toStart), playButton,
+                                            button("forward.end.fill", .toEnd)])
+        transport.spacing = 18
+        let time = NSStackView(views: [elapsed, slider, total])
+        time.spacing = 10
+        let sound = NSStackView(views: [muteButton, volume])
+        sound.spacing = 6
         let separator = NSBox()
         separator.boxType = .separator
-        for view in [separator, row] as [NSView] {
+        for view in [separator, sound, transport, time, speed] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -127,37 +126,24 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
             separator.topAnchor.constraint(equalTo: topAnchor),
             separator.leadingAnchor.constraint(equalTo: leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: trailingAnchor),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.padding),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.padding),
-            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            transport.centerXAnchor.constraint(equalTo: centerXAnchor),
+            transport.topAnchor.constraint(equalTo: topAnchor, constant: Self.rowInset),
+            sound.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.padding),
+            sound.centerYAnchor.constraint(equalTo: transport.centerYAnchor),
             volume.widthAnchor.constraint(equalToConstant: Self.volumeSliderWidth),
             speed.widthAnchor.constraint(equalToConstant: ceil(speedWidth)),
+            speed.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.padding - 4),
+            speed.centerYAnchor.constraint(equalTo: transport.centerYAnchor),
+            time.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.rowInset),
+            time.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.padding),
+            time.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.padding),
         ])
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                                       owner: self, userInfo: nil))
-        reveal(false, animated: false)
         timer = Timer.scheduledTimer(withTimeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
     }
 
     required init?(coder: NSCoder) { fatalError() }
-
-    override func mouseEntered(with event: NSEvent) { reveal(true) }
-    override func mouseExited(with event: NSEvent) { reveal(false) }
-
-    private func reveal(_ shown: Bool, animated: Bool = true) {
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = animated ? Self.revealDuration : 0
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            context.allowsImplicitAnimation = true
-            for view in details {
-                view.isHidden = !shown
-                view.animator().alphaValue = shown ? 1 : 0
-            }
-            layoutSubtreeIfNeeded()
-        }
-    }
 
     func update(playing: Bool, speed label: String, volume level: Float) {
         playButton.image = symbol(playing ? "pause.fill" : "play.fill")
@@ -176,10 +162,7 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
         slider.doubleValue = progress.current
     }
 
-    private func symbol(_ name: String) -> NSImage? {
-        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: Self.symbolSize, weight: .medium))
-    }
+    private func symbol(_ name: String) -> NSImage? { NSImage(systemSymbolName: name, accessibilityDescription: nil) }
 
     private func button(_ name: String, _ action: Action) -> NSButton {
         let button = NSButton(image: symbol(name)!, target: self, action: #selector(clicked(_:)))

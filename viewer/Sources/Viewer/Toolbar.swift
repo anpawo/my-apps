@@ -2,7 +2,7 @@ import AppKit
 import ViewerCore
 
 /// Notes' unified toolbar: glass capsule groups over the viewer and the search field;
-/// playback sits on a line under the video (Controls).
+/// playback sits in a band under the video (Controls).
 /// The speaker drawn for a volume: crossed out at zero, then one to three waves.
 func volumeSymbol(_ volume: Float) -> String {
     let symbols = ["speaker.wave.1.fill", "speaker.wave.2.fill", "speaker.wave.3.fill"]
