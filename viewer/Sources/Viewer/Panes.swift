@@ -107,7 +107,7 @@ private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .
         volume.action = #selector(volumeMoved)
         speed.alignment = .right
         let speedWidth = (Self.widestSpeed as NSString).size(withAttributes: [.font: speed.font!]).width
-        let transport = NSStackView(views: [button("backward.fill", .toStart), playButton, button("forward.fill", .toEnd)])
+        let transport = NSStackView(views: [button("backward.end.fill", .toStart), playButton, button("forward.end.fill", .toEnd)])
         transport.spacing = 18
         let time = NSStackView(views: [elapsed, slider, total])
         time.spacing = 10
