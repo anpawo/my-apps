@@ -50,6 +50,8 @@ pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, re
         return None;
     } else if let Some(open) = body.get("open") {
         self::open(app, target, open)
+    } else if let Some(text) = body["notice"].as_str().filter(|s| !s.trim().is_empty()) {
+        app.show_notice(text)
     } else if let Some(send) = body.get("send") {
         self::send(app, send)
     } else if let Some(change) = body.get("setDir") {

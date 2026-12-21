@@ -426,6 +426,13 @@ impl App {
         }
     }
 
+    pub(crate) fn show_notice(&mut self, text: &str) -> Result<Value, String> {
+        let front = self.focused.filter(|key| self.windows.contains_key(key));
+        let key = front.or_else(|| self.windows.keys().next().copied()).ok_or("No window to show the notice.")?;
+        self.windows.get_mut(&key).unwrap().pane.note(text.to_owned());
+        Ok(json!({"shown": true}))
+    }
+
     /// The File menu.
     fn menu(&mut self, target: &EventLoopWindowTarget<AppEvent>, action: MenuAction) -> Option<i32> {
         let front = self.focused.filter(|key| self.windows.contains_key(key));
