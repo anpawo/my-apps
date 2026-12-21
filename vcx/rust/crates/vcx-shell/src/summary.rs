@@ -56,11 +56,24 @@ pub struct Summary {
     /// The account the session runs on, as the worker names it: `{id, name, provider, …}`.
     pub account: Option<Value>,
     pub item_subagents: u64,
+    /// The effort the next turn runs at, and the efforts each model of its list takes.
+    pub effort: Option<String>,
+    pub model_efforts: Object,
     /// (kind, text) with Fleet's kinds: user, tool, assistant.
     pub preview: Vec<(&'static str, String)>,
 }
 
 impl Summary {
+    /// The effort to name so that a change to `model` keeps the session's own: `Some(None)` for a model that takes
+    /// none, `None` when the model is not in its list or does not take that effort.
+    pub fn kept_effort(&self, model: &str) -> Option<Option<&str>> {
+        let efforts = self.model_efforts.get(model)?.as_array()?;
+        if efforts.is_empty() {
+            return Some(None);
+        }
+        self.effort.as_deref().filter(|effort| efforts.iter().any(|known| known == effort)).map(Some)
+    }
+
     /// The session's provider and what each of its sub-agents works on, while its agent runs.
     pub fn agents(&self) -> Option<(&str, Vec<String>)> {
         if self.ended || self.stopped || self.thread_id.is_none() {
@@ -125,6 +138,8 @@ pub fn of(state: &SessionState) -> Summary {
         task_file: text(meta, "taskFile").filter(|file| !file.is_empty()),
         account: meta.get("account").filter(|account| account.is_object()).cloned(),
         item_subagents: meta.get("codexSubagents").and_then(Value::as_u64).unwrap_or_default(),
+        effort: text(meta, "effort").or_else(|| text(meta, "defaultEffort")),
+        model_efforts: meta.get("modelEfforts").and_then(Value::as_object).cloned().unwrap_or_default(),
         preview: preview(state),
     }
 }
@@ -235,6 +250,18 @@ mod tests {
 
         assert_eq!((asking.state, running.state), ("waiting", "working"));
         assert!(!running.idle);
+    }
+
+    #[test]
+    fn keeps_the_effort_only_on_a_model_that_takes_it() {
+        let efforts = json!({"opus": ["low", "high"], "haiku": [], "old": ["low"]});
+        let chosen = of(&state(json!({"effort": "high", "defaultEffort": "low", "modelEfforts": efforts, "rows": []})));
+        let default = of(&state(json!({"effort": null, "defaultEffort": "low", "modelEfforts": efforts, "rows": []})));
+
+        let kept = ["opus", "haiku", "old", "missing"].map(|model| chosen.kept_effort(model));
+
+        assert_eq!(kept, [Some(Some("high")), Some(None), None, None]);
+        assert_eq!(default.kept_effort("opus"), Some(Some("low")));
     }
 
     #[test]

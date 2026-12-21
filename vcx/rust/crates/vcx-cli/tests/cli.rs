@@ -171,6 +171,35 @@ fn set_model_takes_a_provider_a_model_or_both_then_an_effort() {
 }
 
 #[test]
+fn set_model_on_every_window_needs_a_provider_and_a_model() {
+    let set = |line: &[&str]| parse(&words(line), Path::new("/"));
+
+    let every = set(&["--set-model", "all", "claude", "opus"]);
+
+    assert_eq!(every.unwrap(), Command::SetModel { to: "all".into(), provider: Some("claude".into()), model: Some("opus".into()), effort: None });
+    for short in [&["--set-model", "all", "claude"][..], &["--set-model", "all", "opus"], &["--set-model", "all", "auto", "opus"]] {
+        assert!(set(short).is_err(), "{short:?}");
+    }
+}
+
+#[test]
+fn names_the_windows_a_model_change_reached_and_fails_on_one_left_out() {
+    let root = scratch();
+    let context = context(&root);
+    let every = || Command::SetModel { to: "all".into(), provider: Some("claude".into()), model: Some("opus".into()), effort: None };
+
+    let _asked = fake_app(&context.homes, json!({"set": ["Fix login", "Image bug"], "skipped": []}));
+    let reached = ran(every(), &context, "");
+    fs::remove_file(context.homes.control()).unwrap();
+    let _asked = fake_app(&context.homes, json!({"set": ["Fix login"], "skipped": ["Image bug"]}));
+    let partial = ran(every(), &context, "");
+
+    assert_eq!((reached.out.as_str(), reached.err.as_str()), ("Fix login set.\nImage bug set.\n", ""));
+    assert_eq!(partial.out, "Fix login set.\n");
+    assert!(partial.err.contains("Image bug"), "{}", partial.err);
+}
+
+#[test]
 fn hands_print_headless_and_ensure_qwen_to_a_background_run_untouched() {
     for flag in ["-p", "--print", "--headless", "--ensure-qwen"] {
         let line = words(&["--provider", "codex", flag, "--output-format", "json", "say hi"]);

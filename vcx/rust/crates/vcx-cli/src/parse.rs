@@ -19,7 +19,7 @@ fn usage() -> String {
        vcx-rust --sessions
        vcx-rust --send <window id or name> [--from <window id or name>] <message… | ->
        vcx-rust --set-dir <window id or name | self> <folder>
-       vcx-rust --set-model <window id or name | self> [{every}] [model] [effort]
+       vcx-rust --set-model <window id or name | self | all> [{every}] [model] [effort]
        vcx-rust --set-account <window id or name | self> <account id or name> [prompt… | -]
        vcx-rust --close <window id or name>
        vcx-rust --link-session <source window id> <host window id or self>
@@ -193,6 +193,9 @@ fn set_dir(arguments: &[String], cwd: &Path) -> Result<Command, String> {
     }
 }
 
+/// What `--set-model` takes in place of a window for every window of the provider it names.
+pub const EVERY_WINDOW: &str = "all";
+
 /// `<window> [provider] [model] [effort]`: a model without a provider stays with the window's provider.
 fn set_model(arguments: &[String]) -> Result<Command, String> {
     let usage = || "--set-model needs a window, then a provider, a model or both, and an effort if wanted.".to_owned();
@@ -202,6 +205,9 @@ fn set_model(arguments: &[String]) -> Result<Command, String> {
     let allowed = if provider.is_some() { 0..=2 } else { 1..=2 };
     if !allowed.contains(&rest.len()) {
         return Err(usage());
+    }
+    if to == EVERY_WINDOW && (rest.is_empty() || provider.as_deref().is_none_or(|provider| provider == "auto")) {
+        return Err("--set-model all needs a provider and a model, and an effort if wanted.".into());
     }
     Ok(Command::SetModel { to: to.clone(), provider, model: rest.first().cloned(), effort: rest.get(1).cloned() })
 }

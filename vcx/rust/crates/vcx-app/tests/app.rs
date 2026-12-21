@@ -1482,6 +1482,22 @@ fn keeps_the_callers_own_window_open_while_it_holds_a_draft_and_refuses_another_
 }
 
 #[test]
+fn changes_the_model_of_every_window_of_a_provider_that_can_keep_its_effort() {
+    let run = on_refusing_worker("everymodel", json!({"threadID": "codex:T", "effort": "high", "modelEfforts": {"new": ["low", "high"], "small": ["low"]}}));
+    run.wait_for(|report| windows(report).len() == 1 && windows(report)[0]["threadId"] == "codex:T");
+    let every = |provider: &str, model: &str, effort: Value| run.ask(&json!({"setModel": {"to": "all", "provider": provider, "model": model, "effort": effort}})).unwrap();
+
+    let kept = every("codex", "new", Value::Null);
+    let unfit = every("codex", "small", Value::Null);
+    let named = every("codex", "small", json!("low"));
+    let other = every("claude", "opus", Value::Null);
+
+    let counts = |answer: &Value| (answer["set"].as_array().unwrap().len(), answer["skipped"].as_array().unwrap().len());
+    assert_eq!([counts(&kept), counts(&unfit), counts(&named)], [(1, 0), (0, 1), (1, 0)], "{kept} {unfit} {named}");
+    assert_eq!(other["error"], "No open window runs claude.");
+}
+
+#[test]
 fn refuses_to_close_a_window_whose_agent_waits_on_a_permission() {
     let run = on_refusing_worker("permission", json!({"permissions": [{"id": "P"}]}));
     let report = run.wait_for(|report| windows(report).len() == 1);

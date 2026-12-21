@@ -44,7 +44,10 @@ pub fn run(command: Command, context: &Context, stdin: &mut dyn Read, out: &mut 
         }),
         Command::SetModel { to, provider, model, effort } => {
             let body = json!({"setModel": {"to": to, "provider": provider, "model": model, "effort": effort, "threads": context.threads}});
-            ask(context, body).and_then(|answer| say(out, &format!("{} set.", answer["name"].as_str().unwrap_or(&to))))
+            ask(context, body).and_then(|answer| match answer["set"].as_array() {
+                Some(set) => every_model(set, answer["skipped"].as_array().map_or(&[], Vec::as_slice), out),
+                None => say(out, &format!("{} set.", answer["name"].as_str().unwrap_or(&to))),
+            })
         }
         Command::SetAccount { to, account, prompt } => set_account(context, &to, &account, prompt.as_deref(), stdin, out),
         Command::Close { to } => ask(context, json!({"close": {"to": to, "threads": context.threads}})).and_then(|answer| {
@@ -85,6 +88,18 @@ fn say(out: &mut dyn Write, text: &str) -> Result<(), String> {
 
 fn ask(context: &Context, body: Value) -> Result<Value, String> {
     control::request(&context.homes.control(), &body)
+}
+
+/// One line per window asked, then an error naming those left as they were.
+fn every_model(set: &[Value], skipped: &[Value], out: &mut dyn Write) -> Result<(), String> {
+    for name in set.iter().filter_map(Value::as_str) {
+        say(out, &format!("{name} set."))?;
+    }
+    if skipped.is_empty() {
+        return Ok(());
+    }
+    let names: Vec<&str> = skipped.iter().filter_map(Value::as_str).collect();
+    Err(format!("Not changed, the model is not in the window's list or does not take its effort: {}.", names.join(", ")))
 }
 
 fn session_action(context: &Context, request: Value, out: &mut dyn Write) -> Result<(), String> {

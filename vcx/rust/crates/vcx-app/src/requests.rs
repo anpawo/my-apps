@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event_loop::EventLoopWindowTarget;
+use vcx_cli::EVERY_WINDOW;
 use vcx_config::Provider;
 use vcx_shell::session::Message;
 
@@ -329,6 +330,9 @@ fn set_dir(app: &mut App, change: &Value) -> Result<Value, String> {
 /// Asks for `/model <provider> [model] [effort]`: the worker checks the catalog, and a busy
 /// session keeps it for the end of its turn.
 fn set_model(app: &mut App, change: &Value) -> Result<Value, String> {
+    if change["to"] == EVERY_WINDOW {
+        return set_every_model(app, change);
+    }
     let key = addressed(app, &change["to"], change)?;
     let win = &app.windows[&key];
     let provider = change["provider"].as_str().unwrap_or_else(|| provider(win));
@@ -338,6 +342,31 @@ fn set_model(app: &mut App, change: &Value) -> Result<Value, String> {
     let words: Vec<&str> = ["/model", provider].into_iter().chain(["model", "effort"].iter().filter_map(|key| change[key].as_str())).collect();
     win.pane.tell(Message::Act { action: "command", params: json!({"text": words.join(" ")}) });
     Ok(json!({"sessionId": win.session_id, "name": name(win), "requested": words.join(" ")}))
+}
+
+/// The same for every window that runs `provider`, each on its own effort unless one is named. A window that cannot
+/// keep its effort is left as it is and listed: without one, the worker opens the effort menu in it.
+fn set_every_model(app: &App, change: &Value) -> Result<Value, String> {
+    let (Some(wanted), Some(model)) = (change["provider"].as_str(), change["model"].as_str()) else {
+        return Err("Every window at once needs a provider and a model.".into());
+    };
+    let (mut set, mut skipped) = (Vec::new(), Vec::new());
+    for win in app.windows.values().filter(|win| provider(win) == wanted) {
+        let effort = change["effort"].as_str().map(Some).or_else(|| win.summary.as_ref()?.kept_effort(model));
+        let Some(effort) = effort else {
+            skipped.push(name(win));
+            continue;
+        };
+        let words: Vec<&str> = ["/model", wanted, model].into_iter().chain(effort).collect();
+        win.pane.tell(Message::Act { action: "command", params: json!({"text": words.join(" ")}) });
+        set.push(name(win));
+    }
+    if set.is_empty() && skipped.is_empty() {
+        return Err(format!("No open window runs {wanted}."));
+    }
+    set.sort();
+    skipped.sort();
+    Ok(json!({"set": set, "skipped": skipped}))
 }
 
 /// Asks a window or a linked session for `/account <account>`, the prompt on the lines after it: the worker sends it
