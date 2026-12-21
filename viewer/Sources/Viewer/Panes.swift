@@ -1,9 +1,6 @@
 import AppKit
 import ViewerCore
 
-/// Dates in English, in the order and clock of the Mac's region.
-let englishInRegion = Locale(languageCode: .english, languageRegion: Locale.current.region)
-
 private func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .regular,
                    color: NSColor = .labelColor) -> NSTextField {
     let field = NSTextField(labelWithString: text)

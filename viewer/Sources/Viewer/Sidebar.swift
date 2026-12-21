@@ -186,6 +186,8 @@ final class ItemCell: NSTableCellView {
     func fill(name: String, details: String, thumbnail: NSImage?, edited: Bool = false) {
         self.name.stringValue = name
         detail.stringValue = details
+        // Hidden, an empty second line leaves the stack, so a lone name sits in the row's middle.
+        detail.isHidden = details.isEmpty
         self.thumbnail.image = thumbnail
         dot.isHidden = !edited
     }

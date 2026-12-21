@@ -283,13 +283,7 @@ final class Controller: NSObject {
 
     private func refresh() {
         list.reload(library.shown.map(\.url), current: library.current)
-        let current = library.currentEntry?.url
-        window.title = current?.lastPathComponent ?? "All Files"
-        // The shown file's folder and date sit in the title bar, not over the picture; a text file's date follows its saves.
-        let folder = current.map { ($0.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath }
-        let modified = library.currentEntry.map { documents[$0.url]?.modified ?? $0.modified }
-        window.subtitle = ([folder, Details.items(library.shown.count)] + [modified.map(longDate)]).compactMap { $0 }
-            .joined(separator: " · ")
+        window.title = library.currentEntry.map { ($0.url.path as NSString).abbreviatingWithTildeInPath } ?? ""
         showCurrent()
         fitStage()
         updateToolbar()
@@ -325,14 +319,6 @@ final class Controller: NSObject {
         speedLabel = Speed.label(1)
         viewer.show(media, plays: entry?.kind.plays == true)
         (media as? TextMedia)?.focus()
-    }
-
-    private func longDate(_ date: Date) -> String {
-        let format = DateFormatter()
-        format.locale = englishInRegion
-        format.dateStyle = .long
-        format.timeStyle = .short
-        return format.string(from: date)
     }
 }
 
