@@ -31,12 +31,33 @@ enum SelfCheck {
         ProjectGroupingCheck.run(expect)
         reads(expect)
         vcx(expect)
+        jobThread(expect)
         diskGrowth(expect)
         diskRefresh(expect)
         sleepGuard(expect)
 
         print(failures == 0 ? "\nall ok" : "\n\(failures) FAILED")
         return failures
+    }
+
+    private static func jobThread(_ expect: (Bool, Bool, String) -> Void) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "fleet-jobs-\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func write(_ name: String, _ text: String) { try? Data(text.utf8).write(to: folder.appending(path: name + ".jsonl")) }
+        write("reader", #"{"timestamp":"2026-12-22T02:00:00Z","sessionId":"r","cwd":"/r","text":"job-a job-b failed"}"#)
+        write("claude", #"{"timestamp":"2026-12-22T01:00:00Z","sessionId":"c","cwd":"/c","text":"ran job-a"}"#)
+        write("codex", #"{"type":"session_meta","payload":{"id":"x","cwd":"/x"}}"# + "\n" + #"{"timestamp":"2026-12-22T01:30:00Z","text":"ran job-b"}"#)
+        func find(_ job: String) -> JobThread? {
+            let done = DispatchSemaphore(value: 0)
+            nonisolated(unsafe) var found: JobThread?
+            Task.detached { found = await JobThread.find(job, in: [folder.path]); done.signal() }
+            done.wait()
+            return found
+        }
+        expect(find("job-a") == JobThread(id: "claude:c", cwd: "/c"), true, "job banner: the Claude session that named the job first")
+        expect(find("job-b") == JobThread(id: "x", cwd: "/x"), true, "job banner: a Codex session, known by its first line")
+        expect(find("job-z") == nil, true, "job banner: no session for a job nobody named")
     }
 
     private static func sleepGuard(_ expect: (Bool, Bool, String) -> Void) {

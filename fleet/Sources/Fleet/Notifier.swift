@@ -16,6 +16,8 @@ final class Notifier: NSObject {
 
     /// Clicking a banner hands back the session identity it named, nil for a banner about no session.
     var onSelect: ((String?) -> Void)?
+    /// Clicking a job's banner hands back the conversation that started it, nil when none is found.
+    var onJob: ((JobThread?) -> Void)?
 
     /// Sessions already announced, so a question that sits unanswered for ten minutes produces
     /// one banner rather than one per refresh. Cleared when the session stops waiting.
@@ -79,6 +81,16 @@ final class Notifier: NSObject {
         deliver(request)
     }
 
+    func announce(title: String, body: String, job: String?) {
+        guard available, authorized else { return NSLog("%@", "Fleet: notifications not allowed, no banner for \(body)") }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.userInfo = ["job": job ?? ""]
+        deliver(UNNotificationRequest(identifier: "fleet.job.\(UUID().uuidString)", content: content, trigger: nil))
+    }
+
     /// Fleet's style is Alerts, which stay until dismissed; a banner's ~5 s is fixed by macOS.
     /// Removing the alert after 30 s is the only way to get a 30 s banner.
     private func deliver(_ request: UNNotificationRequest) {
@@ -130,8 +142,12 @@ extension Notifier: UNUserNotificationCenterDelegate {
             await MainActor.run { _ = NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
             return
         }
+        if let job = info["job"] as? String {
+            await MainActor.run { self.whenActive { self.openJob(job) } }
+            return
+        }
         let id = info["sessionId"] as? String ?? (info["pid"] as? Int).map { "pid:\($0)" }
-        await MainActor.run { self.select(id) }
+        await MainActor.run { self.whenActive { self.onSelect?(id) } }
     }
 }
 
@@ -139,23 +155,32 @@ extension Notifier {
     /// usernoted brings Fleet front about 10 ms after this handler runs, which took the focus
     /// straight back from the session just raised (13-11-2026: VCX front at .817, Fleet at .827).
     /// So the handoff waits for Fleet to be active, or 1 s if that never comes.
-    fileprivate func select(_ id: String?) {
-        guard !NSApp.isActive else { onSelect?(id); return }
+    fileprivate func whenActive(_ action: @escaping @MainActor () -> Void) {
+        guard !NSApp.isActive else { return action() }
         pendingActivation.map(NotificationCenter.default.removeObserver)
         pendingActivation = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.handOff(id) } }
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.handOff(action) } }
         let token = pendingActivation
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, pendingActivation === token else { return }
-            handOff(id)
+            handOff(action)
         }
     }
 
-    private func handOff(_ id: String?) {
+    private func handOff(_ action: @MainActor () -> Void) {
         guard let token = pendingActivation else { return }
         NotificationCenter.default.removeObserver(token)
         pendingActivation = nil
-        onSelect?(id)
+        action()
+    }
+
+    fileprivate func openJob(_ job: String) {
+        guard !job.isEmpty else { onJob?(nil); return }
+        Task {
+            let thread = await JobThread.find(job)
+            NSLog("%@", "Fleet: job \(job) was started by \(thread?.id ?? "no conversation found")")
+            onJob?(thread)
+        }
     }
 }

@@ -111,10 +111,19 @@ enum VCX {
     /// A new VCX window in `cwd`, `prompt` as its first message — Watcher's ↵ (Inbox.swift).
     /// The launching process's Claude variables stay behind: a child session keeps no transcript.
     static func launch(cwd: String, prompt: String) {
+        launch(cwd: cwd, ["--", prompt])
+    }
+
+    /// A closed conversation, open again in a window of its own.
+    static func launch(cwd: String, resume thread: String) {
+        launch(cwd: cwd, ["--resume", thread])
+    }
+
+    private static func launch(cwd: String, _ arguments: [String]) {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/vcx")
         task.currentDirectoryURL = URL(fileURLWithPath: cwd, isDirectory: true)
-        task.arguments = ["--cwd", cwd, "--focus", "--", prompt]
+        task.arguments = ["--cwd", cwd, "--focus"] + arguments
         task.environment = ProcessInfo.processInfo.environment.filter {
             !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("CODEX")
         }

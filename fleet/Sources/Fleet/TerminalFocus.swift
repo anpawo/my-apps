@@ -26,6 +26,13 @@ struct NSRunningApplicationBox {
 @MainActor
 enum TerminalFocus {
 
+    static func focusVCX() {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mr.vcx.rust")
+            .first(where: { $0.activationPolicy == .regular }) else { return }
+        NSApp.yieldActivation(to: app)
+        app.activate()
+    }
+
     @discardableResult
     static func focus(session: Session) -> Bool {
         if let id = session.runtimeSessionID {

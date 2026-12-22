@@ -509,6 +509,12 @@ if CommandLine.arguments.contains("--check-roadmaps") {
     MainActor.assumeIsolated { exit(RoadmapCheck.run()) }
 }
 
+// `--banner <title> <body> [<job>]`: a click on it opens the VCX session that started the job.
+if let i = CommandLine.arguments.firstIndex(of: "--banner"), i + 2 < CommandLine.arguments.count {
+    let given = CommandLine.arguments
+    exit(JobBanner.post(title: given[i + 1], body: given[i + 2], job: i + 3 < given.count ? given[i + 3] : nil) ? 0 : 1)
+}
+
 if CommandLine.arguments.contains("--selftest") {
     MainActor.assumeIsolated { exit(SelfCheck.run() == 0 ? 0 : 1) }
 }

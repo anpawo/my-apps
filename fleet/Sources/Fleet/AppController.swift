@@ -209,6 +209,12 @@ final class AppController: ObservableObject {
             guard let self else { return }
             if let session = sessions.first(where: { $0.id == id }) { activate(session) } else if !isPanelVisible { forceShow() }
         }
+        notifier.onJob = { [weak self] thread in self?.openJob(thread) }
+        DistributedNotificationCenter.default().addObserver(forName: JobBanner.name, object: nil, queue: .main) { [weak self] note in
+            guard let title = note.userInfo?["title"] as? String, let body = note.userInfo?["body"] as? String else { return }
+            let job = note.userInfo?["job"] as? String
+            MainActor.assumeIsolated { self?.notifier.announce(title: title, body: body, job: job) }
+        }
         // State left behind by sessions that ended without saying so — a killed terminal, a
         // crash. Once at launch is enough; nothing else creates them.
         Hooks.prune()
@@ -520,6 +526,16 @@ final class AppController: ObservableObject {
     func activate(_ session: Session) {
         dismissForHandoff()
         TerminalFocus.focus(session: session)
+    }
+
+    /// The window on that conversation, or a new one resuming it when it is closed; VCX alone without one.
+    private func openJob(_ thread: JobThread?) {
+        guard let thread else { return TerminalFocus.focusVCX() }
+        if let session = registry.refresh().first(where: { $0.transcript?.projectIdentity == "vcx-thread:" + thread.id }) {
+            activate(session)
+        } else {
+            VCX.launch(cwd: thread.cwd, resume: thread.id)
+        }
     }
 
     private func dismissForHandoff() {
