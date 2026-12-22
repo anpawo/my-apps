@@ -509,10 +509,14 @@ if CommandLine.arguments.contains("--check-roadmaps") {
     MainActor.assumeIsolated { exit(RoadmapCheck.run()) }
 }
 
-// `--banner <title> <body> [<job>]`: a click on it opens the VCX session that started the job.
+// `--banner <title> <body> [<job>]`: a click on it opens the VCX session that started the job, or with
+// `--open <file or URL>` in place of the job, that.
 if let i = CommandLine.arguments.firstIndex(of: "--banner"), i + 2 < CommandLine.arguments.count {
     let given = CommandLine.arguments
-    exit(JobBanner.post(title: given[i + 1], body: given[i + 2], job: i + 3 < given.count ? given[i + 3] : nil) ? 0 : 1)
+    let rest = Array(given[(i + 3)...])
+    let opening = rest.first == "--open" ? rest.dropFirst().first : nil
+    let job = rest.first == "--open" ? nil : rest.first
+    exit(JobBanner.post(title: given[i + 1], body: given[i + 2], job: job, opening: opening) ? 0 : 1)
 }
 
 if CommandLine.arguments.contains("--selftest") {

@@ -213,7 +213,12 @@ final class AppController: ObservableObject {
         DistributedNotificationCenter.default().addObserver(forName: JobBanner.name, object: nil, queue: .main) { [weak self] note in
             guard let title = note.userInfo?["title"] as? String, let body = note.userInfo?["body"] as? String else { return }
             let job = note.userInfo?["job"] as? String
-            MainActor.assumeIsolated { self?.notifier.announce(title: title, body: body, job: job) }
+            let target = (note.userInfo?["open"] as? String).flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : URL(string: $0) }
+            MainActor.assumeIsolated {
+                if let target { self?.notifier.announce(title: title, body: body, opening: target) } else {
+                    self?.notifier.announce(title: title, body: body, job: job)
+                }
+            }
         }
         // State left behind by sessions that ended without saying so — a killed terminal, a
         // crash. Once at launch is enough; nothing else creates them.

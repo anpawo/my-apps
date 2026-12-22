@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import UserNotifications
 
 /// Tells you when a session starts waiting on you.
@@ -75,7 +76,7 @@ final class Notifier: NSObject {
         content.title = title
         content.body = body
         if !silent { content.sound = .default }
-        if let opening { content.userInfo = ["open": opening.path] }
+        if let opening { content.userInfo = ["open": opening.absoluteString] }
         let request = UNNotificationRequest(identifier: "fleet.notice.\(UUID().uuidString)",
                                             content: content, trigger: nil)
         deliver(request)
@@ -89,6 +90,17 @@ final class Notifier: NSObject {
         content.sound = .default
         content.userInfo = ["job": job ?? ""]
         deliver(UNNotificationRequest(identifier: "fleet.job.\(UUID().uuidString)", content: content, trigger: nil))
+    }
+
+    /// A file no app claims (`daily-backup.err`) opens as the text it is, not on macOS's "no application" dialog.
+    fileprivate static func open(_ target: URL) {
+        let workspace = NSWorkspace.shared
+        if target.isFileURL, workspace.urlForApplication(toOpen: target) == nil,
+           let reader = workspace.urlForApplication(toOpen: .plainText) {
+            workspace.open([target], withApplicationAt: reader, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            workspace.open(target)
+        }
     }
 
     /// Fleet's style is Alerts, which stay until dismissed; a banner's ~5 s is fixed by macOS.
@@ -138,8 +150,8 @@ extension Notifier: UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse
     ) async {
         let info = response.notification.request.content.userInfo
-        if let path = info["open"] as? String {
-            await MainActor.run { _ = NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+        if let target = (info["open"] as? String).flatMap(URL.init(string:)) {
+            await MainActor.run { Self.open(target) }
             return
         }
         if let job = info["job"] as? String {

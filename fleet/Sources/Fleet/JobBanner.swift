@@ -1,16 +1,17 @@
 import AppKit
 
-/// `Fleet --banner <title> <body> [<job>]`: a banner posted for another program, by the resident Fleet. One posted
+/// `Fleet --banner <title> <body> [<job> | --open <file or URL>]`: a banner posted for another program, by the resident Fleet. One posted
 /// with `osascript` belongs to Script Editor, and a click opened that app's file picker (22-12-2026).
 enum JobBanner {
     static let name = Notification.Name("com.mr.fleet.banner")
 
     /// False when no resident Fleet is there to show it: the caller keeps the banner for later.
-    static func post(title: String, body: String, job: String?) -> Bool {
+    static func post(title: String, body: String, job: String?, opening: String?) -> Bool {
         let fleets = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mr.fleet")
         guard fleets.contains(where: { $0.processIdentifier != getpid() }) else { return false }
         var info = ["title": title, "body": body]
         info["job"] = job
+        info["open"] = opening
         DistributedNotificationCenter.default().postNotificationName(name, object: nil, userInfo: info, deliverImmediately: true)
         return true
     }
