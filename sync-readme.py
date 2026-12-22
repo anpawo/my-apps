@@ -26,9 +26,6 @@ TABLES = {
     },
 }
 
-# folders kept as code only, shown nowhere on the page
-HIDDEN = {"glance"}
-
 
 def table(title, says):
     rows = [f'| <img src="{app}/docs/icon.png" width="40" alt=""> | [{app}]({app}) | {line} |' for app, line in says.items()]
@@ -46,7 +43,7 @@ def card(readme):
 
 page = root / "README.md"
 head, rest = page.read_text().split(START)
-apps = [r for r in sorted(root.glob("*/README.md")) if not r.parent.is_symlink() and r.parent.name not in HIDDEN]
+apps = [r for r in sorted(root.glob("*/README.md")) if not r.parent.is_symlink()]
 listed = [app for says in TABLES.values() for app in says]
 assert sorted(listed) == [r.parent.name for r in apps], f"apps and TABLES differ: {sorted(listed)}"
 assert all((root / app / "docs/icon.png").exists() for app in listed), "an app has no docs/icon.png"

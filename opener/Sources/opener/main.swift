@@ -182,6 +182,9 @@ final class App: NSObject, NSApplicationDelegate {
             (kVK_ANSI_I, cmdKey | optionKey, "⌥⌘I", {
                 NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: NSHomeDirectory() + "/Applications/Trading.app"), configuration: .init())
             }),
+            (kVK_ANSI_U, cmdKey | optionKey, "⌥⌘U", {
+                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: NSHomeDirectory() + "/Applications/Prism.app"), configuration: .init())
+            }),
         ])
     }
 }
