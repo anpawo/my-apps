@@ -55,6 +55,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         Inbox.render(items, topic: .answers, checks: real, to: beside("answers"))
         Inbox.render(items, topic: .money, checks: real, to: beside("empty"))
         Inbox.render(items, topic: .watching, checks: real, to: beside("checks"))
+        Inbox.render([], topic: .watching, checks: real, to: beside("none"))
         Inbox.render(items, topic: .watching, checks: real, on: "white", to: beside("checks-white"))
         let first = CheckGroup.of(real.entries.filter { $0.state == .waiting }).first.map { "waiting:\($0.id)" }
         Inbox.render(items, topic: .watching, checks: real, group: first, to: beside("checks-popup"))

@@ -284,6 +284,9 @@ enum SelfCheck {
         expect(inbox.items.map(\.id) == ["a", "r3"] && inbox.items.last?.older == ["r1", "r2"], true,
                "inbox: lines of one subject show once, the newest")
         expect(inbox.topic == .answers && inbox.count(.needs) == 1, true, "inbox: a line of another kind is counted, the kind shown stays")
+        expect(inbox.order == [.needs, .answers, .watching, .errors, .news, .money, .upkeep], true,
+               "inbox: the kinds that hold a line come first, then the checks, then the empty ones")
+        expect(Inbox(folder: folder.appending(path: "none")).order.first == .watching, true, "inbox: the checks come first when no line waits")
         press(kVK_UpArrow)
         press(kVK_Delete)
         press(kVK_Return)

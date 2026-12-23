@@ -50,7 +50,12 @@ struct InboxView: View {
 
     private var topics: some View {
         VStack(spacing: 8) {
-            ForEach(Topic.allCases, id: \.self) { topic($0) }
+            ForEach(inbox.order, id: \.self) { kind in
+                if kind == .watching, !inbox.pinged.isEmpty {
+                    Rectangle().fill(Site.ink.opacity(0.25)).frame(height: 1).padding(.vertical, 6)
+                }
+                topic(kind)
+            }
             Spacer(minLength: 0)
         }
         .padding(16)
