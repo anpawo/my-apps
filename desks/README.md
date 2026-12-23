@@ -1,4 +1,10 @@
-# desks
+# desk
+
+⌥⌘← and ⌥⌘→ send the window in front to the desktop on that side while you stay where you are; past the last desktop
+one is made. `Desk.app` holds them from login on, with nothing on screen. It also closes macOS's "App Background
+Activity" alerts after 5 seconds, which macOS otherwise leaves up until you click them.
+
+The same app is the `desks` command.
 
 Desktops (Spaces) on macOS from the command line: list them, make one, put a window on one
 without it coming forward. Made so an agent can open and capture its test windows on a desktop
@@ -12,6 +18,7 @@ desks focus <n|next|prev>     # go there at once, no slide
 desks send <n|next|prev>      # the window in front goes there, you stay
 desks carry <n|next|prev>     # the window in front goes there, you follow
 desks launch <n> <app> [file…] # a test copy of the app opens on desktop n, prints its window id
+desks resident                # holds ⌥⌘← and ⌥⌘→: what the login agent app.desk runs
 ```
 
 `launch` copies the app to `$TMPDIR/desks/<Name> Test.app` with its bundle id suffixed `.test`, so
@@ -31,5 +38,6 @@ How, since macOS gives no API for any of it:
 - **Going there:** a three-finger swipe posted to the Dock, flung so fast it skips the slide
   ([InstantSpaceSwitcher](https://github.com/jurplel/InstantSpaceSwitcher)'s technique, MIT).
 
-`./install.sh` builds it, puts it in `~/apps` and links `desks` into `~/.local/bin`. `new`, `focus`
-and `carry` need Accessibility for whatever runs them. `swift run check` runs the checks.
+`./install.sh` builds it, puts `Desk.app` in `~/apps`, links `desks` into `~/.local/bin` and registers the login agent
+`app.desk`. `new`, `focus` and `carry` need Accessibility for whatever runs them, and so does `Desk.app` to make a
+desktop and to close the alerts. `swift run check` runs the checks.

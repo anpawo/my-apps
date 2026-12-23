@@ -10,6 +10,7 @@ desks new                    a new desktop
 desks move <window id> <n>   that window goes to desktop n, nothing comes forward
 desks launch <n> <app> [file...]  a test copy of the app (its own settings) opens on desktop n,
                              in the background; prints its window id
+desks resident               ⌥⌘← and ⌥⌘→ send the front window; run by the login agent app.desk
 """
 
 func run(_ arguments: [String]) -> Int32 {
@@ -35,6 +36,7 @@ func run(_ arguments: [String]) -> Int32 {
               let space = Spaces.desktops().dropFirst(n - 1).first else { print(usage); return 2 }
         let files = arguments.dropFirst(3).map { URL(fileURLWithPath: $0) }
         return Launch.test(URL(fileURLWithPath: arguments[2]), files: files, on: space.id) ? 0 : 1
+    case ("resident", _): return MainActor.assumeIsolated { Resident.run() }
     default: print(usage); return 2
     }
 }

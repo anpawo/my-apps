@@ -15,7 +15,7 @@ TABLES = {
     },
     "My own apps": {
         "autocorrect": "Fixes the word you just typed, in French and in English.",
-        "desks": "Desktops from the command line: put a test window on one you are not looking at.",
+        "desks": "Desk: ⌥⌘← and ⌥⌘→ send the window to the next desktop, and desktops from the command line.",
         "mac-guard": "Stops the processes that take the Mac down.",
         "one-text": "One conversation per person, across WhatsApp, Instagram, Discord and more.",
         "vcx": "Vibe Code X: a native window for Claude Code, Codex, Qwen and more...",
