@@ -92,7 +92,8 @@ fn draws_a_saved_session_in_a_window_that_is_never_shown() {
     assert_eq!(kinds(&report), ["user", "assistant", "notice", "user"]);
     assert!(report["html"].as_str().unwrap().contains(r#">3 actions</button>"#));
     assert_eq!(report["status"], "Ready");
-    assert_eq!(report["chips"][0], "~/projects/vcx", "the folder chip comes first");
+    assert_eq!(report["chrome"]["chips"][0]["kind"], "settings");
+    assert_eq!(report["chips"][1], "~/projects/vcx", "the folder chip comes first after the settings icon");
     let html = report["html"].as_str().unwrap();
     assert!(html.contains("<table") && !html.contains("<script>alert"), "the answer's Markdown is drawn and its raw HTML is not");
     let widest = report["viewport"][0].as_i64().unwrap();

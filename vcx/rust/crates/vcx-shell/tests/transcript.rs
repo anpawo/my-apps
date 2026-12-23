@@ -61,6 +61,8 @@ const F_KEY: u16 = 3;
 /// How long the page says a copy was made, less a margin for the timers: the picture, the cell.
 const COPIED_IMAGE_SHOWN: Duration = Duration::from_millis(1400);
 const COPIED_CELL_SHOWN: Duration = Duration::from_millis(1100);
+/// A place that has not moved for this long is where a click goes.
+const SETTLED_FOR: Duration = Duration::from_millis(40);
 const FINISH_MOTION: &str = "document.getAnimations().forEach(motion => motion.finish())";
 /// How far each streamed patch pushes the answer down, and how many patches carry the work block past the pointer.
 const STREAM_STEP_LINES: usize = 3;
@@ -180,6 +182,24 @@ impl Page {
         }
     }
 
+    /// What `script` evaluates to once it stops changing: the page scrolls back to its end after a scroll or a resize,
+    /// and a place read before that is where the click misses.
+    fn settled(&self, script: &str) -> Result<Value, String> {
+        let deadline = Instant::now() + WAIT;
+        let (mut last, mut since) = (self.eval(script)?, Instant::now());
+        while since.elapsed() < SETTLED_FOR {
+            if Instant::now() > deadline {
+                return Err(format!("{script} never settles, now {last}"));
+            }
+            spin();
+            let now = self.eval(script)?;
+            if now != last {
+                (last, since) = (now, Instant::now());
+            }
+        }
+        Ok(last)
+    }
+
     fn reload(&self) -> Result<(), String> {
         self.posts.lock().unwrap().clear();
         self.webview.load_url(template::HOME).map_err(|error| error.to_string())?;
@@ -215,7 +235,8 @@ impl Page {
     fn click_with(&self, selector: &str, modifiers: objc2_app_kit::NSEventModifierFlags, count: isize) -> Result<(), String> {
         let count_script = "(window.__clicks || (window.__clicks = 0, addEventListener('click', () => window.__clicks++, true), 0), window.__clicks)";
         let before = self.eval(count_script)?;
-        let place = self.eval(&format!("(() => {{ const node = document.querySelector({selector:?}); if (!node) return null; node.scrollIntoView({{block: 'center'}}); const box = node.getClientRects()[0]; if (!box) return null; const x = box.x + box.width / 2, y = box.y + box.height / 2; const hit = document.elementFromPoint(x, y); return [x, y, node.contains(hit), hit && hit.outerHTML.slice(0, 120)]; }})()"))?;
+        self.eval(&format!("document.querySelector({selector:?})?.scrollIntoView({{block: 'center'}})"))?;
+        let place = self.settled(&format!("(() => {{ const node = document.querySelector({selector:?}); const box = node?.getClientRects()[0]; if (!box) return null; const x = box.x + box.width / 2, y = box.y + box.height / 2; const hit = document.elementFromPoint(x, y); return [x, y, node.contains(hit), hit && hit.outerHTML.slice(0, 120)]; }})()"))?;
         let (Some(x), Some(y)) = (place[0].as_f64(), place[1].as_f64()) else { return Err(format!("{selector} is not on the page")) };
         if place[2] != true {
             return Err(format!("a click on {selector} would land on {}", place[3]));
