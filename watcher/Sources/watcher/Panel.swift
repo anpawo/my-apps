@@ -1,7 +1,7 @@
 import Carbon.HIToolbox
 import SwiftUI
 
-/// The panel: every kind of thing Watcher shows and how many wait on the left, the chosen one's lines whole on the
+/// The panel: the kinds that hold something and how many wait on the left, the chosen one's lines whole on the
 /// right, the keys under them.
 struct InboxView: View {
     @ObservedObject var inbox: Inbox
@@ -51,7 +51,7 @@ struct InboxView: View {
     private var topics: some View {
         VStack(spacing: 8) {
             ForEach(inbox.order, id: \.self) { kind in
-                if kind == .watching, !inbox.pinged.isEmpty {
+                if kind == .watching, inbox.order.count > 1 {
                     Rectangle().fill(Site.ink.opacity(0.25)).frame(height: 1).padding(.vertical, 6)
                 }
                 topic(kind)

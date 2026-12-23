@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The kinds of thing Watcher shows, one card each in the side bar. Those that hold a line come first, in this order
-/// (`Inbox.order`), and it opens on the first. A new kind is a case here, and the compiler asks for its name, its colour and the tools that feed it.
+/// The kinds of thing Watcher shows, one card each in the side bar, in this order. One that holds no line is
+/// hidden (`Inbox.order`), and it opens on the first. A new kind is a case here, and the compiler asks for its name, its colour and the tools that feed it.
 enum Topic: CaseIterable {
     case needs, errors, news, answers, money, upkeep, watching
 

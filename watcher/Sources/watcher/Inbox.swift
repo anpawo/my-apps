@@ -90,16 +90,11 @@ final class Inbox: NSObject, ObservableObject {
         topic == .watching ? checks.filter { $0.state == .waiting }.count : lines(topic).count
     }
 
-    /// The kinds that hold a line, on top of the side bar.
-    var pinged: [Topic] { Topic.allCases.filter { !lines($0).isEmpty } }
+    /// The side bar from top to bottom: the kinds that hold a line, then the checks. The kind shown stays if it empties.
+    var order: [Topic] { Topic.allCases.filter { $0 == .watching || $0 == topic || !lines($0).isEmpty } }
 
-    /// The side bar from top to bottom: the kinds that hold a line, the checks, then the kinds that hold none.
-    var order: [Topic] {
-        let pinged = pinged
-        return pinged + [.watching] + Topic.allCases.filter { $0 != .watching && !pinged.contains($0) }
-    }
-
-    private var home: Topic { pinged.first ?? .needs }
+    /// The first kind that holds a line.
+    private var home: Topic { Topic.allCases.first { !lines($0).isEmpty } ?? .needs }
 
     func choose(_ topic: Topic) {
         if topic == .watching {
@@ -121,9 +116,7 @@ final class Inbox: NSObject, ObservableObject {
     /// The next kind that holds a line, or the checks.
     private func stepTopic(_ by: Int) {
         let all = order
-        var i = all.firstIndex(of: topic)!
-        repeat { i = (i + by + all.count) % all.count } while all[i] != .watching && lines(all[i]).isEmpty
-        choose(all[i])
+        choose(all[(all.firstIndex(of: topic)! + by + all.count) % all.count])
     }
 
     func loadChecks() {

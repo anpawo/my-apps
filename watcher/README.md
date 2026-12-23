@@ -17,9 +17,9 @@ the line goes by itself when a run passes. Watcher starts nothing again and repa
 `Watcher --banner <title> <body> [<job> | --open <file or URL>]` posts a banner for a script: a click opens the file or the
 page, or the session that started the job.
 
-![The panel: the kinds that hold a line on the left, Watching and the empty ones under them, the lines of the chosen one on the right, the keys under them](docs/panel.png)
+![The panel: the kinds that hold a line on the left, Watching under them, the lines of the chosen one on the right, the keys under them](docs/panel.png)
 
-The kinds that hold a line are on top, then Watching, then the empty ones; it opens on the first. Which tool's lines go to which kind is in `Sources/watcher/Topic.swift`; a line
+The kinds that hold a line are on top, then Watching; an empty kind is hidden. It opens on the first. Which tool's lines go to which kind is in `Sources/watcher/Topic.swift`; a line
 no tool there claims goes to Human action when it waits on you, else to Answers.
 
 | Key | Does |
