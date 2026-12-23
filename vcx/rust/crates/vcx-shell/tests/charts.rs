@@ -33,7 +33,7 @@ use tao::event_loop::{EventLoop, EventLoopBuilder};
 use tao::window::{Window, WindowBuilder};
 use wry::{BackgroundThrottlingPolicy, WebView, WebViewBuilder, WebViewExtMacOS};
 
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT: Duration = Duration::from_secs(30);
 const SPIN: f64 = 0.005;
 /// How long a frame is given to try the network before the server's log is read.
 const NETWORK_TRIES: Duration = Duration::from_millis(1500);
@@ -41,8 +41,6 @@ const MOUSE_STEPS: usize = 6;
 const WITHOUT_POLICY: &str = "control=no-policy";
 /// lightweight-charts takes a mouse event in the first 500 ms of its page for one a touch made, and drops it.
 const TOUCH_GUARD: Duration = Duration::from_millis(600);
-/// WebKit sends the web process one move at a time; the last ones arrive after the loop that made them.
-const MOVES_SETTLE: Duration = Duration::from_millis(300);
 /// How far from the plot's top left corner the hover legend may sit: the template places it 2 px in.
 const LEGEND_INSET: f64 = 4.0;
 /// How long WebKit is given to tell the page its window became active or inactive.
@@ -565,11 +563,12 @@ fn shows_the_value_under_the_pointer(page: &Page) -> Result<(), String> {
     page.pause(TOUCH_GUARD);
     page.set_active(true);
     let moved = page.move_pointer((plot[0] + 2.0, target.1), target);
-    page.pause(MOVES_SETTLE);
+    // WebKit sends the web process one move at a time: the last ones arrive after the loop that made them.
+    let legend = page.read_until(FRAME, ".vcx-plot .legend", |read| texts(read).concat().contains("112"));
     page.set_active(false);
     moved?;
 
-    let legend = page.read_until(FRAME, ".vcx-plot .legend", |read| texts(read).concat().contains("112"))?;
+    let legend = legend?;
     let shown = page.read(FRAME, ".vcx-plot")?;
     check(texts(&legend) == ["Close 112.00"], format!("the legend shows the hovered day's value: {legend}"))?;
     let corner = first_box(&legend).ok_or("no legend box")?;

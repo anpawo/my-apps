@@ -35,7 +35,7 @@ use wry::{BackgroundThrottlingPolicy, WebView, WebViewBuilder, WebViewExtMacOS};
 const TEMPLATE_FOLDER: &str = "VCX_COMPOSER_TEMPLATE";
 /// The size the app opens a window at: smaller, the session panel and the task bar cover the composer.
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize { width: 980.0, height: 720.0 };
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT: Duration = Duration::from_secs(30);
 /// How long an absence is watched before it counts: the page answers a key within a few milliseconds.
 const QUIET: Duration = Duration::from_millis(400);
 const SPIN_SECONDS: f64 = 0.005;

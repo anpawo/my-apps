@@ -173,6 +173,9 @@ impl App {
     }
 
     pub(super) fn tick(&mut self, target: &EventLoopWindowTarget<AppEvent>) -> Option<i32> {
+        if self.ticks_held {
+            return None;
+        }
         // The cards show what each window's progress line was just read at.
         self.show_progress();
         self.show_tasks();

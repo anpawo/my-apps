@@ -78,7 +78,8 @@ fn scratch(name: &str) -> PathBuf {
 
 #[test]
 fn a_stalled_usage_read_does_not_time_out_the_window_or_block_the_next_prompt() {
-    const REPLY: Duration = Duration::from_secs(2);
+    // The agent never answers this read, so any reply at all shows the window was not left waiting on it.
+    const REPLY: Duration = Duration::from_secs(30);
     let worker = codex("network-usage", &fake(&["codex"]));
     let mut held = open(&worker);
     let flag = worker.directory.join(vcx_testkit::RUNTIME).join("hold-usage");

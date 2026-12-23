@@ -34,6 +34,8 @@ struct Run {
     app: Option<Child>,
     /// Each app started leads its own process group, which the new builds it starts on an update join.
     groups: Vec<i32>,
+    /// Given back once `drop` has stopped the app and its workers.
+    _slot: fs::File,
 }
 
 impl Run {
@@ -44,6 +46,7 @@ impl Run {
     /// The app with its sessions on `worker`.
     fn on(name: &str, worker: &Path) -> Self {
         keep_build_lock_out();
+        let slot = vcx_testkit::app_slot();
         // Unix socket paths are capped near 104 bytes, so the homes sit in /tmp.
         let root = PathBuf::from(format!("/tmp/vcx-rust-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -55,7 +58,7 @@ impl Run {
         fs::write(&command, json!(fake(&["codex"])).to_string()).unwrap();
         let settings = json!({"worker": worker, "workerArguments": ["--runtime-test", "--runtime-fixture-command", command]});
         fs::write(root.join("config/settings.json"), settings.to_string()).unwrap();
-        Self { root, app: None, groups: Vec::new() }
+        Self { root, app: None, groups: Vec::new(), _slot: slot }
     }
 
     fn folder(&self, name: &str) -> PathBuf {
@@ -86,13 +89,19 @@ impl Run {
     }
 
     fn ask(&self, body: &Value) -> Option<Value> {
-        control::ask(&self.root.join("state/control.sock"), body)
+        control::try_ask(&self.root.join("state/control.sock"), body).inspect_err(|problem| eprintln!("{body}: {problem}")).ok()
     }
 
     /// The app's report, or none while it cannot give one: under load a report outlasts the client's wait, and the
     /// next ask finds it still being read, or an update's two apps miss each other.
     fn report(&self) -> Option<Value> {
         self.ask(&json!({"report": {}})).filter(|report| report.get("error").is_none())
+    }
+
+    /// Holds the app's task tick, so that only what a test does next can redraw a page.
+    fn hold_ticks(&self) {
+        let held = self.ask(&json!({"holdTicks": {}}));
+        assert_eq!(held, Some(json!({"held": true})));
     }
 
     fn wait_for(&self, done: impl Fn(&Value) -> bool) -> Value {
@@ -540,7 +549,11 @@ fn keeps_its_scroll_and_composer_selection_through_a_live_update() {
     let scrolled = number(&format!("(t => (t.dispatchEvent(new WheelEvent('wheel', {{deltaY: -1}})), t.scrollTop = {SCROLLED_PX}, t.dispatchEvent(new Event('scroll')), t.scrollTop))({SCROLL_TOP})"));
     assert_eq!(number(KEPT_DRAFT), 1.0, "the draft did not take");
     // The composer saves its draft to the worker a moment after the last edit.
-    thread::sleep(DRAFT_SETTLE);
+    let deadline = Instant::now() + WAIT;
+    while !holds_text(&run.root.join("state"), "keep this draft") {
+        assert!(Instant::now() < deadline, "the draft was never saved");
+        thread::sleep(POLL);
+    }
     number("(i => i.setSelectionRange(5, 9))(document.getElementById('input'))");
     let control = vcx_config::Homes::under(&run.root).control();
     let listening = fs::metadata(&control).unwrap().ino();
@@ -571,7 +584,13 @@ const SCROLL_ROOM: &str = "(t => t.scrollHeight - t.clientHeight)(document.getEl
 /// Types a draft; 1 once it took.
 const KEPT_DRAFT: &str = "(() => { const input = document.getElementById('input'); input.focus(); document.execCommand('insertText', false, 'keep this draft'); return Number(input.value === 'keep this draft') })()";
 const KEPT_STATE: &str = "(i => JSON.stringify([i.value, i.selectionStart, i.selectionEnd]))(document.getElementById('input'))";
-const DRAFT_SETTLE: Duration = Duration::from_secs(1);
+
+/// Whether a JSON file under `folder` holds `text`.
+fn holds_text(folder: &Path, text: &str) -> bool {
+    fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).any(|path| {
+        if path.is_dir() { holds_text(&path, text) } else { path.extension().is_some_and(|kind| kind == "json") && fs::read_to_string(&path).is_ok_and(|read| read.contains(text)) }
+    })
+}
 
 #[test]
 fn stays_on_its_build_with_every_window_when_the_new_build_cannot_start() {
@@ -921,17 +940,19 @@ fn shows_the_installed_page_and_reloads_it_in_place_when_the_folder_changes() {
     let id = windows(&before)[0]["sessionId"].as_str().unwrap().to_owned();
     // A page still loading answers no script: that read counts as no mark yet.
     let mark = || -> String { run.ask(&json!({"evaluate": {"to": id, "script": PAGE_MARK}})).and_then(|answer| serde_json::from_str(answer["result"].as_str()?).ok()).unwrap_or_default() };
-    let shown = mark();
+    let until = |wanted: &str| {
+        let deadline = Instant::now() + WAIT;
+        while mark() != wanted {
+            assert!(Instant::now() < deadline, "the window never showed page {wanted}");
+            thread::sleep(POLL);
+        }
+    };
+    until("one");
 
     fs::write(page.join("index.html"), marked("two")).unwrap();
 
-    let deadline = Instant::now() + WAIT;
-    while mark() != "two" {
-        assert!(Instant::now() < deadline, "the window never showed the edited page");
-        thread::sleep(POLL);
-    }
+    until("two");
     let after = run.wait_for(|report| windows(report).len() == 1 && drew_turns(&windows(report)[0], 1));
-    assert_eq!(shown, "one");
     assert_eq!((&after["pid"], &windows(&after)[0]["sessionId"]), (&before["pid"], &windows(&before)[0]["sessionId"]));
 }
 
@@ -1331,8 +1352,6 @@ fn keeps_the_session_of_a_closed_window_running_and_brings_it_back_from_its_task
 
 #[test]
 fn drops_a_closed_window_from_the_other_task_bars_without_waiting_for_the_tick() {
-    // Under the 2 s task tick, so only the close itself can have redrawn the bar.
-    const REDRAWN_WITHIN: Duration = Duration::from_millis(1200);
     let mut run = Run::new("taskclose");
     let (kept, closed) = (run.folder("kept"), run.folder("closed"));
     run.start(&["--cwd", kept.to_str().unwrap(), "stay open"]);
@@ -1341,46 +1360,28 @@ fn drops_a_closed_window_from_the_other_task_bars_without_waiting_for_the_tick()
     // A window whose turn still runs refuses to close.
     run.wait_for(|report| windows(report).len() == 2 && windows(report).iter().all(|window| cards(window) == 2 && window["idle"] == true));
 
+    run.hold_ticks();
+
     let asked = run.ask(&json!({"close": {"to": gone}})).unwrap();
 
-    let deadline = Instant::now() + REDRAWN_WITHIN;
-    let mut last = Value::Null;
-    while Instant::now() < deadline {
-        if let Some(report) = run.report() {
-            last = report;
-            if windows(&last).len() == 1 && cards(&windows(&last)[0]) == 1 {
-                break;
-            }
-        }
-        thread::sleep(POLL);
-    }
     assert_eq!(asked["closed"], json!(true), "{asked}");
-    assert_eq!(windows(&last).iter().map(cards).collect::<Vec<_>>(), [1], "{last:#}");
+    run.wait_for(|report| windows(report).iter().map(cards).eq([1]));
 }
 
 #[test]
 fn turns_the_task_card_to_working_as_a_prompt_is_sent_without_waiting_for_the_tick() {
-    // Under the 2 s task tick, so only the state change itself can have redrawn the card.
-    const REDRAWN_WITHIN: Duration = Duration::from_millis(1200);
     let mut run = Run::new("taskstate");
     let folder = run.folder("asked");
     run.start(&["--cwd", folder.to_str().unwrap(), "first turn"]);
     let state = |report: &Value| windows(report).first().and_then(|window| window["page"]["tasks"][0]["state"].as_str()).map(str::to_owned);
     let id = run.wait_for(|report| drew_turns(&windows(report)[0], 1) && state(report).as_deref() == Some("ready"))["windows"][0]["sessionId"].as_str().unwrap().to_owned();
 
+    run.hold_ticks();
+
     let sent = run.ask(&json!({"send": {"to": id, "from": id, "text": "fixture:hold"}})).unwrap();
 
-    let deadline = Instant::now() + REDRAWN_WITHIN;
-    let mut last = Value::Null;
-    while Instant::now() < deadline {
-        last = run.report().unwrap_or(Value::Null);
-        if state(&last).as_deref() == Some("working") {
-            break;
-        }
-        thread::sleep(POLL);
-    }
     assert!(sent.get("error").is_none(), "{sent}");
-    assert_eq!(state(&last).as_deref(), Some("working"), "{last:#}");
+    run.wait_for(|report| state(report).as_deref() == Some("working"));
 }
 
 #[test]

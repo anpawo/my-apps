@@ -146,6 +146,8 @@ pub(crate) struct App {
     pub homes: Homes,
     settings: Settings,
     pub(crate) windowless: bool,
+    /// Set by a check that must see a redraw no tick made (`requests::hold_ticks`).
+    pub(crate) ticks_held: bool,
     pub(crate) proxy: EventLoopProxy<AppEvent>,
     reaper: Reaper,
     pub windows: BTreeMap<u64, Win>,
@@ -265,6 +267,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         homes: options.homes,
         settings,
         windowless: options.windowless,
+        ticks_held: false,
         proxy,
         reaper: Reaper::start(),
         windows: BTreeMap::new(),

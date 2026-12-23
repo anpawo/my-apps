@@ -35,7 +35,7 @@ use vcx_model::SessionState;
 use vcx_model::view;
 use wry::{BackgroundThrottlingPolicy, WebView, WebViewBuilder, WebViewExtMacOS};
 
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT: Duration = Duration::from_secs(30);
 const SPIN_SECONDS: f64 = 0.005;
 /// The size of a VCX window, so the transcript lays out as it does on screen.
 // A question this tall, pinned open, would cover a third of the transcript; it takes at most this share.

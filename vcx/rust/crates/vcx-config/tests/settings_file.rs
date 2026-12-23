@@ -4,8 +4,9 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 use vcx_config::homes::home_directory;
 use vcx_config::json::Json;
 use vcx_config::provider::qwen::Qwen;
@@ -134,19 +135,21 @@ fn waits_for_the_lock_another_writer_holds() {
     let scratch = Scratch::new(Some(COMPACT));
     let lock = fs::File::create(scratch.0.join("settings.lock")).unwrap();
     let (held, holds) = mpsc::channel();
+    let released = Arc::new(AtomicBool::new(false));
+    let releasing = released.clone();
     let holder = std::thread::spawn(move || {
         lock.lock().unwrap();
         held.send(()).unwrap();
         std::thread::sleep(HELD);
+        releasing.store(true, Ordering::SeqCst);
     });
     holds.recv().unwrap();
-    let start = Instant::now();
 
     scratch.file().update(|settings| settings.set_mode("default")).unwrap();
 
-    let waited = start.elapsed();
+    let waited = released.load(Ordering::SeqCst);
     holder.join().unwrap();
-    assert!(waited >= HELD / 2, "the write went through while another writer held the lock ({waited:?})");
+    assert!(waited, "the write went through while another writer held the lock");
     assert_eq!(scratch.file().load().unwrap().mode(), "default");
 }
 

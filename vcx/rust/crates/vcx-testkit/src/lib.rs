@@ -17,6 +17,11 @@ const BUILT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/vcx
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/vcx-fixture");
 const STREAMS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/streams");
 const PRIVATE_FOLDER: u32 = 0o700;
+/// Apps the tests run at once, over every suite on the Mac. The test runner starts one per core, and the Mac's guard
+/// (`mac-guard.sh`) stops six copies of a program under one parent for minutes: their tests then timed out.
+const APPS_AT_ONCE: usize = 4;
+const APP_SLOTS: &str = "/tmp/vcx-rust-app-slots";
+const SLOT_POLL: Duration = Duration::from_millis(100);
 
 /// Written into a worker's folder once its process has ended, with its exit code: a test reads an exit from
 /// `Target.directory` alone, where `kill(pid, 0)` would still find the child until it is reaped.
@@ -24,6 +29,19 @@ pub const EXIT_MARKER: &str = "worker.exited";
 
 pub fn has_exited(directory: &Path) -> bool {
     directory.join(EXIT_MARKER).exists()
+}
+
+/// Waits for one of the `APPS_AT_ONCE` places, held until the file drops. The lock goes with its process, so a killed
+/// run leaves none taken.
+pub fn app_slot() -> fs::File {
+    fs::create_dir_all(APP_SLOTS).unwrap();
+    let places: Vec<fs::File> = (0..APPS_AT_ONCE).map(|place| fs::File::options().create(true).append(true).open(Path::new(APP_SLOTS).join(place.to_string())).unwrap()).collect();
+    loop {
+        if let Some(free) = places.iter().position(|place| place.try_lock().is_ok()) {
+            return places.into_iter().nth(free).unwrap();
+        }
+        std::thread::sleep(SLOT_POLL);
+    }
 }
 
 /// The worker under test, in a folder of its own. With a history file, the fixture agent keeps its turns

@@ -36,7 +36,7 @@ use wry::{BackgroundThrottlingPolicy, WebView, WebViewBuilder};
 
 /// The size the app opens a window at: the task bar and the column both fit.
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize { width: 980.0, height: 720.0 };
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT: Duration = Duration::from_secs(30);
 const SPIN: f64 = 0.005;
 const LONG_THOUGHT_REPEATS: usize = 40;
 /// A fixed moment for the page's clock, so the elapsed time of a turn is read, not raced.
@@ -750,12 +750,7 @@ fn shows_the_picked_model_in_its_chip_before_the_worker_answers(page: &Page) -> 
 
     page.click("#popover .model-row:nth-of-type(2)")?;
 
-    let started = Instant::now();
-    while page.eval(chip)? != json!("Fable 5.2 - high") {
-        if started.elapsed() > Duration::from_secs(2) {
-            return Err(format!("the chip still says {}", page.eval(chip)?));
-        }
-    }
+    page.until(chip, json!("Fable 5.2 - high"))?;
     check(before != json!("Fable 5.2 - high"), "the chip named the model before the click")
 }
 

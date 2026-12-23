@@ -2,11 +2,12 @@
 
 use serde_json::{Value, json};
 use std::fs;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
-use vcx_testkit::{RustWorker, built_worker};
+use vcx_testkit::{RustWorker, app_slot, built_worker};
 
 const CHECK_TIMEOUT_SECONDS: &str = "40";
 const REPORT_WAIT: Duration = Duration::from_secs(30);
@@ -14,14 +15,16 @@ const REPORT_POLL: Duration = Duration::from_millis(50);
 /// The rows the demo session draws: its tool activity is a shut block, whose actions are not rows until it opens.
 const DEMO_ROWS: usize = 4;
 
-struct Scratch(PathBuf);
+/// A test's folder, and its place among the apps running at once: each test here runs one shell at a time.
+struct Scratch(PathBuf, #[allow(dead_code)] fs::File);
 
 impl Scratch {
     fn new(name: &str) -> Self {
+        let slot = app_slot();
         let path = std::env::temp_dir().join(format!("vcx-shell-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
-        Self(path)
+        Self(path, slot)
     }
 }
 
@@ -39,6 +42,13 @@ fn source(relative: &str) -> PathBuf {
 fn copy_template(folder: &Path) {
     let status = Command::new("/bin/cp").arg("-R").arg(source("template")).arg(folder).status().unwrap();
     assert!(status.success(), "cannot copy the template");
+}
+
+/// A worker, and a client it keeps while connected: alone for 5 s it exits, and a shell can take longer to start.
+fn kept_worker(name: &str) -> (RustWorker, UnixStream) {
+    let worker = RustWorker::start(&built_worker(), name);
+    let client = UnixStream::connect(&worker.socket).unwrap();
+    (worker, client)
 }
 
 /// Runs the shell windowless and gives back the report of what its page drew.
@@ -106,8 +116,8 @@ fn draws_a_saved_session_in_a_window_that_is_never_shown() {
 
 #[test]
 fn draws_a_turn_from_prompt_to_answer() {
-    let worker = RustWorker::start(&built_worker(), "shell");
     let scratch = Scratch::new("turn");
+    let (worker, _client) = kept_worker("shell");
 
     let report = check(&scratch.0, &["--socket", worker.socket.to_str().unwrap(), "--cwd", worker.directory.to_str().unwrap(), "--prompt", "hello from the shell"]);
 
@@ -122,8 +132,8 @@ fn draws_a_turn_from_prompt_to_answer() {
 #[test]
 fn takes_real_keys_and_a_real_click_in_a_window_that_is_never_shown() {
     const TYPED: &str = "typed with real keys 42";
-    let worker = RustWorker::start(&built_worker(), "keys");
     let scratch = Scratch::new("keys");
+    let (worker, _client) = kept_worker("keys");
 
     let report = check(&scratch.0, &["--socket", worker.socket.to_str().unwrap(), "--cwd", worker.directory.to_str().unwrap(), "--check-type", TYPED]);
 
@@ -135,8 +145,8 @@ fn takes_real_keys_and_a_real_click_in_a_window_that_is_never_shown() {
 #[test]
 fn takes_text_composed_by_an_input_method_in_a_window_that_is_never_shown() {
     const COMPOSED: &str = "かな変換é";
-    let worker = RustWorker::start(&built_worker(), "ime");
     let scratch = Scratch::new("ime");
+    let (worker, _client) = kept_worker("ime");
 
     let report = check(&scratch.0, &["--socket", worker.socket.to_str().unwrap(), "--cwd", worker.directory.to_str().unwrap(), "--check-type", COMPOSED]);
 

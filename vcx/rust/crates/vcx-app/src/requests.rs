@@ -97,6 +97,8 @@ pub(crate) fn handle(app: &mut App, target: &EventLoopWindowTarget<AppEvent>, re
         press_menu_item(app, item)
     } else if let Some(stall) = body.get("stall") {
         stall_main_thread(app, stall)
+    } else if body.get("holdTicks").is_some() {
+        hold_ticks(app)
     } else if body.get("report").is_some() {
         app.begin_report(request.answer);
         return None;
@@ -157,6 +159,15 @@ fn stall_main_thread(app: &App, stall: &Value) -> Result<Value, String> {
         std::hint::spin_loop();
     }
     Ok(json!({"stalled": seconds}))
+}
+
+/// A check that something redraws on its own: from here on no tick can be what redrew it.
+fn hold_ticks(app: &mut App) -> Result<Value, String> {
+    if !app.windowless {
+        return Err("Only a windowless VCX Rust holds its ticks.".into());
+    }
+    app.ticks_held = true;
+    Ok(json!({"held": true}))
 }
 
 /// Only a windowless app, a check's, runs a script it is handed: a page he works in takes none from outside.
