@@ -39,19 +39,30 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             InboxItem(id: subject, at: Date().timeIntervalSince1970 * 1000 - Double(subject.count) * 3_600_000, kind: kind,
                       subject: subject, line: line, dir: "/", options: ["--resume", "x"], prompt: nil)
         }
+        func tool(_ id: String, _ subject: String, _ line: String) -> InboxItem {
+            InboxItem(id: id, at: Date().timeIntervalSince1970 * 1000, kind: "done", subject: subject, line: line, dir: "/", options: [], prompt: nil)
+        }
         let items = [
             item("needs", "photo of her ID", "Mum sent her ID; the licence request now needs your FranceConnect login."),
             item("done", "CROUS deposit refund", "CROUS confirmed the 412 € refund, so the todo is ticked and its reply is filed with the ARPEJ papers."),
             item("done", "a line wider than the screen", String(repeating: "A finding much longer than any screen is wide. ", count: 12)),
-        ]
-        Inbox.render(items, to: path)
-        Inbox.render(items, asking: true, to: beside("asking"))
-        Inbox.render([], to: beside("empty"))
+            tool("job.backup", "backup", "The scheduled job backup keeps failing: its last run exited 1."),
+            tool("trending-2026-12-22", "Trending", "Three things worth a look today."),
+        ].sorted { $0.at < $1.at }
         let real = CheckEntry.load()
-        Inbox.render([], checks: real.entries, lastCheck: real.last, to: beside("checks"))
-        Inbox.render([], checks: real.entries, lastCheck: real.last, on: "white", to: beside("checks-white"))
+        Inbox.render(items, checks: real, to: path)
+        Inbox.render(items, asking: true, checks: real, to: beside("asking"))
+        Inbox.render(items, topic: .answers, checks: real, to: beside("answers"))
+        Inbox.render(items, topic: .money, checks: real, to: beside("empty"))
+        Inbox.render(items, topic: .watching, checks: real, to: beside("checks"))
+        Inbox.render(items, topic: .watching, checks: real, on: "white", to: beside("checks-white"))
         let first = CheckGroup.of(real.entries.filter { $0.state == .waiting }).first.map { "waiting:\($0.id)" }
-        Inbox.render([], checks: real.entries, lastCheck: real.last, group: first, to: beside("checks-popup"))
+        Inbox.render(items, topic: .watching, checks: real, group: first, to: beside("checks-popup"))
+        // His own lines: only they say whether real ones fit.
+        let own = Store.fused(Store.lines(in: Store.inbox))
+        for topic in Topic.allCases where own.contains(where: { Topic.of($0) == topic }) {
+            Inbox.render(own, topic: topic, checks: real, to: beside("own-\(topic)"))
+        }
         exit(0)
     }
 }

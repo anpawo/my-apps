@@ -1,8 +1,9 @@
 # watcher
 
-What the answers you are waiting for brought back, one line at a time, on ⌘⌥K.
+Everything that waits for you, by kind, on ⌘⌥K: what needs you, errors, news, answers, money, Mac upkeep, and the answers
+still watched.
 
-![⌘⌥K over a desktop with 3 in the menu bar: the panel fades in on the first of three lines; → shows the next and ← comes back; ↓ asks to set the line aside and ↵ does it, the count dropping to 2; S shows the watch list, the checks still watched and those done this week, each with the logo of what it reads; S again goes back, esc closes, and a new line brings the count back to 3](docs/demo.gif)
+![⌘⌥K over a desktop with 6 in the menu bar: the panel fades in on Needs you; ↓ moves to Errors, then News; → goes to its next line; ⌫ asks to set the line aside and ↵ does it, the count dropping to 5; S shows the watch list, the checks still watched and those done this week, each with the logo of what it reads; S again goes back, esc closes, and a new line brings the count back to 6](docs/demo.gif)
 
 It runs the checker (`checker.mjs sweep` every minute: a new mail sends the checks it concerns at once; the full `checker.mjs check` at :10) and reads its state (`~/.local/state/watcher`): a
 headless follow-up that finished something, or stopped on something that needs you. The menu bar shows how
@@ -16,20 +17,25 @@ the line goes by itself when a run passes. Watcher starts nothing again and repa
 `Watcher --banner <title> <body> [<job> | --open <file or URL>]` posts a banner for a script: a click opens the file or the
 page, or the session that started the job.
 
-![The panel: one line waiting, its subject, what the follow-up left, its age, and the buttons to move, open, set aside](docs/panel.png)
+![The panel: the kinds and how many wait in each on the left, the lines of the chosen one on the right, the keys under them](docs/panel.png)
+
+It opens on the first kind that holds a line. Which tool's lines go to which kind is in `Sources/watcher/Topic.swift`; a line
+no tool there claims goes to Needs you when it waits on you, else to Answers.
 
 | Key | Does |
 |---|---|
-| ← → | move through the lines, none is dropped |
+| ↑ ↓ | move through the kinds that hold something |
+| ← → | move through the lines of a kind, none is dropped |
 | ↵ | resume the line's session in Vibe Code X, and set the line aside |
-| ↓ then ↵ | set the line aside as done, without opening it |
-| S | the watch list: the checks still watched, and under them those done in the last 7 days (newest first: the pointer on one shows Add back, which brings back the line its follow-up left, set aside or not, shown and ↵ away from its session; a check that left none is watched again from now, and stays listed here); a click on a check opens its session: the one its follow-up ended in, else the one that asked, brought to the front when it still runs, resumed in a new window when not; S again goes back to the lines, or closes Watcher when none waits |
+| ⌫ then ↵ | set the line aside as done, without opening it |
+| S | the watch list, Watching in the side bar: the checks still watched, and under them those done in the last 7 days (newest first: the pointer on one shows Add back, which brings back the line its follow-up left, set aside or not, shown and ↵ away from its session; a check that left none is watched again from now, and stays listed here); a click on a check opens its session: the one its follow-up ended in, else the one that asked, brought to the front when it still runs, resumed in a new window when not; S again goes back to the lines, or closes Watcher when none waits |
 | ⎋ | close |
 
 With no line waiting, ⌘⌥K opens on the watch list.
 
 ## Checking it without a window
 
-`watcher --render out.png` draws the panel offscreen (also `out-asking.png`, `-empty`, `-checks`).
+`watcher --render out.png` draws the panel offscreen (also `out-asking.png`, `-answers`, `-empty`, `-checks`, and
+`-own-<kind>` on your own lines).
 `docs/make-demo.sh` draws the GIF above again: the app renders each frame offscreen (`--render-demo`), on
 made-up lines and checks over a stock wallpaper, and ffmpeg puts them together.

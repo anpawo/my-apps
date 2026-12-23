@@ -19,7 +19,7 @@ enum Demo {
         let fm = FileManager.default
         let state = fm.temporaryDirectory.appending(path: "watcher-demo-\(getpid())")
         let folder = state.appending(path: "inbox")
-        try? fm.createDirectory(at: state.appending(path: "fired"), withIntermediateDirectories: true)
+        for name in ["fired", "checks"] { try? fm.createDirectory(at: state.appending(path: name), withIntermediateDirectories: true) }
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: state) }
@@ -33,12 +33,16 @@ enum Demo {
             let item = InboxItem(id: id, at: when, kind: kind, subject: subject, line: text, dir: "/", options: ["--resume", id], prompt: nil)
             try? JSONEncoder().encode(item).write(to: folder.appending(path: "\(id).json"))
         }
+        line("job.backup", at(0, 13, 20), "needs", "backup", "The scheduled job backup keeps failing: its last run exited 1.")
+        line("trending-today", at(0, 8, 30), "done", "Trending",
+             "A faster way to search a large codebase, and a small model that reads receipts well.")
+        line("arxiv-watch-today", at(0, 8, 1), "done", "arXiv", "Two papers on making small models answer faster on a laptop.")
         // As the checker writes them: a chat is WhatsApp, a cmd a command, neither Gmail.
         func check(_ id: String, _ fields: [String: Any], fired: Double? = nil) {
             var json = fields
             json["id"] = id
             if let fired { json["fired"] = ["at": fired] }
-            try? JSONSerialization.data(withJSONObject: json).write(to: state.appending(path: fired == nil ? "\(id).json" : "fired/\(id).json"))
+            try? JSONSerialization.data(withJSONObject: json).write(to: state.appending(path: fired == nil ? "checks/\(id).json" : "fired/\(id).json"))
         }
         line("parcel", at(0, 9, 12), "done", "Parcel at the pickup point",
              "The Contoso parcel is at the pickup point by the station; its code is in your todos.")
@@ -64,6 +68,7 @@ enum Demo {
         let inbox = Inbox(folder: folder)
         inbox.launch = { _ in false }
         inbox.refresh(force: true)
+        inbox.loadChecks()
 
         // Sonoma.heic is square: the screen takes its middle band, as screenshot's README pictures do.
         let wall = NSImage(contentsOfFile: "/System/Library/Desktop Pictures/Sonoma.heic")!.cgImage(forProposedRect: nil, context: nil, hints: nil)!
@@ -163,19 +168,20 @@ enum Demo {
         }
         up = true
         frame(3, panel: glassed(shots, down: 0))
-        (lit, caption) = (false, "what came back, one line at a time")
+        (lit, caption) = (false, "what came back, by kind")
         frame(40, panel: glassed(shots, down: 0))
-        press(kVK_RightArrow, ["→"], "the next line", hold: 25)
-        press(kVK_LeftArrow, ["←"], "the previous one: none is dropped", hold: 25)
-        press(kVK_DownArrow, ["↓"], "asks before setting it aside", hold: 40)
-        press(kVK_Return, ["↵"], "set aside as done, 2 left", hold: 40)
+        press(kVK_DownArrow, ["↓"], "the next kind", hold: 30)
+        press(kVK_DownArrow, ["↓"], "and the next", hold: 30)
+        press(kVK_RightArrow, ["→"], "the next line: none is dropped", hold: 30)
+        press(kVK_Delete, ["⌫"], "asks before setting it aside", hold: 40)
+        press(kVK_Return, ["↵"], "set aside as done, 5 left", hold: 40)
         press(kVK_ANSI_S, ["S"], "the watch list: still awaited, and done this week", hold: 70)
         press(kVK_ANSI_S, ["S"], "back to the lines", hold: 25)
         up = false
         press(kVK_Escape, ["esc"], "closed", hold: 20)
         (caps, caption) = ([], nil)
         frame(15)
-        // The checker leaves a new line; the count picks it up, as the app's 5 s refresh does, and the loop starts on 3.
+        // The checker leaves a new line; the count picks it up, as the app's 5 s refresh does, and the loop starts on 6.
         line("deposit", at(0, 17, 10), "needs", "Deposit refund", "The landlord returns the deposit once he has your new IBAN.")
         inbox.refresh(force: true)
         tip = "a new line came back"

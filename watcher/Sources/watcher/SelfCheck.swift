@@ -217,7 +217,7 @@ enum SelfCheck {
     }
 
     /// The watcher's lines: in time order, ←→ wrap and take nothing away, ↵ opens and sets the line aside in `done/`
-    /// once its terminal has started; ↓ only asks, however often, and only ↵ says yes (to `done/`).
+    /// once its terminal has started; ⌫ only asks, however often, and only ↵ says yes (to `done/`).
     private static func inbox(_ expect: (Bool, Bool, String) -> Void, headless: Bool) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "watcher-inbox-\(getpid())")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -234,27 +234,32 @@ enum SelfCheck {
         func press(_ code: Int) { _ = inbox.key(UInt16(code)) }
         inbox.refresh()
         expect(inbox.items.map(\.id) == ["a", "b", "c", "d"], true, "inbox: read in time order, a file not yet renamed in left out")
+        expect(inbox.lines.map(\.id) == ["d", "c", "b", "a"] && inbox.current?.id == "d", true, "inbox: a kind shows its newest line first")
         press(kVK_LeftArrow)
-        expect(inbox.current?.id == "d" && inbox.items.count == 4, true, "inbox: ← from the first wraps to the last, nothing taken")
+        expect(inbox.current?.id == "a" && inbox.items.count == 4, true, "inbox: ← from the first wraps to the last, nothing taken")
+        press(kVK_RightArrow)
         press(kVK_Return)
         expect(opened == ["d"] && inbox.items.count == 4, true, "inbox: an open whose terminal did not start keeps its line")
         starts = true
         press(kVK_Return)
         expect(inbox.items.map(\.id) == ["a", "b", "c"] && kept("d"), true, "inbox: an open that started sets its line aside as done")
-        press(kVK_DownArrow)
-        expect(inbox.items.count == 3 && inbox.asking == Inbox.Ask(id: "c"), true, "inbox: ↓ only asks")
+        press(kVK_Delete)
+        expect(inbox.items.count == 3 && inbox.asking == Inbox.Ask(id: "c"), true, "inbox: ⌫ only asks")
         press(kVK_Return)
-        expect(inbox.items.map(\.id) == ["a", "b"] && kept("c") && opened.count == 2, true, "inbox: ↵ after ↓ sets it aside as done, opening nothing")
+        expect(inbox.items.map(\.id) == ["a", "b"] && kept("c") && opened.count == 2, true, "inbox: ↵ after ⌫ sets it aside as done, opening nothing")
         starts = false
-        press(kVK_DownArrow)
+        press(kVK_Delete)
         press(kVK_Escape)
         press(kVK_Return)
-        expect(inbox.items.map(\.id) == ["a", "b"] && opened.count == 3, true, "inbox: Esc after ↓ keeps it, and ↵ then opens")
+        expect(inbox.items.map(\.id) == ["a", "b"] && opened.count == 3, true, "inbox: Esc after ⌫ keeps it, and ↵ then opens")
+        press(kVK_Delete)
+        press(kVK_Delete)
+        expect(inbox.items.count == 2 && inbox.asking == Inbox.Ask(id: "b") && !kept("b"), true, "inbox: ⌫ again at once (a double click, a held key) still asks")
+        press(kVK_UpArrow)
+        expect(inbox.settings && inbox.asking == nil, true, "inbox: ↑ passes the kinds that hold nothing, the checks aside, and drops the question")
         press(kVK_DownArrow)
-        press(kVK_DownArrow)
-        expect(inbox.items.count == 2 && inbox.asking == Inbox.Ask(id: "b") && !kept("b"), true, "inbox: ↓ again at once (a double click, a held key) still asks")
-        expect(inbox.key(UInt16(kVK_UpArrow)), false, "inbox: ↑ is left to go on")
-        press(kVK_DownArrow)
+        expect(inbox.topic == .answers && inbox.current?.id == "b", true, "inbox: ↓ from the checks comes back to the first kind that holds a line")
+        press(kVK_Delete)
         press(kVK_Return)
         expect(inbox.items.map(\.id) == ["a"] && kept("b"), true, "inbox: only ↵ says yes")
         expect(inbox.key(UInt16(kVK_ANSI_A)), false, "inbox: a letter is left to go on")
@@ -266,7 +271,7 @@ enum SelfCheck {
         expect(inbox.items.map(\.id) == ["a", "sweeper-0123456789abcdef0123456789abcdef"] && inbox.current?.id == "a" && announced.isEmpty, true,
                "inbox: a new Sweeper line is added silently and leaves the selection alone")
         starts = true
-        press(kVK_RightArrow)
+        press(kVK_DownArrow)
         press(kVK_Return)
         expect(inbox.items.map(\.id) == ["a", "sweeper-0123456789abcdef0123456789abcdef"] && opened.last == "sweeper-0123456789abcdef0123456789abcdef", true, "inbox: ↵ on a Sweeper line opens its review and keeps the line")
         Store.take("sweeper-0123456789abcdef0123456789abcdef", in: folder)
@@ -278,10 +283,12 @@ enum SelfCheck {
         inbox.refresh(force: true)
         expect(inbox.items.map(\.id) == ["a", "r3"] && inbox.items.last?.older == ["r1", "r2"], true,
                "inbox: lines of one subject show once, the newest")
-        press(kVK_RightArrow)
-        press(kVK_DownArrow)
+        expect(inbox.topic == .answers && inbox.count(.needs) == 1, true, "inbox: a line of another kind is counted, the kind shown stays")
+        press(kVK_UpArrow)
+        press(kVK_Delete)
         press(kVK_Return)
         expect(inbox.items.map(\.id) == ["a"] && kept("r1") && kept("r2") && kept("r3"), true, "inbox: setting the fused line aside takes them all")
+        expect(inbox.topic == .answers, true, "inbox: a kind emptied gives way to the first that holds a line")
         func line(_ id: String, _ subject: String, _ entries: [String]? = nil, kind: String = "needs") -> InboxItem {
             InboxItem(id: id, at: 0, kind: kind, subject: subject, line: "", dir: "/", options: [], prompt: nil, entries: entries)
         }
@@ -291,6 +298,12 @@ enum SelfCheck {
                 line("check-e3", "Restart worker", ["e3"]), line("check-e4", "BofA notices", ["e4"])]
                 .map(Store.kind) ==
                ["tool recon-mac", "tool recon-mac", "tool plan", "tool plan", "Task 2 slot", "Task 2 slot", "Restart worker", "BofA notices"], true, "inbox: one kind, one line: a tool's by its id, a follow-up's without its clock time")
+        expect([line("job.backup", ""), line("audit-20261222", ""), line("trending-2026-12-22-20h", "", kind: "done"),
+                line("scout-hypecheck-2026-12-22-18h", "", kind: "done"), line("stock-2026-11-18", "", kind: "done"),
+                line("sweeper-0a1b2c", "", kind: "sweeper"), line("autoship-2037", ""), line("6dda69", "", ["e"], kind: "done"),
+                line("audit-e3", "", ["e3"])].map(Topic.of)
+               == [.errors, .errors, .news, .news, .money, .upkeep, .needs, .answers, .needs], true,
+               "topics: a tool's line goes to its kind, any other by whether it waits on him")
         do {
             let records = FileManager.default.temporaryDirectory.appending(path: "watcher-native-\(getpid())")
             let saved = Store.nativeRecords
@@ -347,7 +360,7 @@ enum SelfCheck {
                "checks: one tile per first word of the group, its most read logo, then its own, Other last")
         let watcher = Inbox(folder: state.appending(path: "inbox"))
         expect(watcher.key(UInt16(kVK_ANSI_S)) && watcher.settings && watcher.checks.count == 3, true, "inbox: S shows the checks")
-        expect(watcher.key(UInt16(kVK_DownArrow)), false, "inbox: in the checks, other keys go on")
+        expect(watcher.key(UInt16(kVK_RightArrow)), false, "inbox: in the checks, other keys go on")
         watcher.openGroup = "waiting:other"
         expect(watcher.key(UInt16(kVK_Escape)) && watcher.settings && watcher.openGroup == nil, true, "inbox: Esc in a tile's popup closes the popup alone")
         expect(watcher.key(UInt16(kVK_Escape)) && !watcher.settings, true, "inbox: Esc in the checks closes Watcher")
@@ -418,6 +431,7 @@ enum SelfCheck {
         lineInbox.launch = { lineOpened.append($0.id); return true }
         lineInbox.focus = { raised.append($0) }
         lineInbox.refresh()
+        _ = lineInbox.key(UInt16(kVK_RightArrow))
         _ = lineInbox.key(UInt16(kVK_Return))
         expect(raised == [.vcx("W"), .vcx("W")] && lineOpened.isEmpty && lineInbox.items.map(\.id) == ["h"], true,
                "inbox: ↵ on a line whose session is open raises its window and sets the line aside")
@@ -451,7 +465,7 @@ enum SelfCheck {
         Store.nativeRecords = nativeRecords
         (Store.vcx, Store.vcxFrontends) = (vcx, frontends)
         Store.claude = real
-        press(kVK_DownArrow)
+        press(kVK_Delete)
         press(kVK_Return)
         expect(inbox.items.isEmpty && kept("a"), true, "inbox: the last line set aside leaves none")
         var noon = DateComponents(calendar: .current, year: 2026, month: 10, day: 14, hour: 12)

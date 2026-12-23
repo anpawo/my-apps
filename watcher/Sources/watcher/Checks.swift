@@ -1,19 +1,18 @@
-import Carbon.HIToolbox
 import SwiftUI
 
-/// S on the panel: the checks the hourly watcher still waits on, and under them those done in the last 7 days, laid
+/// The panel's Watching: the checks the hourly watcher still waits on, and under them those done in the last 7 days, laid
 /// out as the mail-draft dialog of the reconciliation site is (s14 `recon-v3-mr/web`: components/mail.tsx,
-/// ui/dialog.tsx, app/globals.css `.light`), at its sizes in points: a frosted dialog, its title in a block, the two
-/// sections split by a thin line, a block per check, a footer with a button.
+/// ui/dialog.tsx, app/globals.css `.light`), at its sizes in points: the two
+/// sections split by a thin line, a block per check.
 struct ChecksView: View {
     @ObservedObject var inbox: Inbox
-    /// The site's dialog of one pane, `sm:max-w-3xl`.
-    static let width: CGFloat = 768
+    /// The open tile's popup, laid over the whole panel, instead of the list.
+    var popup = false
     /// Tiles in a row: three fit a title of a dozen letters beside a logo and the count.
     static let columns = 3
     /// The popup of one tile, `sm:max-w-2xl`, over the dialog.
     static let popupWidth: CGFloat = 672
-    static let popupListHeight: CGFloat = 460
+    static let popupListHeight: CGFloat = 440
 
     private static func hex(_ v: Int) -> Color {
         Color(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -23,7 +22,6 @@ struct ChecksView: View {
     private static let blue = (fill: hex(0xDBEAFE), ink: hex(0x1C398E))
 
     @Environment(\.renderBackdrop) private var renderBackdrop
-    @State private var listHeight: CGFloat = .infinity
 
     private var waiting: [CheckEntry] { inbox.checks.filter { $0.state == .waiting } }
     private var done: [CheckEntry] {
@@ -31,53 +29,34 @@ struct ChecksView: View {
         return inbox.checks.filter { $0.state == .arrived && $0.at >= since }
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 36) {
-                Text("Watch list")
-                    .font(.system(size: 30, weight: .medium))
-                    .tracking(-0.75)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .block()
-                if renderBackdrop == nil {
-                    // One list, as tall as it is up to the room there is: ViewThatFits built it twice, 116 rows each.
-                    ScrollView { sections.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 } }
-                        .frame(maxHeight: listHeight)
-                } else {
-                    // ImageRenderer draws no NSScrollView: a render shows the list's top, as the scroll does at first
-                    ViewThatFits(in: .vertical) {
-                        sections
-                        sections.frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped()
-                    }
-                }
-            }
-            .padding(16)
-            footer
+    @ViewBuilder var body: some View {
+        if popup {
+            if inbox.settings, let group = opened { popup(group) }
+        } else if renderBackdrop == nil {
+            ScrollView { sections }
+        } else {
+            // ImageRenderer draws no NSScrollView: a render shows the list's top, as the scroll does at first.
+            sections
         }
-        .font(.system(size: 14))
-        .frame(width: Self.width)
-        .overlay { if let group = opened { popup(group) } }
-        .foregroundStyle(Site.ink)
-        .card()
-        .padding(.vertical, 60)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var sections: some View {
         VStack(spacing: 24) {
-            section("Watching", "waiting", waiting)
+            section(waiting, "waiting") { PaneTitle(title: Topic.watching.title, count: waiting.count) }
             Rectangle().fill(Site.line).frame(height: 1)
-            section("Done in the last 7 days", "done", done)
+            section(done, "done") {
+                HStack(spacing: 8) {
+                    Text("Done in the last 7 days").font(.system(size: 18, weight: .semibold))
+                    Pill("\(done.count)")
+                }
+            }
         }
+        .padding(16)
     }
 
-    private func section(_ title: String, _ key: String, _ entries: [CheckEntry]) -> some View {
+    private func section(_ entries: [CheckEntry], _ key: String, @ViewBuilder title: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text(title).font(.system(size: 18, weight: .semibold))
-                pill("\(entries.count)")
-            }
+            title()
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: Self.columns), spacing: 8) {
                 ForEach(CheckGroup.of(entries)) { tile($0, key) }
             }
@@ -91,7 +70,7 @@ struct ChecksView: View {
         HStack(spacing: 8) {
             badge(group)
             Spacer(minLength: 0)
-            pill("\(group.entries.count)").monospacedDigit()
+            Pill("\(group.entries.count)").monospacedDigit()
         }
         .help(group.title)
         .padding(.horizontal, 12)
@@ -125,7 +104,7 @@ struct ChecksView: View {
                 HStack(spacing: 8) {
                     badge(group)
                     if group.logos.count == 2 { Text(group.title).font(.system(size: 18, weight: .semibold)) }
-                    pill("\(group.entries.count)")
+                    Pill("\(group.entries.count)")
                     Spacer()
                     button("Done") { inbox.openGroup = nil }
                 }
@@ -156,8 +135,8 @@ struct ChecksView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             logo(check.logo).help(check.watching)
-            pill(check.live ? "Live" : "Hourly").opacity(check.state == .waiting ? 1 : 0)
-            pill(Store.when(check.at, day: true))
+            Pill(check.live ? "Live" : "Hourly").opacity(check.state == .waiting ? 1 : 0)
+            Pill(Store.when(check.at, day: true))
                 .monospacedDigit()
                 .overlay {
                     if addable && hovering { addBack(check) }
@@ -177,7 +156,7 @@ struct ChecksView: View {
         if let p = check.parts {
             HStack(spacing: 0) {
                 if !p.before.isEmpty { Text(p.before.trimmingCharacters(in: .whitespaces)).layoutPriority(1) }
-                pill(p.who, fill: Self.blue.fill, ink: Self.blue.ink)
+                Pill(p.who, fill: Self.blue.fill, ink: Self.blue.ink)
                     .padding(.leading, p.before.last?.isWhitespace == true ? 5 : 0)
                     .padding(.trailing, p.after.first?.isWhitespace == true ? 5 : 0)
                 if !p.after.isEmpty { Text(p.after.trimmingCharacters(in: .whitespaces)) }
@@ -199,16 +178,6 @@ struct ChecksView: View {
             .onTapGesture { inbox.addBack(check) }
     }
 
-    private func pill(_ text: String, fill: Color? = nil, ink: Color? = nil) -> some View {
-        Text(text)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(ink ?? Site.ink)
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(fill ?? Site.ink.opacity(0.08), in: Capsule())
-    }
-
     /// A brand's logo from the app's `logos`, else the SF Symbol of that name.
     private func logo(_ name: String) -> some View {
         Group {
@@ -221,27 +190,16 @@ struct ChecksView: View {
         .frame(width: 20, height: 20)
     }
 
-    /// The site's outline button: white, and the muted grey while S, its key, is pressed.
+    /// The site's outline button.
     private func button(_ label: String, action: @escaping () -> Void) -> some View {
         Text(label)
             .fontWeight(.medium)
             .padding(.horizontal, 10)
             .frame(height: 32)
-            .background(Color(white: inbox.pressed == kVK_ANSI_S ? 0.97 : 1), in: RoundedRectangle(cornerRadius: 10))
+            .background(.white, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Site.line, lineWidth: 1))
             .contentShape(Rectangle())
             .onTapGesture(perform: action)
-    }
-
-    private var footer: some View {
-        HStack(spacing: 8) {
-            pill("Last check \(inbox.lastCheck)")
-            Spacer()
-            button("Done") { _ = inbox.key(UInt16(kVK_ANSI_S)) }
-        }
-        .padding(16)
-        .background(.white.opacity(0.25))
-        .overlay(alignment: .top) { Rectangle().fill(Site.line).frame(height: 1) }
     }
 }
 
