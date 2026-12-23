@@ -16,6 +16,15 @@ pub fn alive(pid: i32, started_at: Option<u64>) -> bool {
     }
 }
 
+/// The process that started `pid`, whatever account it runs under: a terminal's shell is a child of root's `login`.
+pub fn parent(pid: i32) -> Option<i32> {
+    let size = std::mem::size_of::<libc::proc_bsdshortinfo>() as i32;
+    // SAFETY: proc_bsdshortinfo is plain data; proc_pidinfo writes at most `size` bytes into it.
+    let mut info: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+    let written = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDT_SHORTBSDINFO, 0, (&raw mut info).cast(), size) };
+    (written == size).then(|| i32::try_from(info.pbsi_ppid).ok()).flatten().filter(|parent| *parent > 0)
+}
+
 fn bsd_info(pid: i32) -> Option<libc::proc_bsdinfo> {
     if pid <= 0 {
         return None;
@@ -31,6 +40,14 @@ fn bsd_info(pid: i32) -> Option<libc::proc_bsdinfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn climbs_from_a_child_to_the_first_process_of_the_mac() {
+        let parents: Vec<i32> = std::iter::successors(Some(std::process::id() as i32), |pid| parent(*pid)).collect();
+
+        assert_eq!(parents[1], std::os::unix::process::parent_id() as i32);
+        assert_eq!(parents.last(), Some(&1));
+    }
 
     #[test]
     fn knows_this_process_by_its_start_and_refuses_another_start() {

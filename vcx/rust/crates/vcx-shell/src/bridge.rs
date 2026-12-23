@@ -19,8 +19,6 @@ const FILE_SCHEME: &str = "file://";
 const OPEN: &str = "/usr/bin/open";
 const VIEWER_BUNDLE: &str = "com.mr.viewer";
 const PBCOPY: &str = "/usr/bin/pbcopy";
-/// Under the home folder: Fleet raises any session's window or terminal tab by its agent's process.
-const FLEET: &str = "Applications/Fleet.app/Contents/MacOS/Fleet";
 /// Where the core serves a picture the user attached; the rest of the address is its name in `vcx_model::assets`.
 pub(crate) const IMAGE_ORIGIN: &str = "vcx://image/";
 /// Files a click would run rather than show: they are only revealed in the Finder.
@@ -273,23 +271,24 @@ fn process_folders(home: &Path) -> impl Iterator<Item = PathBuf> {
     Provider::ALL.into_iter().filter_map(|provider| provider.facts().processes).map(|folder| home.join(folder))
 }
 
-/// Brings up the terminal running session `id`; false when no terminal runs it.
-pub fn focus_terminal_session(id: &str) -> bool {
+/// The process of the terminal session `id`, if one runs it.
+pub fn terminal_process(id: &str) -> Option<i32> {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    let Some((pid, started_at)) = process_folders(&home).find_map(|folder| terminal_session(id, &folder)) else { return false };
-    focus_peer(pid, started_at);
-    true
+    process_folders(&home).find_map(|folder| terminal_session(id, &folder)).and_then(|(pid, _)| i32::try_from(pid).ok())
 }
 
-/// Asks Fleet to bring up the peer session's window; a peer that is gone is left alone.
-pub fn focus_peer(pid: i64, started_at: f64) {
+/// The session a peer's process runs; none once that process is gone.
+pub fn peer_session(pid: i64, started_at: f64) -> Option<String> {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    if !process_folders(&home).any(|folder| peer_running(pid, started_at, &folder)) {
-        return;
+    process_folders(&home).find_map(|folder| session_of(pid, started_at, &folder))
+}
+
+fn session_of(pid: i64, started_at: f64, sessions: &Path) -> Option<String> {
+    if !peer_running(pid, started_at, sessions) {
+        return None;
     }
-    if let Err(error) = Command::new(home.join(FLEET)).arg("--focus").arg(pid.to_string()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
-        eprintln!("vcx: cannot ask Fleet for the session {pid}: {error}");
-    }
+    let entry: Value = serde_json::from_slice(&std::fs::read(sessions.join(format!("{pid}.json"))).ok()?).ok()?;
+    entry.get("sessionId").and_then(Value::as_str).filter(|id| is_session(id)).map(str::to_owned)
 }
 
 /// Puts a code block's text on the pasteboard, when Marius clicked its copy button.
@@ -397,12 +396,13 @@ mod tests {
     fn takes_a_peer_as_running_only_while_its_registry_names_the_same_start() {
         let folder = folder("peers");
         let pid = i64::from(std::process::id());
-        std::fs::write(folder.0.join(format!("{pid}.json")), r#"{"pid":1,"startedAt":1700000000000}"#).unwrap();
+        std::fs::write(folder.0.join(format!("{pid}.json")), r#"{"pid":1,"startedAt":1700000000000,"sessionId":"s1"}"#).unwrap();
 
         let running = [1_700_000_000_000.0, 1_800_000_000_000.0].map(|started| peer_running(pid, started, &folder.0));
         let unlisted = peer_running(i64::from(i32::MAX), 1_700_000_000_000.0, &folder.0);
 
         assert_eq!(running, [true, false]);
+        assert_eq!([1_700_000_000_000.0, 1_800_000_000_000.0].map(|started| session_of(pid, started, &folder.0)), [Some("s1".to_owned()), None]);
         assert!(!unlisted);
     }
 

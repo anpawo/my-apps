@@ -2,7 +2,7 @@
 //! window he asked for in front, one opened from outside (spawn, Watcher, an update) behind his current window.
 
 use objc2::AnyThread;
-use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSColor, NSImage, NSRunningApplication, NSScreen, NSWindow, NSWindowButton, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility};
+use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSColor, NSImage, NSRunningApplication, NSScreen, NSWindow, NSWindowButton, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility};
 use objc2_foundation::{MainThreadMarker, NSBundle, NSString};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
@@ -117,6 +117,13 @@ pub fn hand_focus_to(pid: i32) {
     }
     let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) else { return };
     app.activateFromApplication_options(&NSRunningApplication::currentApplication(), NSApplicationActivationOptions::empty());
+}
+
+/// Brings up the terminal app a session runs in: the first of its parents that is an app with a Dock tile.
+pub fn raise_host(session: i32) -> bool {
+    let host = std::iter::successors(Some(session), |pid| vcx_config::process::parent(*pid))
+        .find(|pid| NSRunningApplication::runningApplicationWithProcessIdentifier(*pid).is_some_and(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular));
+    host.map(hand_focus_to).is_some()
 }
 
 /// Whether this app is the active one.

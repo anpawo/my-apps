@@ -249,10 +249,11 @@ final class Inbox: NSObject, ObservableObject {
         var pid = session
         while pid > 1 {
             if NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular { return pid }
-            var info = proc_bsdinfo()
-            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-            pid = pid_t(info.pbi_ppid)
+            // The short form answers for root's `login`, the parent of a terminal's shell.
+            var info = proc_bsdshortinfo()
+            let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+            guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
+            pid = pid_t(info.pbsi_ppid)
         }
         return nil
     }

@@ -62,6 +62,8 @@ pub enum Note {
     Focus(String, f64),
     /// A chart's `vcx.open`: bring that session's window up, or resume it in a new one in that folder.
     Reopen { session: String, cwd: String },
+    /// A click on a message to or from another session: bring that session's window or terminal up.
+    Peer(String),
     /// The folder chip: ask for the session's new folder.
     ChooseDirectory,
     /// A press where the title bar was: move the window with the mouse.
@@ -368,10 +370,10 @@ impl Pane {
             FromPage::Focus { id, scroll } => vec![Note::Focus(id, scroll)],
             // A check never brings up another window.
             FromPage::FocusPeer { pid, started_at } => {
-                if !self.quiet {
-                    bridge::focus_peer(pid, started_at);
+                if self.quiet {
+                    return Vec::new();
                 }
-                Vec::new()
+                bridge::peer_session(pid, started_at).map(Note::Peer).into_iter().collect()
             }
             FromPage::Reopen { .. } if self.quiet => Vec::new(),
             FromPage::Reopen { session, cwd } => vec![Note::Reopen { session, cwd }],

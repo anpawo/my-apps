@@ -157,10 +157,18 @@ impl App {
         self.schedule_publish();
     }
 
+    /// Brings up the window showing `session`, else the terminal running it; false when neither does.
+    pub(super) fn bring_running(&mut self, target: &EventLoopWindowTarget<AppEvent>, session: &str) -> bool {
+        if self.show(target, session).is_some() {
+            return true;
+        }
+        !self.windowless && vcx_shell::bridge::terminal_process(session).is_some_and(placement::raise_host)
+    }
+
     /// A chart's `vcx.open`: the window already showing `session`, else the terminal running it, else a new window
     /// resuming it in `cwd`, so a second click finds the window the first one opened.
     pub(super) fn reopen(&mut self, target: &EventLoopWindowTarget<AppEvent>, from: u64, session: &str, cwd: &str) {
-        if self.show(target, session).is_some() || self.windowless || vcx_shell::bridge::focus_terminal_session(session) {
+        if self.bring_running(target, session) || self.windowless {
             return;
         }
         if !Path::new(cwd).is_dir() {

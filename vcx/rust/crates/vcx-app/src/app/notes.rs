@@ -80,7 +80,7 @@ impl App {
                 let host = win.session_id.clone();
                 self.send_linked(&host, &session, text);
             }
-            Note::Settled(_) | Note::Sent | Note::Edited | Note::Reloading | Note::Local(_) | Note::Reopen { .. } | Note::Ended(_) => {}
+            Note::Settled(_) | Note::Sent | Note::Edited | Note::Reloading | Note::Local(_) | Note::Reopen { .. } | Note::Peer(_) | Note::Ended(_) => {}
         }
     }
 
