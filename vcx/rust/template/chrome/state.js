@@ -17,7 +17,7 @@ export const READ_BACK_MS = 400;
 export const NO_FIGURE = '–';
 // The used share that starts a quota line's week (`32% - reset Thu 18h00`); a dash or a problem has none.
 export const WEEK_USED = /^(\d+)%/;
-export const state = { meta: {}, rows: new Map(), order: [], progress: null, update: null, tasks: null, quota: null, settings: null, login: null };
+export const state = { meta: {}, rows: new Map(), order: [], progress: null, update: null, tasks: null, quota: null, machine: null, settings: null, login: null };
 export const sheet = { open: false, signature: '', tab: null, choose: null, pendingOrder: null, adding: false, editing: null, ask: null, motions: null };
 // The shortcut picked in the Keys panel, which of its two halves is being changed ('keys' or 'name'), and why the
 // keys just pressed were refused.

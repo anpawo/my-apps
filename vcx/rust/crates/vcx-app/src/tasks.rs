@@ -233,9 +233,10 @@ pub fn same_desk(card: &[u64], desk: &[u64]) -> bool {
     card.is_empty() || desk.is_empty() || card.iter().any(|space| desk.contains(space))
 }
 
-/// The message one page gets: every entry, its own window's marked current.
-pub fn message(entries: &[Entry], current: &str) -> Value {
-    let entries: Vec<Value> = entries.iter().map(|entry| json!({"id": entry.id, "group": entry.group, "sub": entry.sub, "task": entry.task, "state": entry.state, "current": entry.id == current, "progress": entry.progress})).collect();
+/// The message one page gets: every entry, its own window's marked current, and those of another desktop (`here` false)
+/// marked elsewhere: the bar lists them only while it is expanded.
+pub fn message(entries: &[Entry], current: &str, here: impl Fn(&str) -> bool) -> Value {
+    let entries: Vec<Value> = entries.iter().map(|entry| json!({"id": entry.id, "group": entry.group, "sub": entry.sub, "task": entry.task, "state": entry.state, "current": entry.id == current, "progress": entry.progress, "elsewhere": !here(&entry.id)})).collect();
     json!({"type": "tasks", "entries": entries})
 }
 
@@ -420,11 +421,12 @@ mod tests {
     fn marks_only_the_receiving_window_current_and_gives_each_its_progress() {
         let entries = [Entry { id: "A".into(), group: "/p".into(), sub: String::new(), task: "one".into(), state: "working", loose: false, progress: Some(0.4) }, Entry { id: "B".into(), group: "/q".into(), sub: "app".into(), task: "two".into(), state: "ready", loose: false, progress: None }];
 
-        let sent = message(&entries, "B");
+        let sent = message(&entries, "B", |id| id == "B");
 
         assert_eq!(sent["type"], "tasks");
         assert_eq!(sent["entries"].as_array().unwrap().iter().map(|entry| entry["current"].as_bool().unwrap()).collect::<Vec<_>>(), [false, true]);
-        assert_eq!(sent["entries"][1], json!({"id": "B", "group": "/q", "sub": "app", "task": "two", "state": "ready", "current": true, "progress": null}));
+        assert_eq!(sent["entries"][1], json!({"id": "B", "group": "/q", "sub": "app", "task": "two", "state": "ready", "current": true, "progress": null, "elsewhere": false}));
+        assert_eq!(sent["entries"][0]["elsewhere"], true);
         assert_eq!(sent["entries"][0]["progress"], 0.4);
     }
 }

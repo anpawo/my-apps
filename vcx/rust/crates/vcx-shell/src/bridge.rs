@@ -69,6 +69,8 @@ pub enum FromPage {
     /// A chart's `vcx.open`: the session to bring up or resume, and the folder it resumes in.
     Reopen { session: String, cwd: String },
     Quota,
+    /// The machine block asks for its levels, and with `open` for its details.
+    Machine { open: bool },
     Settings,
     /// A shortcut changed in the Keys panel: its keys, its name, or both; an empty one brings the shortcut's own back.
     Shortcut { id: String, keys: Option<String>, name: Option<String> },
@@ -133,6 +135,7 @@ pub fn parse(body: &str) -> Option<FromPage> {
         "focusPeer" => Some(FromPage::FocusPeer { pid: message.get("pid")?.as_i64().filter(|pid| *pid > 0)?, started_at: message.get("startedAt")?.as_f64()? }),
         "chartOpen" => Some(FromPage::Reopen { session: text("session").filter(|session| is_session(session))?, cwd: text("cwd").unwrap_or_default() }),
         "quota" => Some(FromPage::Quota),
+        "machine" => Some(FromPage::Machine { open: message.get("open").and_then(Value::as_bool).unwrap_or_default() }),
         "settings" => Some(FromPage::Settings),
         "shortcut" => Some(FromPage::Shortcut { id: text("id")?, keys: text("keys"), name: text("name") }),
         "searchSaved" => Some(FromPage::SearchSaved { query: text("query")? }),
@@ -365,7 +368,7 @@ mod tests {
     fn reads_the_composer_and_chrome_messages() {
         let bodies = [
             r#"{"type":"send","text":"hi","images":["/tmp/a.png"],"draft":[],"generation":4}"#, r#"{"type":"sendNow"}"#, r#"{"type":"command","text":"/model claude opus high"}"#,
-            r#"{"type":"title","text":"Fix the bar"}"#, r#"{"type":"focus","id":"A1","scroll":120}"#, r#"{"type":"focusPeer","pid":42,"startedAt":1700000000000}"#, r#"{"type":"quota"}"#, r#"{"type":"refresh","what":"usage"}"#, r#"{"type":"chooseDirectory"}"#, r#"{"type":"settings"}"#,
+            r#"{"type":"title","text":"Fix the bar"}"#, r#"{"type":"focus","id":"A1","scroll":120}"#, r#"{"type":"focusPeer","pid":42,"startedAt":1700000000000}"#, r#"{"type":"quota"}"#, r#"{"type":"machine","open":true}"#, r#"{"type":"refresh","what":"usage"}"#, r#"{"type":"chooseDirectory"}"#, r#"{"type":"settings"}"#,
             r#"{"type":"shortcut","id":"find","keys":"cmd+j"}"#,
             r#"{"type":"chartOpen","session":"native:R1","cwd":"/tmp"}"#,
         ];
@@ -380,6 +383,7 @@ mod tests {
             FromPage::Focus { id: "A1".into(), scroll: 120.0 },
             FromPage::FocusPeer { pid: 42, started_at: 1_700_000_000_000.0 },
             FromPage::Quota,
+            FromPage::Machine { open: true },
             FromPage::Refresh { action: "refreshUsage" },
             FromPage::ChooseDirectory,
             FromPage::Settings,

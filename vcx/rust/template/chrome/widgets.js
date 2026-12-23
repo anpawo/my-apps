@@ -103,7 +103,7 @@ export function cardBar(bar, { slide = 300, count = 1000, onChoose } = {}) {
     for (const [k, is] of now) {
       const was = at.get(k);
       if (!was && !unseen) is.el.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], how);
-      else if (!calm && was.top !== is.top) is.el.animate([{ transform: `translateY(${was.top - is.top}px)` }, { transform: 'none' }], { ...how, composite: 'add' });
+      else if (!calm && (was.top !== is.top || was.left !== is.left)) is.el.animate([{ transform: `translate(${was.left - is.left}px, ${was.top - is.top}px)` }, { transform: 'none' }], { ...how, composite: 'add' });
     }
     const from = grow?.playState === 'running' ? bar.offsetHeight : tall;
     grow?.cancel();

@@ -111,7 +111,7 @@ function reveal(id) {
 
 // Applied at once, with no requestAnimationFrame: a window that is hidden or covered gets no frames.
 function receive(message) {
-  if (message.type === 'tasks') showSessionLinks(message.entries || []);
+  if (message.type === 'tasks') showSessionLinks((message.entries || []).filter(entry => !entry.elsewhere));
   // A draft saved as he types comes back as a patch with no rows: it must not pull a reader near the end down to it.
   const redraws = message.type === 'full' || Boolean(message.rows || message.order);
   const pinned = shared.sent || (redraws && shared.atEnd);

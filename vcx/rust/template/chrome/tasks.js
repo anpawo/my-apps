@@ -3,6 +3,7 @@
 import { $, make } from '../dom.js';
 import { barPercent } from './parts.js';
 import { shown, state } from './state.js';
+import { columnsOf, fitWide, sessionsWide } from './wide-sessions.js';
 
 const TASK_STATES = { working: 'working', ready: 'ready', waiting: 'waiting for you', failed: 'needs attention', pending: 'background agents running', fresh: 'new',
   detached: 'window closed, still running', linked: 'linked sessions working' };
@@ -47,8 +48,13 @@ function paintCard(card, entry) {
   if (name.textContent !== entry.task) name.textContent = entry.task;
 }
 
+// A project's cards, each sub-project's name above its own.
+function rowsOf(entries) {
+  return subgroups(entries).flatMap(part => [...(part.sub ? [make('div', 'bar-sub', part.sub)] : []), ...part.entries.map(taskCard)]);
+}
+
 export function drawTasks() {
-  const entries = (state.tasks || []).filter(entry => TASK_STATES[entry.state]);
+  const entries = (state.tasks || []).filter(entry => TASK_STATES[entry.state] && (sessionsWide() || !entry.elsewhere));
   const signature = JSON.stringify(entries);
   if (signature === shown.tasks) return;
   shown.tasks = signature;
@@ -63,11 +69,18 @@ export function drawTasks() {
   }
   shown.taskPlaces = places;
   tasks.querySelector('header .count').textContent = entries.length ? String(entries.length) : '';
-  bar.replaceChildren(...grouped.map(group => {
-    const section = make('section', 'bar-group');
-    if (grouped.length > 1) section.append(make('h2', 'bar-head', group.group.split('/').filter(Boolean).pop() || 'Uncategorized'));
-    section.append(...subgroups(group.entries).flatMap(part => [...(part.sub ? [make('div', 'bar-sub', part.sub)] : []), ...part.entries.map(taskCard)]));
-    return section;
-  }));
+  const drawn = grouped.map(({ group, entries }) => ({ group, rows: rowsOf(entries) }));
+  const section = ({ group, rows }) => {
+    const node = make('section', 'bar-group');
+    if (grouped.length > 1) node.append(make('h2', 'bar-head', group.split('/').filter(Boolean).pop() || 'Uncategorized'));
+    node.append(...rows);
+    return node;
+  };
+  bar.replaceChildren(...(sessionsWide() ? columnsOf(drawn).map(pieces => {
+    const column = make('div', 'bar-column');
+    column.append(...pieces.map(section));
+    return column;
+  }) : drawn.map(section)));
   bar.hidden = !entries.length;
+  fitWide();
 }

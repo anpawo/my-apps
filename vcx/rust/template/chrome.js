@@ -12,6 +12,8 @@ import { drawPermission } from './chrome/permission.js';
 import { close, drawPopover } from './chrome/popovers.js';
 import { drawTasks } from './chrome/tasks.js';
 import { drawSession, sessionPanel } from './chrome/capabilities.js';
+import { drawMachine, machinePanel } from './chrome/machine-panel.js';
+import { sessionsWide, showSessions, wideSessions } from './chrome/wide-sessions.js';
 import { drawModels, modelsDump, modelsPanel } from './chrome/models-panel.js';
 import { closeSettings, drawSettings, openSettings, settingsSheet } from './chrome/settings.js';
 import { ordered } from './chrome/fallback.js';
@@ -64,7 +66,9 @@ function place() {
   // The card stays marked as this window's own: the window the click brings up marks its card, and a mark moved
   // here would still be on the other card once he comes back, so his next click on this one changed nothing.
   cardBar(bar, { onChoose: card => {
-    post({ type: 'focus', id: card.dataset.id, scroll: tasks.scrollTop });
+    const { id } = card.dataset;
+    if (sessionsWide()) showSessions(false, drawTasks);
+    post({ type: 'focus', id, scroll: tasks.scrollTop });
     shown.tasks = '';
     drawTasks();
   } });
@@ -88,11 +92,12 @@ function place() {
   ask.id = 'settings-ask';
   ask.role = 'alertdialog';
   ask.hidden = true;
-  // The left column: Sessions over Models, each half of it.
+  // The left column: Sessions over Models over the machine's memory and disk.
   const left = make('div');
   left.id = 'side-left';
-  left.append(sessionPanel(tasks), modelsPanel());
+  left.append(sessionPanel(tasks), modelsPanel(), machinePanel());
   document.body.append(left, layer, veil, settingsSheet(), ask, words, agentsList(), linkedPeek(), chatPopup());
+  wideSessions(drawTasks);
 }
 
 function agentsList() {
@@ -145,6 +150,7 @@ function take(message) {
     state.quota = message.lines || [];
     state.quotaAccount = message.accountId || null;
   }
+  else if (message.type === 'machine') state.machine = message;
   else if (message.type === 'settings') state.settings = ordered(message);
   else if (message.type === 'shortcuts') window.vcxKeys.take(message.shortcuts);
   // A typed /settings: the core asks the page to open the sheet.
@@ -172,6 +178,7 @@ function draw() {
   drawTitle();
   drawSession();
   drawModels();
+  drawMachine();
   drawSettings();
   drawLogin();
   if (shared.popover) drawPopover();

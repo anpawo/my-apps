@@ -341,6 +341,12 @@ footer .glide .pg-bar { width: calc(var(--value, 0) * 1%); transform: none; back
 #side-left { position: relative; z-index: 40; grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 7px; min-width: 168px; min-height: 0; margin: 7px 0 7px 7px; }
 /* No top padding: each title centres itself in the block over its line. */
 #session { position: relative; flex: 1 1 0; min-width: 0; padding-top: 0; }
+/* Every session at once (wide-sessions.js): the block grows out of its place over the window, its cards in columns. */
+#session:is([data-wide], [data-closing]) { position: absolute; z-index: 1; top: 0; left: 0; flex: none; overflow: hidden; background: var(--box-fill);
+  box-shadow: 0 24px 64px rgb(0 0 0 / .28), 0 6px 18px rgb(0 0 0 / .14); }
+#session:is([data-wide], [data-closing]) + #models { margin-top: auto; }
+#session[data-wide] .bar { flex: none; flex-direction: row; align-items: flex-start; gap: 14px; }
+#session[data-wide] .bar-column { display: flex; flex: 1 1 0; flex-direction: column; gap: 14px; min-width: 0; }
 /* The right column: Tasks over Todos, each half of it. */
 #side-right { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 7px; min-width: 0; min-height: 0; margin: 7px 7px 7px 0; }
 :is(#session-steps, #todos, #models) { flex: 1 1 0; min-width: 0; padding-top: 0; overflow: hidden; }

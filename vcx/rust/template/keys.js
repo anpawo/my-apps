@@ -32,6 +32,7 @@
       { id: 'gather', keys: 'ctrl', name: 'Held, select the word under the pointer', kind: 'hold' },
     ]],
     ['Window', [
+      { id: 'sessions', keys: 'alt+cmd+l', name: 'Every session, in columns over the window', anywhere: true },
       { id: 'close', keys: 'escape', name: 'Close find, a preview or a panel', with: 'stop' },
       { id: 'settings', keys: 'cmd+,', name: 'Settings', anywhere: true },
       { id: 'closeWindow', keys: 'cmd+w', name: 'Close window', anywhere: true },

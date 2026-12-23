@@ -12,7 +12,7 @@ mod restoring;
 mod saving;
 mod ticking;
 
-use crate::{dock, focus, folder, freeze, local, login, menus, placement, relaunch, requests, scroll, tasks, terminate};
+use crate::{dock, focus, folder, freeze, local, login, machine, menus, placement, relaunch, requests, scroll, tasks, terminate};
 use crate::control::{self, Request};
 use crate::menus::MenuAction;
 use crate::settings::{self, Settings};
@@ -26,6 +26,7 @@ use std::convert::Infallible;
 use std::fs::{File, OpenOptions};
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
@@ -65,6 +66,8 @@ pub enum AppEvent {
     Login(Value),
     /// The quota popover's lines, read off the main thread.
     Quota(Value),
+    /// The machine block of window `key`, read off the main thread.
+    Machine(u64, Value),
     /// A File menu item chosen.
     Menu(MenuAction),
     /// The folder picked in the Open Project panel.
@@ -170,6 +173,9 @@ pub(crate) struct App {
     /// The windows waiting for the quota read under way.
     quota_waiting: Option<Vec<u64>>,
     refreshed_at: Instant,
+    /// What filled the disk, and when a scan was last asked for.
+    growth: Arc<machine::growth::Growth>,
+    growth_asked: Option<Instant>,
     lock: File,
     /// Windows whose session is ending, out of sight until the worker says it ended.
     ending: BTreeMap<u64, Win>,
@@ -247,6 +253,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
     let pid = std::process::id();
     let started_at = vcx_config::process::start_time(pid as i32).unwrap_or_default();
     let task_places = tasks::read_places(&options.homes.task_places());
+    let growth = Arc::new(machine::growth::Growth::kept_in(options.homes.state.join("disk-sizes.json")));
     let mut app = App {
         homes: options.homes,
         settings,
@@ -273,6 +280,8 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         quota: None,
         quota_waiting: None,
         refreshed_at: Instant::now(),
+        growth,
+        growth_asked: None,
         lock,
         ending: BTreeMap::new(),
         closes: Vec::new(),
@@ -415,6 +424,12 @@ impl App {
             }
             AppEvent::Quota(message) => {
                 self.quota_arrived(message);
+                None
+            }
+            AppEvent::Machine(key, message) => {
+                if let Some(win) = self.windows.get(&key) {
+                    win.pane.to_page(&message);
+                }
                 None
             }
             AppEvent::Chosen(key, path) => {

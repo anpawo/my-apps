@@ -1,6 +1,7 @@
 //! What each tick of the task bar's clock does: the lists, lines and reads every page shows, and the next step of an update.
 
 use super::{App, AppEvent};
+use crate::machine::growth;
 use crate::{desktops, dock, progress, relaunch, scroll, tasks, update};
 use serde_json::json;
 use std::collections::HashMap;
@@ -31,6 +32,16 @@ impl App {
             win.pane.tell(Message::Act { action: "refreshUsage", params: json!({"force": false}) });
             win.pane.tell(Message::Act { action: "refreshRepository", params: json!({}) });
         }
+    }
+
+    /// Has the folders that fill the disk measured again when due; the old app of an update leaves it to the new one.
+    fn follow_growth(&mut self) {
+        if self.windowless || self.successor.is_some() || self.growth_asked.is_some_and(|at| at.elapsed() < growth::ASK_EVERY) {
+            return;
+        }
+        self.growth_asked = Some(Instant::now());
+        let growth = self.growth.clone();
+        std::thread::spawn(move || growth.scan_if_due());
     }
 
     /// Reads what each window's agent waits on ($VCX_PROGRESS_FILE) and gives the page the line that changed.
@@ -87,8 +98,7 @@ impl App {
         let desk_of = |id: &str| desks.get(id).map_or(&[][..], Vec::as_slice);
         for win in self.windows.values_mut() {
             let desk = desk_of(&win.session_id);
-            let shown: Vec<tasks::Entry> = entries.iter().filter(|entry| tasks::same_desk(desk_of(&entry.id), desk)).cloned().collect();
-            let message = tasks::message(&shown, &win.session_id);
+            let message = tasks::message(&entries, &win.session_id, |id| tasks::same_desk(desk_of(id), desk));
             if message != win.tasks_shown {
                 win.pane.to_page(&message);
                 win.tasks_shown = message;
@@ -131,6 +141,7 @@ impl App {
         self.show_tasks();
         self.show_update();
         self.refresh_on_screen();
+        self.follow_growth();
         self.follow_desktops();
         self.load_due_pages();
         self.rest_covered();

@@ -2,7 +2,7 @@
 
 use super::{App, AppEvent};
 use super::opening::title;
-use crate::{folder, local, menus, quota, requests, scroll, sheet};
+use crate::{folder, local, machine, menus, quota, requests, scroll, sheet};
 use serde_json::{Value, json};
 use std::thread;
 use std::path::PathBuf;
@@ -62,6 +62,12 @@ impl App {
             // A check reads none of his accounts: the popover stays empty.
             Note::Quota if self.windowless => win.pane.to_page(&quota::message(&[])),
             Note::Quota => self.show_quota(key),
+            // A check reads nothing of his Mac.
+            Note::Machine { .. } if self.windowless => {}
+            Note::Machine { open } => {
+                let (proxy, growth) = (self.proxy.clone(), self.growth.clone());
+                thread::spawn(move || drop(proxy.send_event(AppEvent::Machine(key, machine::message(open, &growth)))));
+            }
             Note::LinkedAnswer { session, params } => {
                 let host = win.session_id.clone();
                 self.answer_linked(&host, &session, params);

@@ -10,6 +10,7 @@ mod idle;
 mod folder;
 mod local;
 mod login;
+mod machine;
 mod menus;
 mod occlusion;
 pub mod metrics;

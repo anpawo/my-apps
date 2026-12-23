@@ -64,7 +64,7 @@ function opensUnderPointer(panel) {
 
 // A change he did not make with the pointer lands without the slide: a covered window's page runs no transition, so
 // one started there (a fold read anew, a page loaded behind others) played when the window came back to the front.
-function instantly(panel, change) {
+export function instantly(panel, change) {
   panel.style.transition = 'none';
   change();
   panel.getBoundingClientRect();
@@ -105,7 +105,7 @@ function entries() {
   return [...merged, ...others].sort((a, b) => Number(b.used) - Number(a.used));
 }
 
-function fillOf(share) {
+export function fillOf(share) {
   const at = Math.min(100, Math.max(0, share));
   const upper = FILL_STOPS.findIndex(([stop]) => stop >= at), [from, low] = FILL_STOPS[Math.max(0, upper - 1)], [to, high] = FILL_STOPS[upper];
   const part = to === from ? 0 : (at - from) / (to - from);

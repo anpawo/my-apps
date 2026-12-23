@@ -72,6 +72,8 @@ pub enum Note {
     Shortcut { id: String, keys: Option<String>, name: Option<String> },
     /// The quota popover opened: it asks for every agent's quota.
     Quota,
+    /// The machine block asks how full the RAM and the disk are.
+    Machine { open: bool },
     /// A command the app runs, as typed: `/login claude`, `/quit`.
     Local(String),
     LinkedAnswer { session: String, params: Value },
@@ -376,6 +378,7 @@ impl Pane {
             FromPage::ChooseDirectory => vec![Note::ChooseDirectory],
             FromPage::DragWindow => vec![Note::DragWindow],
             FromPage::Quota => vec![Note::Quota],
+            FromPage::Machine { open } => vec![Note::Machine { open }],
             FromPage::Settings => vec![Note::Settings],
             FromPage::Shortcut { id, keys, name } => vec![Note::Shortcut { id, keys, name }],
         }

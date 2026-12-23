@@ -970,6 +970,38 @@ fn closes_the_loading_bar_when_the_progress_file_goes(page: &Page) -> Result<(),
     same(&page.eval(HEIGHT)?, json!(0), "the room it leaves")
 }
 
+fn draws_how_full_the_memory_and_the_disk_are_under_the_models(page: &Page) -> Result<(), String> {
+    page.show(&demo()?)?;
+
+    page.deliver(json!({"type": "machine", "ram": {"used": 27_u64 << 30, "total": 36_u64 << 30}, "disk": {"free": 250_000_000_000_u64, "total": 1_000_000_000_000_u64}, "details": null}))?;
+
+    same(&page.eval("[...document.querySelectorAll('#machine .model')].map(row => [...row.querySelectorAll('span, b')].map(part => part.textContent).concat(row.style.getPropertyValue('--share')))")?,
+        json!([["RAM", "75%", "36 GB", "75%"], ["Disk", "75%", "250 GB free", "75%"]]), "the two gauges")?;
+    same(&page.eval("[...document.querySelectorAll('#side-left > aside')].map(panel => panel.id)")?, json!(["session", "models", "machine"]), "the left column")
+}
+
+fn spreads_the_sessions_of_every_desktop_in_columns_until_one_is_chosen(page: &Page) -> Result<(), String> {
+    const CARDS: &str = "[...document.querySelectorAll('#tasks .card:not([data-ghost])')].map(card => card.dataset.id)";
+    const TOGGLE: &str = "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '¬', code: 'KeyL', altKey: true, metaKey: true, bubbles: true, cancelable: true }))";
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "tasks", "entries": [
+        {"id": "W1", "group": "/Users/demo/self/my-apps", "task": "Here", "state": "ready", "current": true},
+        {"id": "W2", "group": "/Users/demo/self/s14", "task": "Other desktop", "state": "ready", "current": false, "elsewhere": true}
+    ]}))?;
+    let before = page.eval(CARDS)?;
+
+    page.eval(TOGGLE)?;
+    let open = page.eval(CARDS)?;
+    let columns = page.eval("document.querySelectorAll('#tasks .bar-column').length")?;
+    page.click("#tasks .card[data-id=W2]")?;
+
+    same(&before, json!(["W1"]), "the cards of this desktop")?;
+    same(&open, json!(["W1", "W2"]), "every card once open")?;
+    same(&columns, json!(2), "a column per project")?;
+    same(&page.wait_post("focus")?["id"], json!("W2"), "the window the click brings up")?;
+    same(&page.eval(CARDS)?, json!(["W1"]), "the cards once a session is chosen")
+}
+
 fn draws_a_sessions_loading_bar_along_its_cards_lower_border(page: &Page) -> Result<(), String> {
     const BARS: &str = "[...document.querySelectorAll('#tasks .card')].map(card => { const bar = getComputedStyle(card, '::before');
         return bar.content === 'none' ? null : [bar.backgroundSize, bar.backgroundPosition]; })";
@@ -1573,10 +1605,10 @@ fn lists_the_keyboard_shortcuts_by_group_with_shared_keys_in_two_groups(page: &P
     let shown = tab(page, "Keys")?;
 
     same(&shown["parts"], json!([["Textbox"], ["Chat"], ["Window"]]), "the groups")?;
-    same(&json!(shown["rows"].as_array().map(Vec::len)), json!(17), "the shortcuts")?;
+    same(&json!(shown["rows"].as_array().map(Vec::len)), json!(18), "the shortcuts")?;
     same(&shown["rows"][1], json!(["⇧", "↩", "New line"]), "what Shift-Return does in the composer")?;
     same(&shown["rows"][2], json!(["⇧", "↩", "On an empty textbox, send the waiting prompt now"]), "what it does to the turn")?;
-    same(&json!([shown["rows"][8], shown["rows"][13]]), json!([["esc", "Stop the turn"], ["esc", "Close find, a preview or a panel"]]), "what Escape does in each of its two groups")?;
+    same(&json!([shown["rows"][8], shown["rows"][14]]), json!([["esc", "Stop the turn"], ["esc", "Close find, a preview or a panel"]]), "what Escape does in each of its two groups")?;
     let names = shown["rows"].as_array().into_iter().flatten().filter_map(|row| row.as_array()?.last()?.as_str()).collect::<Vec<_>>();
     check(!names.iter().any(|name| ["New window", "Open project"].contains(name)), "a removed shortcut is listed")
 }
@@ -1943,7 +1975,7 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     ]), "the waiting answer keeps its ending alone and the Done said with a task open gives way to the task's question")
 }
 
-const TESTS: [(&str, Test); 105] = [
+const TESTS: [(&str, Test); 107] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
@@ -2005,6 +2037,8 @@ const TESTS: [(&str, Test); 105] = [
     ("keeps the loading bar on the composer while thinking and ready", keeps_the_loading_bar_on_the_composer_while_thinking_and_ready),
     ("cuts the name of the work before its time left", keeps_the_percent_and_time_left_whole_in_a_narrow_window),
     ("closes the loading bar when the progress file goes", closes_the_loading_bar_when_the_progress_file_goes),
+    ("draws how full the memory and the disk are under the models", draws_how_full_the_memory_and_the_disk_are_under_the_models),
+    ("spreads the sessions of every desktop in columns until one is chosen", spreads_the_sessions_of_every_desktop_in_columns_until_one_is_chosen),
     ("draws a session's loading bar along its card's lower border", draws_a_sessions_loading_bar_along_its_cards_lower_border),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
     ("lets the click that brings the window forward act on the side panel only", lets_the_click_that_brings_the_window_forward_act_on_the_side_panel_only),
