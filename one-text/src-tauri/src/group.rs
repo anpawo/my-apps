@@ -438,7 +438,7 @@ mod tests {
         // Each room of the merge keeps its own title, never its first member's name.
         let mut a = g("mx-a", "Matrix", "Room A", "2026-11-12T10:00:00Z", 0);
         let mut b = g("mx-b", "Matrix", "Room B", "2026-11-12T11:00:00Z", 0);
-        for c in [&mut a, &mut b] { c["participants"]["items"] = json!([{ "id": "basile", "fullName": "Sam Sample" }]); }
+        for c in [&mut a, &mut b] { c["participants"]["items"] = json!([{ "id": "sam", "fullName": "Sam Sample" }]); }
         let out = build(&[a, b], &json!({ "groupMerges": [["mx-a", "mx-b"]] }));
         let titles: Vec<_> = out["groups"][0]["chats"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
         assert_eq!(titles, ["Room B", "Room A"]);
