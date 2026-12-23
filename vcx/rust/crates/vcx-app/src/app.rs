@@ -12,7 +12,7 @@ mod restoring;
 mod saving;
 mod ticking;
 
-use crate::{dock, focus, folder, freeze, local, login, machine, menus, placement, relaunch, requests, scroll, tasks, terminate};
+use crate::{awake, banner, dock, focus, folder, freeze, local, login, machine, menus, placement, relaunch, requests, scroll, tasks, terminate};
 use crate::control::{self, Request};
 use crate::menus::MenuAction;
 use crate::settings::{self, Settings};
@@ -176,6 +176,9 @@ pub(crate) struct App {
     /// What filled the disk, and when a scan was last asked for.
     growth: Arc<machine::growth::Growth>,
     growth_asked: Option<Instant>,
+    /// Keeps the Mac awake for the sessions at work; none in a check.
+    awake: Option<awake::Awake>,
+    waits: banner::Waits,
     lock: File,
     /// Windows whose session is ending, out of sight until the worker says it ended.
     ending: BTreeMap<u64, Win>,
@@ -225,6 +228,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
     vcx_shell::menu::install(mtm);
     if !options.windowless {
         placement::show_icon(mtm);
+        banner::start();
     }
     let proxy = event_loop.create_proxy();
     let to_menu = proxy.clone();
@@ -282,6 +286,8 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         refreshed_at: Instant::now(),
         growth,
         growth_asked: None,
+        awake: (!options.windowless).then(awake::Awake::start),
+        waits: banner::Waits::default(),
         lock,
         ending: BTreeMap::new(),
         closes: Vec::new(),

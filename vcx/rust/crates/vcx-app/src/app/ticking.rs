@@ -2,7 +2,7 @@
 
 use super::{App, AppEvent};
 use crate::machine::growth;
-use crate::{desktops, dock, progress, relaunch, scroll, tasks, update};
+use crate::{awake, banner, desktops, dock, progress, relaunch, scroll, tasks, update};
 use serde_json::json;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -42,6 +42,26 @@ impl App {
         self.growth_asked = Some(Instant::now());
         let growth = self.growth.clone();
         std::thread::spawn(move || growth.scan_if_due());
+    }
+
+    /// What the sessions' states ask of the Mac: to stay awake for one at work, a banner for one that stops on a question.
+    fn follow_states(&mut self) {
+        let Some(awake) = &self.awake else { return };
+        let states: Vec<(u64, &'static str)> = self.windows.iter().map(|(&key, win)| (key, self.shown_state(win))).collect();
+        awake.wish_for(match self.successor {
+            Some(_) => awake::Wish::Leaving,
+            None if awake::working(states.iter().map(|(_, state)| *state)) => awake::Wish::Working,
+            None => awake::Wish::Resting,
+        });
+        let news = self.waits.follow(states.iter().map(|(key, state)| (self.windows[key].session_id.as_str(), *state)));
+        for id in &news.answered {
+            banner::remove(id);
+        }
+        for win in self.windows.values().filter(|win| news.asking.contains(&win.session_id) && !win.window.is_focused()) {
+            let project = tasks::placement(&win.cwd).0;
+            let project = project.rsplit('/').find(|part| !part.is_empty()).unwrap_or("VCX");
+            banner::show(&win.session_id, project, &win.summary.as_ref().map(tasks::name).unwrap_or_default());
+        }
     }
 
     /// Reads what each window's agent waits on ($VCX_PROGRESS_FILE) and gives the page the line that changed.
@@ -142,6 +162,7 @@ impl App {
         self.show_update();
         self.refresh_on_screen();
         self.follow_growth();
+        self.follow_states();
         self.follow_desktops();
         self.load_due_pages();
         self.rest_covered();

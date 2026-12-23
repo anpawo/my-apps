@@ -1,4 +1,6 @@
 pub mod app;
+mod awake;
+mod banner;
 mod confirm;
 pub mod control;
 pub mod desktops;
