@@ -1047,6 +1047,31 @@ fn packs_the_projects_in_the_fewest_columns_and_only_grows_sideways(page: &Page)
     check(long.as_array().is_some_and(|all| all.len() > 1), format!("a long project is in {long}"))
 }
 
+fn rows_come_in_from_the_top_of_a_new_column_and_leave_through_it(page: &Page) -> Result<(), String> {
+    const TOGGLE: &str = "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '¬', code: 'KeyL', altKey: true, metaKey: true, bubbles: true, cancelable: true }))";
+    // How many nodes of `selector` start above their place, and how many end above it.
+    let above = |selector: &str| format!("(nodes => [0, 1].map(step => nodes.filter(node => node.getAnimations().some(motion => /^translateY\\(-/.test(motion.effect.getKeyframes()[step]?.transform))).length))([...document.querySelectorAll('{selector}')])");
+    const LEFT_OVER: &str = "[document.querySelectorAll('.bar-leaving').length, document.querySelector('#tasks .bar').getAttribute('style') || '', document.getElementById('session').getAttribute('style') || '']";
+    page.show(&demo()?)?;
+    page.deliver(json!({"type": "tasks", "entries": (["a", "b"].iter().flat_map(|group| (0..5).map(move |at|
+        json!({"id": format!("{group}{at}"), "group": format!("/Users/demo/self/{group}"), "task": format!("{group} {at}"), "state": "ready", "current": false}))).collect::<Vec<_>>())}))?;
+    // The test window is hidden, and a hidden window moves nothing.
+    page.eval("Object.defineProperty(document, 'hidden', { value: false, configurable: true })")?;
+
+    page.eval(TOGGLE)?;
+    let coming = page.eval(&above("#tasks .bar-column"))?;
+    page.settle()?;
+    page.eval(TOGGLE)?;
+    let going = page.eval(&above("#tasks .bar-leaving .card"))?;
+    page.settle()?;
+    let left_over = page.until(LEFT_OVER, json!([0, "", ""]));
+    page.eval("delete document.hidden")?;
+
+    same(&coming, json!([1, 0]), "the new column's start and end")?;
+    check(going[0] == json!(0) && going[1].as_i64() > Some(0), format!("the rows leaving are {going}"))?;
+    left_over.map(drop)
+}
+
 fn draws_a_sessions_loading_bar_along_its_cards_lower_border(page: &Page) -> Result<(), String> {
     const BARS: &str = "[...document.querySelectorAll('#tasks .card')].map(card => { const bar = getComputedStyle(card, '::before');
         return bar.content === 'none' ? null : [bar.backgroundSize, bar.backgroundPosition]; })";
@@ -2020,7 +2045,7 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     ]), "the waiting answer keeps its ending alone and the Done said with a task open gives way to the task's question")
 }
 
-const TESTS: [(&str, Test); 109] = [
+const TESTS: [(&str, Test); 110] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
@@ -2085,6 +2110,7 @@ const TESTS: [(&str, Test); 109] = [
     ("closes the loading bar when the progress file goes", closes_the_loading_bar_when_the_progress_file_goes),
     ("draws how full the memory and the disk are under the models", draws_how_full_the_memory_and_the_disk_are_under_the_models),
     ("packs the projects in the fewest columns and only grows sideways", packs_the_projects_in_the_fewest_columns_and_only_grows_sideways),
+    ("rows come in from the top of a new column and leave through it", rows_come_in_from_the_top_of_a_new_column_and_leave_through_it),
     ("spreads the sessions of every desktop in columns until one is chosen", spreads_the_sessions_of_every_desktop_in_columns_until_one_is_chosen),
     ("draws a session's loading bar along its card's lower border", draws_a_sessions_loading_bar_along_its_cards_lower_border),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),

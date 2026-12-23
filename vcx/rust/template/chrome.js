@@ -11,6 +11,7 @@ import { drawBar, showAgents, showUpdateWords } from './chrome/bar.js';
 import { drawPermission } from './chrome/permission.js';
 import { close, drawPopover } from './chrome/popovers.js';
 import { drawTasks } from './chrome/tasks.js';
+import { flowing } from './chrome/column-flow.js';
 import { drawSession, sessionPanel } from './chrome/capabilities.js';
 import { drawMachine, machinePanel } from './chrome/machine-panel.js';
 import { sessionsWide, showSessions, wideSessions } from './chrome/wide-sessions.js';
@@ -65,7 +66,7 @@ function place() {
   tasks.append(header, bar);
   // The card stays marked as this window's own: the window the click brings up marks its card, and a mark moved
   // here would still be on the other card once he comes back, so his next click on this one changed nothing.
-  cardBar(bar, { onChoose: card => {
+  cardBar(bar, { moved: flowing, onChoose: card => {
     const { id } = card.dataset;
     if (sessionsWide()) showSessions(false, drawTasks);
     post({ type: 'focus', id, scroll: tasks.scrollTop });

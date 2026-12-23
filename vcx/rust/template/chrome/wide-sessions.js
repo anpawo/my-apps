@@ -2,9 +2,12 @@
 // brings its window up. It leaves its place in the left column while it is wide, so nothing else moves.
 
 import { $, make } from '../dom.js';
+import { flowRows, readRows } from './column-flow.js';
 import { REDUCED_MOTION_MS, shown } from './state.js';
 
 const GROW_MS = 280;
+// Closing, it lets the columns' rows out before it shuts over them.
+const CLOSE_AFTER_MS = 160;
 const EASING = 'cubic-bezier(.16, 1, .3, 1)';
 const COLUMN_PX = 220;
 const COLUMN_GAP_PX = 14;
@@ -105,19 +108,19 @@ export function fitWide() {
   $('session').style.width = `${width}px`;
 }
 
-function play(from, to, done) {
+function play(from, to, delay, done) {
   wide.motion?.cancel();
   if (document.hidden) return done?.();
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const steps = calm ? [{ opacity: .4 }, { opacity: 1 }] : [from, to];
-  const motion = $('session').animate(steps, { duration: calm ? REDUCED_MOTION_MS : GROW_MS, easing: EASING });
+  const motion = $('session').animate(steps, calm ? { duration: REDUCED_MOTION_MS, easing: EASING } : { duration: GROW_MS, easing: EASING, delay, fill: 'backwards' });
   wide.motion = motion;
   motion.finished.then(() => done?.(), () => {});
 }
 
 export function showSessions(open, redraw) {
   if (open === wide.open) return;
-  const panel = $('session'), tasks = $('tasks'), from = sizeOf(panel);
+  const panel = $('session'), tasks = $('tasks'), from = sizeOf(panel), rows = readRows();
   wide.motion?.cancel();
   delete panel.dataset.closing;
   if (open) wide.scroll = tasks.scrollTop;
@@ -127,10 +130,12 @@ export function showSessions(open, redraw) {
   if (open) {
     redraw();
     fitWide();
-    play(from, sizeOf(panel));
+    flowRows(rows, open);
+    play(from, sizeOf(panel), 0);
     return;
   }
-  for (const node of [panel, tasks.querySelector('.bar')]) node.style.removeProperty('width');
+  const bar = tasks.querySelector('.bar');
+  for (const node of [panel, bar]) node.style.removeProperty('width');
   panel.style.removeProperty('height');
   redraw();
   tasks.scrollTop = wide.scroll;
@@ -138,8 +143,12 @@ export function showSessions(open, redraw) {
   // Over the window until it is back at its place's size.
   panel.dataset.closing = '';
   Object.assign(panel.style, to);
-  play(from, to, () => {
+  // The rows keep their final width while the block shuts over them.
+  bar.style.width = `${bar.offsetWidth}px`;
+  flowRows(rows, open);
+  play(from, to, CLOSE_AFTER_MS, () => {
     delete panel.dataset.closing;
+    bar.style.removeProperty('width');
     panel.style.removeProperty('width');
     panel.style.removeProperty('height');
   });

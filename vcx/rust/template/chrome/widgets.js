@@ -27,8 +27,9 @@ export function table(el) {
 // number counts up from 0 (a second, half the way in its first fifth), rising out of its box from 95 % of its size.
 // A click marks the card as chosen. A
 // card, title or warning added to or taken from the bar fades in or out, the others move to their new place, and
-// the bar's height follows, clipped to it. Returns choose(card), to choose one from code.
-export function cardBar(bar, { slide = 300, count = 1000, onChoose } = {}) {
+// the bar's height follows, clipped to it, unless `moved()` says something else is moving them. Returns choose(card),
+// to choose one from code.
+export function cardBar(bar, { slide = 300, count = 1000, onChoose, moved = () => false } = {}) {
   const how = { duration: slide, easing: 'cubic-bezier(.16, 1, .3, 1)' };
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const number = card => {
@@ -91,7 +92,7 @@ export function cardBar(bar, { slide = 300, count = 1000, onChoose } = {}) {
     if (!changes.some(c => [...c.addedNodes, ...c.removedNodes].some(n => n instanceof HTMLElement && !n.dataset.ghost))) return;
     for (const card of bar.querySelectorAll('.card')) number(card);
     // A hidden page (a window behind another) draws no frames, so its motions would wait and play once it shows.
-    const now = read(), unseen = document.hidden, calm = still() || unseen;
+    const now = read(), unseen = document.hidden || moved(), calm = still() || unseen;
     for (const [k, was] of at) {
       const e = was.el;
       if (unseen || now.has(k) || (e.isConnected && bar.contains(e))) continue;
@@ -107,6 +108,7 @@ export function cardBar(bar, { slide = 300, count = 1000, onChoose } = {}) {
     }
     const from = grow?.playState === 'running' ? bar.offsetHeight : tall;
     grow?.cancel();
+    Object.assign(bar.style, { overflow: '', overflowClipMargin: '' });
     at = now; tall = bar.offsetHeight;
     if (calm || from === tall) return;
     Object.assign(bar.style, { overflow: 'clip', overflowClipMargin: '1px' });
