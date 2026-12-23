@@ -368,10 +368,10 @@ func apply(_ effect: Effect) {
     case let .raise(window):
         Trigger.stopWatchingForRelease()
         Panel.dismiss()
-        if !WindowAction.perform(window) {
-            // Hangs off the failed *action*, not off the permission check: the check can
-            // report trusted after a revocation, and the failure to design against is the
-            // panel that opens, looks perfect, and then does nothing when ⌘ comes up.
+        // Hangs off the failed *action*, not off the permission check: the check can
+        // report trusted after a revocation, and the failure to design against is the
+        // panel that opens, looks perfect, and then does nothing when ⌘ comes up.
+        WindowAction.perform(window) {
             Panel.note("Could not switch to \(window.appName) — check alt-tab in "
                        + "System Settings → Privacy & Security → Accessibility.")
         }

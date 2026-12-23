@@ -1,6 +1,6 @@
 import AppKit
 import ApplicationServices
-import SwitchCore
+@preconcurrency import SwitchCore
 
 /// What we do to a window: bring it forward, or close it.
 ///
@@ -23,6 +23,7 @@ enum WindowAction {
     @discardableResult
     static func close(_ window: WindowInfo) -> Bool {
         guard trusted(), let element = window.element else { return false }
+        AXUIElementSetMessagingTimeout(element, WindowList.patientTimeout)
         var button: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString,
                                             &button) == .success,
@@ -31,15 +32,33 @@ enum WindowAction {
                                         kAXPressAction as CFString) == .success
     }
 
-    static func perform(_ window: WindowInfo) -> Bool {
-        guard trusted() else { return false }
+    private static var latest: Turn?
 
+    /// Never on the main thread: these calls wait on the window's own application, and one that is
+    /// stuck held the whole switcher with it (98 s on 23-12, every ⌘Tab in between queued up and
+    /// replayed at the end). A thread per switch, so the next one does not wait either.
+    static func perform(_ window: WindowInfo, failed: @escaping @MainActor () -> Void) {
+        guard trusted() else { return failed() }
+        let turn = Turn(after: latest, at: ProcessInfo.processInfo.systemUptime)
+        latest = turn
         let app = NSRunningApplication(processIdentifier: window.pid)
-        guard let element = window.element ?? WindowList.element(of: window) else {
-            // The app never answered Accessibility in time, so there is no handle to the
-            // window itself. Its application can still be brought forward.
-            return app?.activate() ?? false
+        Thread.detachNewThread {
+            let raised = raise(window, of: app)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard turn.isWanted(latest: latest, at: ProcessInfo.processInfo.systemUptime) else { return }
+                    // Its own thread too: activation goes through the same application.
+                    Thread.detachNewThread { app?.activate() }
+                    if !raised { failed() }
+                }
+            }
         }
+    }
+
+    private nonisolated static func raise(_ window: WindowInfo, of app: NSRunningApplication?) -> Bool {
+        // With no handle to the window itself, its application can still be brought forward.
+        guard let element = window.element ?? WindowList.element(of: window) else { return app != nil }
+        AXUIElementSetMessagingTimeout(element, WindowList.patientTimeout)
         // Putting the window back on the screen first, because `AXRaise` on one that is not
         // there is answered with success and does nothing. The two absences are undone by
         // different calls: un-hiding is about the application, un-minimizing about the window,
@@ -48,9 +67,7 @@ enum WindowAction {
         if window.isMinimized {
             AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         }
-        let raised = AXUIElementPerformAction(element, kAXRaiseAction as CFString) == .success
-        app?.activate()
-        return raised
+        return AXUIElementPerformAction(element, kAXRaiseAction as CFString) == .success
     }
 
     @discardableResult

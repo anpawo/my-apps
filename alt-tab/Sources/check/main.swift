@@ -39,6 +39,15 @@ scenario("opening lands somewhere other than the window already in front") {
     expect(list[index].id != list[0].id, "opened on the front window")
 }
 
+scenario("a switch answered late, or overtaken by the next one, is dropped") {
+    let first = Turn(after: nil, at: 100)
+    expect(first.isWanted(latest: first, at: 100.2), "a prompt answer was dropped")
+    expect(!first.isWanted(latest: first, at: 198), "a window came forward 98 s after its ⌘Tab")
+    let second = Turn(after: first, at: 100.1)
+    expect(!first.isWanted(latest: second, at: 100.2), "an older switch overrode a newer one")
+    expect(second.isWanted(latest: second, at: 100.2), "the newer switch was dropped")
+}
+
 scenario("a second step moves on again") {
     let list = windows(3)
     var state = SwitcherState()

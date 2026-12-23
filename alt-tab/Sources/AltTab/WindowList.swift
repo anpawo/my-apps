@@ -201,7 +201,9 @@ enum WindowList {
                     guard let id = windowID(of: window) else { continue }
                     identified += 1
                     var subroleValue: CFTypeRef?
-                    AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subroleValue)
+                    // An app that stops answering halfway has not said which windows are not switchable.
+                    guard AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString,
+                                                        &subroleValue) != .cannotComplete else { return }
                     var minimizedValue: CFTypeRef?
                     AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimizedValue)
                     let minimized = (minimizedValue as? Bool) ?? false
@@ -317,17 +319,19 @@ enum WindowList {
         return windowID(of: unsafeBitCast(value, to: AXUIElement.self))
     }
 
-    /// The handle a sweep missed, asked for again at the switch, where half a second is
-    /// affordable and a window that stays behind is not.
-    @MainActor
+    /// What one call to an application may cost at a switch, where half a second is affordable and
+    /// a window that stays behind is not.
+    static let patientTimeout: Float = 0.5
+
+    /// The handle a sweep missed, asked for again at the switch.
     static func element(of window: WindowInfo) -> AXUIElement? {
         let app = AXUIElementCreateApplication(window.pid)
-        AXUIElementSetMessagingTimeout(app, 0.5)
+        AXUIElementSetMessagingTimeout(app, patientTimeout)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
               let windows = value as? [AXUIElement] else { return nil }
         return windows.first {
-            AXUIElementSetMessagingTimeout($0, 0.5)
+            AXUIElementSetMessagingTimeout($0, patientTimeout)
             return windowID(of: $0) == window.id
         }
     }
