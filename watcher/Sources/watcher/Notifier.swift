@@ -30,6 +30,10 @@ final class Notifier: NSObject {
             Task { @MainActor in self?.authorized = granted }
         }
         inbox.notify = { [weak self] item in self?.announce(item) }
+        DistributedNotificationCenter.default().addObserver(forName: ScriptBanner.name, object: nil, queue: .main) { [weak self] note in
+            guard let banner = ScriptBanner(note.userInfo) else { return }
+            MainActor.assumeIsolated { self?.post(title: banner.title, body: banner.body, target: banner.target) }
+        }
         arrivals()
         Timer.scheduledTimer(withTimeInterval: Self.poll, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.arrivals() }
@@ -98,6 +102,11 @@ extension Notifier: UNUserNotificationCenterDelegate {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let target = response.notification.request.content.userInfo
         let line = target["line"] as? String, check = target["check"] as? String
+        if let opening = target["open"] as? String { return await ScriptBanner.open(opening) }
+        if let job = target["job"] as? String {
+            let thread = job.isEmpty ? nil : await Task.detached { JobThread.find(job) }.value
+            return await inbox.open(thread)
+        }
         await MainActor.run {
             if !inbox.openNotification(line: line, check: check) { inbox.show() }
         }

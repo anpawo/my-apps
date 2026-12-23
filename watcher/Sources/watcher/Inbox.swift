@@ -219,21 +219,42 @@ final class Inbox: NSObject, ObservableObject {
         return openSession(InboxItem(id: check.id, at: 0, kind: "", subject: "", line: "", dir: dir, options: ["--resume", session], prompt: nil))
     }
 
-    /// Fleet's own raise, as a click on the session's tile does it. Launched as an app of its own, not as a child: its
-    /// Accessibility grant, which takes it across desktops, is then its own and not asked of Watcher.
+    /// The conversation a script's banner names: its window when it is open, else resumed; VCX alone when there is none.
+    func open(_ thread: JobThread?) {
+        guard let thread else { return Self.activate(Store.vcxFrontends().first) }
+        let codex = thread.id.hasPrefix("claude:") ? [] : ["--codex"]
+        _ = openSession(InboxItem(id: thread.id, at: 0, kind: "", subject: "", line: "", dir: thread.cwd,
+                                  options: ["--resume", thread.id] + codex, prompt: nil))
+    }
+
     private static func raise(_ open: Store.Open) {
-        let pid: pid_t
         switch open {
-        case .pid(let value): pid = value
         case .vcx(let id):
-            // What Fleet's tile click sends a VCX window (TerminalFocus.swift).
-            return DistributedNotificationCenter.default().postNotificationName(Notification.Name("com.mr.vcx.focus"), object: nil,
-                                                                                userInfo: ["sessionId": id], deliverImmediately: true)
+            DistributedNotificationCenter.default().postNotificationName(Notification.Name("com.mr.vcx.focus"), object: nil,
+                                                                         userInfo: ["sessionId": id], deliverImmediately: true)
+            activate(Store.vcxFrontends().first)
+        case .pid(let pid): activate(host(of: pid))
         }
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        task.arguments = ["-n", NSHomeDirectory() + "/Applications/Fleet.app", "--args", "--focus", "\(pid)"]
-        do { try task.run() } catch { NSLog("%@", "watcher: could not raise \(pid) — \(error)") }
+    }
+
+    /// An app cannot take the focus from the background: the click was Watcher's, so Watcher hands it over.
+    private static func activate(_ pid: pid_t?) {
+        guard let app = pid.flatMap(NSRunningApplication.init(processIdentifier:)) else { return NSLog("watcher: no app to bring up") }
+        NSApp.yieldActivation(to: app)
+        app.activate()
+    }
+
+    /// The terminal a session runs in: the first of its parents that is an app with windows.
+    static func host(of session: pid_t) -> pid_t? {
+        var pid = session
+        while pid > 1 {
+            if NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular { return pid }
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+            pid = pid_t(info.pbi_ppid)
+        }
+        return nil
     }
 
     private func step(_ by: Int) {

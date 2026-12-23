@@ -10,6 +10,12 @@ many lines wait, a line and the older ones fused under it counting as one; ⌘�
 
 A check that arrives, and each line a follow-up leaves, also pops up a macOS banner; a click on it opens the panel there.
 
+A job launchd runs on a schedule leaves a line too once it has stayed failed for ten minutes: ↵ opens a session on it, and
+the line goes by itself when a run passes. Watcher starts nothing again and repairs nothing.
+
+`Watcher --banner <title> <body> [<job> | --open <file or URL>]` posts a banner for a script: a click opens the file or the
+page, or the session that started the job.
+
 ![The panel: one line waiting, its subject, what the follow-up left, its age, and the buttons to move, open, set aside](docs/panel.png)
 
 | Key | Does |

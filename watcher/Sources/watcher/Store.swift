@@ -134,7 +134,7 @@ enum Store {
         return vcxWindow([raw, "claude:" + raw]).map(Open.vcx) ?? pid(of: raw).map(Open.pid)
     }
 
-    /// The records VCX keeps for Fleet, one per process (vcx-app `fleet.rs`). Moved aside in the selftest.
+    /// The records VCX keeps of its open sessions, one per process (vcx-app `fleet.rs`). Moved aside in the selftest.
     nonisolated(unsafe) static var vcx = URL(fileURLWithPath: NSHomeDirectory()).appending(path: ".local/state/vcx-rust/fleet")
     nonisolated(unsafe) static var vcxFrontends: () -> [pid_t] = {
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.mr.vcx.rust")

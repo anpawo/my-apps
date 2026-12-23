@@ -91,6 +91,8 @@ enum SelfCheck {
         }
         expect(launch(), 0, "Notifications open the VCX app")
         sweeper(expect)
+        jobs(expect)
+        scriptBanner(expect)
         inbox(expect, headless: headless)
         glass(expect)
         let at = { (h: Int, m: Int) in Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: Date())! }
@@ -99,6 +101,47 @@ enum SelfCheck {
         if headless { expect(NSApplication.shared.windows.allSatisfy { !$0.isVisible }, true, "headless checks never display a window") }
         print(failures == 0 ? "\nall ok" : "\n\(failures) FAILED")
         return failures
+    }
+
+    private static func jobs(_ expect: (Bool, Bool, String) -> Void) {
+        let installed: Set = ["job.a", "job.b"], late = Jobs.patience
+        func judge(_ exits: [String: Int], _ known: [String: Jobs.Failure], _ now: Double) -> Jobs.Change {
+            Jobs.judge(exits, known: known, installed: installed, now: now)
+        }
+        let first = judge(["job.a": 1, "job.b": Jobs.putOff], [:], 0)
+        expect(first.tell.isEmpty && Array(first.failures.keys) == ["job.a"], true, "jobs: a first failure waits, a run put off for want of network is none")
+        let second = judge(["job.a": 1], first.failures, late)
+        expect(second.tell == ["job.a"], true, "jobs: one still failed ten minutes on is told")
+        expect(judge(["job.a": 1], second.failures, late * 9).tell.isEmpty, true, "jobs: a failure is told once")
+        expect(judge([:], second.failures, late * 9) == Jobs.Change(failures: second.failures), true, "jobs: one launchd does not list has not passed")
+        expect(judge(["job.a": 0], second.failures, late * 9) == Jobs.Change(failures: [:], clear: ["job.a"]), true, "jobs: a run that passes clears the line")
+        expect(judge(["job.a": 0], first.failures, 60).failures.isEmpty, true, "jobs: one that passes in time is never told")
+        expect(Jobs.judge([:], known: second.failures, installed: [], now: 0).clear == ["job.a"], true, "jobs: a job removed takes its line along")
+        expect(Jobs.exits("PID\tStatus\tLabel\n-\t1\tjob.a\n12\t-15\tjob.b\n") == ["job.a": 1, "job.b": -15], true, "jobs: launchctl's list is read")
+        let state = FileManager.default.temporaryDirectory.appending(path: "watcher-jobs-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: state) }
+        try? Jobs.tell("job.a", exit: 3, since: 0, state: state, now: Date())
+        let line = Store.lines(in: state.appending(path: "inbox")).first
+        let args = line.flatMap { try? Inbox.launchProcess($0).arguments }
+        expect(line?.kind == "needs" && line?.opens == true && args?.last?.contains("`job.a`") == true, true, "jobs: the line opens a session on the failed job")
+    }
+
+    private static func scriptBanner(_ expect: (Bool, Bool, String) -> Void) {
+        let plain = ScriptBanner(arguments: ["w", "--banner", "T", "B"])
+        let opening = ScriptBanner(arguments: ["w", "--banner", "T", "B", "--open", "/tmp/x.err"])
+        expect(plain?.target == ["job": ""] && opening?.target == ["open": "/tmp/x.err"] && ScriptBanner(arguments: ["w", "--banner", "T"]) == nil, true,
+               "script banner: its click opens what the script gave")
+        expect(opening.flatMap { ScriptBanner($0.info) } == opening && opening != nil, true, "script banner: read back as it was sent")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "watcher-threads-\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func write(_ name: String, _ text: String) { try? Data(text.utf8).write(to: folder.appending(path: name + ".jsonl")) }
+        write("reader", #"{"timestamp":"2026-12-22T02:00:00Z","sessionId":"r","cwd":"/r","text":"job-a job-b failed"}"#)
+        write("claude", #"{"timestamp":"2026-12-22T01:00:00Z","sessionId":"c","cwd":"/c","text":"ran job-a"}"#)
+        write("codex", #"{"type":"session_meta","payload":{"id":"x","cwd":"/x"}}"# + "\n" + #"{"timestamp":"2026-12-22T01:30:00Z","text":"ran job-b"}"#)
+        func find(_ job: String) -> JobThread? { JobThread.find(job, in: [folder.path]) }
+        expect(find("job-a") == JobThread(id: "claude:c", cwd: "/c") && find("job-b") == JobThread(id: "x", cwd: "/x") && find("job-z") == nil, true,
+               "script banner: the Claude or Codex session that named the job first")
     }
 
     private static func sweeper(_ expect: (Bool, Bool, String) -> Void) {

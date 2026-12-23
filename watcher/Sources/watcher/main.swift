@@ -27,6 +27,8 @@ if args.contains("--selftest-headless") { MainActor.assumeIsolated { exit(SelfCh
 
 if args.contains("--selftest") { MainActor.assumeIsolated { exit(SelfCheck.run() == 0 ? 0 : 1) } }
 
+if let banner = ScriptBanner(arguments: args) { exit(banner.post() ? 0 : 1) }
+
 // `--render <png>`: the panel offscreen, on lines that test it, and on his real checks. Never a window.
 if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
     MainActor.assumeIsolated {

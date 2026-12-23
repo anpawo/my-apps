@@ -14,6 +14,17 @@ enum Hourly {
     private static var running = false
     private static var started = Date.distantPast
 
+    private static var checkingJobs = false
+
+    private static func jobs() {
+        guard !checkingJobs else { return }
+        checkingJobs = true
+        Task.detached(priority: .utility) {
+            Jobs.check()
+            await MainActor.run { checkingJobs = false }
+        }
+    }
+
     static func start() {
         tick()
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { tick() } }
@@ -43,6 +54,7 @@ enum Hourly {
 
     private static func tick() {
         sweep()
+        jobs()
         let now = Date()
         let done = (try? log.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
         // One slot between two starts: a run that dies before writing its line must not start again every minute.
