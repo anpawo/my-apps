@@ -63,7 +63,7 @@ function place() {
   const header = make('header');
   header.append(make('span', 'name', 'SESSIONS'), make('span', 'count'));
   const bar = make('div', 'bar');
-  tasks.append(header, bar);
+  tasks.append(bar);
   // The card stays marked as this window's own: the window the click brings up marks its card, and a mark moved
   // here would still be on the other card once he comes back, so his next click on this one changed nothing.
   cardBar(bar, { moved: flowing, onChoose: card => {
@@ -96,7 +96,7 @@ function place() {
   // The left column: Sessions over Models over the machine's memory and disk.
   const left = make('div');
   left.id = 'side-left';
-  left.append(sessionPanel(tasks), modelsPanel(), machinePanel());
+  left.append(sessionPanel(header, tasks), modelsPanel(), machinePanel());
   document.body.append(left, layer, veil, settingsSheet(), ask, words, agentsList(), linkedPeek(), chatPopup());
   wideSessions(drawTasks);
 }

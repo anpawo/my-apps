@@ -1172,10 +1172,13 @@ fn scrolls_the_task_bar_under_the_wheel_from_the_page(page: &Page) -> Result<(),
     let entries: Vec<_> = (1..=40).map(|n| json!({"id": format!("W{n}"), "group": "/Users/demo/self/my-apps", "task": format!("Task {n}"), "state": "ready", "current": n == 1})).collect();
     page.deliver(json!({"type": "tasks", "entries": entries}))?;
     page.settle()?;
+    const TITLE: &str = "document.querySelector('#session header').getBoundingClientRect().top";
+    let title = page.eval(TITLE)?;
 
     page.eval("document.querySelector('#tasks .card[data-id=W3]').dispatchEvent(new WheelEvent('wheel', { deltaY: 90, bubbles: true }))")?;
 
     same(&page.eval("getComputedStyle(document.getElementById('tasks')).overflowY")?, json!("hidden"), "how the task bar overflows")?;
+    same(&page.eval(TITLE)?, title, "the title's place after the wheel")?;
     same(&page.eval("document.getElementById('tasks').scrollTop")?, json!(90), "the task bar scroll after the wheel")
 }
 

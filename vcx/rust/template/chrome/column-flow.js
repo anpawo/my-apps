@@ -50,7 +50,7 @@ export function flowRows(before, open) {
   if (!before || still()) return;
   const panel = $('session'), tasks = $('tasks'), bar = tasks.querySelector('.bar'), after = readRows();
   const frame = panel.getBoundingClientRect(), list = tasks.getBoundingClientRect();
-  const top = Math.max(list.top, tasks.querySelector('header').getBoundingClientRect().bottom), bottom = list.bottom;
+  const top = list.top, bottom = list.bottom;
   const left = frame.left + panel.clientLeft;
   const leaving = make('div', 'bar-leaving');
   leaving.inert = true;

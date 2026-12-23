@@ -9,10 +9,10 @@ import { SETTINGS_LABELS, state } from './state.js';
 const RULE_DATE = /^[0-9/, -]+?(: | \u2014 )/;
 
 // The left side: every window's task; Settings opens from its pill in the status bar.
-export function sessionPanel(tasks) {
+export function sessionPanel(...parts) {
   const panel = make('aside');
   panel.id = 'session';
-  panel.append(tasks);
+  panel.append(...parts);
   return panel;
 }
 

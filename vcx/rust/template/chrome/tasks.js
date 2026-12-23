@@ -70,7 +70,7 @@ export function drawTasks() {
     return;
   }
   shown.taskPlaces = places;
-  tasks.querySelector('header .count').textContent = entries.length ? String(entries.length) : '';
+  $('session').querySelector('header .count').textContent = entries.length ? String(entries.length) : '';
   const sections = grouped.map(({ group, entries }) => {
     const node = make('section', 'bar-group');
     if (grouped.length > 1) node.append(make('h2', 'bar-head', group.split('/').filter(Boolean).pop() || 'Uncategorized'));
