@@ -8,7 +8,7 @@
 #models-list .model[data-off] { opacity: .55; }
 /* The model this window runs on, first, with a line under it that sets it apart from the others. */
 #models-list .model[data-used] { position: relative; margin-bottom: 9px; }
-#models-list .model[data-used]::after { content: ""; position: absolute; right: 2px; bottom: -8px; left: 2px; border-top: 1px solid var(--box-edge); }
+#models-list .model[data-used]::after { content: ""; position: absolute; right: 2px; bottom: -6px; left: 2px; border-top: 1px solid var(--box-edge); }
 :is(#models-list, #machine) .line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 /* As tall as the line's text, so a row keeps its height whatever the pointer shows in it. */
 #models-list .logo { flex: none; width: 1lh; height: 1lh; }
