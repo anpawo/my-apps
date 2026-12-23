@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates the self-signed certificate Fleet signs itself with.
+# Creates the self-signed certificate Opener signs itself with, named after Fleet, the app that first had it.
 #
 # Why this exists: macOS attaches a granted permission — microphone, speech recognition,
 # Automation — to the app's signing identity. An ad-hoc signature (`codesign --sign -`) has no

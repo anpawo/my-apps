@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds and signs dist/Opener.app. Does not install: `./install.sh` does.
-# Signed with Fleet's certificate when it is there: the Accessibility grant (Firefox's new window, main.swift) is
+# Signed with the certificate make-signing-identity.sh creates, when it is there: the Accessibility grant (Firefox's new window, main.swift) is
 # pinned to the signature, and an ad-hoc one changes with every build.
 set -euo pipefail
 cd "$(dirname "$0")"

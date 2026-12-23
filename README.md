@@ -20,7 +20,6 @@ Every app, built: [latest release](https://github.com/anpawo/my-apps/releases/la
 |:-:|---|---|
 | <img src="autocorrect/docs/icon.png" width="40" alt=""> | [autocorrect](autocorrect) | Fixes the word you just typed, in French and in English. |
 | <img src="desks/docs/icon.png" width="40" alt=""> | [desks](desks) | Desktops from the command line: put a test window on one you are not looking at. |
-| <img src="fleet/docs/icon.png" width="40" alt=""> | [fleet](fleet) | Every Claude Code session on the Mac, and which ones need you. |
 | <img src="mac-guard/docs/icon.png" width="40" alt=""> | [mac-guard](mac-guard) | Stops the processes that take the Mac down. |
 | <img src="one-text/docs/icon.png" width="40" alt=""> | [one-text](one-text) | One conversation per person, across WhatsApp, Instagram, Discord and more. |
 | <img src="vcx/docs/icon.png" width="40" alt=""> | [vcx](vcx) | Vibe Code X: a native window for Claude Code, Codex, Qwen and more... |
@@ -37,17 +36,13 @@ Every app, built: [latest release](https://github.com/anpawo/my-apps/releases/la
 
 ### [desks](desks)
 
-### [fleet](fleet)
-
-[![A bare desktop, then Fleet's panel after 45 s idle or ⌘⌥L: ten sessions in project groups (portfolio, atlas, video-code, my-hub, then fleet and siege on a second desktop under a rule), each card coloured by its state, between MEMORY, DISK and MONEY on the left and MAIL, TODO and MESSAGES on the right; atlas finishes its turn and turns green, portfolio asks a question and turns blue, then each side block unfolds in turn: MEMORY's kernel, GPU and top apps, the folders DISK saw grow, MONEY's accounts and spending pie, MAIL with a starred sender first, the TODO list and unread chats, and esc brings the desktop back](fleet/docs/demo.gif)](fleet)
-
 ### [mac-guard](mac-guard)
 
 [![mac-guard's icon: a white shield standing in front of a grey Apple logo, on Fleet's dark tile](mac-guard/docs/icon.png)](mac-guard)
 
 ### [one-text](one-text)
 
-[![A walk through One Text on made-up chats: favorites on top (Lea Martin, Chloe Dubois, Mom, the Climbing crew group chat) under the Friends, Family and Work groups, a list where each picture carries its app's logo and unread counts; Lea's Instagram and WhatsApp messages in one thread with a reel card, a photo, a reply quote and reactions, a heart added from the hover bar and a reply sent; Friends unfolded and the Flat 4B group chat dragged into it; tom's Discord thread with a voice message, a code block and a list, and a deleted message kept dimmed; the ⌘D search opening Hugo R and the menu under his name with a Split row per app; then Settings with the Play reels here switch and every shortcut](one-text/docs/demo.gif)](one-text)
+[![A walk through One Text on made-up chats: favorites on top (Lea Martin, Chloe Dubois, Mom, the Climbing crew group chat) under the Friends, Family and Work groups, a list where each picture carries its app's logo and unread counts; Lea's Instagram and WhatsApp messages in one thread with a reel card, a photo, a reply quote and reactions, a heart added from the hover bar and a reply sent; Friends unfolded and the Flat 4B group chat dragged into it; tom's Discord thread with a voice message, a code block and a list, and a deleted message kept dimmed; the ⌘D search opening Hugo R and the menu under his name with a Split row per app; then Settings with every shortcut](one-text/docs/demo.gif)](one-text)
 
 ### [opener](opener)
 

@@ -1,6 +1,0 @@
-.build/
-dist/
-.DS_Store
-*.xcuserstate
-.swiftpm/
-.claude/*.local.md
