@@ -1014,7 +1014,7 @@ fn spreads_the_sessions_of_every_desktop_in_columns_until_one_is_chosen(page: &P
 
     same(&before, json!(["W1"]), "the cards of this desktop")?;
     same(&open, json!(["W1", "W2"]), "every card once open")?;
-    same(&columns, json!(1), "two short projects share a column")?;
+    same(&columns, json!(2), "a project of another desktop gets a new column")?;
     same(&page.wait_post("focus")?["id"], json!("W2"), "the window the click brings up")?;
     same(&page.eval(CARDS)?, json!(["W1"]), "the cards once a session is chosen")
 }
@@ -1037,11 +1037,16 @@ fn packs_the_projects_in_the_fewest_columns_and_only_grows_sideways(page: &Page)
     page.deliver(entries(&[("a", 40), ("b", 40)]))?;
     let (crowded, inside) = (page.eval(FITS)?, page.eval("document.getElementById('session').getBoundingClientRect().right <= innerWidth")?);
     let height = page.eval(SIZE)?;
+    let entry = |group: &str, at: usize, elsewhere: bool| json!({"id": format!("{group}{at}"), "group": format!("/Users/demo/self/{group}"), "task": format!("{group} {at}"), "state": "ready", "current": false, "elsewhere": elsewhere});
+    page.deliver(json!({"type": "tasks", "entries": [entry("new", 0, true), entry("new", 1, true), entry("mine", 0, true), entry("mine", 1, false), entry("other", 0, false)]}))?;
+    let listed_first = page.eval(COLUMNS)?;
+    let mine = page.eval("[...document.querySelectorAll('#tasks .bar-column')][0].querySelector('.card').dataset.id")?;
     page.eval(TOGGLE)?;
 
     same(&open[1], before[1].clone(), "the height once open")?;
     same(&height[1], before[1].clone(), "the height with more than the window holds")?;
-    same(&columns, json!([["b5"], ["a3", "b1"], ["c3", "e1"], ["d2", "f1"]]), "the projects by column")?;
+    same(&columns, json!([["a3", "e1"], ["b5"], ["b1", "d2"], ["c3", "f1"]]), "the projects by column")?;
+    same(&json!([listed_first, mine]), json!([[["mine2", "other1"], ["new2"]], "mine1"]), "the projects and the session already listed, then the new ones")?;
     same(&json!([fits, long_fits, crowded, inside]), json!([true, true, false, true]), "what fits without scrolling, and the window's edge")?;
     check(open[0].as_i64() > before[0].as_i64(), format!("open it is {open}, first {before}"))?;
     check(long.as_array().is_some_and(|all| all.len() > 1), format!("a long project is in {long}"))

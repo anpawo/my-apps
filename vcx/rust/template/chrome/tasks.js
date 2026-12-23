@@ -55,6 +55,8 @@ function rowsOf(entries) {
 
 export function drawTasks() {
   const entries = (state.tasks || []).filter(entry => TASK_STATES[entry.state] && (sessionsWide() || !entry.elsewhere));
+  // The sessions only the wide block shows come after the others, which keep their places.
+  entries.sort((a, b) => Boolean(a.elsewhere) - Boolean(b.elsewhere));
   const signature = JSON.stringify(entries);
   if (signature === shown.tasks) return;
   shown.tasks = signature;
@@ -76,7 +78,7 @@ export function drawTasks() {
     return node;
   });
   bar.hidden = !entries.length;
-  if (sessionsWide()) drawColumns(bar, sections);
+  if (sessionsWide()) drawColumns(bar, sections, new Set(sections.filter((_, at) => grouped[at].entries.some(entry => !entry.elsewhere))));
   else bar.replaceChildren(...sections);
   fitWide();
 }

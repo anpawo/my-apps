@@ -58,20 +58,42 @@ function firstFit(pieces, room, gap) {
   return columns.map(column => column.pieces);
 }
 
-// The fewest columns: in the groups' own order if that takes no more of them than the tallest group first.
-function fewest(pieces, room, gap) {
-  const inOrder = firstFit(pieces, room, gap);
-  const tallestFirst = firstFit([...pieces].sort((a, b) => b.tall - a.tall), room, gap);
-  const columns = inOrder.length <= tallestFirst.length ? inOrder : tallestFirst;
+// The same number of columns as `firstFit` needs at best, each piece in the shortest one with room for it.
+function evenly(pieces, room, gap) {
+  const tallestFirst = [...pieces].sort((a, b) => b.tall - a.tall);
+  const fitted = [firstFit(pieces, room, gap), firstFit(tallestFirst, room, gap)].sort((a, b) => a.length - b.length)[0];
+  const columns = fitted.map(() => ({ pieces: [], tall: -gap }));
+  for (const piece of tallestFirst) {
+    const column = columns.reduce((best, each) => (each.tall < best.tall ? each : best));
+    if (column.tall + gap + piece.tall > room && column.pieces.length) return fitted;
+    column.pieces.push(piece);
+    column.tall += gap + piece.tall;
+  }
+  return columns.map(column => column.pieces);
+}
+
+// The groups already listed before the block opened stay in the first column, as many as it holds; the others get new
+// columns, so nothing comes in over them.
+function share(pieces, room, gap) {
+  const first = [];
+  const left = new Set();
+  let tall = -gap;
+  for (const piece of pieces.filter(each => each.stays)) {
+    // The rest of a group cut in two never stands before its start.
+    if (left.has(piece.section) || (first.length && tall + gap + piece.tall > room)) left.add(piece.section);
+    else first.push(piece), tall += gap + piece.tall;
+  }
+  const columns = evenly(pieces.filter(piece => !first.includes(piece)), room, gap);
   for (const column of columns) column.sort((a, b) => a.at - b.at);
   // The rest of a group cut in two reads after its start, whatever stands above that rest.
   const place = column => Math.max(column[0].at, ...column.filter(piece => piece.rows).map(piece => piece.at));
-  return columns.sort((a, b) => place(a) - place(b));
+  columns.sort((a, b) => place(a) - place(b));
+  return first.length ? [first, ...columns] : columns;
 }
 
 // The groups drawn in `bar`, shared between as few columns as its place's height allows, each group whole. With more
-// columns than the window is wide, they get taller and the block scrolls.
-export function drawColumns(bar, sections) {
+// columns than the window is wide, they get taller and the block scrolls. `listed`: the groups the narrow list shows too.
+export function drawColumns(bar, sections, listed) {
   $('session').style.height = `${placeHeight()}px`;
   const measured = make('div', 'bar-column');
   measured.append(...sections);
@@ -80,8 +102,8 @@ export function drawColumns(bar, sections) {
   const gap = parseFloat(getComputedStyle(measured).rowGap) || 0;
   const across = innerWidth - 2 * $('side-left').offsetLeft - FRAME_PX;
   const most = Math.max(1, Math.floor((across + COLUMN_GAP_PX) / (COLUMN_PX + COLUMN_GAP_PX)));
-  const pack = room => fewest(sections.flatMap(section => (section.offsetHeight > room ? cut(section, room) : [{ tall: section.offsetHeight }])
-    .map(piece => ({ ...piece, section }))).map((piece, at) => ({ ...piece, at })), room, gap);
+  const pack = room => share(sections.flatMap(section => (section.offsetHeight > room ? cut(section, room) : [{ tall: section.offsetHeight }])
+    .map(piece => ({ ...piece, section, stays: most === 1 || listed.has(section) }))).map((piece, at) => ({ ...piece, at })), room, gap);
   let room = Math.max(TALLER_BY_PX, columnRoom(bar)), columns = pack(room);
   while (columns.length > most) columns = pack(room += TALLER_BY_PX);
   bar.replaceChildren(...columns.map(pieces => {
