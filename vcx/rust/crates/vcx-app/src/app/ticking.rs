@@ -2,7 +2,7 @@
 
 use super::{App, AppEvent};
 use crate::machine::growth;
-use crate::{awake, banner, desktops, dock, progress, relaunch, scroll, tasks, update};
+use crate::{awake, banner, desktops, dock, hold, progress, relaunch, scroll, tasks, update};
 use serde_json::json;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -42,6 +42,22 @@ impl App {
         self.growth_asked = Some(Instant::now());
         let growth = self.growth.clone();
         std::thread::spawn(move || growth.scan_if_due());
+    }
+
+    /// Which sessions wait if the Mac saturates; the old app of an update leaves the choice to the new one.
+    fn offer_holds(&self) {
+        let Some(hold) = &self.hold else { return };
+        let candidates = self.windows.values().filter(|_| self.successor.is_none()).filter_map(|win| {
+            let summary = win.summary.as_ref()?;
+            Some(hold::Candidate {
+                // Only Claude Code runs the hook that holds.
+                thread: summary.thread_id.as_deref()?.strip_prefix("claude:")?.to_owned(),
+                prompted_at: summary.last_prompt_at.unwrap_or_default(),
+                focused: win.window.is_focused(),
+                background: summary.background_tasks > 0,
+            })
+        }).collect::<Vec<_>>();
+        hold.offer(hold::held(&candidates));
     }
 
     /// What the sessions' states ask of the Mac: to stay awake for one at work, a banner for one that stops on a question.
@@ -163,6 +179,7 @@ impl App {
         self.refresh_on_screen();
         self.follow_growth();
         self.follow_states();
+        self.offer_holds();
         self.follow_desktops();
         self.load_due_pages();
         self.rest_covered();

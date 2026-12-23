@@ -12,7 +12,7 @@ mod restoring;
 mod saving;
 mod ticking;
 
-use crate::{awake, banner, dock, focus, folder, freeze, local, login, machine, menus, placement, relaunch, requests, scroll, tasks, terminate};
+use crate::{awake, banner, dock, focus, folder, freeze, hold, local, login, machine, menus, placement, relaunch, requests, scroll, tasks, terminate};
 use crate::control::{self, Request};
 use crate::menus::MenuAction;
 use crate::settings::{self, Settings};
@@ -178,6 +178,8 @@ pub(crate) struct App {
     growth_asked: Option<Instant>,
     /// Keeps the Mac awake for the sessions at work; none in a check.
     awake: Option<awake::Awake>,
+    /// Holds the sessions he is not driving while the Mac is saturated; none in a check.
+    hold: Option<hold::Hold>,
     waits: banner::Waits,
     lock: File,
     /// Windows whose session is ending, out of sight until the worker says it ended.
@@ -257,6 +259,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
     let pid = std::process::id();
     let started_at = vcx_config::process::start_time(pid as i32).unwrap_or_default();
     let task_places = tasks::read_places(&options.homes.task_places());
+    let hold = (!options.windowless).then(|| hold::Hold::start(&options.homes.worker_state()));
     let growth = Arc::new(machine::growth::Growth::kept_in(options.homes.state.join("disk-sizes.json")));
     let mut app = App {
         homes: options.homes,
@@ -287,6 +290,7 @@ pub fn run(options: Options) -> Result<Infallible, String> {
         growth,
         growth_asked: None,
         awake: (!options.windowless).then(awake::Awake::start),
+        hold,
         waits: banner::Waits::default(),
         lock,
         ending: BTreeMap::new(),

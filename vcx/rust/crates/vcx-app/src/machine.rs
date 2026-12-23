@@ -27,9 +27,7 @@ fn memory() -> (u64, u64, u64) {
     let (stats, page) = unsafe {
         let mut stats: libc::vm_statistics64 = std::mem::zeroed();
         let mut count = libc::HOST_VM_INFO64_COUNT;
-        #[allow(deprecated)]
-        let host = libc::mach_host_self();
-        if libc::host_statistics64(host, libc::HOST_VM_INFO64, (&raw mut stats).cast(), &raw mut count) != 0 {
+        if libc::host_statistics64(host(), libc::HOST_VM_INFO64, (&raw mut stats).cast(), &raw mut count) != 0 {
             return (0, 0, installed());
         }
         (stats, u64::try_from(libc::sysconf(libc::_SC_PAGESIZE)).unwrap_or(0))
@@ -37,6 +35,41 @@ fn memory() -> (u64, u64, u64) {
     let apps = u64::from(stats.internal_page_count).saturating_sub(u64::from(stats.purgeable_count));
     let (wired, compressed) = (u64::from(stats.wire_count), u64::from(stats.compressor_page_count));
     ((apps + wired + compressed) * page, wired * page, installed())
+}
+
+/// The share of the RAM in use, from 0 to 1.
+pub(crate) fn ram_share() -> f64 {
+    let (used, _, total) = memory();
+    if total == 0 { 0.0 } else { used as f64 / total as f64 }
+}
+
+/// Ticks every core spent at work and idle since the Mac started; the counters wrap.
+pub(crate) fn cpu_ticks() -> (u32, u32) {
+    // SAFETY: host_cpu_load_info is plain data, and the call writes at most `count` integers into it.
+    let ticks = unsafe {
+        let mut info: libc::host_cpu_load_info = std::mem::zeroed();
+        let mut count = libc::HOST_CPU_LOAD_INFO_COUNT;
+        if libc::host_statistics64(host(), libc::HOST_CPU_LOAD_INFO, (&raw mut info).cast(), &raw mut count) != 0 {
+            return (0, 0);
+        }
+        info.cpu_ticks
+    };
+    let idle = ticks[libc::CPU_STATE_IDLE as usize];
+    (ticks.iter().fold(0_u32, |sum, part| sum.wrapping_add(*part)).wrapping_sub(idle), idle)
+}
+
+/// The share of the CPU at work between two reads of `cpu_ticks`.
+pub(crate) fn busy_share(before: (u32, u32), now: (u32, u32)) -> f64 {
+    let (work, idle) = (f64::from(now.0.wrapping_sub(before.0)), f64::from(now.1.wrapping_sub(before.1)));
+    if work + idle > 0.0 { work / (work + idle) } else { 0.0 }
+}
+
+/// Asked once: each `mach_host_self` takes one more reference to the port, which nothing gives back.
+fn host() -> libc::mach_port_t {
+    static HOST: std::sync::OnceLock<libc::mach_port_t> = std::sync::OnceLock::new();
+    #[allow(deprecated)]
+    // SAFETY: a plain query with no argument.
+    *HOST.get_or_init(|| unsafe { libc::mach_host_self() })
 }
 
 fn installed() -> u64 {
@@ -67,6 +100,15 @@ mod tests {
 
         assert!(0 < wired && wired < used && used < total, "{wired} {used} {total}");
         assert!(0 < free && free < capacity, "{free} {capacity}");
+    }
+
+    #[test]
+    fn reads_the_share_of_the_cpu_at_work_between_two_looks_even_when_a_counter_wraps() {
+        let real = cpu_ticks();
+
+        assert!(real.0 > 0 && real.1 > 0, "{real:?}");
+        assert_eq!(busy_share((u32::MAX - 9, 100), (80, 110)), 0.9);
+        assert_eq!(busy_share(real, real), 0.0);
     }
 
     #[test]

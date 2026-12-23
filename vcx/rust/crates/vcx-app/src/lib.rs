@@ -8,6 +8,7 @@ mod dock;
 pub mod fleet;
 mod focus;
 mod freeze;
+mod hold;
 mod idle;
 mod folder;
 mod local;
