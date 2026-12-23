@@ -1,13 +1,14 @@
-// ⌘⌥L: the Sessions block grows sideways over the window, its projects in as few columns as hold them, with the sessions of every desktop; a card
-// brings its window up. It leaves its place in the left column while it is wide, so nothing else moves.
+// ⌘⌥L: the Sessions block grows sideways over the window. The rows in sight stay in the first column, every other session, of any desktop, appears
+// in as few new columns as hold them; a card brings its window up. It leaves its place in the left column while it is wide, so nothing else moves.
 
 import { $, make } from '../dom.js';
-import { flowRows, readRows } from './column-flow.js';
+import { fadeRows, readRows, seenShare } from './column-flow.js';
+import { groupNode } from './session-group.js';
 import { REDUCED_MOTION_MS, shown } from './state.js';
 
 const GROW_MS = 280;
-// Closing, it lets the columns' rows out before it shuts over them.
-const CLOSE_AFTER_MS = 160;
+// Closing, it lets the columns' rows fade before it shuts over them.
+const CLOSE_AFTER_MS = 80;
 const EASING = 'cubic-bezier(.16, 1, .3, 1)';
 const COLUMN_PX = 220;
 const COLUMN_GAP_PX = 14;
@@ -15,7 +16,8 @@ const COLUMN_GAP_PX = 14;
 const FRAME_PX = 22;
 // How much taller the columns get at each try when the window has no room for all of them side by side.
 const TALLER_BY_PX = 40;
-const wide = { open: false, scroll: 0, motion: null };
+// `kept`: the cards in sight when it opened, top to bottom, and how much of each was.
+const wide = { open: false, scroll: 0, motion: null, kept: [] };
 
 export const sessionsWide = () => wide.open;
 
@@ -32,19 +34,15 @@ function columnRoom(bar) {
   return tasks.getBoundingClientRect().bottom - under - (bar.getBoundingClientRect().top + tasks.scrollTop);
 }
 
-// A group taller than a column goes on in the next one, under its name again.
-function cut(section, room) {
-  const rows = [...section.children].filter(node => !node.matches('.bar-head'));
-  const boxes = rows.map(node => ({ node, top: node.offsetTop, bottom: node.offsetTop + node.offsetHeight }));
-  const above = boxes[0].top - section.offsetTop;
+// A project taller than a column goes on in the next one, under its name again.
+function cut({ name, cards }, room, tallOf) {
   const pieces = [];
-  for (const box of boxes) {
-    const piece = pieces.at(-1);
-    if (piece && above + box.bottom - piece[0].top <= room) piece.push(box);
-    // A sub-project's name goes along with its first card.
-    else pieces.push(piece?.length > 1 && piece.at(-1).node.matches('.bar-sub') ? [piece.pop(), box] : [box]);
+  for (const card of cards) {
+    const longer = { name, cards: [...(pieces.at(-1)?.cards ?? []), card] };
+    if (pieces.length && tallOf(longer) <= room) pieces[pieces.length - 1] = longer;
+    else pieces.push({ name, cards: [card] });
   }
-  return pieces.map(piece => ({ rows: piece.map(box => box.node), tall: above + piece.at(-1).bottom - piece[0].top }));
+  return pieces;
 }
 
 // Each piece in the first column with room left for it.
@@ -72,49 +70,83 @@ function evenly(pieces, room, gap) {
   return columns.map(column => column.pieces);
 }
 
-// The groups already listed before the block opened stay in the first column, as many as it holds; the others get new
-// columns, so nothing comes in over them.
-function share(pieces, room, gap) {
-  const first = [];
-  const left = new Set();
-  let tall = -gap;
-  for (const piece of pieces.filter(each => each.stays)) {
-    // The rest of a group cut in two never stands before its start.
-    if (left.has(piece.section) || (first.length && tall + gap + piece.tall > room)) left.add(piece.section);
-    else first.push(piece), tall += gap + piece.tall;
+// Each column filled to its end, a project cut wherever that falls: more fits than with whole projects.
+function poured(projects, room, gap, tallOf) {
+  const columns = [];
+  let tall = 0;
+  for (const { name, cards } of projects) {
+    let piece = null;
+    for (const card of cards) {
+      const longer = piece && { name, cards: [...piece.cards, card] }, alone = { name, cards: [card] };
+      if (piece && tall - tallOf(piece) + tallOf(longer) <= room) {
+        tall += tallOf(longer) - tallOf(piece);
+        columns.at(-1)[columns.at(-1).length - 1] = piece = longer;
+        continue;
+      }
+      piece = alone;
+      if (columns.length && tall + gap + tallOf(alone) <= room) columns.at(-1).push(alone), tall += gap + tallOf(alone);
+      else columns.push([alone]), tall = tallOf(alone);
+    }
   }
-  const columns = evenly(pieces.filter(piece => !first.includes(piece)), room, gap);
-  for (const column of columns) column.sort((a, b) => a.at - b.at);
-  // The rest of a group cut in two reads after its start, whatever stands above that rest.
-  const place = column => Math.max(column[0].at, ...column.filter(piece => piece.rows).map(piece => piece.at));
-  columns.sort((a, b) => place(a) - place(b));
-  return first.length ? [first, ...columns] : columns;
+  return columns;
 }
 
-// The groups drawn in `bar`, shared between as few columns as its place's height allows, each group whole. With more
-// columns than the window is wide, they get taller and the block scrolls. `listed`: the groups the narrow list shows too.
-export function drawColumns(bar, sections, listed) {
+// What stays in the first column: the cards that were in sight, less the most hidden one at either end until they fit.
+function keptPieces(projects, room, gap, tallOf) {
+  const pieces = () => projects.map(({ name, cards }) => ({ name, cards: cards.filter(card => wide.kept.some(({ id }) => id === card.node.dataset.id)) }))
+    .filter(piece => piece.cards.length);
+  const tall = all => all.reduce((sum, piece) => sum + gap + tallOf(piece), -gap);
+  let kept = pieces();
+  while (wide.kept.length > 1 && tall(kept) > room) {
+    if (wide.kept[0].seen < wide.kept.at(-1).seen) wide.kept.shift();
+    else wide.kept.pop();
+    kept = pieces();
+  }
+  return kept;
+}
+
+// The projects drawn in `bar`: the first column as it was in sight, the rest shared between as few columns as its
+// place's height allows. When the window is too narrow for them, projects are cut to
+// fill each column, then the columns get taller and the block scrolls.
+export function drawColumns(bar, projects) {
   $('session').style.height = `${placeHeight()}px`;
   const measured = make('div', 'bar-column');
-  measured.append(...sections);
   bar.replaceChildren(measured);
   bar.style.width = `${COLUMN_PX}px`;
   const gap = parseFloat(getComputedStyle(measured).rowGap) || 0;
+  const known = new Map();
+  const tallOf = piece => {
+    const key = JSON.stringify(piece.cards.map(card => card.node.dataset.id));
+    if (!known.has(key)) {
+      measured.replaceChildren(groupNode(piece));
+      known.set(key, measured.offsetHeight);
+    }
+    return known.get(key);
+  };
   const across = innerWidth - 2 * $('side-left').offsetLeft - FRAME_PX;
   const most = Math.max(1, Math.floor((across + COLUMN_GAP_PX) / (COLUMN_PX + COLUMN_GAP_PX)));
-  const pack = room => share(sections.flatMap(section => (section.offsetHeight > room ? cut(section, room) : [{ tall: section.offsetHeight }])
-    .map(piece => ({ ...piece, section, stays: most === 1 || listed.has(section) }))).map((piece, at) => ({ ...piece, at })), room, gap);
-  let room = Math.max(TALLER_BY_PX, columnRoom(bar)), columns = pack(room);
-  while (columns.length > most) columns = pack(room += TALLER_BY_PX);
-  bar.replaceChildren(...columns.map(pieces => {
+  let room = Math.max(TALLER_BY_PX, columnRoom(bar));
+  const first = keptPieces(projects, room, gap, tallOf);
+  const stays = new Set(first.flatMap(piece => piece.cards));
+  const others = projects.map(({ name, cards }) => ({ name, cards: cards.filter(card => !stays.has(card)) })).filter(piece => piece.cards.length);
+  const free = Math.max(1, most - (first.length ? 1 : 0));
+  const pack = () => {
+    const pieces = others.flatMap(project => cut(project, room, tallOf)).map((piece, at) => ({ ...piece, at, tall: tallOf(piece) }));
+    const columns = evenly(pieces, room, gap);
+    if (columns.length > free) return poured(others, room, gap, tallOf);
+    for (const column of columns) column.sort((a, b) => a.at - b.at);
+    return columns.sort((a, b) => a[0].at - b[0].at);
+  };
+  let columns = pack();
+  while (columns.length > free) {
+    room += TALLER_BY_PX;
+    columns = pack();
+  }
+  // A window one column wide lists them under those in sight.
+  const all = !first.length ? columns : most === 1 ? [[...first, ...columns.flat()]] : [first, ...columns];
+  bar.replaceChildren(...all.map(pieces => {
     const column = make('div', 'bar-column');
-    column.append(...pieces.map(({ section, rows }) => {
-      if (!rows) return section;
-      const part = section.cloneNode(false), name = section.querySelector('.bar-head');
-      if (name) part.append(name.cloneNode(true));
-      part.append(...rows);
-      return part;
-    }));
+    column.append(...pieces.map(groupNode));
     return column;
   }));
 }
@@ -145,14 +177,18 @@ export function showSessions(open, redraw) {
   const panel = $('session'), tasks = $('tasks'), from = sizeOf(panel), rows = readRows();
   wide.motion?.cancel();
   delete panel.dataset.closing;
-  if (open) wide.scroll = tasks.scrollTop;
+  if (open) {
+    wide.scroll = tasks.scrollTop;
+    wide.kept = rows.filter(row => row.node.matches('.card')).map(({ node, box }) => ({ id: node.dataset.id, seen: seenShare(box) })).filter(({ seen }) => seen > 0);
+  }
   wide.open = open;
   panel.toggleAttribute('data-wide', open);
   shown.tasks = shown.taskPlaces = '';
   if (open) {
     redraw();
     fitWide();
-    flowRows(rows, open);
+    tasks.scrollTop = 0;
+    fadeRows(rows);
     play(from, sizeOf(panel), 0);
     return;
   }
@@ -167,7 +203,7 @@ export function showSessions(open, redraw) {
   Object.assign(panel.style, to);
   // The rows keep their final width while the block shuts over them.
   bar.style.width = `${bar.offsetWidth}px`;
-  flowRows(rows, open);
+  fadeRows(rows);
   play(from, to, CLOSE_AFTER_MS, () => {
     delete panel.dataset.closing;
     bar.style.removeProperty('width');

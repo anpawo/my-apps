@@ -1040,35 +1040,45 @@ fn packs_the_projects_in_the_fewest_columns_and_only_grows_sideways(page: &Page)
 
     same(&open[1], before[1].clone(), "the height once open")?;
     same(&height[1], before[1].clone(), "the height with more than the window holds")?;
-    same(&columns, json!([["a3", "e1"], ["b5"], ["b1", "d2"], ["c3", "f1"]]), "the projects by column")?;
+    same(&columns, json!([["a3", "b1"], ["b5"], ["c3", "f1"], ["d2", "e1"]]), "the projects by column")?;
     same(&json!([listed_first, mine]), json!([[["mine2", "other1"], ["new2"]], "mine1"]), "the projects and the session already listed, then the new ones")?;
     same(&json!([fits, long_fits, crowded, inside]), json!([true, true, false, true]), "what fits without scrolling, and the window's edge")?;
     check(open[0].as_i64() > before[0].as_i64(), format!("open it is {open}, first {before}"))?;
     check(long.as_array().is_some_and(|all| all.len() > 1), format!("a long project is in {long}"))
 }
 
-fn rows_come_in_from_the_top_of_a_new_column_and_leave_through_it(page: &Page) -> Result<(), String> {
+fn keeps_the_rows_in_sight_in_the_first_column_and_fades_the_others(page: &Page) -> Result<(), String> {
     const TOGGLE: &str = "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '¬', code: 'KeyL', altKey: true, metaKey: true, bubbles: true, cancelable: true }))";
-    // How many nodes of `selector` start above their place, and how many end above it.
-    let above = |selector: &str| format!("(nodes => [0, 1].map(step => nodes.filter(node => node.getAnimations().some(motion => /^translateY\\(-/.test(motion.effect.getKeyframes()[step]?.transform))).length))([...document.querySelectorAll('{selector}')])");
-    const LEFT_OVER: &str = "[document.querySelectorAll('.bar-leaving').length, document.querySelector('#tasks .bar').getAttribute('style') || '', document.getElementById('session').getAttribute('style') || '']";
+    const IN_SIGHT: &str = "(list => [...document.querySelectorAll('#tasks .card')].filter(card => { const box = card.getBoundingClientRect(); return box.top >= list.top && box.bottom <= list.bottom; }).map(card => card.dataset.id))(document.getElementById('tasks').getBoundingClientRect())";
+    const FIRST: &str = "[...document.querySelector('#tasks .bar-column').querySelectorAll('.card')].map(card => card.dataset.id)";
+    const LARGEST_MOVE: &str = "Math.max(0, ...[...document.querySelectorAll('#tasks :is(.card, .bar-head)')].flatMap(node => node.getAnimations()).map(motion => Math.abs(parseFloat(/translateY\\((.*)px/.exec(motion.effect.getKeyframes()[0].transform)?.[1] ?? 0))))";
+    const LEFT_OVER: &str = "[document.querySelectorAll('.bar-leaving').length, document.querySelector('#tasks .bar').getAttribute('style') || '', document.getElementById('session').getAttribute('style') || '', document.getElementById('tasks').scrollTop]";
     page.show(&demo()?)?;
-    page.deliver(json!({"type": "tasks", "entries": (["a", "b"].iter().flat_map(|group| (0..5).map(move |at|
+    page.deliver(json!({"type": "tasks", "entries": (["a", "b", "c"].iter().flat_map(|group| (0..6).map(move |at|
         json!({"id": format!("{group}{at}"), "group": format!("/Users/demo/self/{group}"), "task": format!("{group} {at}"), "state": "ready", "current": false}))).collect::<Vec<_>>())}))?;
     // The test window is hidden, and a hidden window moves nothing.
     page.eval("Object.defineProperty(document, 'hidden', { value: false, configurable: true })")?;
+    page.eval("document.getElementById('tasks').scrollTop = 150")?;
+    let in_sight = page.eval(IN_SIGHT)?;
 
     page.eval(TOGGLE)?;
-    let coming = page.eval(&above("#tasks .bar-column"))?;
+    let (first, opening) = (page.eval(FIRST)?, page.eval(LARGEST_MOVE)?);
+    let all = page.eval("new Set([...document.querySelectorAll('#tasks .bar .card')].map(card => card.dataset.id)).size")?;
+    let fits = page.eval("(tasks => tasks.scrollHeight <= tasks.clientHeight)(document.getElementById('tasks'))")?;
     page.settle()?;
     page.eval(TOGGLE)?;
-    let going = page.eval(&above("#tasks .bar-leaving .card"))?;
+    let closing = page.eval(LARGEST_MOVE)?;
     page.settle()?;
-    let left_over = page.until(LEFT_OVER, json!([0, "", ""]));
+    let left_over = page.until(LEFT_OVER, json!([0, "", "", 150]));
     page.eval("delete document.hidden")?;
 
-    same(&coming, json!([1, 0]), "the new column's start and end")?;
-    check(going[0] == json!(0) && going[1].as_i64() > Some(0), format!("the rows leaving are {going}"))?;
+    let ids = |value: &Value| value.as_array().map(|all| all.iter().filter_map(|id| id.as_str().map(str::to_owned)).collect::<Vec<_>>()).unwrap_or_default();
+    let (seen, first) = (ids(&in_sight), ids(&first));
+    let kept = seen.iter().filter(|id| first.contains(id)).count();
+    check(!seen.is_empty() && kept + 1 >= seen.len(), format!("in sight were {seen:?}, the first column has {first:?}"))?;
+    check(first.len() <= seen.len() + 1, format!("the first column took rows out of sight: {first:?}, in sight were {seen:?}"))?;
+    same(&json!([all, fits]), json!([18, true]), "every session shown, without scrolling")?;
+    check([&opening, &closing].iter().all(|moved| moved.as_f64().is_some_and(|px| px < 60.0)), format!("rows moved by {opening} and {closing}"))?;
     left_over.map(drop)
 }
 
@@ -2113,7 +2123,7 @@ const TESTS: [(&str, Test); 110] = [
     ("closes the loading bar when the progress file goes", closes_the_loading_bar_when_the_progress_file_goes),
     ("draws how full the memory and the disk are under the models", draws_how_full_the_memory_and_the_disk_are_under_the_models),
     ("packs the projects in the fewest columns and only grows sideways", packs_the_projects_in_the_fewest_columns_and_only_grows_sideways),
-    ("rows come in from the top of a new column and leave through it", rows_come_in_from_the_top_of_a_new_column_and_leave_through_it),
+    ("keeps the rows in sight in the first column and fades the others", keeps_the_rows_in_sight_in_the_first_column_and_fades_the_others),
     ("spreads the sessions of every desktop in columns until one is chosen", spreads_the_sessions_of_every_desktop_in_columns_until_one_is_chosen),
     ("draws a session's loading bar along its card's lower border", draws_a_sessions_loading_bar_along_its_cards_lower_border),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),

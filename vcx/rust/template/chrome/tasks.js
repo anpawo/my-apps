@@ -2,6 +2,7 @@
 
 import { $, make } from '../dom.js';
 import { barPercent } from './parts.js';
+import { groupNode } from './session-group.js';
 import { shown, state } from './state.js';
 import { drawColumns, fitWide, sessionsWide } from './wide-sessions.js';
 
@@ -48,11 +49,6 @@ function paintCard(card, entry) {
   if (name.textContent !== entry.task) name.textContent = entry.task;
 }
 
-// A project's cards, each sub-project's name above its own.
-function rowsOf(entries) {
-  return subgroups(entries).flatMap(part => [...(part.sub ? [make('div', 'bar-sub', part.sub)] : []), ...part.entries.map(taskCard)]);
-}
-
 export function drawTasks() {
   const entries = (state.tasks || []).filter(entry => TASK_STATES[entry.state] && (sessionsWide() || !entry.elsewhere));
   // The sessions only the wide block shows come after the others, which keep their places.
@@ -71,14 +67,12 @@ export function drawTasks() {
   }
   shown.taskPlaces = places;
   $('session').querySelector('header .count').textContent = entries.length ? String(entries.length) : '';
-  const sections = grouped.map(({ group, entries }) => {
-    const node = make('section', 'bar-group');
-    if (grouped.length > 1) node.append(make('h2', 'bar-head', group.split('/').filter(Boolean).pop() || 'Uncategorized'));
-    node.append(...rowsOf(entries));
-    return node;
-  });
+  const projects = grouped.map(({ group, entries }) => ({
+    name: grouped.length > 1 ? group.split('/').filter(Boolean).pop() || 'Uncategorized' : '',
+    cards: subgroups(entries).flatMap(part => part.entries.map(entry => ({ node: taskCard(entry), sub: part.sub }))),
+  }));
   bar.hidden = !entries.length;
-  if (sessionsWide()) drawColumns(bar, sections, new Set(sections.filter((_, at) => grouped[at].entries.some(entry => !entry.elsewhere))));
-  else bar.replaceChildren(...sections);
+  if (sessionsWide()) drawColumns(bar, projects);
+  else bar.replaceChildren(...projects.map(groupNode));
   fitWide();
 }
