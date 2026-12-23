@@ -1,7 +1,7 @@
-// ⌘⌥L: the Sessions block grows over the window, its projects in columns, with the sessions of every desktop; a card
+// ⌘⌥L: the Sessions block grows sideways over the window, its projects in as few columns as hold them, with the sessions of every desktop; a card
 // brings its window up. It leaves its place in the left column while it is wide, so nothing else moves.
 
-import { $ } from '../dom.js';
+import { $, make } from '../dom.js';
 import { REDUCED_MOTION_MS, shown } from './state.js';
 
 const GROW_MS = 280;
@@ -10,47 +10,99 @@ const COLUMN_PX = 220;
 const COLUMN_GAP_PX = 14;
 // The panel's side padding and borders.
 const FRAME_PX = 22;
-// Under this many rows a column looks empty: fewer columns are drawn, unless each is a project.
-const ROWS_AT_LEAST = 10;
+// How much taller the columns get at each try when the window has no room for all of them side by side.
+const TALLER_BY_PX = 40;
 const wide = { open: false, scroll: 0, motion: null };
 
 export const sessionsWide = () => wide.open;
 
-// The groups' rows (names and cards) shared between as many columns as fit, each group whole in one column unless it
-// is longer than a fair share, then continued under its name.
-export function columnsOf(groups) {
-  const total = groups.reduce((sum, group) => sum + group.rows.length + 1, 0);
-  const room = innerWidth - 2 * $('side-left').offsetLeft - FRAME_PX;
-  const fit = Math.max(1, Math.floor((room + COLUMN_GAP_PX) / (COLUMN_PX + COLUMN_GAP_PX)));
-  const count = Math.max(1, Math.min(fit, Math.max(groups.length, Math.ceil(total / ROWS_AT_LEAST))));
-  const share = Math.max(ROWS_AT_LEAST, Math.ceil(total / count));
-  const columns = Array.from({ length: count }, () => ({ pieces: [], tall: 0 }));
-  for (const { rows, ...group } of groups) {
-    for (let from = 0; from < rows.length; from += share) {
-      const piece = rows.slice(from, from + share);
-      const column = columns.reduce((least, each) => each.tall < least.tall ? each : least);
-      column.pieces.push({ ...group, rows: piece });
-      column.tall += piece.length + 1;
-    }
+// Its place's height, which it keeps: it only grows sideways. Models under it is pushed to the bottom of the column.
+function placeHeight() {
+  const left = $('side-left');
+  return $('models').offsetTop - (parseFloat(getComputedStyle(left).rowGap) || 0);
+}
+
+// What a column holds without scrolling.
+function columnRoom(bar) {
+  const tasks = $('tasks');
+  const under = parseFloat(getComputedStyle(tasks).paddingBottom) || 0;
+  return tasks.getBoundingClientRect().bottom - under - (bar.getBoundingClientRect().top + tasks.scrollTop);
+}
+
+// A group taller than a column goes on in the next one, under its name again.
+function cut(section, room) {
+  const rows = [...section.children].filter(node => !node.matches('.bar-head'));
+  const boxes = rows.map(node => ({ node, top: node.offsetTop, bottom: node.offsetTop + node.offsetHeight }));
+  const above = boxes[0].top - section.offsetTop;
+  const pieces = [];
+  for (const box of boxes) {
+    const piece = pieces.at(-1);
+    if (piece && above + box.bottom - piece[0].top <= room) piece.push(box);
+    // A sub-project's name goes along with its first card.
+    else pieces.push(piece?.length > 1 && piece.at(-1).node.matches('.bar-sub') ? [piece.pop(), box] : [box]);
   }
-  return columns.filter(column => column.pieces.length).map(column => column.pieces);
+  return pieces.map(piece => ({ rows: piece.map(box => box.node), tall: above + piece.at(-1).bottom - piece[0].top }));
+}
+
+// Each piece in the first column with room left for it.
+function firstFit(pieces, room, gap) {
+  const columns = [];
+  for (const piece of pieces) {
+    const column = columns.find(each => each.tall + gap + piece.tall <= room);
+    if (column) column.pieces.push(piece), column.tall += gap + piece.tall;
+    else columns.push({ pieces: [piece], tall: piece.tall });
+  }
+  return columns.map(column => column.pieces);
+}
+
+// The fewest columns: in the groups' own order if that takes no more of them than the tallest group first.
+function fewest(pieces, room, gap) {
+  const inOrder = firstFit(pieces, room, gap);
+  const tallestFirst = firstFit([...pieces].sort((a, b) => b.tall - a.tall), room, gap);
+  const columns = inOrder.length <= tallestFirst.length ? inOrder : tallestFirst;
+  for (const column of columns) column.sort((a, b) => a.at - b.at);
+  // The rest of a group cut in two reads after its start, whatever stands above that rest.
+  const place = column => Math.max(column[0].at, ...column.filter(piece => piece.rows).map(piece => piece.at));
+  return columns.sort((a, b) => place(a) - place(b));
+}
+
+// The groups drawn in `bar`, shared between as few columns as its place's height allows, each group whole. With more
+// columns than the window is wide, they get taller and the block scrolls.
+export function drawColumns(bar, sections) {
+  $('session').style.height = `${placeHeight()}px`;
+  const measured = make('div', 'bar-column');
+  measured.append(...sections);
+  bar.replaceChildren(measured);
+  bar.style.width = `${COLUMN_PX}px`;
+  const gap = parseFloat(getComputedStyle(measured).rowGap) || 0;
+  const across = innerWidth - 2 * $('side-left').offsetLeft - FRAME_PX;
+  const most = Math.max(1, Math.floor((across + COLUMN_GAP_PX) / (COLUMN_PX + COLUMN_GAP_PX)));
+  const pack = room => fewest(sections.flatMap(section => (section.offsetHeight > room ? cut(section, room) : [{ tall: section.offsetHeight }])
+    .map(piece => ({ ...piece, section }))).map((piece, at) => ({ ...piece, at })), room, gap);
+  let room = Math.max(TALLER_BY_PX, columnRoom(bar)), columns = pack(room);
+  while (columns.length > most) columns = pack(room += TALLER_BY_PX);
+  bar.replaceChildren(...columns.map(pieces => {
+    const column = make('div', 'bar-column');
+    column.append(...pieces.map(({ section, rows }) => {
+      if (!rows) return section;
+      const part = section.cloneNode(false), name = section.querySelector('.bar-head');
+      if (name) part.append(name.cloneNode(true));
+      part.append(...rows);
+      return part;
+    }));
+    return column;
+  }));
 }
 
 const sizeOf = node => ({ width: `${node.offsetWidth}px`, height: `${node.offsetHeight}px` });
 
-// The size its columns need: never less than its place, never more than the window's height.
+// As wide as its columns, never less than its place.
 export function fitWide() {
   if (!wide.open) return;
-  const panel = $('session'), tasks = $('tasks'), bar = tasks.querySelector('.bar');
-  const count = Math.max(1, bar.children.length);
-  const width = count * COLUMN_PX + (count - 1) * COLUMN_GAP_PX;
-  bar.style.width = `${width}px`;
-  const rest = tasks.querySelector('header').offsetHeight + bar.offsetHeight;
-  const styles = getComputedStyle(tasks), frame = getComputedStyle(panel);
-  const height = rest + ['rowGap', 'paddingBottom'].reduce((sum, key) => sum + (parseFloat(styles[key]) || 0), 0)
-    + ['paddingBottom', 'borderTopWidth', 'borderBottomWidth'].reduce((sum, key) => sum + (parseFloat(frame[key]) || 0), 0);
-  panel.style.width = `${width + FRAME_PX}px`;
-  panel.style.height = `${Math.min($('side-left').clientHeight, Math.max(wide.place, Math.ceil(height)))}px`;
+  const count = Math.max(1, $('tasks').querySelector('.bar').children.length);
+  const width = Math.max($('side-left').clientWidth, count * COLUMN_PX + (count - 1) * COLUMN_GAP_PX + FRAME_PX);
+  $('tasks').querySelector('.bar').style.width = `${width - FRAME_PX}px`;
+  $('session').style.width = `${width}px`;
 }
 
 function play(from, to, done) {
@@ -68,10 +120,7 @@ export function showSessions(open, redraw) {
   const panel = $('session'), tasks = $('tasks'), from = sizeOf(panel);
   wide.motion?.cancel();
   delete panel.dataset.closing;
-  if (open) {
-    wide.place = panel.offsetHeight;
-    wide.scroll = tasks.scrollTop;
-  }
+  if (open) wide.scroll = tasks.scrollTop;
   wide.open = open;
   panel.toggleAttribute('data-wide', open);
   shown.tasks = shown.taskPlaces = '';

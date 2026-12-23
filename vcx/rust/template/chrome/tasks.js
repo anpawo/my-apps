@@ -3,7 +3,7 @@
 import { $, make } from '../dom.js';
 import { barPercent } from './parts.js';
 import { shown, state } from './state.js';
-import { columnsOf, fitWide, sessionsWide } from './wide-sessions.js';
+import { drawColumns, fitWide, sessionsWide } from './wide-sessions.js';
 
 const TASK_STATES = { working: 'working', ready: 'ready', waiting: 'waiting for you', failed: 'needs attention', pending: 'background agents running', fresh: 'new',
   detached: 'window closed, still running', linked: 'linked sessions working' };
@@ -69,18 +69,14 @@ export function drawTasks() {
   }
   shown.taskPlaces = places;
   tasks.querySelector('header .count').textContent = entries.length ? String(entries.length) : '';
-  const drawn = grouped.map(({ group, entries }) => ({ group, rows: rowsOf(entries) }));
-  const section = ({ group, rows }) => {
+  const sections = grouped.map(({ group, entries }) => {
     const node = make('section', 'bar-group');
     if (grouped.length > 1) node.append(make('h2', 'bar-head', group.split('/').filter(Boolean).pop() || 'Uncategorized'));
-    node.append(...rows);
+    node.append(...rowsOf(entries));
     return node;
-  };
-  bar.replaceChildren(...(sessionsWide() ? columnsOf(drawn).map(pieces => {
-    const column = make('div', 'bar-column');
-    column.append(...pieces.map(section));
-    return column;
-  }) : drawn.map(section)));
+  });
   bar.hidden = !entries.length;
+  if (sessionsWide()) drawColumns(bar, sections);
+  else bar.replaceChildren(...sections);
   fitWide();
 }

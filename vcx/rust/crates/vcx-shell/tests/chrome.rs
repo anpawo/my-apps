@@ -1014,9 +1014,37 @@ fn spreads_the_sessions_of_every_desktop_in_columns_until_one_is_chosen(page: &P
 
     same(&before, json!(["W1"]), "the cards of this desktop")?;
     same(&open, json!(["W1", "W2"]), "every card once open")?;
-    same(&columns, json!(2), "a column per project")?;
+    same(&columns, json!(1), "two short projects share a column")?;
     same(&page.wait_post("focus")?["id"], json!("W2"), "the window the click brings up")?;
     same(&page.eval(CARDS)?, json!(["W1"]), "the cards once a session is chosen")
+}
+
+fn packs_the_projects_in_the_fewest_columns_and_only_grows_sideways(page: &Page) -> Result<(), String> {
+    const TOGGLE: &str = "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '¬', code: 'KeyL', altKey: true, metaKey: true, bubbles: true, cancelable: true }))";
+    const SIZE: &str = "(box => [box.offsetWidth, box.offsetHeight])(document.getElementById('session'))";
+    const FITS: &str = "(tasks => tasks.scrollHeight <= tasks.clientHeight)(document.getElementById('tasks'))";
+    const COLUMNS: &str = "[...document.querySelectorAll('#tasks .bar-column')].map(column => [...column.querySelectorAll('.bar-group')].map(group => (group.querySelector('.bar-head')?.textContent ?? '') + group.querySelectorAll('.card').length))";
+    let entries = |sizes: &[(&str, usize)]| json!({"type": "tasks", "entries": sizes.iter().flat_map(|(group, count)| (0..*count).map(move |at|
+        json!({"id": format!("{group}{at}"), "group": format!("/Users/demo/self/{group}"), "task": format!("{group} {at}"), "state": "ready", "current": false}))).collect::<Vec<_>>()});
+    page.show(&demo()?)?;
+    page.deliver(entries(&[("a", 3), ("b", 6), ("c", 3), ("d", 2), ("e", 1), ("f", 1)]))?;
+    let before = page.eval(SIZE)?;
+
+    page.eval(TOGGLE)?;
+    let (open, columns, fits) = (page.eval(SIZE)?, page.eval(COLUMNS)?, page.eval(FITS)?);
+    page.deliver(entries(&[("long", 17)]))?;
+    let (long, long_fits) = (page.eval(COLUMNS)?, page.eval(FITS)?);
+    page.deliver(entries(&[("a", 40), ("b", 40)]))?;
+    let (crowded, inside) = (page.eval(FITS)?, page.eval("document.getElementById('session').getBoundingClientRect().right <= innerWidth")?);
+    let height = page.eval(SIZE)?;
+    page.eval(TOGGLE)?;
+
+    same(&open[1], before[1].clone(), "the height once open")?;
+    same(&height[1], before[1].clone(), "the height with more than the window holds")?;
+    same(&columns, json!([["b5"], ["a3", "b1"], ["c3", "e1"], ["d2", "f1"]]), "the projects by column")?;
+    same(&json!([fits, long_fits, crowded, inside]), json!([true, true, false, true]), "what fits without scrolling, and the window's edge")?;
+    check(open[0].as_i64() > before[0].as_i64(), format!("open it is {open}, first {before}"))?;
+    check(long.as_array().is_some_and(|all| all.len() > 1), format!("a long project is in {long}"))
 }
 
 fn draws_a_sessions_loading_bar_along_its_cards_lower_border(page: &Page) -> Result<(), String> {
@@ -1992,7 +2020,7 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     ]), "the waiting answer keeps its ending alone and the Done said with a task open gives way to the task's question")
 }
 
-const TESTS: [(&str, Test); 108] = [
+const TESTS: [(&str, Test); 109] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
@@ -2056,6 +2084,7 @@ const TESTS: [(&str, Test); 108] = [
     ("cuts the name of the work before its time left", keeps_the_percent_and_time_left_whole_in_a_narrow_window),
     ("closes the loading bar when the progress file goes", closes_the_loading_bar_when_the_progress_file_goes),
     ("draws how full the memory and the disk are under the models", draws_how_full_the_memory_and_the_disk_are_under_the_models),
+    ("packs the projects in the fewest columns and only grows sideways", packs_the_projects_in_the_fewest_columns_and_only_grows_sideways),
     ("spreads the sessions of every desktop in columns until one is chosen", spreads_the_sessions_of_every_desktop_in_columns_until_one_is_chosen),
     ("draws a session's loading bar along its card's lower border", draws_a_sessions_loading_bar_along_its_cards_lower_border),
     ("lists every window's task by project and brings one up", lists_every_windows_task_by_project_and_brings_one_up),
