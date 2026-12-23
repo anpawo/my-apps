@@ -118,12 +118,35 @@ enum SelfCheck {
         expect(judge(["job.a": 0], first.failures, 60).failures.isEmpty, true, "jobs: one that passes in time is never told")
         expect(Jobs.judge([:], known: second.failures, installed: [], now: 0).clear == ["job.a"], true, "jobs: a job removed takes its line along")
         expect(Jobs.exits("PID\tStatus\tLabel\n-\t1\tjob.a\n12\t-15\tjob.b\n") == ["job.a": 1, "job.b": -15], true, "jobs: launchctl's list is read")
+        putOff(expect)
         let state = FileManager.default.temporaryDirectory.appending(path: "watcher-jobs-\(getpid())")
         defer { try? FileManager.default.removeItem(at: state) }
         try? Jobs.tell("job.a", exit: 3, since: 0, state: state, now: Date())
         let line = Store.lines(in: state.appending(path: "inbox")).first
         let args = line.flatMap { try? Inbox.launchProcess($0).arguments }
         expect(line?.kind == "needs" && line?.opens == true && args?.last?.contains("`job.a`") == true, true, "jobs: the line opens a session on the failed job")
+    }
+
+    private static func putOff(_ expect: (Bool, Bool, String) -> Void) {
+        let exits = ["job.a": Jobs.putOff, "job.b": 1, "job.c": Jobs.putOff]
+        func due(_ network: Reach.Look, waiting: [String: Double] = [:], now: Double = 0) -> [String] {
+            Jobs.restarts(exits, running: ["job.c"], waiting: waiting, network: network, now: now).start
+        }
+        expect(due(.init(up: true, back: true)) == ["job.a"], true, "put off: the network's return starts it, not a failed job nor one already running")
+        expect(due(.init(up: true)).isEmpty, true, "put off: it waits while the network was up all along")
+        expect(due(.init(up: true), waiting: ["job.a": 0], now: Jobs.retryEvery) == ["job.a"], true, "put off: started again after an hour")
+        expect(due(.init(), waiting: ["job.a": 0], now: Jobs.retryEvery).isEmpty, true, "put off: never started with no network")
+        let once = Jobs.restarts(exits, running: [], waiting: ["job.a": 0], network: .init(up: true), now: Jobs.retryEvery).waiting
+        expect(once["job.a"] == Jobs.retryEvery, true, "put off: the next hour counts from the last try")
+        expect(Jobs.running("PID\tStatus\tLabel\n-\t1\tjob.a\n12\t-15\tjob.b\n") == ["job.b"], true, "put off: a job with a pid is running")
+        let reach = Reach()
+        reach.note(true)
+        let first = reach.take()
+        reach.note(false)
+        let cut = reach.take()
+        reach.note(true)
+        expect(first == .init(up: true) && cut == .init() && reach.take() == .init(up: true, back: true) && reach.take() == .init(up: true), true,
+               "put off: a return is told once, and the first network is none")
     }
 
     private static func scriptBanner(_ expect: (Bool, Bool, String) -> Void) {

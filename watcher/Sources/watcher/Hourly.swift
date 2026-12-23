@@ -26,6 +26,7 @@ enum Hourly {
     }
 
     static func start() {
+        Jobs.network.start()
         tick()
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { tick() } }
     }

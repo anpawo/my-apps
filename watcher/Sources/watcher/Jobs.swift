@@ -1,12 +1,16 @@
 import Foundation
+import os
 
-/// The jobs launchd starts on a schedule: one that stays failed leaves a line, and nothing is started again or stopped.
+/// The jobs launchd starts on a schedule: one that stays failed leaves a line, one put off for want of network is started
+/// again once it is back, and nothing else is started or stopped.
 /// Fleet did this until 23/12/2026 and sent a Claude to repair each; its limits on how long a run may go gave false alarms.
 enum Jobs {
     /// A job that runs every minute and fails once has usually passed again by then.
     static let patience: TimeInterval = 600
     /// EX_TEMPFAIL, what `online` exits with when it puts a run off for want of network: not a failure.
     static let putOff = 75
+    /// A run can be put off by more than this Mac's network (the PC is off), and nothing here says when that ends.
+    static let retryEvery: TimeInterval = 3600
 
     /// What is known of a failing job, kept across launches so that a line set aside does not come back.
     struct Failure: Codable, Equatable {
@@ -42,6 +46,20 @@ enum Jobs {
         return change
     }
 
+    /// The put-off jobs to start now, and since when each has waited with no run going. All of them when the network
+    /// comes back, else one that waited an hour with the network up: a daily job would otherwise lose its day.
+    static func restarts(_ exits: [String: Int], running: Set<String>, waiting: [String: Double], network: Reach.Look, now: Double)
+        -> (start: [String], waiting: [String: Double]) {
+        var start: [String] = [], still: [String: Double] = [:]
+        for (label, exit) in exits where exit == putOff && !running.contains(label) {
+            let since = waiting[label] ?? now
+            let due = network.up && (network.back || now - since >= retryEvery)
+            if due { start.append(label) }
+            still[label] = due ? now : since
+        }
+        return (start.sorted(), still)
+    }
+
     static func scheduled(_ plist: [String: Any]) -> Bool {
         ["StartInterval", "StartCalendarInterval", "WatchPaths"].contains { plist[$0] != nil }
     }
@@ -56,6 +74,27 @@ enum Jobs {
         return out
     }
 
+    /// The labels of `launchctl list` with a run going: a pid in the first column.
+    static func running(_ list: String) -> Set<String> {
+        Set(list.split(separator: "\n").dropFirst().compactMap { line in
+            let columns = line.split(separator: "\t", omittingEmptySubsequences: false)
+            return columns.count >= 3 && Int(columns[0]) != nil ? String(columns[2]) : nil
+        })
+    }
+
+    private static func kick(_ label: String) {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        // No -k: a run that started meanwhile is left alone.
+        task.arguments = ["kickstart", "gui/\(getuid())/\(label)"]
+        do { try task.run() } catch { return NSLog("%@", "watcher: could not start \(label) again: \(error)") }
+        NSLog("%@", "watcher: \(label) was put off, started again")
+    }
+
+    static let network = Reach()
+    /// In memory only: a restart of Watcher counts the hour anew.
+    private static let waiting = OSAllocatedUnfairLock(initialState: [String: Double]())
+
     private static let agents = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/LaunchAgents")
 
     /// Off the main thread: it waits on `launchctl`.
@@ -65,7 +104,8 @@ enum Jobs {
         list.arguments = ["list"]
         list.standardOutput = pipe
         guard (try? list.run()) != nil else { return }
-        let live = exits(String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+        let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let live = exits(text)
         list.waitUntilExit()
         guard list.terminationStatus == 0,
               let files = try? FileManager.default.contentsOfDirectory(at: agents, includingPropertiesForKeys: nil) else { return }
@@ -75,9 +115,17 @@ enum Jobs {
                   scheduled(plist) else { return nil }
             return plist["Label"] as? String
         }
+        let mine = live.filter { labels.contains($0.key) }
+        let look = network.take()
+        let start = waiting.withLock { waiting in
+            let out = restarts(mine, running: running(text), waiting: waiting, network: look, now: now.timeIntervalSince1970)
+            waiting = out.waiting
+            return out.start
+        }
+        start.forEach(kick)
         let book = state.appending(path: "jobs.json")
         let known = (try? Data(contentsOf: book)).flatMap { try? JSONDecoder().decode([String: Failure].self, from: $0) } ?? [:]
-        let change = judge(live.filter { labels.contains($0.key) }, known: known, installed: Set(labels), now: now.timeIntervalSince1970)
+        let change = judge(mine, known: known, installed: Set(labels), now: now.timeIntervalSince1970)
         guard change.failures != known || !change.clear.isEmpty else { return }
         do {
             for label in change.tell { try tell(label, exit: live[label] ?? 0, since: change.failures[label]?.since ?? 0, state: state, now: now) }
