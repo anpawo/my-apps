@@ -6,11 +6,14 @@ import { contextChip, directoryLabel, modelLoading, modelStatus, repositoryColor
 import { debateModels, debateRow } from './debate.js';
 import { openQuota, statusCommand, toggle } from './popovers.js';
 import { openSettings } from './settings.js';
+import { PICK_SPINNER_MS, pickCommand, pickedModel } from './picked.js';
 import { COLORS, NO_FIGURE, shown, state } from './state.js';
 
 // The update comes in from the left, the pull request from the right.
 const CHIP_SIDES = { update: -1, pullRequest: 1, agents: 1 };
 const CHIP_SLIDE_MS = 280;
+// A chip's word fades out and in, then its width follows: short, as it answers a click.
+const CHIP_SWAP_MS = 180;
 const UPDATE_BUBBLE_GAP_PX = 6;
 
 // The bar's chips as plain data, in the bar's order; after a debate, the model's, its tokens and its usage are
@@ -20,7 +23,7 @@ export function chips() {
   if (state.update) list.push({ kind: 'update', glide: true, label: 'updating', text: cutWords(state.update.words || ''), fraction: state.update.fraction || 0 });
   list.push({ kind: 'settings', text: '', icon: 'settings', label: 'Settings', color: COLORS.plain });
   list.push({ kind: 'directory', text: directoryLabel(meta), color: COLORS.directory });
-  const model = { kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta) };
+  const model = { kind: 'model', text: modelStatus(meta), color: COLORS.model, loading: modelLoading(meta), ...pickedModel() };
   const tokens = contextChip(meta), usage = showsUsage(meta) ? usageChip(meta) : null, others = [...debateModels()];
   if (others.length) list.push({ kind: 'models', rows: [[model, tokens, usage || { kind: 'usage', text: `${NO_FIGURE} wk`, color: COLORS.plain }], ...others.map(([name, turn]) => debateRow(name, turn))] });
   else list.push(model);
@@ -68,6 +71,7 @@ function newChip(spec) {
   }
   const action = CHIP_ACTIONS[spec.kind];
   const node = action ? button('pill react', '', action) : make('span', 'pill');
+  node.style.setProperty('--dur', `${CHIP_SWAP_MS}ms`);
   node.append(make('span'));
   if (spec.icon) {
     node.firstElementChild.innerHTML = icon(spec.icon, 'glyph');
@@ -98,7 +102,7 @@ function drawChip(spec) {
     node.classList.toggle('loading', !!spec.loading);
     if (spec.title) node.title = spec.title;
     else node.removeAttribute('title');
-    if (known && known.text !== spec.text && spec.kind !== 'tokens') setPill(node, spec.text, wash(spec.color)).then(packBar);
+    if (known && known.text !== spec.text && spec.kind !== 'tokens') setPill(node, spec.text, wash(spec.color), CHIP_SWAP_MS).then(packBar);
     else {
       if (!spec.icon) node.querySelector('span').textContent = spec.text;
       node.style.setProperty('--fill', wash(spec.color));
@@ -284,3 +288,9 @@ export function showAgents(on) {
     ...(agent.subagents.length ? agent.subagents.map(task => make('p', 'peek-sub', task)) : [make('p', 'peek-none', 'No sub-agents')]),
   ])));
 }
+
+document.addEventListener('vcx:command', event => {
+  if (!pickCommand(event.detail)) return;
+  drawBar();
+  setTimeout(drawBar, PICK_SPINNER_MS);
+});

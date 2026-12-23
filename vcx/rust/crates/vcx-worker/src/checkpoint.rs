@@ -80,7 +80,7 @@ impl Store {
         let written = (|| {
             let mut file: File = OpenOptions::new().write(true).create_new(true).mode(PRIVATE_FILE).custom_flags(libc::O_NOFOLLOW).open(&temporary)?;
             file.write_all(&data)?;
-            file.sync_all()?;
+            vcx_config::homes::sync(&file)?;
             fs::rename(&temporary, &path)
         })();
         if written.is_err() {

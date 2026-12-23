@@ -4,6 +4,7 @@ import { input, post } from './layout.js';
 import { imageChipToken, imageToken, message, pieces, putBackDraft, save, setText } from './text.js';
 import { blocked, refresh } from './drawing.js';
 import { closePalette } from './palette.js';
+import { noteUse, runsHere } from './commands.js';
 import { prepareFlight } from './flight.js';
 import { chips, prompts, shared } from './state.js';
 
@@ -20,7 +21,12 @@ export function submit() {
     const edited = window.vcxCodeEdits?.attach(text) ?? text;
     const sending = window.vcxDrafts?.attach(edited) ?? edited;
     post({ type: 'send', text: sending, images, draft: pieces(), generation: shared.generation });
-    prepareFlight(sending, images);
+    // Only what becomes a message flies: a command's copy held the composer until it gave up waiting for a row.
+    if (!runsHere(sending)) prepareFlight(sending, images);
+    if (text.startsWith('/')) {
+      noteUse(text);
+      document.dispatchEvent(new CustomEvent('vcx:command', { detail: text }));
+    }
   }
   // Before the composer shrinks: the transcript notes where it stands.
   document.dispatchEvent(new CustomEvent('vcx:sending'));

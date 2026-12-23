@@ -742,6 +742,23 @@ fn changes_the_model_with_a_click_keeping_an_effort_it_has(page: &Page) -> Resul
     same(&page.dump()?["popover"], Value::Null, "the picker closed")
 }
 
+fn shows_the_picked_model_in_its_chip_before_the_worker_answers(page: &Page) -> Result<(), String> {
+    page.show(&picker_snapshot())?;
+    let chip = "document.querySelector('#chips [data-chip=model] span').textContent";
+    let before = page.eval(chip)?;
+    page.open_popover("model", "model")?;
+
+    page.click("#popover .model-row:nth-of-type(2)")?;
+
+    let started = Instant::now();
+    while page.eval(chip)? != json!("Fable 5.2 - high") {
+        if started.elapsed() > Duration::from_secs(2) {
+            return Err(format!("the chip still says {}", page.eval(chip)?));
+        }
+    }
+    check(before != json!("Fable 5.2 - high"), "the chip named the model before the click")
+}
+
 fn takes_a_models_default_effort_when_it_lacks_the_one_in_use(page: &Page) -> Result<(), String> {
     page.show(&picker_snapshot())?;
     page.open_popover("model", "model")?;
@@ -1975,7 +1992,7 @@ fn an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waitin
     ]), "the waiting answer keeps its ending alone and the Done said with a task open gives way to the task's question")
 }
 
-const TESTS: [(&str, Test); 107] = [
+const TESTS: [(&str, Test); 108] = [
     ("a removed task leaves the panel and a later update brings it back", a_removed_task_leaves_the_panel_and_a_later_update_brings_it_back),
     ("an open task's question follows an answer that asks nothing and never a waiting band", an_open_tasks_question_follows_an_answer_that_asks_nothing_and_never_a_waiting_band),
     ("shows research steps and updates them in the right sidebar", shows_research_steps_and_updates_them_in_the_right_sidebar),
@@ -2022,6 +2039,7 @@ const TESTS: [(&str, Test); 107] = [
     ("opens a model picker from the model chip with the one in use marked", opens_a_model_picker_from_the_model_chip_with_the_one_in_use_marked),
     ("lists each kind's newest model only and keeps an older one in use", lists_each_kinds_newest_model_only_and_keeps_an_older_one_in_use),
     ("changes the model with a click keeping an effort it has", changes_the_model_with_a_click_keeping_an_effort_it_has),
+    ("shows the picked model in its chip before the worker answers", shows_the_picked_model_in_its_chip_before_the_worker_answers),
     ("takes a model's default effort when it lacks the one in use", takes_a_models_default_effort_when_it_lacks_the_one_in_use),
     ("changes the effort with a click", changes_the_effort_with_a_click),
     ("lists another provider's models and switches only once one is picked", lists_another_providers_models_and_switches_only_once_one_is_picked),

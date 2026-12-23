@@ -58,7 +58,7 @@ const STATE: &str = r#"(() => {
     chips: strip.hidden ? [] : [...strip.querySelectorAll('.attachment-label')].map(chip => chip.textContent),
     previews: strip.querySelectorAll('img').length,
     palette: panel.classList.contains('open') ? {
-      title: panel.querySelector('.palette-title').textContent,
+      title: panel.ariaLabel,
       options: [...panel.querySelectorAll('.palette-option-name')].map(option => option.textContent),
       selected: [...panel.querySelectorAll('.palette-option')].findIndex(option => option.classList.contains('selected')),
     } : null,
@@ -717,6 +717,44 @@ fn opens_the_command_palette_on_a_slash_and_runs_a_value_chosen_with_tab(page: &
     check(values["value"] == "/perms " && values["palette"]["selected"] == 0, format!("the current mode is highlighted first: {values}"))?;
     check(page.next("send")?["text"] == "/perms ask", "the chosen value ran")?;
     page.state("the palette closed", |state| state["palette"].is_null() && state["value"] == "").map(drop)
+}
+
+fn leads_the_palette_with_the_commands_run_most(page: &Page) -> Result<(), String> {
+    page.eval("localStorage.removeItem('vcx.commands.used')")?;
+    let first_two = |page: &Page| page.eval(&format!("({STATE}).palette?.options.slice(0, 2)"));
+    page.keys("/")?;
+    page.state("the palette", |state| state["palette"].is_object())?;
+    let unused = first_two(page)?;
+
+    page.reset()?;
+    page.keys("/repo")?;
+    page.state("the palette for /repo", |state| state["palette"]["options"][0] == "/repo")?;
+    page.press(Key::Return, NONE)?;
+    page.next("send")?;
+    page.keys("/")?;
+    page.state("the palette again", |state| state["palette"].is_object())?;
+    let used = first_two(page)?;
+    page.eval("localStorage.removeItem('vcx.commands.used')")?;
+
+    check(unused == json!(["/model", "/resume"]) && used == json!(["/repo", "/model"]), format!("before {unused}, after {used}"))
+}
+
+fn a_command_vcx_answers_leaves_the_composer_at_once_and_a_skill_flies(page: &Page) -> Result<(), String> {
+    let flying = "document.getElementById('composer').classList.contains('flying') || Boolean(document.querySelector('.flight-box'))";
+    page.deliver(json!({"type": "patch", "meta": {"ready": true, "providerLabel": "Claude", "providerCommands": [{"name": "/sm", "detail": "Summarize", "source": "Claude", "insert": "/sm "}]}}))?;
+    page.keys("/repo")?;
+    page.state("the palette for /repo", |state| state["palette"]["options"][0] == "/repo")?;
+    page.press(Key::Return, NONE)?;
+    page.next("send")?;
+    let command = page.eval(flying)?;
+
+    page.keys("/sm")?;
+    page.state("the palette for /sm", |state| state["palette"]["options"][0] == "/sm")?;
+    page.press(Key::Return, NONE)?;
+    page.next("send")?;
+    let skill = page.eval(flying)?;
+
+    check(command == json!(false) && skill == json!(true), format!("flying: command {command}, skill {skill}"))
 }
 
 fn return_runs_a_command_typed_in_full_and_completes_a_partial_one(page: &Page) -> Result<(), String> {
@@ -1476,7 +1514,7 @@ fn keeps_only_copy_on_a_draft_no_channel_sends(page: &Page) -> Result<(), String
     check(shown["ticks"] == json!([]) && shown["copy"] == "Copy" && shown["editable"] == true && shown["mention"] == "", format!("{shown}"))
 }
 
-const TESTS: [(&str, Test); 73] = [
+const TESTS: [(&str, Test); 75] = [
     ("previews a draft picture on a click", previews_a_draft_picture_on_a_click),
     ("sends on Return and keeps Shift-Return as a new line", sends_on_return_and_keeps_shift_return_as_a_new_line),
     ("Option-Return does nothing in the composer", option_return_does_nothing_in_the_composer),
@@ -1510,6 +1548,8 @@ const TESTS: [(&str, Test); 73] = [
     ("Edit shortcuts do nothing without the menu", edit_shortcuts_do_nothing_without_the_menu),
     ("opens the command palette on a slash and runs a value chosen with Tab", opens_the_command_palette_on_a_slash_and_runs_a_value_chosen_with_tab),
     ("Return runs a command typed in full and completes a partial one", return_runs_a_command_typed_in_full_and_completes_a_partial_one),
+    ("leads the palette with the commands run most", leads_the_palette_with_the_commands_run_most),
+    ("a command VCX answers leaves the composer at once and a skill flies", a_command_vcx_answers_leaves_the_composer_at_once_and_a_skill_flies),
     ("Escape closes the palette until the query changes", escape_closes_the_palette_until_the_query_changes),
     ("offers the efforts of a model listed by its alias", offers_the_efforts_of_a_model_listed_by_its_alias),
     ("keeps the palette within the composer column while its rows are walked", keeps_the_palette_within_the_composer_column_while_its_rows_are_walked),

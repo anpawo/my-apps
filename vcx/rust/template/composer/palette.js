@@ -1,19 +1,19 @@
 // The list over the composer: commands, files and saved conversations.
 
 import { $, make } from '../dom.js';
-import { count, form, list, panel, post, title } from './layout.js';
+import { form, list, panel, post } from './layout.js';
 import { caretWord, mentionToken, replace } from './text.js';
 import { commandAt, commandOptions } from './commands.js';
 import { submit } from './sending.js';
 import { chips, palette, RESUME_COMMAND } from './state.js';
 
-// The palette's list: at most 250 pt, and 90 pt short of the transcript's height.
-const PALETTE_LIST_MAX_PX = 250;
+// The palette's list: eight rows as the opener's, and 90 pt short of the transcript's height.
+const PALETTE_LIST_MAX_PX = 308;
 const PALETTE_LIST_MIN_PX = 40;
 const PALETTE_LIST_MARGIN_PX = 90;
-// The command palette rises 70 pt as it fades in.
-const PALETTE_OPEN_MS = 250;
-const PALETTE_OPEN_RISE_PX = 70;
+// It answers a key, so it is there at once: a short rise as it fades in.
+const PALETTE_OPEN_MS = 140;
+const PALETTE_OPEN_RISE_PX = 8;
 // Their values run as soon as they are chosen; the others go into the composer to be read before Return.
 const RUN_AT_ONCE = ['/model ', '/provider ', '/perms ', '/resume '];
 let fileSerial = 0;
@@ -77,19 +77,17 @@ export function updatePalette() {
 function drawPalette() {
   const files = palette.kind === 'file';
   const resuming = palette.kind === 'command' && RESUME_COMMAND.test(palette.query);
-  title.textContent = files ? 'Files' : resuming ? 'Conversations' : 'Commands';
-  count.textContent = String(palette.options.length);
+  panel.setAttribute('aria-label', files ? 'Files' : resuming ? 'Conversations' : 'Commands');
   const transcript = $('transcript');
   if (transcript) panel.style.setProperty('--list-max', `${Math.max(PALETTE_LIST_MIN_PX, Math.min(PALETTE_LIST_MAX_PX, transcript.clientHeight - PALETTE_LIST_MARGIN_PX))}px`);
   list.replaceChildren(...palette.options.flatMap((option, index) => {
-    const row = make('div', `palette-option${option.detail ? '' : ' bare'}${option.whole ? ' whole' : ''}${index === palette.selected ? ' selected' : ''}`);
+    const row = make('div', `palette-option${option.detail ? '' : ' bare'}${option.whole ? ' whole' : ''}`);
     row.setAttribute('role', 'option');
-    row.setAttribute('aria-selected', String(index === palette.selected));
     const text = make('div', 'palette-option-text');
     text.append(make('div', 'palette-option-name', option.name));
     if (option.detail) text.append(make('div', 'palette-option-detail', option.detail));
     row.append(text);
-    if (option.source) row.append(make('span', 'palette-option-source', option.source));
+    if (files && option.source) row.append(make('span', 'palette-option-source', option.source));
     row.addEventListener('mousedown', event => event.preventDefault());
     row.addEventListener('click', () => choose(option));
     return index > 0 && !option.detail ? [make('div', 'palette-divider'), row] : [row];
@@ -101,13 +99,23 @@ function drawPalette() {
     if (!calm) panel.animate({ opacity: [0, 1], translate: [`0 ${PALETTE_OPEN_RISE_PX}px`, '0 0'] }, { duration: PALETTE_OPEN_MS, easing: 'ease-out' });
   }
   form.setAttribute('aria-expanded', 'true');
-  list.querySelectorAll('.palette-option')[palette.selected]?.scrollIntoView({ block: 'nearest' });
+  select();
+}
+
+// Only the marks move: the rows stay, so holding an arrow draws no list again.
+function select() {
+  list.querySelectorAll('.palette-option').forEach((row, index) => {
+    const selected = index === palette.selected;
+    row.classList.toggle('selected', selected);
+    row.setAttribute('aria-selected', String(selected));
+    if (selected) row.scrollIntoView({ block: 'nearest' });
+  });
 }
 
 export function move(direction) {
   if (palette.options.length === 0) return;
   palette.selected = (palette.selected + direction + palette.options.length) % palette.options.length;
-  drawPalette();
+  select();
 }
 
 export function choose(option) {

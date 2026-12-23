@@ -8,6 +8,7 @@ import { showCommands } from './settings.js';
 import { shared, state } from './state.js';
 
 const POPOVER_GAP_PX = 6;
+const POPOVER_CLOSE_MS = 140;
 // The provider whose models the model picker lists; the session switches only once one of them is picked.
 let previewed = null;
 
@@ -27,6 +28,7 @@ export function command(text) {
   post({ type: 'command', text });
   shared.popover = null;
   drawPopover();
+  document.dispatchEvent(new CustomEvent('vcx:command', { detail: text }));
 }
 
 // The permission chip opens the composer's palette on its command.
@@ -121,12 +123,33 @@ function modelPanel() {
 const PANELS = { model: modelPanel, quota: quotaPanel };
 const ANCHORS = { model: 'model', quota: 'tokens' };
 
+let closing = null;
+
+// It fades where it stands, already out of reach of a click.
+function hide(layer) {
+  if (layer.hidden || closing) return;
+  const gone = () => {
+    closing = null;
+    layer.hidden = true;
+    layer.replaceChildren();
+  };
+  layer.inert = true;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // A hidden page draws no frames: the fade would wait and play once it shows.
+  if (document.hidden) return gone();
+  closing = layer.animate({ opacity: [1, 0], ...(still ? {} : { scale: [1, .97], translate: ['0 0', '0 4px'] }) }, { duration: POPOVER_CLOSE_MS, easing: 'ease-out' });
+  closing.onfinish = gone;
+}
+
 // The single pick's list, opened above its chip: the status bar sits at the window's foot.
 export function drawPopover() {
   const layer = $('popover');
   for (const node of $('chips').querySelectorAll('[aria-expanded]')) node.ariaExpanded = 'false';
-  layer.hidden = !shared.popover;
-  if (!shared.popover) return layer.replaceChildren();
+  if (!shared.popover) return hide(layer);
+  closing?.cancel();
+  closing = null;
+  layer.inert = false;
+  layer.hidden = false;
   const anchor = $('chips').querySelector(`[data-chip="${ANCHORS[shared.popover]}"]`) || $('chips');
   anchor.ariaExpanded = 'true';
   layer.dataset.kind = shared.popover;

@@ -53,35 +53,26 @@ footer { position: relative; border-top: 1px solid rgb(0 0 0 / .1); }
 
 .attachments, .attachments[hidden] { display: none; }
 
-/* The command palette: white, radius 14, an accent hairline, a soft shadow, monospaced names. */
+/* The command palette, as the opener's list: one line per row, the name then what it does, a return sign on the row
+   Return takes. */
 #palette { position: absolute; z-index: 50; left: var(--side-gap, 24px); right: var(--side-gap, 24px); bottom: calc(100% + 8px); width: auto; max-width: var(--column); margin-inline: auto; overflow: hidden;
-  border: 1px solid rgb(110 59 191 / .22); border-radius: 14px; background: #fff; color: #000; box-shadow: 0 8px 44px rgb(0 0 0 / .12);
-  font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
+  border: 1px solid rgb(0 0 0 / .1); border-radius: 14px; background: #fff; color: #000; box-shadow: 0 8px 44px rgb(0 0 0 / .16);
+  font: 14px/20px var(--text-font); }
 #palette:not(.open) { display: none; }
-.palette-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; }
-.palette-head svg { width: 13px; height: 13px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.palette-title { font-weight: 600; }
-.palette-count, .palette-esc { font: 10px ui-monospace, "SF Mono", Menlo, monospace; color: rgb(0 0 0 / .6); font-variant-numeric: tabular-nums; }
-.palette-esc { margin-left: auto; }
-.palette-sep { height: 1px; background: rgb(0 0 0 / .03); }
-.palette-list { max-height: var(--list-max, 250px); overflow: hidden auto; scroll-padding: 6px 0; padding: 6px; }
-.palette-option { display: flex; align-items: center; gap: 12px; margin-top: 3px; padding: 9px 10px; border-radius: 8px; cursor: default; user-select: none;
-  transition: background-color 120ms ease-out; }
-.palette-option:first-child { margin-top: 0; }
+.palette-list { max-height: var(--list-max, 308px); overflow: hidden auto; scroll-padding: 6px 0; padding: 6px; }
+.palette-option { display: flex; align-items: center; gap: 12px; min-height: 37px; box-sizing: border-box; padding: 0 12px; border-radius: 8px; cursor: default; user-select: none; }
 .palette-option:hover { background: rgb(0 0 0 / .05); }
 .palette-option.selected { background: rgb(110 59 191 / .17); }
-/* Rows with no detail line, as /resume's, are 38 px and split by a hairline inset 10 px. */
-.palette-option.bare { min-height: 38px; box-sizing: border-box; }
-.palette-divider { height: 1px; margin: 3px 10px 0; background: rgb(0 0 0 / .03); }
-.palette-option-text { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+.palette-option::after { content: "↩"; flex: none; color: rgb(0 0 0 / .5); visibility: hidden; }
+.palette-option.selected::after { visibility: visible; }
+/* Rows with no detail, as /resume's, are split by a hairline. */
+.palette-divider { height: 1px; margin: 0 12px; background: rgb(0 0 0 / .03); }
+.palette-option-text { display: flex; flex: 1; align-items: baseline; gap: 12px; min-width: 0; }
 .palette-option-name, .palette-option-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.palette-option-name { font: 500 12px ui-monospace, "SF Mono", Menlo, monospace; }
-.palette-option-detail { font-size: 11px; color: rgb(0 0 0 / .6); }
+.palette-option-name { flex: 0 1 auto; min-width: 0; max-width: 70%; font-weight: 500; }
+.palette-option.bare .palette-option-name { max-width: none; }
+.palette-option-detail { flex: 1 1 0; min-width: 0; font-size: 12px; color: rgb(0 0 0 / .55); }
 /* The next task `/r` answers is read whole. */
 .palette-option.whole .palette-option-name { white-space: normal; }
-.palette-option-source { flex: none; padding: 4px 7px; border-radius: 999px; background: rgb(110 59 191 / .1); color: rgb(110 59 191 / .9); font-size: 9px; font-weight: 500; }
+.palette-option-source { flex: none; font-size: 12px; color: rgb(0 0 0 / .55); }
 .palette-option-none { padding: 25px 0; text-align: center; color: rgb(0 0 0 / .6); }
-.palette-foot { display: flex; align-items: center; gap: 4px; padding: 9px 14px; color: rgb(0 0 0 / .6); font-size: 9px; }
-.palette-foot kbd { box-sizing: border-box; min-width: 15px; min-height: 15px; padding: 0 3px; display: inline-grid; place-items: center; border-radius: 4px;
-  background: rgb(0 0 0 / .04); box-shadow: inset 0 0 0 .5px rgb(0 0 0 / .2); font: 500 9px ui-monospace, "SF Mono", Menlo, monospace; color: #000; }
-.palette-foot span { margin-right: 6px; }

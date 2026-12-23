@@ -8,6 +8,7 @@
 use std::ffi::{CStr, OsString};
 use std::fs;
 use std::io::Write as _;
+use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -197,6 +198,13 @@ pub fn private_folder(folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `fsync`: `File::sync_all` also empties the drive's own cache, which held VCX's main thread and a worker's only one for
+/// up to 0.23 s a write on a busy disk. A crash of the app loses nothing either way; a power cut may lose the last seconds.
+pub fn sync(file: &fs::File) -> std::io::Result<()> {
+    // SAFETY: the descriptor belongs to `file`, open for the length of the call.
+    if unsafe { libc::fsync(file.as_raw_fd()) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+}
+
 /// Writes in one move, so a reader never sees half a file, readable by this account only. The draft's name is
 /// unique, so two writers never share one.
 pub fn write_private(file: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -208,7 +216,7 @@ pub fn write_private(file: &Path, bytes: &[u8]) -> Result<(), String> {
         .mode(PRIVATE_FILE)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(&draft)
-        .and_then(|mut handle| handle.write_all(bytes).and_then(|()| handle.sync_all()))
+        .and_then(|mut handle| handle.write_all(bytes).and_then(|()| sync(&handle)))
         .and_then(|()| fs::set_permissions(&draft, fs::Permissions::from_mode(PRIVATE_FILE)))
         .and_then(|()| fs::rename(&draft, file));
     if let Err(error) = written {

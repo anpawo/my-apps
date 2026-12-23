@@ -20,6 +20,30 @@ const APP_COMMANDS = [
 // Dictation ends a lone "/sm" with a period ("/sm."), which matched no command.
 const undictated = text => (text.startsWith('/') && !/\s/.test(text) ? text.replace(/[.,!?;:]+$/, '') : text);
 
+// How often each command was run from any window, so the ones he uses lead the list, as the opener ranks apps.
+const USED_KEY = 'vcx.commands.used';
+// What leads until his own use says otherwise.
+const COMMON = ['/model', '/compact', '/resume', '/effort'];
+
+function uses() {
+  try { return JSON.parse(localStorage.getItem(USED_KEY)) || {}; } catch { return {}; }
+}
+
+export function noteUse(text) {
+  const word = text.split(/\s/, 1)[0];
+  const known = catalog().find(command => command.name === word || command.insert.trim() === word);
+  if (!known) return;
+  const used = uses();
+  used[known.name] = (used[known.name] || 0) + 1;
+  try { localStorage.setItem(USED_KEY, JSON.stringify(used)); } catch {}
+}
+
+// Whether VCX answers `text` itself: no message row comes for it.
+export function runsHere(text) {
+  const name = text.split(/\s/, 1)[0].replace(/^\/(vcx:)?/, '');
+  return text.startsWith('/') && APP_COMMANDS.some(([own]) => own === name);
+}
+
 export function commandAt() {
   const text = input.value;
   const trimmed = text.replace(/^\n+|\n+$/g, '');
@@ -45,7 +69,7 @@ export function catalog() {
 
 window.vcxCatalog = catalog;
 
-// Exact names first, then names that start with the query, then names and details that hold it.
+// Exact names first, then names that start with the query, then names and details that hold it; the most used first in each.
 export function commandOptions(query) {
   const space = query.indexOf(' ');
   if (space >= 0) return argumentOptions(query.slice(0, space).replace('/vcx:', '/'), query.slice(space + 1).toLowerCase(), query.toLowerCase());
@@ -58,12 +82,13 @@ export function commandOptions(query) {
     if (name.startsWith(needle) || insert.startsWith(lower)) return 1;
     return name.includes(needle) ? 2 : 3;
   };
-  const names = new Set();
+  const names = new Set(), used = uses();
+  const common = ({ name }) => (COMMON.indexOf(name) + 1) || COMMON.length + 1;
   return catalog()
     .filter(command => needle === '/' || command.name.toLowerCase().includes(needle) || command.insert.toLowerCase().startsWith(lower) || command.detail.toLowerCase().includes(needle.slice(1)))
     .filter(command => !names.has(command.name.toLowerCase()) && names.add(command.name.toLowerCase()))
     .map(command => [rank(command), command])
-    .sort((a, b) => a[0] - b[0])
+    .sort(([a, first], [b, second]) => a - b || (used[second.name] || 0) - (used[first.name] || 0) || common(first) - common(second))
     .map(([, command]) => command);
 }
 
