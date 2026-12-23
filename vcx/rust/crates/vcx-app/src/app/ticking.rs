@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::window::Window;
+use vcx_config::Provider;
 use vcx_shell::session::Message;
 
 /// How often a window on screen reads its usage and repository again.
@@ -49,9 +50,9 @@ impl App {
         let Some(hold) = &self.hold else { return };
         let candidates = self.windows.values().filter(|_| self.successor.is_none()).filter_map(|win| {
             let summary = win.summary.as_ref()?;
+            let thread = summary.thread_id.as_deref().filter(|thread| Provider::of_thread(thread).facts().features.holds)?;
             Some(hold::Candidate {
-                // Only Claude Code runs the hook that holds.
-                thread: summary.thread_id.as_deref()?.strip_prefix("claude:")?.to_owned(),
+                thread: Provider::session_id(thread).to_owned(),
                 prompted_at: summary.last_prompt_at.unwrap_or_default(),
                 focused: win.window.is_focused(),
                 background: summary.background_tasks > 0,

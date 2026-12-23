@@ -12,7 +12,7 @@ const CODE: [&str; 4] = ["rs", "js", "css", "html"];
 
 /// Lines of shared code that may name a provider: the file, the text that excuses the line, and why it stays. An empty
 /// text excuses the whole file.
-const ALLOWED: [(&str, &str, &str); 16] = [
+const ALLOWED: [(&str, &str, &str); 17] = [
     ("rust/crates/vcx-config/src/provider.rs", "=> codex", "the one list of providers"),
     ("rust/template/index.html", "<script src=\"providers/", "the same list for the page, compared by vcx-shell's chrome tests"),
     ("rust/crates/vcx-agents/src/protocol.rs", "codexErrorInfo", "a key of the protocol every adapter translates into, which is Codex's"),
@@ -22,6 +22,7 @@ const ALLOWED: [(&str, &str, &str); 16] = [
     ("rust/crates/vcx-worker/src/session/models.rs", "\"claude-context-windows.json\"", "a file name on his disk"),
     ("rust/crates/vcx-worker/src/capabilities.rs", "providers::claude;", "a Claude command file run by another provider is sent with its own format's prompt"),
     ("rust/crates/vcx-worker/src/capabilities.rs", "claude::files::command_prompt", "that prompt"),
+    ("rust/crates/vcx-worker/src/capabilities.rs", "claude::files::inline_prompt", "the same prompt for a provider that cannot read the file"),
     ("rust/crates/vcx-worker/src/instructions.rs", "macro_rules! vcx_basics", "the instructions every agent is given"),
     ("rust/crates/vcx-worker/src/instructions.rs", "macro_rules! vcx_files", "the instructions every agent is given"),
     ("rust/crates/vcx-worker/src/project.rs", ".claude/settings.json", "his ~/.claude folder is the home of the settings and rules every agent shares"),

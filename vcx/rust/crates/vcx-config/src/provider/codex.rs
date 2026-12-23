@@ -53,6 +53,7 @@ pub(super) const FACTS: Facts = Facts {
         model_switch: true,
         resume_pointer: true,
         gateguard: true,
+        holds: false,
     },
     skill_prefix: Some("$"),
     // His Claude commands run translated for Codex, so their names are mapped too.

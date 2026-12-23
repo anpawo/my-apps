@@ -32,6 +32,7 @@ pub(super) const fn facts(name: &'static str, label: &'static str, debate_script
             model_switch: false,
             resume_pointer: false,
             gateguard: false,
+            holds: false,
         },
         skill_prefix: None,
         catalogs: &[],

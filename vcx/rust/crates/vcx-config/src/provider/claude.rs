@@ -64,6 +64,7 @@ pub(super) const FACTS: Facts = Facts {
         model_switch: false,
         resume_pointer: false,
         gateguard: true,
+        holds: true,
     },
     skill_prefix: Some("/"),
     catalogs: &[&COMMANDS],

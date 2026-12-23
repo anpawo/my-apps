@@ -83,13 +83,12 @@ fn name(pid: i32) -> String {
 }
 
 /// An app for all its processes (every plugin-container is `Firefox`), a script for an interpreter (`python matte.py`),
-/// every Claude Code session `claude`, otherwise the executable.
+/// a tool run from its version file by the tool (`claude`), otherwise the executable.
 fn label(path: &str, arguments: impl FnOnce() -> Vec<String>) -> Option<String> {
     let base = Path::new(path).file_name()?.to_str()?;
-    // Claude Code runs as its version file ("2.1.318").
-    let version = base.split('.').count() == 3 && base.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.');
-    if base == "claude" || version {
-        return Some("claude".into());
+    // An agent's executable can be named after its version: `<tool>/versions/2.1.318`.
+    if let Some((tool, _)) = path.rsplit_once("/versions/").filter(|(_, file)| *file == base) {
+        return Some(tool.rsplit('/').next().unwrap_or(tool).to_owned());
     }
     let python = base.to_lowercase().starts_with("python");
     if !python && !INTERPRETERS.contains(&base) {
