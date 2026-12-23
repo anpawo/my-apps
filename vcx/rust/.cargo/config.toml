@@ -1,2 +1,0 @@
-[alias]
-bundle = "run -q -p vcx-bundle --"
