@@ -7,7 +7,7 @@ enum Topic: CaseIterable {
 
     var title: String {
         switch self {
-        case .needs: "Needs you"
+        case .needs: "Human action"
         case .errors: "Errors"
         case .news: "News"
         case .answers: "Answers"
@@ -29,7 +29,7 @@ enum Topic: CaseIterable {
         }
     }
 
-    /// What the ids of its tools' lines start with. Needs you and Answers take the lines no tool here claims, by
+    /// What the ids of its tools' lines start with. Human action and Answers take the lines no tool here claims, by
     /// whether they wait on him; Watching holds checks, not lines.
     private var tools: [String] {
         switch self {

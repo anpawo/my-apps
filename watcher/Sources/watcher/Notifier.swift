@@ -63,7 +63,7 @@ final class Notifier: NSObject {
     }
 
     private func announce(_ item: InboxItem) {
-        post(title: item.kind == "needs" ? "Needs you: \(item.subject)" : item.subject, body: item.line, target: ["line": item.id], group: Store.kind(item))
+        post(title: item.kind == "needs" ? "Human action: \(item.subject)" : item.subject, body: item.line, target: ["line": item.id], group: Store.kind(item))
     }
 
     /// The banner shown for each kind of line: a newer line of one conversation replaces it instead of stacking.

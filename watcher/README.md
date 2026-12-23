@@ -3,7 +3,7 @@
 Everything that waits for you, by kind, on ⌘⌥K: what needs you, errors, news, answers, money, Mac upkeep, and the answers
 still watched.
 
-![⌘⌥K over a desktop with 6 in the menu bar: the panel fades in on Needs you; ↓ moves to Errors, then News; → goes to its next line; ⌫ asks to set the line aside and ↵ does it, the count dropping to 5; S shows the watch list, the checks still watched and those done this week, each with the logo of what it reads; S again goes back, esc closes, and a new line brings the count back to 6](docs/demo.gif)
+![⌘⌥K over a desktop with 6 in the menu bar: the panel fades in on Human action; ↓ moves to Errors, then News; → goes to its next line; ⌫ asks to set the line aside and ↵ does it, the count dropping to 5; S shows the watch list, the checks still watched and those done this week, each with the logo of what it reads; S again goes back, esc closes, and a new line brings the count back to 6](docs/demo.gif)
 
 It runs the checker (`checker.mjs sweep` every minute: a new mail sends the checks it concerns at once; the full `checker.mjs check` at :10) and reads its state (`~/.local/state/watcher`): a
 headless follow-up that finished something, or stopped on something that needs you. The menu bar shows how
@@ -20,7 +20,7 @@ page, or the session that started the job.
 ![The panel: the kinds that hold a line on the left, Watching and the empty ones under them, the lines of the chosen one on the right, the keys under them](docs/panel.png)
 
 The kinds that hold a line are on top, then Watching, then the empty ones; it opens on the first. Which tool's lines go to which kind is in `Sources/watcher/Topic.swift`; a line
-no tool there claims goes to Needs you when it waits on you, else to Answers.
+no tool there claims goes to Human action when it waits on you, else to Answers.
 
 | Key | Does |
 |---|---|
