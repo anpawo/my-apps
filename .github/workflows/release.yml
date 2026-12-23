@@ -27,6 +27,8 @@ jobs:
           swift --version
           for package in */Package.swift; do
             app=$(dirname "$package")
+            # A package with only an install.sh (reels-check) is a background job of this Mac, not an app to publish.
+            if [ ! -f "$app/build.py" ] && [ ! -f "$app/build.sh" ]; then echo "$app: no app to build"; continue; fi
             echo "::group::$app"
             if [ -f "$app/build.py" ]; then python3 "$app/build.py" --adhoc; else "$app/build.sh"; fi
             echo "::endgroup::"
