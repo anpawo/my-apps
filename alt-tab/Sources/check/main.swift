@@ -178,8 +178,10 @@ scenario("a window that vanished between opening and committing is not raised") 
 }
 
 scenario("only standard windows are offered, and absent ones despite their subrole") {
-    func offered(_ subrole: String?, minimized: Bool = false, appHidden: Bool = false) -> Bool {
-        Filter.isSwitchable(subrole: subrole, isMinimized: minimized, isAppHidden: appHidden)
+    func offered(_ subrole: String?, minimized: Bool = false, appHidden: Bool = false,
+                 appHasStandard: Bool = true) -> Bool {
+        Filter.isSwitchable(subrole: subrole, isMinimized: minimized, isAppHidden: appHidden,
+                            appHasStandardWindow: appHasStandard)
     }
     expect(offered(kAXStandardWindowSubrole), "rejected a standard window")
     expect(!offered(kAXDialogSubrole), "accepted a dialog")
@@ -191,6 +193,9 @@ scenario("only standard windows are offered, and absent ones despite their subro
     expect(offered(kAXDialogSubrole, appHidden: true), "rejected a hidden app's window")
     expect(offered(kAXStandardWindowSubrole, minimized: true), "rejected a minimized standard window")
     expect(!offered(nil, minimized: true), "accepted a minimized non-window")
+    // BlueStacks: its only window is a dialog.
+    expect(offered(kAXDialogSubrole, appHasStandard: false), "rejected an app's only window")
+    expect(!offered(nil, appHasStandard: false), "accepted a non-window of an app with no window")
 }
 
 scenario("our own panel is never in our own list") {

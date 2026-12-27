@@ -19,9 +19,13 @@ public enum Filter {
     ///
     /// `AXDialog` is accepted only on that evidence. A dialog that is genuinely on screen is
     /// neither minimized nor owned by a hidden app, so it is still refused.
-    public static func isSwitchable(subrole: String?, isMinimized: Bool, isAppHidden: Bool) -> Bool {
+    ///
+    /// Except when its application has no standard window: the dialog is then all there is to
+    /// switch to. BlueStacks draws its own title bar, and its main window answers `AXDialog`.
+    public static func isSwitchable(subrole: String?, isMinimized: Bool, isAppHidden: Bool,
+                                    appHasStandardWindow: Bool) -> Bool {
         if subrole == kAXStandardWindowSubrole { return true }
-        return (isMinimized || isAppHidden) && subrole == kAXDialogSubrole
+        return (isMinimized || isAppHidden || !appHasStandardWindow) && subrole == kAXDialogSubrole
     }
 
     /// Our own panel is a titled, layer-0, standard window, and the panel activates — so

@@ -196,20 +196,24 @@ enum WindowList {
                 var found: [CGWindowID: (String, AXUIElement, Bool, CGSize, pid_t)] = [:]
                 // How many of them we could put a window id to. An answer we could read nothing
                 // out of is not an answer, and the rule below turns on that difference.
-                var identified = 0
+                var candidates: [(id: CGWindowID, window: AXUIElement, subrole: String?)] = []
                 for window in windows {
                     guard let id = windowID(of: window) else { continue }
-                    identified += 1
                     var subroleValue: CFTypeRef?
                     // An app that stops answering halfway has not said which windows are not switchable.
                     guard AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString,
                                                         &subroleValue) != .cannotComplete else { return }
+                    candidates.append((id, window, subroleValue as? String))
+                }
+                let hasStandard = candidates.contains { $0.subrole == kAXStandardWindowSubrole }
+                for (id, window, subrole) in candidates {
                     var minimizedValue: CFTypeRef?
                     AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimizedValue)
                     let minimized = (minimizedValue as? Bool) ?? false
-                    guard Filter.isSwitchable(subrole: subroleValue as? String,
+                    guard Filter.isSwitchable(subrole: subrole,
                                               isMinimized: minimized,
-                                              isAppHidden: appHidden) else { continue }
+                                              isAppHidden: appHidden,
+                                              appHasStandardWindow: hasStandard) else { continue }
 
                     var titleValue: CFTypeRef?
                     AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleValue)
@@ -234,9 +238,9 @@ enum WindowList {
                 // Measured here: six windows on screen and two in the list, and once none at
                 // all. Silence is the honest reading of an answer with nothing in it, and the
                 // lenient path below then keeps those windows, unnamed but reachable.
-                if identified > 0 { answered.insert(pid) }
+                if !candidates.isEmpty { answered.insert(pid) }
                 lock.unlock()
-                guard identified > 0 else { return }
+                guard !candidates.isEmpty else { return }
                 knownLock.lock()
                 known = known.filter { $0.value.pid != pid }
                 for (id, hit) in found { known[id] = (hit.0, hit.1, pid) }
