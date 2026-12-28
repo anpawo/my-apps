@@ -26,7 +26,8 @@ private let inAppKeys: [(key: Int, modifiers: NSEvent.ModifierFlags, action: Act
 /// Checked first while a video, GIF or song is shown: the plain arrows move through it, not the list or the speed.
 private let playbackKeys: [(key: Int, modifiers: NSEvent.ModifierFlags, action: Action)] = [
     (kVK_UpArrow, [], .toEnd), (kVK_DownArrow, [], .toStart),
-    (kVK_LeftArrow, [], .stepBack), (kVK_RightArrow, [], .stepForward),
+    (kVK_LeftArrow, [], .back), (kVK_RightArrow, [], .forward),
+    (kVK_LeftArrow, .command, .stepBack), (kVK_RightArrow, .command, .stepForward),
 ]
 
 // Plain ⌥←/→ stays out: it is word navigation in every app.
@@ -45,6 +46,7 @@ let initialWindowSize = NSSize(width: 1180, height: 740)
 @MainActor
 final class Controller: NSObject {
     private static let seekStep = 5.0
+    private static let fineSeekStep = 1.0
     private static let listWidth: (min: CGFloat, max: CGFloat) = (260, 420)
     private static let viewerMinWidth: CGFloat = 360
 
@@ -282,8 +284,8 @@ final class Controller: NSObject {
         case .mute: setVolume(volume == 0 ? unmutedVolume : 0)
         case .toStart: media?.jump(toEnd: false)
         case .toEnd: media?.jump(toEnd: true)
-        case .stepBack: media?.step(by: -1)
-        case .stepForward: media?.step(by: 1)
+        case .stepBack: media?.seek(by: -Self.fineSeekStep)
+        case .stepForward: media?.seek(by: Self.fineSeekStep)
         case .back: media?.seek(by: -Self.seekStep)
         case .forward: media?.seek(by: Self.seekStep)
         case .remove: if close(library.current) { library.removeCurrent(); refresh() }
