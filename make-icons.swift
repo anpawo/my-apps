@@ -72,6 +72,7 @@ let apps: [(dir: String, draw: () -> Void)] = [
     ("mac-guard", guardedApple),
     ("viewer", { glyph("play.rectangle.on.rectangle", box: 500) }),
     ("desks", { glyph("square.split.2x1", box: 500) }),
+    ("scribe", { glyph("mic.fill", box: 480) }),
     ("pc-monitor", { glyph("desktopcomputer", box: 520) }),
 ]
 

@@ -24,6 +24,7 @@ Vibe Code X, the window I run Claude Code, Codex and Qwen in, has its own repo: 
 | <img src="desks/docs/icon.png" width="40" alt=""> | [desks](desks) | Desk: ⌥⌘← and ⌥⌘→ send the window to the next desktop, and desktops from the command line. |
 | <img src="mac-guard/docs/icon.png" width="40" alt=""> | [mac-guard](mac-guard) | Stops the processes that take the Mac down. |
 | <img src="one-text/docs/icon.png" width="40" alt=""> | [one-text](one-text) | One conversation per person, across WhatsApp, Instagram, Discord and more. |
+| <img src="scribe/docs/icon.png" width="40" alt=""> | [scribe](scribe) | Writes what you say in any app, French and English mixed, on the left ⌘S. |
 | <img src="viewer/docs/icon.png" width="40" alt=""> | [viewer](viewer) | Images, videos, GIFs, music, PDFs and code in one window: arrows to switch, speed, an editor for text. |
 | <img src="watcher/docs/icon.png" width="40" alt=""> | [watcher](watcher) | Watches what you are waiting for: mail answers, PR reviews and more... |
 
@@ -52,6 +53,10 @@ Vibe Code X, the window I run Claude Code, Codex and Qwen in, has its own repo: 
 ### [screenshot](screenshot)
 
 [![⌘⇧5 over a desktop of three windows: the pointer clicks Entire Screen, which frames the whole screen; Selected Window, which washes the window under it in blue; Selected Portion, which brings back the dashed selection; then Capture. The thumbnail comes up in the top-right corner, a click on it pins it there, and the pin takes a click (copied), a double click (opens the file) and a right click (unpinned, it goes)](screenshot/docs/demo.gif)](screenshot)
+
+### [scribe](scribe)
+
+[![The bubble at the bottom of the screen: a red microphone, then "Fais un push sur le repo", the corrected word and the new ones fading in from left to right](scribe/docs/words.png)](scribe)
 
 ### [viewer](viewer)
 
