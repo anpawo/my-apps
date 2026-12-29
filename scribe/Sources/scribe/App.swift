@@ -8,19 +8,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var keys = Keys { [dictation] order in
         switch order {
         case .toggle: dictation.toggle()
+        case .finish: dictation.finish()
         case .cancel: dictation.cancel()
         }
     }
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
     func applicationDidFinishLaunching(_: Notification) {
-        let icon = NSImage(systemSymbolName: "mic", accessibilityDescription: "Scribe")
-        icon?.isTemplate = true
-        item.button?.image = icon
+        item.button?.image = BarIcon.image()
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
-        keys.takesEscape = { [dictation] in dictation.state != .idle }
+        keys.dictating = { [dictation] in dictation.state != .idle }
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
         Timer.scheduledTimer(withTimeInterval: Self.grantPoll, repeats: true) { [weak self] timer in
@@ -33,7 +32,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         if AXIsProcessTrusted() {
-            add("Left ⌘S dictates, Esc cancels", nil, to: menu)
+            add("Left ⌘S dictates, Return writes it, Esc cancels", nil, to: menu)
         } else {
             add("Allow Accessibility…", #selector(allow), to: menu)
         }

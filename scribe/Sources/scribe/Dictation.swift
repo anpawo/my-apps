@@ -21,7 +21,7 @@ final class Dictation {
     func toggle() {
         switch state {
         case .idle: start()
-        case .listening: stop()
+        case .listening: finish()
         case .ending: break
         }
     }
@@ -45,7 +45,9 @@ final class Dictation {
         } catch { fail("\(error.localizedDescription)") }
     }
 
-    private func stop() {
+    /// The last words are heard, then the text is written.
+    func finish() {
+        guard state == .listening else { return }
         state = .ending
         model.ending = true
         engine?.stop()

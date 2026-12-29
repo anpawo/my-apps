@@ -10,9 +10,10 @@ and the words it corrects are swept in again. Past four lines, only the last one
 
 ![A long dictation: the bubble shows its last four lines](docs/long.png)
 
-- **Keys.** Left ⌘S starts and stops, Escape cancels. The right ⌘S still saves.
+- **Keys.** Left ⌘S starts. Return, or left ⌘S again, writes the text, and that Return does not reach the app: a message is not
+  sent. Escape cancels. The right ⌘S still saves.
 - **Clipboard.** The text is pasted, then the clipboard gets back what it held.
-- **Menu bar.** The microphone's menu copies the last dictation, for when no text field had the caret.
+- **Menu bar.** Its menu copies the last dictation, for when no text field had the caret.
 - **Left on.** After a minute without a word, it stops and writes what it heard.
 
 The speech engine is [vcx](https://github.com/anpawo/vcx)'s `dictation/` (Parakeet v3 on the Neural Engine, through

@@ -22,10 +22,12 @@ enum Check {
         expect(said.words[5].id == id && said.words[5].text == "repo.", "an ending mark does not make a new word")
 
         let left = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x8), right = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x10)
-        expect(Keys.order(code: 1, flags: left, takesEscape: false) == .toggle, "left ⌘S dictates")
-        expect(Keys.order(code: 1, flags: right, takesEscape: false) == nil, "right ⌘S is left to the app")
-        expect(Keys.order(code: 1, flags: left.union(.maskShift), takesEscape: false) == nil, "⇧⌘S is left to the app")
-        expect(Keys.order(code: 53, flags: [], takesEscape: false) == nil && Keys.order(code: 53, flags: [], takesEscape: true) == .cancel, "Escape cancels only while listening")
+        expect(Keys.order(code: 1, flags: left, dictating: false) == .toggle, "left ⌘S dictates")
+        expect(Keys.order(code: 1, flags: right, dictating: false) == nil, "right ⌘S is left to the app")
+        expect(Keys.order(code: 1, flags: left.union(.maskShift), dictating: false) == nil, "⇧⌘S is left to the app")
+        expect(Keys.order(code: 53, flags: [], dictating: false) == nil && Keys.order(code: 53, flags: [], dictating: true) == .cancel, "Escape cancels only while listening")
+        expect(Keys.order(code: 36, flags: [], dictating: true) == .finish && Keys.order(code: 36, flags: [], dictating: false) == nil, "Return writes the text only while dictating")
+        expect(Keys.order(code: 36, flags: .maskShift, dictating: true) == nil, "⇧Return is left to the app")
 
         let board = NSPasteboard.withUniqueName()
         board.setString("his", forType: .string)
@@ -80,15 +82,24 @@ enum Check {
             ("loading", { $0.note = "Getting the speech model ready, 40%" }),
             ("problem", { $0.note = "The speech engine ended on its own."; $0.failed = true }),
         ]
+        let bar = HStack(spacing: 0) {
+            ForEach([Color.black, .white], id: \.self) { ink in
+                Image(nsImage: BarIcon.image()).renderingMode(.template).foregroundStyle(ink).frame(width: 44, height: 24).background(ink == .black ? Color(white: 0.93) : Color(white: 0.15))
+            }
+        }
+        save(bar, scale: 8, folder.appendingPathComponent("bar-icon.png"))
         for (name, set) in states {
             let model = BubbleModel()
             model.shown = true
             set(model)
             let view = BubbleView(model: model, frozen: now).frame(width: BubbleView.width + 2 * BubbleView.margin, height: 190).background(Color(white: 0.93))
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            let png = NSBitmapImageRep(cgImage: renderer.cgImage!).representation(using: .png, properties: [:])!
-            try! png.write(to: folder.appendingPathComponent("\(name).png"))
+            save(view, scale: 2, folder.appendingPathComponent("\(name).png"))
         }
+    }
+
+    private static func save(_ view: some View, scale: CGFloat, _ file: URL) {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = scale
+        try! NSBitmapImageRep(cgImage: renderer.cgImage!).representation(using: .png, properties: [:])!.write(to: file)
     }
 }
