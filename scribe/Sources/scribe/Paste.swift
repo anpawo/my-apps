@@ -8,8 +8,24 @@ enum Paste {
     /// Asks clipboard managers not to keep it (nspasteboard.org).
     private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
-    static func atCaret(_ text: String) {
-        let giveBack = lend(.general, to: text)
+    /// ⌘S ends a dictation with ⌘ still down: the paste waits for it to come up, so it is the same as after Return.
+    private static let commandPoll = 0.02
+    private static let longestHold = 1.0
+
+    static func onceCommandIsUp(_ text: String, waited: Double = 0) {
+        guard waited < longestHold, CGEventSource.flagsState(.hidSystemState).contains(.maskCommand) else { return atCaret(text) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + commandPoll) { onceCommandIsUp(text, waited: waited + commandPoll) }
+    }
+
+    /// VCX folds a long paste into a "Paste #1" token, except one that starts with this character, which shows nowhere
+    /// (`DICTATED_MARK` in its composer.js).
+    static let vcx = "com.mr.vcx.rust"
+    private static let vcxMark = "\u{2063}"
+
+    static func marked(_ text: String, for app: String?) -> String { app == vcx ? vcxMark + text : text }
+
+    private static func atCaret(_ text: String) {
+        let giveBack = lend(.general, to: marked(text, for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier))
         let source = CGEventSource(stateID: .privateState)
         for down in [true, false] {
             let key = CGEvent(keyboardEventSource: source, virtualKey: v, keyDown: down)

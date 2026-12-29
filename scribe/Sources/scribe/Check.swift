@@ -42,6 +42,7 @@ enum Check {
         expect(board.string(forType: .string) == "copied since", "what he copies meanwhile is kept")
         board.releaseGlobally()
 
+        expect(Paste.marked("a", for: Paste.vcx) == "\u{2063}a" && Paste.marked("a", for: "com.apple.Notes") == "a", "only VCX gets the mark")
         expect(Engine.Event(line: Data(#"{"settled":"a","live":" b"}"#.utf8)) == .pass(settled: "a", live: " b"), "a pass is read")
         expect(WordFlow.lines(widths: [50, 50, 50], in: 110, space: 4).map(\.line) == [0, 0, 1], "words wrap")
         failures.forEach { print("FAILED: \($0)") }

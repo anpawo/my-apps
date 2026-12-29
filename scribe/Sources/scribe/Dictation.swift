@@ -66,7 +66,7 @@ final class Dictation {
             let text = model.transcript.text
             if !text.isEmpty {
                 last = text
-                Paste.atCaret(text)
+                Paste.onceCommandIsUp(text)
             }
             close(after: 0)
         case let .failed(problem): fail(problem)
