@@ -52,11 +52,11 @@ public struct Library {
         current = list[min(max(index + delta, 0), list.count - 1)].url
     }
 
-    /// Shows the item that takes the removed one's place in the list, or the one before at the end.
-    public mutating func removeCurrent() {
-        let list = shown
-        guard let index = list.firstIndex(where: { $0.url == current }) else { return }
-        entries.removeAll { $0.url == current }
+    /// Removing the shown item shows the one that takes its place in the list, or the one before at the end.
+    public mutating func remove(_ url: URL) {
+        let index = shown.firstIndex { $0.url == url }
+        entries.removeAll { $0.url == url }
+        guard url == current, let index else { return }
         let rest = shown
         current = rest.isEmpty ? nil : rest[min(index, rest.count - 1)].url
     }

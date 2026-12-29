@@ -23,15 +23,26 @@ private func scrolling(_ table: NSTableView) -> NSScrollView {
     return scroll
 }
 
+/// A right click acts on the row under it at once, with no menu.
+private final class RowTable: NSTableView {
+    var onRightClick: (Int) -> Void = { _ in }
+
+    override func rightMouseDown(with event: NSEvent) {
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        if row >= 0 { onRightClick(row) }
+    }
+}
+
 /// The files open in this window, in the order they were opened.
 final class ListPane: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private static let itemHeight: CGFloat = 58
     var onSelect: (URL) -> Void = { _ in }
+    var onClose: (URL) -> Void = { _ in }
     /// A row's dimmed second line (a duration, a size, a folder), handed back once known.
     var describe: (URL, @escaping (String) -> Void) -> Void = { _, _ in }
     /// Rows with unsaved edits get a dot after their name.
     var isEdited: (URL) -> Bool = { _ in false }
-    private let table = NSTableView()
+    private let table = RowTable()
     private var rows: [URL] = []
     private var thumbnails: [URL: NSImage] = [:]
     private var details: [URL: String] = [:]
@@ -44,6 +55,10 @@ final class ListPane: NSViewController, NSTableViewDataSource, NSTableViewDelega
         table.rowHeight = Self.itemHeight
         table.dataSource = self
         table.delegate = self
+        table.onRightClick = { [weak self] row in
+            guard let self else { return }
+            onClose(rows[row])
+        }
         view = scrolling(table)
     }
 

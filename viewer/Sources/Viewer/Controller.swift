@@ -66,6 +66,8 @@ final class Controller: NSObject {
     /// Each open text file's text, undo and unsaved edits, kept while another file is shown.
     private var documents: [URL: Document] = [:]
     private var shown: URL?
+    /// The file whose shape the window has, until it leaves the list.
+    private var shapedBy: URL?
     private var volume: Float = 1
     private var unmutedVolume: Float = 1
     private var speedLabel = Speed.label(1)
@@ -92,6 +94,7 @@ final class Controller: NSObject {
         viewer.controls.perform = { [weak self] in self?.perform($0) }
         viewer.controls.setVolume = { [weak self] in self?.setVolume($0); self?.updateToolbar() }
         list.onSelect = { [weak self] url in self?.library.select(url); self?.refresh() }
+        list.onClose = { [weak self] in self?.remove($0) }
         list.isEdited = { [weak self] url in self?.documents[url]?.dirty == true }
         fit.shouldClose = { [weak self] in self?.closeAll() ?? true }
         list.describe = { url, done in
@@ -174,7 +177,7 @@ final class Controller: NSObject {
         let hadMultipleFiles = library.entries.count > 1
         library.add(entries)
         lastOpenedStore?.set(entries[0].url.path, forKey: Self.lastOpenedKey)
-        if !hadMultipleFiles, library.entries.count > 1 { showSidebar() }
+        if !hadMultipleFiles, library.entries.count > 1 { fit.keepingStage(showSidebar) }
         if library.query.isEmpty { toolbar.clearSearch() }
         refresh()
     }
@@ -212,9 +215,15 @@ final class Controller: NSObject {
         perform(.remove)
     }
 
+    private func remove(_ url: URL) {
+        guard close(url) else { return }
+        library.remove(url)
+        refresh()
+    }
+
     /// Asks about unsaved edits first; false when the user cancels. The file's Document goes with it.
-    private func close(_ url: URL?) -> Bool {
-        guard let url, let doc = documents[url] else { return true }
+    private func close(_ url: URL) -> Bool {
+        guard let doc = documents[url] else { return true }
         if doc.dirty {
             let alert = NSAlert()
             alert.messageText = "Save changes to \u{201C}\(doc.name)\u{201D}?"
@@ -288,7 +297,7 @@ final class Controller: NSObject {
         case .stepForward: media?.seek(by: Self.fineSeekStep)
         case .back: media?.seek(by: -Self.seekStep)
         case .forward: media?.seek(by: Self.seekStep)
-        case .remove: if close(library.current) { library.removeCurrent(); refresh() }
+        case .remove: if let url = library.current { remove(url) }
         case .reveal: if let url = library.current { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         case .settings: Openers.show(commonExtensions)
         case .fullscreen: window.toggleFullScreen(nil)
@@ -319,11 +328,14 @@ final class Controller: NSObject {
         updateToolbar()
     }
 
-    /// A file open alone gives the window its shape; a list keeps 16:9.
+    /// The first video or picture shown gives the window its shape, kept while it stays in the list.
     private func fitStage() {
-        guard library.entries.count == 1, let media else { return fit.setAspect(nil) }
+        if library.entries.contains(where: { $0.url == shapedBy }) { return }
+        shapedBy = nil
+        guard let media else { return fit.setAspect(nil) }
         media.loadAspect { [weak self, weak media] aspect in
             guard let self, let media, media === self.media else { return }
+            if aspect != nil { shapedBy = shown }
             fit.setAspect(aspect)
         }
     }

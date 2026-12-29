@@ -2,7 +2,7 @@ import AppKit
 
 /// Keeps the viewer area 16:9 at launch and on every window resize, so a 16:9 video fills it with no
 /// black bars. A column shown or hidden takes or gives room inside the window, which keeps its size.
-/// A file open alone sets its own shape instead (`setAspect`), a portrait video a portrait window.
+/// The first video or picture opened sets its own shape instead (`setAspect`), a portrait video a portrait window.
 @MainActor
 final class StageFit: NSObject, NSWindowDelegate {
     private static let standardAspect: CGFloat = 16.0 / 9.0
@@ -48,6 +48,24 @@ final class StageFit: NSObject, NSWindowDelegate {
         let size = NSSize(width: fitted + chrome.width, height: (fitted / aspect).rounded() + chrome.height)
         window.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
                                width: size.width, height: size.height), display: true)
+        didFit()
+    }
+
+    /// The sidebar showing up by itself widens the window by what it took, so the stage keeps its shape;
+    /// the window refits when the screen has no room for that.
+    func keepingStage(_ change: () -> Void) {
+        window.contentView?.layoutSubtreeIfNeeded()
+        let before = stage().width
+        change()
+        window.contentView?.layoutSubtreeIfNeeded()
+        let taken = before - stage().width
+        guard taken > 0, !window.styleMask.contains(.fullScreen),
+              let area = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        var frame = window.frame
+        frame.size.width += taken
+        guard frame.width <= area.width else { return fillScreen() }
+        frame.origin.x = max(area.minX, min(frame.origin.x, area.maxX - frame.width))
+        window.setFrame(frame, display: true)
         didFit()
     }
 

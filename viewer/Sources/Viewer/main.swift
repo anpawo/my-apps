@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.add(render.files)
             if CommandLine.arguments[1] == "--render-preview" { controller.perform(.markdownPreview) }
             DispatchQueue.main.asyncAfter(deadline: .now() + renderSettleDelay) { [self] in
+                // The shape the window opens with on screen.
+                controller.fit.fillScreen()
                 Task { exit(await Render.draw(controller.window, to: render.out) ? 0 : 1) }
             }
             return

@@ -68,13 +68,14 @@ expect(library.shown == [clip] && library.current == clip.url, "search keeps nam
 library.add([old])
 expect(library.query.isEmpty && library.current == old.url, "adding a file the search hides clears the search")
 library.select(clip.url)
-library.removeCurrent()
+library.remove(library.current!)
 expect(library.current == doc.url && library.entries.count == 3, "removing shows the item that took its place")
 library.select(song.url)
-library.removeCurrent()
+library.remove(old.url)
+expect(library.current == song.url && library.entries.map(\.url) == [doc, song].map(\.url), "removing another item keeps the shown one")
+library.remove(library.current!)
 expect(library.current == doc.url, "removing the last item shows the one before")
-library.removeCurrent()
-library.removeCurrent()
+library.remove(library.current!)
 expect(library.entries.isEmpty && library.current == nil, "removing every item empties the list")
 
 let durations = [0.1, 0.2, 0.3]
