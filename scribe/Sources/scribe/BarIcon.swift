@@ -1,6 +1,7 @@
 import AppKit
 
-/// The menu bar's icon: a voice's three waves, the middle one hooked a little into the J of Jarvis.
+/// The menu bar's icon: a voice's three waves, the middle one the capital J of Jarvis.
+/// `scribeJ` in make-icons.swift draws the same on the app's icon.
 enum BarIcon {
     private static let size = NSSize(width: 18, height: 16)
     private static let stroke: CGFloat = 1.9
@@ -8,6 +9,8 @@ enum BarIcon {
     private static let sides: [(x: CGFloat, height: CGFloat)] = [(4.6, 4.5), (13.4, 6.5)]
     private static let middle: (x: CGFloat, top: CGFloat, bottom: CGFloat) = (9.3, 14.6, 1.6)
     private static let hook: (width: CGFloat, height: CGFloat) = (3.1, 2.6)
+    /// How far the J's top bar reaches on each side.
+    private static let bar: CGFloat = 2.7
 
     static func image() -> NSImage {
         let image = NSImage(size: size, flipped: false) { _ in
@@ -16,6 +19,8 @@ enum BarIcon {
                 path.move(to: NSPoint(x: wave.x, y: (size.height - wave.height) / 2))
                 path.line(to: NSPoint(x: wave.x, y: (size.height + wave.height) / 2))
             }
+            path.move(to: NSPoint(x: middle.x - bar, y: middle.top))
+            path.line(to: NSPoint(x: middle.x + bar, y: middle.top))
             path.move(to: NSPoint(x: middle.x, y: middle.top))
             path.line(to: NSPoint(x: middle.x, y: middle.bottom + hook.height))
             path.curve(to: NSPoint(x: middle.x - hook.width, y: middle.bottom + 0.3),

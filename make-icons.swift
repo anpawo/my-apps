@@ -61,6 +61,22 @@ func oneBubble() {
     }.draw(in: NSRect(x: 0, y: 0, width: 1024, height: 1024), from: .zero, operation: .sourceOver, fraction: 1)
 }
 
+// Scribe's: its menu bar icon (scribe/Sources/scribe/BarIcon.swift, same coordinates), a voice's waves around a capital J.
+func scribeJ() {
+    let path = NSBezierPath()
+    path.move(to: NSPoint(x: 4.6, y: 5.75)); path.line(to: NSPoint(x: 4.6, y: 10.25))
+    path.move(to: NSPoint(x: 13.4, y: 4.75)); path.line(to: NSPoint(x: 13.4, y: 11.25))
+    path.move(to: NSPoint(x: 6.6, y: 14.6)); path.line(to: NSPoint(x: 12, y: 14.6))
+    path.move(to: NSPoint(x: 9.3, y: 14.6)); path.line(to: NSPoint(x: 9.3, y: 4.2))
+    path.curve(to: NSPoint(x: 6.2, y: 1.9), controlPoint1: NSPoint(x: 9.3, y: 2.2), controlPoint2: NSPoint(x: 8.1, y: 1.3))
+    path.lineWidth = 1.9
+    path.lineCapStyle = .round; path.lineJoinStyle = .round
+    let t = NSAffineTransform(); t.translateX(by: 512, yBy: 512); t.scale(by: 33); t.translateX(by: -9, yBy: -8.1)
+    path.transform(using: t as AffineTransform)
+    path.lineWidth *= 33
+    NSColor.white.setStroke(); path.stroke()
+}
+
 let apps: [(dir: String, draw: () -> Void)] = [
     ("alt-tab", { glyph("macwindow.on.rectangle", box: 480) }),
     ("opener", { glyph("magnifyingglass", box: 470, weight: .semibold) }),
@@ -72,7 +88,7 @@ let apps: [(dir: String, draw: () -> Void)] = [
     ("mac-guard", guardedApple),
     ("viewer", { glyph("play.rectangle.on.rectangle", box: 500) }),
     ("desks", { glyph("square.split.2x1", box: 500) }),
-    ("scribe", { glyph("mic.fill", box: 480) }),
+    ("scribe", scribeJ),
     ("pc-monitor", { glyph("desktopcomputer", box: 520) }),
 ]
 
