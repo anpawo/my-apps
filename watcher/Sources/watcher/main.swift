@@ -48,22 +48,17 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             item("done", "a line wider than the screen", String(repeating: "A finding much longer than any screen is wide. ", count: 12)),
             tool("job.backup", "backup", "The scheduled job backup keeps failing: its last run exited 1."),
             tool("trending-2026-12-22", "Trending", "Three things worth a look today."),
-        ].sorted { $0.at < $1.at }
-        let real = CheckEntry.load()
-        Inbox.render(items, checks: real, to: path)
-        Inbox.render(items, asking: true, checks: real, to: beside("asking"))
-        Inbox.render(items, topic: .answers, checks: real, to: beside("answers"))
-        Inbox.render(items, topic: .money, checks: real, to: beside("empty"))
-        Inbox.render(items, topic: .watching, checks: real, to: beside("checks"))
-        Inbox.render([], topic: .watching, checks: real, to: beside("none"))
-        Inbox.render(items, topic: .watching, checks: real, on: "white", to: beside("checks-white"))
-        let first = CheckGroup.of(real.entries.filter { $0.state == .waiting }).first.map { "waiting:\($0.id)" }
-        Inbox.render(items, topic: .watching, checks: real, group: first, to: beside("checks-popup"))
+        ]
+        Inbox.render(items, to: path)
+        Inbox.render(items, asking: true, to: beside("asking"))
+        Inbox.render([], to: beside("empty"))
         // His own lines: only they say whether real ones fit.
-        let own = Store.fused(Store.lines(in: Store.inbox))
-        for topic in Topic.allCases where own.contains(where: { Topic.of($0) == topic }) {
-            Inbox.render(own, topic: topic, checks: real, to: beside("own-\(topic)"))
-        }
+        Inbox.render(Store.fused(Store.lines(in: Store.inbox)), to: beside("own"))
+        let real = CheckEntry.load()
+        Inbox.render([], checks: real.entries, lastCheck: real.last, to: beside("checks"))
+        Inbox.render([], checks: real.entries, lastCheck: real.last, on: "white", to: beside("checks-white"))
+        let first = CheckGroup.of(real.entries.filter { $0.state == .waiting }).first.map { "waiting:\($0.id)" }
+        Inbox.render([], checks: real.entries, lastCheck: real.last, group: first, to: beside("checks-popup"))
         exit(0)
     }
 }

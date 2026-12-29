@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The kinds of thing Watcher shows, one card each in the side bar, in this order. One that holds no line is
-/// hidden (`Inbox.order`), and it opens on the first. A new kind is a case here, and the compiler asks for its name, its colour and the tools that feed it.
+/// The kinds of line Watcher shows, in this order, named above the line. One that holds none is hidden
+/// (`Inbox.topics`). A new kind is a case here, and the compiler asks for its name, its colour and the tools that feed it.
 enum Topic: CaseIterable {
-    case needs, errors, news, answers, money, upkeep, watching
+    case needs, errors, news, answers, money, upkeep
 
     var title: String {
         switch self {
@@ -13,7 +13,6 @@ enum Topic: CaseIterable {
         case .answers: "Answers"
         case .money: "Money"
         case .upkeep: "Mac upkeep"
-        case .watching: "Watching"
         }
     }
 
@@ -25,19 +24,18 @@ enum Topic: CaseIterable {
         case .answers: Color(red: 0.16, green: 0.62, blue: 0.28)
         case .money: Color(red: 0.78, green: 0.47, blue: 0)
         case .upkeep: Color(red: 0.37, green: 0.42, blue: 0.49)
-        case .watching: Color(red: 0.04, green: 0.56, blue: 0.64)
         }
     }
 
     /// What the ids of its tools' lines start with. Human action and Answers take the lines no tool here claims, by
-    /// whether they wait on him; Watching holds checks, not lines.
+    /// whether they wait on him.
     private var tools: [String] {
         switch self {
         case .errors: ["job.", "audit-", "update-failed", "recovery-coverage", "freebox-", "feed-archive", "my-hub-ci-local"]
         case .news: ["trending-", "scout-", "arxiv-watch-", "model-watch-"]
         case .money: ["stock-", "options-", "plan-", "reversal-", "momentum-"]
         case .upkeep: ["sweeper-", "updates-", "mac-guard-"]
-        case .needs, .answers, .watching: []
+        case .needs, .answers: []
         }
     }
 
