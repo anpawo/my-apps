@@ -12,7 +12,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .cancel: dictation.cancel()
         }
     }
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let item = NSStatusBar.system.statusItem(withLength: BarIcon.size.width)
 
     func applicationDidFinishLaunching(_: Notification) {
         item.button?.image = BarIcon.image()
