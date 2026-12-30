@@ -18,6 +18,7 @@ TABLES = {
         "desks": "Desk: ⌥⌘← and ⌥⌘→ send the window to the next desktop, and desktops from the command line.",
         "mac-guard": "Stops the processes that take the Mac down.",
         "one-text": "One conversation per person, across WhatsApp, Instagram, Discord and more.",
+        "screen-link": "A screen plugged into another computer, used as the Mac's second display.",
         "scribe": "Writes what you say in any app, French and English mixed, on the left ⌘S.",
         "viewer": "Images, videos, GIFs, music, PDFs and code in one window: arrows to switch, speed, an editor for text.",
         "watcher": "Watches what you are waiting for: mail answers, PR reviews and more...",

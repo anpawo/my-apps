@@ -89,6 +89,7 @@ let apps: [(dir: String, draw: () -> Void)] = [
     ("viewer", { glyph("play.rectangle.on.rectangle", box: 500) }),
     ("desks", { glyph("square.split.2x1", box: 500) }),
     ("scribe", scribeJ),
+    ("screen-link", { glyph("display.2", box: 540) }),
     ("pc-monitor", { glyph("desktopcomputer", box: 520) }),
 ]
 
