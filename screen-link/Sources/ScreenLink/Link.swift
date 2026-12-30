@@ -65,6 +65,7 @@ final class Link {
                 do {
                     try await sender.start(capturing: screen.id)
                     guard self.attempt == current else { return sender.stop() }
+                    try screen.useFullSize()
                     self.placeFirstTime()
                     self.fitter = WindowFitter(screen: screen.id)
                     if WindowFitter.size != .wholeScreen, !WindowFitter.isAllowed { WindowFitter.askPermission() }

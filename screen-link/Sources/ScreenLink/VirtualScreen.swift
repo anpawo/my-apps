@@ -10,8 +10,12 @@ struct LinkError: LocalizedError {
 
 /// A display macOS believes is plugged in. It goes away with this object, and its windows come back to the Mac.
 final class VirtualScreen {
-    static let width = 1920
-    static let height = 1080
+    // As many points to the millimetre as the MacBook Air's own screen (5.06), so everything looks the same size on both.
+    static let width = 3040
+    static let height = 1710
+    // What the Acer really has: the picture is reduced to it before it is sent.
+    static let pixelsWide = 1920
+    static let pixelsHigh = 1080
     static let framesPerSecond = 60
 
     private let display: CGVirtualDisplay
@@ -41,6 +45,18 @@ final class VirtualScreen {
     var side: Side? { Side(of: CGDisplayBounds(id), around: CGDisplayBounds(CGMainDisplayID())) }
 
     var isMirrored: Bool { CGDisplayIsInMirrorSet(id) != 0 }
+
+    /// macOS first shows a display this dense at 1920x1080. Its place is given again, since its size decides it.
+    func useFullSize() throws {
+        guard CGDisplayBounds(id).width != CGFloat(Self.width) else { return }
+        let modes = CGDisplayCopyAllDisplayModes(id, nil) as? [CGDisplayMode] ?? []
+        guard let mode = modes.first(where: { $0.width == Self.width && $0.height == Self.height }) else {
+            throw LinkError("macOS does not offer the screen's size")
+        }
+        let side = side
+        try configure { CGConfigureDisplayWithDisplayMode($0, id, mode, nil) }
+        if let side { try place(on: side) }
+    }
 
     /// macOS keeps the place for the next time.
     func place(on side: Side) throws {

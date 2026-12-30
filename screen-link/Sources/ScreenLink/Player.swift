@@ -19,7 +19,7 @@ final class Player {
         echo \(ready)
         exec sudo -n systemd-run --quiet --pipe --collect --unit=screen-link \
         "$mpv/bin/mpv" --no-config --no-audio --no-input-terminal --msg-level=all=error \
-        --vo=gpu --gpu-context=drm --hwdec=nvdec --swapchain-depth=1 --drm-mode=1920x1080@60 \
+        --vo=gpu --gpu-context=drm --hwdec=nvdec --swapchain-depth=1 --drm-mode=\(VirtualScreen.pixelsWide)x\(VirtualScreen.pixelsHigh)@\(framesPerSecond) \
         --profile=low-latency --untimed --no-correct-pts --container-fps-override=\(framesPerSecond) --script=$script \
         --vd-lavc-o=flags=+low_delay --demuxer-lavf-format=h264 -
         """

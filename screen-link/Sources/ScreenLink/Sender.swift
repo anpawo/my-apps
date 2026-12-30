@@ -13,6 +13,7 @@ private let maxUnseenFrames = 2
 private let silenceSeconds = 1.0  // no news of a frame for this long: its count was lost, start again
 private let idleRefreshSeconds = 0.1
 private let displayAppearSeconds = 10
+private let pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
 private let startCode = Data([0, 0, 0, 1])
 // The player shows a frame once it sees the next one begin; this delimiter ends it at once.
 private let accessUnitDelimiter = Data([0, 0, 0, 1, 9, 0xF0])
@@ -22,6 +23,7 @@ final class Sender: NSObject, SCStreamOutput, SCStreamDelegate {
     private let queue = DispatchQueue(label: "encode", qos: .userInteractive)
     private let writing = DispatchQueue(label: "write", qos: .userInteractive)
     private var session: VTCompressionSession!
+    private let downscaler: Downscaler
     private var sent = 0
     private var seen = 0
     private var hasStarted = false  // mpv reads some twenty frames before it shows the first
@@ -36,12 +38,23 @@ final class Sender: NSObject, SCStreamOutput, SCStreamDelegate {
     init(output: FileHandle, onFailure: @escaping (Error) -> Void) throws {
         self.output = output
         self.onFailure = onFailure
-        super.init()
+        let pictures: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: pixelFormat,
+            kCVPixelBufferWidthKey: VirtualScreen.pixelsWide,
+            kCVPixelBufferHeightKey: VirtualScreen.pixelsHigh,
+            kCVPixelBufferMetalCompatibilityKey: true,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+        ]
         VTCompressionSessionCreate(
-            allocator: nil, width: Int32(VirtualScreen.width), height: Int32(VirtualScreen.height), codecType: kCMVideoCodecType_H264,
-            encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil,
+            allocator: nil, width: Int32(VirtualScreen.pixelsWide), height: Int32(VirtualScreen.pixelsHigh),
+            codecType: kCMVideoCodecType_H264, encoderSpecification: nil,
+            imageBufferAttributes: pictures as CFDictionary, compressedDataAllocator: nil,
             outputCallback: nil, refcon: nil, compressionSessionOut: &session)
-        guard session != nil else { throw LinkError("this Mac has no H.264 encoder") }
+        guard session != nil, let pool = VTCompressionSessionGetPixelBufferPool(session) else {
+            throw LinkError("this Mac has no H.264 encoder")
+        }
+        downscaler = try Downscaler(pool: pool)
+        super.init()
         let properties: [CFString: Any] = [
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,
@@ -62,7 +75,7 @@ final class Sender: NSObject, SCStreamOutput, SCStreamDelegate {
         configuration.height = VirtualScreen.height
         // Half a frame: with a whole one, macOS holds some frames back 12 ms to keep the pace.
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(VirtualScreen.framesPerSecond * 2))
-        configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        configuration.pixelFormat = pixelFormat
         configuration.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         configuration.showsCursor = true
         let filter = SCContentFilter(display: try await Self.captured(id), excludingWindows: [])
@@ -127,11 +140,11 @@ final class Sender: NSObject, SCStreamOutput, SCStreamDelegate {
             lastSeenAt = Date()
         }
         isWaiting = hasStarted && sent - seen >= maxUnseenFrames
-        guard !isWaiting else { return }
+        guard !isWaiting, let picture = downscaler.reduce(image) else { return }
         if sent == seen { lastSeenAt = Date() }
         sent += 1
         let status = VTCompressionSessionEncodeFrame(
-            session, imageBuffer: image, presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+            session, imageBuffer: picture, presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
             duration: .invalid, frameProperties: nil, infoFlagsOut: nil
         ) { [self] _, _, encoded in
             writing.async { [self] in
