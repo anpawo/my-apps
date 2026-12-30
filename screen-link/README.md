@@ -14,7 +14,7 @@ chooses. Full screen is left alone.
 ## How
 
 - **The display:** a virtual one, through CoreGraphics' private `CGVirtualDisplay` (as [DeskPad](https://github.com/Stengo/DeskPad) does).
-- **The size:** the display has more points than the screen has pixels, so everything looks as big as on the Mac; the
+- **The size:** the display has more points than the screen has pixels, so everything looks 15% bigger than on the Mac; the
   picture is reduced on the Mac's GPU.
 - **The picture:** ScreenCaptureKit, encoded in H.264 by the Mac's video chip, up to 60 frames a second.
 - **The other computer:** NixOS with an NVIDIA card, where `mpv` draws straight on the screen, with no desktop running.

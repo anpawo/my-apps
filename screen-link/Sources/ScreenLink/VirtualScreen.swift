@@ -10,9 +10,10 @@ struct LinkError: LocalizedError {
 
 /// A display macOS believes is plugged in. It goes away with this object, and its windows come back to the Mac.
 final class VirtualScreen {
-    // As many points to the millimetre as the MacBook Air's own screen (5.06), so everything looks the same size on both.
-    static let width = 3040
-    static let height = 1710
+    // Everything looks 15% bigger than on the MacBook Air (3040x1710 would match its 5.06 points to the millimetre): small
+    // text stays readable on the Acer's larger pixels.
+    static let width = 2640
+    static let height = 1485
     // What the Acer really has: the picture is reduced to it before it is sent.
     static let pixelsWide = 1920
     static let pixelsHigh = 1080
