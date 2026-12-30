@@ -4,7 +4,9 @@ import ScreenCaptureKit
 import VideoToolbox
 
 private let bitsPerSecond = 25_000_000
-private let keyframeSeconds = 2
+// A whole picture weighs 700 kB and held the stream up to 160 ms on his Wi-Fi: over ssh nothing is lost, so only the
+// first one is needed.
+private let keyframeSeconds = 3600
 private let maxFramesInFlight = 2  // past this the network is behind: skipping frames keeps the delay from growing
 private let idleRefreshSeconds = 0.1
 private let displayAppearSeconds = 10
@@ -39,6 +41,7 @@ final class Sender: NSObject, SCStreamOutput, SCStreamDelegate {
             kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_AutoLevel,
             kVTCompressionPropertyKey_AverageBitRate: bitsPerSecond,
             kVTCompressionPropertyKey_ExpectedFrameRate: VirtualScreen.framesPerSecond,
+            kVTCompressionPropertyKey_MaxKeyFrameInterval: keyframeSeconds * VirtualScreen.framesPerSecond,
             kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: keyframeSeconds,
         ]
         guard VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary) == noErr else {
@@ -50,7 +53,8 @@ final class Sender: NSObject, SCStreamOutput, SCStreamDelegate {
         let configuration = SCStreamConfiguration()
         configuration.width = VirtualScreen.width
         configuration.height = VirtualScreen.height
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(VirtualScreen.framesPerSecond))
+        // Half a frame: with a whole one, macOS holds some frames back 12 ms to keep the pace.
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(VirtualScreen.framesPerSecond * 2))
         configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         configuration.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         configuration.showsCursor = true

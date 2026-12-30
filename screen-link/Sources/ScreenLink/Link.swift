@@ -18,6 +18,7 @@ final class Link {
     private(set) var screen: VirtualScreen?
     private var player: Player?
     private var sender: Sender?
+    private var fitter: WindowFitter?
     private var retry: DispatchWorkItem?
     private var attempt = 0  // callbacks of an earlier attempt are ignored
 
@@ -64,6 +65,8 @@ final class Link {
                     try await sender.start(capturing: screen.id)
                     guard self.attempt == current else { return sender.stop() }
                     self.placeFirstTime()
+                    self.fitter = WindowFitter(screen: screen.id)
+                    if WindowFitter.size != .wholeScreen, !WindowFitter.isAllowed { WindowFitter.askPermission() }
                     self.state = .on
                 } catch {
                     if self.attempt == current { self.failed(error.localizedDescription) }
@@ -96,6 +99,7 @@ final class Link {
         sender?.stop()
         player?.stop()
         sender = nil
+        fitter = nil
         player = nil
         screen = nil
     }

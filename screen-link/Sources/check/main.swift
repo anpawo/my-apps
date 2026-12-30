@@ -15,3 +15,14 @@ for side in Side.allCases {
     expect(screen.insetBy(dx: -1, dy: -1).intersects(mac), "a screen placed \(side) touches the Mac's, so the pointer can cross")
 }
 expect(Side(of: mac, around: mac) == nil, "a mirrored screen is on no side")
+
+let acer = CGRect(x: -225, y: -1050, width: 1920, height: 1050)
+let macSize = CGSize(width: 1470, height: 923)
+let same = WindowSize.sameAsMac.frame(for: acer, filling: acer, mac: macSize)
+expect(same?.size == macSize, "a maximized window takes the size it has on the Mac")
+expect(same.map(acer.contains) == true, "a resized window stays inside the screen")
+expect(same.flatMap { WindowSize.sameAsMac.frame(for: $0, filling: acer, mac: macSize) } == nil, "a resized window is not resized again")
+expect(WindowSize.slightlyLarger.frame(for: acer, filling: acer, mac: macSize)?.width == 1617, "slightly larger is 10% wider than on the Mac")
+expect(WindowSize.wholeScreen.frame(for: acer, filling: acer, mac: macSize) == nil, "whole screen leaves maximized windows alone")
+let half = CGRect(x: acer.minX, y: acer.minY, width: acer.width / 2, height: acer.height)
+expect(WindowSize.sameAsMac.frame(for: half, filling: acer, mac: macSize) == nil, "a window on half the screen is left alone")

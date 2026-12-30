@@ -8,6 +8,9 @@ Mac uses it as an ordinary display, to drag windows to and from.
 Opening the app connects it, quitting disconnects it. Its menu bar icon turns the link on or off and puts the screen
 above, left, right or below the Mac's; System Settings → Displays places it more finely, and macOS remembers it.
 
+A window maximized on that screen takes the size it has on the Mac, centred, or 10% more, or the whole screen: the menu
+chooses. Full screen is left alone.
+
 ## How
 
 - **The display:** a virtual one, through CoreGraphics' private `CGVirtualDisplay` (as [DeskPad](https://github.com/Stengo/DeskPad) does).
@@ -24,4 +27,5 @@ app tries again every 5 seconds.
 ./install.sh
 ```
 
-macOS asks for Screen Recording (the app reads the virtual display) and Local Network (it sends it).
+macOS asks for Screen Recording (the app reads the virtual display), Local Network (it sends it) and Accessibility (it
+resizes maximized windows).

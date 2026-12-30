@@ -5,6 +5,16 @@ extension Side {
     var title: String { rawValue.capitalized }
 }
 
+extension WindowSize {
+    var title: String {
+        switch self {
+        case .sameAsMac: "Same as on the Mac"
+        case .slightlyLarger: "10% Larger"
+        case .wholeScreen: "Whole Screen"
+        }
+    }
+}
+
 extension Link.State {
     var title: String {
         switch self {
@@ -56,6 +66,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             entry.isEnabled = link.state == .on
         }
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Maximized Windows", action: nil, keyEquivalent: "").isEnabled = false
+        for size in WindowSize.allCases {
+            let entry = add(size.title, #selector(resize(_:)), to: menu)
+            entry.representedObject = size
+            entry.state = WindowFitter.size == size ? .on : .off
+        }
+        if !WindowFitter.isAllowed { add("Allow Resizing Windows…", #selector(allowResizing), to: menu) }
+        menu.addItem(.separator())
         add("Quit Screen Link", #selector(quit), to: menu)
     }
 
@@ -68,6 +86,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func toggle() { link.state == .off ? link.start() : link.stop() }
     @objc private func place(_ sender: NSMenuItem) { (sender.representedObject as? Side).map(link.place(on:)) }
+    @objc private func resize(_ sender: NSMenuItem) { (sender.representedObject as? WindowSize).map { WindowFitter.size = $0 } }
+    @objc private func allowResizing() { WindowFitter.askPermission() }
     @objc private func openSettings() { NSWorkspace.shared.open(Self.recordingSettings) }
     @objc private func quit() { link.stop(); NSApp.terminate(nil) }
 }
