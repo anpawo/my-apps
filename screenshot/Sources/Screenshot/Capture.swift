@@ -30,10 +30,16 @@ enum Capture {
     }
 
     static func displayFilter(_ screen: NSScreen) async throws -> (SCDisplay, SCContentFilter) {
-        let content = try await content()
-        guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
-            throw ShotError.noDisplay
+        // The cache is as old as the last capture: a screen plugged in or resized since is not in it.
+        func display(in content: SCShareableContent) -> SCDisplay? {
+            content.displays.first { $0.displayID == screen.displayID && $0.frame.size == screen.frame.size }
         }
+        var content = try await content()
+        if display(in: content) == nil {
+            cached = nil
+            content = try await Self.content()
+        }
+        guard let display = display(in: content) else { throw ShotError.noDisplay }
         let mine = content.applications.filter { $0.processID == pid }
         return (display, SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: []))
     }
