@@ -34,6 +34,7 @@ final class Link {
         do {
             player = try Player(
                 onReady: { [weak self] in if self?.attempt == current { self?.show() } },
+                onShown: { [weak self] in self?.sender?.shown($0) },
                 onEnd: { [weak self] in if self?.attempt == current { self?.failed("The MSI is not answering") } })
         } catch {
             failed(error.localizedDescription)

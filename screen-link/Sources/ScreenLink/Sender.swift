@@ -7,7 +7,10 @@ private let bitsPerSecond = 25_000_000
 // A whole picture weighs 700 kB and held the stream up to 160 ms on his Wi-Fi: over ssh nothing is lost, so only the
 // first one is needed.
 private let keyframeSeconds = 3600
-private let maxFramesInFlight = 2  // past this the network is behind: skipping frames keeps the delay from growing
+// Frames sent and not shown yet. Past this the newest waits: the tower shows 60 a second at most, so a queue left by a
+// Wi-Fi stall would never empty, and every picture after it would come late.
+private let maxUnseenFrames = 2
+private let silenceSeconds = 1.0  // no news of a frame for this long: its count was lost, start again
 private let idleRefreshSeconds = 0.1
 private let displayAppearSeconds = 10
 private let startCode = Data([0, 0, 0, 1])
@@ -19,7 +22,11 @@ final class Sender: NSObject, SCStreamOutput, SCStreamDelegate {
     private let queue = DispatchQueue(label: "encode", qos: .userInteractive)
     private let writing = DispatchQueue(label: "write", qos: .userInteractive)
     private var session: VTCompressionSession!
-    private var inFlight = 0
+    private var sent = 0
+    private var seen = 0
+    private var hasStarted = false  // mpv reads some twenty frames before it shows the first
+    private var lastSeenAt = Date()
+    private var isWaiting = false  // lastImage is newer than the last frame sent
     private var lastImage: CVImageBuffer?
     private var pendingRefresh: DispatchWorkItem?
     private var stream: SCStream?
@@ -65,6 +72,17 @@ final class Sender: NSObject, SCStreamOutput, SCStreamDelegate {
         self.stream = stream
     }
 
+    /// The tower has shown `count` frames since the start.
+    func shown(_ count: Int) {
+        queue.async { [self] in
+            hasStarted = true
+            guard count > seen else { return }
+            seen = count
+            lastSeenAt = Date()
+            if isWaiting, let lastImage { encode(lastImage) }
+        }
+    }
+
     func stop() {
         stream?.stopCapture { _ in }
         stream = nil
@@ -97,24 +115,30 @@ final class Sender: NSObject, SCStreamOutput, SCStreamDelegate {
         let refresh = DispatchWorkItem { [weak self] in
             guard let self, let image = self.lastImage else { return }
             self.encode(image)
+            if self.isWaiting || !self.hasStarted { self.scheduleRefresh() }
         }
         pendingRefresh = refresh
         queue.asyncAfter(deadline: .now() + idleRefreshSeconds, execute: refresh)
     }
 
     private func encode(_ image: CVImageBuffer) {
-        guard inFlight < maxFramesInFlight else { return }
-        inFlight += 1
+        if sent - seen >= maxUnseenFrames, Date().timeIntervalSince(lastSeenAt) > silenceSeconds {
+            seen = sent
+            lastSeenAt = Date()
+        }
+        isWaiting = hasStarted && sent - seen >= maxUnseenFrames
+        guard !isWaiting else { return }
+        if sent == seen { lastSeenAt = Date() }
+        sent += 1
         let status = VTCompressionSessionEncodeFrame(
             session, imageBuffer: image, presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
             duration: .invalid, frameProperties: nil, infoFlagsOut: nil
         ) { [self] _, _, encoded in
             writing.async { [self] in
-                if let encoded { write(encoded) }
-                queue.async { self.inFlight -= 1 }
+                if let encoded { write(encoded) } else { queue.async { self.sent -= 1 } }
             }
         }
-        if status != noErr { inFlight -= 1 }
+        if status != noErr { sent -= 1 }
     }
 
     private func write(_ sample: CMSampleBuffer) {
