@@ -8,8 +8,8 @@ Mac uses it as an ordinary display, to drag windows to and from.
 Opening the app connects it, quitting disconnects it. Its menu bar icon turns the link on or off and puts the screen
 above, left, right or below the Mac's; System Settings → Displays places it more finely, and macOS remembers it.
 
-A window maximized on that screen takes the size it has on the Mac, centred, or 10% more, or the whole screen: the menu
-chooses. Full screen is left alone.
+A window maximized on that screen takes the size it has on the Mac, centred, or 10% more, or a free quarter of the
+screen so four fit, or the whole screen: the menu chooses. Full screen is left alone.
 
 ## How
 

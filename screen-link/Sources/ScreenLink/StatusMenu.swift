@@ -10,6 +10,7 @@ extension WindowSize {
         switch self {
         case .sameAsMac: "Same as on the Mac"
         case .slightlyLarger: "10% Larger"
+        case .quarter: "Quarter of the Screen"
         case .wholeScreen: "Whole Screen"
         }
     }

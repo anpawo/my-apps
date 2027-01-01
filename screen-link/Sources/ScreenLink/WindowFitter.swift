@@ -6,6 +6,12 @@ private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePo
 
 /// Brings windows maximized on the other screen back to a readable size.
 final class WindowFitter {
+    private struct Window {
+        let id: CGWindowID
+        let pid: pid_t
+        var bounds: CGRect
+    }
+
     private static let checkSeconds = 0.25
     private static let sizeKey = "windowSize"
 
@@ -35,15 +41,28 @@ final class WindowFitter {
         // Mid-drag, the size is still his to choose.
         guard Self.size != .wholeScreen, Self.isAllowed, NSEvent.pressedMouseButtons == 0,
               let area = visibleArea(of: screen), let mac = visibleArea(of: CGMainDisplayID()) else { return }
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-        for window in windows as? [[String: Any]] ?? [] where window[kCGWindowLayer as String] as? Int == 0 {
-            guard let id = window[kCGWindowNumber as String] as? CGWindowID,
+        var windows = visibleWindows()
+        for (index, window) in windows.enumerated() {
+            if let old = refused[window.id], old != window.bounds { refused[window.id] = nil }
+            let others = windows.indices.filter { $0 != index }.map { windows[$0].bounds }
+            guard refused[window.id] == nil,
+                  let goal = Self.size.frame(for: window.bounds, filling: area, mac: mac.size, others: others) else { continue }
+            refused[window.id] = window.bounds
+            guard let element = element(of: window.id, in: window.pid), !isFullScreen(element) else { continue }
+            move(element, to: goal)
+            windows[index].bounds = goal  // the next window of this pass takes another quarter
+        }
+    }
+
+    private func visibleWindows() -> [Window] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        return (list as? [[String: Any]] ?? []).compactMap { window in
+            guard window[kCGWindowLayer as String] as? Int == 0, window[kCGWindowAlpha as String] as? Double != 0,
+                  let id = window[kCGWindowNumber as String] as? CGWindowID,
                   let pid = window[kCGWindowOwnerPID as String] as? pid_t,
                   let dictionary = window[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: dictionary), refused[id] != bounds,
-                  let goal = Self.size.frame(for: bounds, filling: area, mac: mac.size) else { continue }
-            refused[id] = bounds
-            if let element = element(of: id, in: pid), !isFullScreen(element) { move(element, to: goal) }
+                  let bounds = CGRect(dictionaryRepresentation: dictionary) else { return nil }
+            return Window(id: id, pid: pid, bounds: bounds)
         }
     }
 
