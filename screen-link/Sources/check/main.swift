@@ -27,9 +27,16 @@ expect(WindowSize.wholeScreen.frame(for: acer, filling: acer, mac: macSize) == n
 let half = CGRect(x: acer.minX, y: acer.minY, width: acer.width / 2, height: acer.height)
 expect(WindowSize.sameAsMac.frame(for: half, filling: acer, mac: macSize) == nil, "a window on half the screen is left alone")
 
+let alone = WindowSize.quarter.frame(for: acer, filling: acer, mac: macSize)
+expect(alone.map { abs($0.midX - acer.midX) <= 1 && abs($0.midY - acer.midY) <= 1 && $0.size == CGSize(width: 960, height: 525) } == true,
+       "a maximized window alone takes a quarter's size in the middle")
+expect(alone.flatMap { WindowSize.quarter.frame(for: $0, filling: acer, mac: macSize) } == nil, "a window alone in the middle stays there")
+
+// Another window in a corner, so the first one placed is not alone.
+let corner = CGRect(x: acer.maxX - 10, y: acer.maxY - 10, width: 10, height: 10)
 var placed: [CGRect] = []
 for _ in 1...4 {
-    WindowSize.quarter.frame(for: acer, filling: acer, mac: macSize, others: placed).map { placed.append($0) }
+    WindowSize.quarter.frame(for: acer, filling: acer, mac: macSize, others: placed + [corner]).map { placed.append($0) }
 }
 expect(placed.allSatisfy { $0.size == CGSize(width: 960, height: 525) && acer.contains($0) }, "a maximized window takes a quarter of the screen")
 expect(placed.count == 4 && placed.indices.allSatisfy { i in placed[..<i].allSatisfy { $0.intersection(placed[i]).isEmpty } },
@@ -37,5 +44,10 @@ expect(placed.count == 4 && placed.indices.allSatisfy { i in placed[..<i].allSat
 expect(placed.allSatisfy { WindowSize.quarter.frame(for: $0, filling: acer, mac: macSize, others: placed) == nil }, "a window on a quarter stays there")
 let taken = [placed[0], placed[1], placed[3]]
 expect(WindowSize.quarter.frame(for: acer, filling: acer, mac: macSize, others: taken) == placed[2], "a maximized window takes the free quarter")
-expect(same.flatMap { WindowSize.quarter.frame(for: $0, filling: acer, mac: macSize) } == placed[0], "a window centred by another size moves to a quarter")
+expect(same.flatMap { WindowSize.quarter.frame(for: $0, filling: acer, mac: macSize, others: [corner]) } == placed[0],
+       "a window centred by another size moves to a quarter")
+expect(alone.flatMap { WindowSize.quarter.frame(for: $0, filling: acer, mac: macSize, others: [placed[3]]) } == placed[0],
+       "a window in the middle goes back to a quarter when another arrives")
+expect(WindowSize.isApp(placed[0], on: acer) && !WindowSize.isApp(corner, on: acer) && !WindowSize.isApp(mac, on: acer),
+       "dialogs and windows on the Mac do not count as apps on the screen")
 expect(WindowSize.quarter.frame(for: half, filling: acer, mac: macSize) == nil, "a window on half the screen is not moved to a quarter")

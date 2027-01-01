@@ -4,7 +4,7 @@ import ScreenLinkCore
 @_silgen_name("_AXUIElementGetWindow")
 private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
 
-/// Brings windows maximized on the other screen back to a readable size.
+/// Brings windows maximized on the other screen back to a readable size, and centres a window left alone there.
 final class WindowFitter {
     private struct Window {
         let id: CGWindowID
@@ -18,6 +18,8 @@ final class WindowFitter {
     private let screen: CGDirectDisplayID
     private var timer: Timer?
     private var refused: [CGWindowID: CGRect] = [:]  // windows that kept their size: not asked again until they move
+    private var lone: CGWindowID?  // centred once when it became alone: where he drags it next is his choice
+    private var appliedSize = WindowFitter.size
 
     static var size: WindowSize {
         get { UserDefaults.standard.string(forKey: sizeKey).flatMap(WindowSize.init) ?? .sameAsMac }
@@ -39,15 +41,23 @@ final class WindowFitter {
 
     private func check() {
         // Mid-drag, the size is still his to choose.
-        guard Self.size != .wholeScreen, Self.isAllowed, NSEvent.pressedMouseButtons == 0,
+        guard Self.isAllowed, NSEvent.pressedMouseButtons == 0,
               let area = visibleArea(of: screen), let mac = visibleArea(of: CGMainDisplayID()) else { return }
-        var windows = visibleWindows()
+        var windows = visibleWindows().filter { WindowSize.isApp($0.bounds, on: area) }
+        let alone = windows.count == 1 ? windows[0].id : nil
+        let becameAlone = alone != nil && alone != lone
+        if alone != lone || Self.size != appliedSize { refused = [:] }
+        lone = alone
+        appliedSize = Self.size
         for (index, window) in windows.enumerated() {
             if let old = refused[window.id], old != window.bounds { refused[window.id] = nil }
             let others = windows.indices.filter { $0 != index }.map { windows[$0].bounds }
-            guard refused[window.id] == nil,
-                  let goal = Self.size.frame(for: window.bounds, filling: area, mac: mac.size, others: others) else { continue }
-            refused[window.id] = window.bounds
+            guard refused[window.id] == nil else { continue }
+            let resized = Self.size.frame(for: window.bounds, filling: area, mac: mac.size, others: others)
+            guard let goal = resized ?? (becameAlone ? WindowSize.centred(window.bounds.size, in: area) : nil),
+                  goal != window.bounds else { continue }
+            // Only moved: recorded where it lands, or a window of the Mac's size would then be taken for a maximized one.
+            refused[window.id] = resized == nil ? goal : window.bounds
             guard let element = element(of: window.id, in: window.pid), !isFullScreen(element) else { continue }
             move(element, to: goal)
             windows[index].bounds = goal  // the next window of this pass takes another quarter

@@ -9,7 +9,8 @@ Opening the app connects it, quitting disconnects it. Its menu bar icon turns th
 above, left, right or below the Mac's; System Settings → Displays places it more finely, and macOS remembers it.
 
 A window maximized on that screen takes the size it has on the Mac, centred, or 10% more, or a free quarter of the
-screen so four fit, or the whole screen: the menu chooses. Full screen is left alone.
+screen so four fit, or the whole screen: the menu chooses. A window alone on that screen goes to its middle. Full screen
+is left alone.
 
 ## How
 
