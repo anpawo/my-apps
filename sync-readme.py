@@ -20,7 +20,6 @@ TABLES = {
         "one-text": "One conversation per person, across WhatsApp, Instagram, Discord and more.",
         "screen-link": "A screen plugged into another computer, used as the Mac's second display.",
         "scribe": "Writes what you say in any app, French and English mixed, on the left ⌘S.",
-        "tally": "My month in three columns: salary, monthly payments, one-time payments.",
         "viewer": "Images, videos, GIFs, music, PDFs and code in one window: arrows to switch, speed, an editor for text.",
         "watcher": "Watches what you are waiting for: mail answers, PR reviews and more...",
     },

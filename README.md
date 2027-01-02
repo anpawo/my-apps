@@ -26,7 +26,6 @@ Vibe Code X, the window I run Claude Code, Codex and Qwen in, has its own repo: 
 | <img src="one-text/docs/icon.png" width="40" alt=""> | [one-text](one-text) | One conversation per person, across WhatsApp, Instagram, Discord and more. |
 | <img src="screen-link/docs/icon.png" width="40" alt=""> | [screen-link](screen-link) | A screen plugged into another computer, used as the Mac's second display. |
 | <img src="scribe/docs/icon.png" width="40" alt=""> | [scribe](scribe) | Writes what you say in any app, French and English mixed, on the left ⌘S. |
-| <img src="tally/docs/icon.png" width="40" alt=""> | [tally](tally) | My month in three columns: salary, monthly payments, one-time payments. |
 | <img src="viewer/docs/icon.png" width="40" alt=""> | [viewer](viewer) | Images, videos, GIFs, music, PDFs and code in one window: arrows to switch, speed, an editor for text. |
 | <img src="watcher/docs/icon.png" width="40" alt=""> | [watcher](watcher) | Watches what you are waiting for: mail answers, PR reviews and more... |
 
@@ -63,10 +62,6 @@ Vibe Code X, the window I run Claude Code, Codex and Qwen in, has its own repo: 
 ### [scribe](scribe)
 
 [![The bubble at the bottom of the screen: a red microphone, then "Fais un push sur le repo", the corrected word and the new ones fading in from left to right](scribe/docs/words.png)](scribe)
-
-### [tally](tally)
-
-[![Tally on invented payments: came in, spent, left and invested on top, then the Salary column with its bonus, the Monthly column and the One-time column by category](tally/docs/screenshot.png)](tally)
 
 ### [viewer](viewer)
 
