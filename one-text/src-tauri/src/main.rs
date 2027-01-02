@@ -455,20 +455,6 @@ mod live {
     }
 }
 
-#[link(name = "ServiceManagement", kind = "framework")]
-extern "C" {}
-
-/// Adds the app to System Settings → Login Items (SMAppService, macOS 13+).
-fn open_at_login() -> bool {
-    use objc2::{msg_send, runtime::{AnyClass, AnyObject}};
-    let Some(class) = AnyClass::get(c"SMAppService") else { return false };
-    unsafe {
-        let service: *mut AnyObject = msg_send![class, mainAppService];
-        let mut err: *mut AnyObject = std::ptr::null_mut();
-        msg_send![service, registerAndReturnError: &mut err]
-    }
-}
-
 /// The page's WebKit process grew to 1.5 GB in a day (30/11/2026): every hour it is replaced by a fresh one.
 const PAGE_RESET: Duration = Duration::from_secs(3600);
 /// A reset waits while the window has the focus, so nothing he is typing or watching is dropped.
@@ -509,15 +495,6 @@ fn main() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             app.manage(beeper(dir.join("overrides.json")));
-            let path = dir.join("settings.json");
-            let mut settings: Value = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({}));
-            // Once only, so turning it off in System Settings stays off; a build run from target/ is not the installed app.
-            let installed = !std::env::current_exe().unwrap_or_default().to_string_lossy().contains("/target/");
-            if installed && settings["loginItem"].is_null() && open_at_login() {
-                settings["loginItem"] = json!(true);
-                fs::create_dir_all(&dir)?;
-                fs::write(&path, settings.to_string())?;
-            }
             let menu = Menu::default(app.handle())?;
             // ⌘M is the alias key here, not Minimize.
             for sub in menu.items()? {

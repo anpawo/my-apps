@@ -66,7 +66,7 @@ Settings is the gear above the list, or ⌘,. It lists every shortcut:
 | esc | Close what is open: menu, search, profile, picture, reply |
 | ⌘, | Settings |
 
-It opens at login and has no close, minimize or zoom buttons: ⌘Q or ⌘W quits it. The next start draws the list as you left it at once, then brings it up to date.
+It has no close, minimize or zoom buttons: ⌘Q or ⌘W quits it. The next start draws the list as you left it at once, then brings it up to date.
 
 ## Privacy and encryption
 
