@@ -104,6 +104,7 @@ export const stub = demo => {
     log.push([cmd, args]);
     await new Promise(r => setTimeout(r, 30));
     if (cmd === 'people') return structuredClone({ people: people(), groups: groups.map(g => ({ ...g, ...(overrides.pictures?.[g.id] && { imgs: [overrides.pictures[g.id]], faces: [] }), name: overrides.names?.[g.id] || g.name, original: overrides.names?.[g.id] ? g.name : null, hidden: (overrides.hidden || []).includes(g.id) })) });
+    if (cmd === 'last_people') return structuredClone(window.__lastPeople || null);
     if (cmd === 'overrides') return structuredClone(overrides);
     if (cmd === 'set_overrides') { overrides = args.value; return null; }
     if (cmd === 'open_url') return null;

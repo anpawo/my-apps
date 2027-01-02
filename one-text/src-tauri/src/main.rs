@@ -3,7 +3,7 @@ mod single_instance;
 
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Mutex}, time::{Duration, Instant}};
-use tauri::{http::Response, menu::{CheckMenuItem, Menu, MenuItem, MenuItemKind}, Manager, State, WindowEvent};
+use tauri::{http::Response, menu::{Menu, MenuItemKind}, Manager, State};
 
 /// one-text runs on the always-on Beeper Server that the beeper CLI installs as this LaunchAgent, not on Beeper Desktop.
 const AGENT: &str = "com.beeper.cli.profile.background";
@@ -19,6 +19,8 @@ struct Beeper {
     /// Profile picture → its dHashes (null: unreadable), kept in pictures.json beside overrides.json.
     hashes: Mutex<serde_json::Map<String, Value>>,
     hashing: AtomicBool,
+    /// What list.json holds, so an unchanged list is not written again.
+    saved_list: Mutex<String>,
 }
 
 fn home() -> PathBuf {
@@ -36,7 +38,7 @@ fn read_target() -> Option<(String, String)> {
 
 fn beeper(overrides: PathBuf) -> Beeper {
     let hashes = fs::read_to_string(overrides.with_file_name("pictures.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    Beeper { target: Mutex::new(read_target()), nudged: Mutex::new(None), http: reqwest::Client::builder().connect_timeout(Duration::from_secs(10)).build().unwrap_or_default(), overrides, unread: Default::default(), hashes: Mutex::new(hashes), hashing: AtomicBool::new(false) }
+    Beeper { target: Mutex::new(read_target()), nudged: Mutex::new(None), http: reqwest::Client::builder().connect_timeout(Duration::from_secs(10)).build().unwrap_or_default(), overrides, unread: Default::default(), hashes: Mutex::new(hashes), hashing: AtomicBool::new(false), saved_list: Default::default() }
 }
 
 impl Beeper {
@@ -124,7 +126,45 @@ async fn people(app: tauri::AppHandle, b: State<'_, Beeper>) -> Result<Value, St
             b.hashing.store(false, Ordering::Relaxed);
         });
     }
-    Ok(group::build(&chats, &b.overrides()))
+    let list = group::build(&chats, &b.overrides());
+    save_list(&b, &list);
+    Ok(list)
+}
+
+/// Keeps the list for the next launch to draw before Beeper answers, without the text of anyone's last message.
+fn save_list(b: &Beeper, list: &Value) {
+    let mut list = list.clone();
+    drop_previews(&mut list);
+    let text = list.to_string();
+    let mut saved = b.saved_list.lock().unwrap();
+    if *saved == text {
+        return;
+    }
+    let path = b.overrides.with_file_name("list.json");
+    let part = path.with_extension("part");
+    // Renamed into place: a quit in the middle of the write leaves the previous list whole.
+    if fs::write(&part, &text).and_then(|_| fs::rename(&part, &path)).is_ok() {
+        *saved = text;
+    }
+}
+
+/// Of each preview, only who wrote it is kept: the page clears a badge I answered from it.
+fn drop_previews(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            for (k, v) in o.iter_mut() {
+                if k == "preview" { *v = json!({ "isSender": v["isSender"] }) } else { drop_previews(v) }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(drop_previews),
+        _ => {}
+    }
+}
+
+/// The list as the last run left it; null on a first launch.
+#[tauri::command]
+fn last_people(b: State<'_, Beeper>) -> Value {
+    fs::read_to_string(b.overrides.with_file_name("list.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
 }
 
 /// Gives each chat its picture's known hashes; returns the pictures worth hashing that are not known yet.
@@ -343,6 +383,15 @@ mod live {
     }
 
     #[test]
+    fn saved_list_holds_no_message_text() {
+        use serde_json::json;
+        let mut list = json!({ "people": [{ "name": "Lea", "preview": { "text": "secret" }, "chats": [{ "id": "1", "preview": { "text": "secret", "isSender": true } }] }] });
+        super::drop_previews(&mut list);
+        assert!(!list.to_string().contains("secret"));
+        assert_eq!(list["people"][0]["chats"][0], json!({ "id": "1", "preview": { "isSender": true } }));
+    }
+
+    #[test]
     #[ignore]
     fn people_from_beeper() {
         let b = super::beeper(std::env::temp_dir().join("chats-no-overrides.json"));
@@ -406,9 +455,6 @@ mod live {
     }
 }
 
-/// ⌘Q and the window's close button only hide the app, unless Allow Quitting is ticked in the app menu.
-static ALLOW_QUIT: AtomicBool = AtomicBool::new(false);
-
 #[link(name = "ServiceManagement", kind = "framework")]
 extern "C" {}
 
@@ -454,6 +500,8 @@ fn reset_page_hourly(app: tauri::AppHandle) {
     });
 }
 
+const PAGE: &str = "tauri://localhost/";
+
 fn main() {
     let lock = home().join("Library/Application Support/com.mr.one-text/instance.lock");
     let Some(_instance) = single_instance::claim(&lock).expect("cannot lock One Text instance") else { return };
@@ -463,7 +511,6 @@ fn main() {
             app.manage(beeper(dir.join("overrides.json")));
             let path = dir.join("settings.json");
             let mut settings: Value = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({}));
-            ALLOW_QUIT.store(settings["allowQuit"].as_bool().unwrap_or(false), Ordering::Relaxed);
             // Once only, so turning it off in System Settings stays off; a build run from target/ is not the installed app.
             let installed = !std::env::current_exe().unwrap_or_default().to_string_lossy().contains("/target/");
             if installed && settings["loginItem"].is_null() && open_at_login() {
@@ -479,25 +526,6 @@ fn main() {
                     sub.remove_at(i)?;
                 }
             }
-            if let Some(MenuItemKind::Submenu(first)) = menu.items()?.first() {
-                first.remove_at(first.items()?.len() - 1)?;
-                let allow = CheckMenuItem::with_id(app, "allow-quit", "Allow Quitting", true, ALLOW_QUIT.load(Ordering::Relaxed), None::<&str>)?;
-                first.append(&allow)?;
-                first.append(&MenuItem::with_id(app, "quit", "Quit One Text", true, Some("CmdOrCtrl+Q"))?)?;
-                app.on_menu_event(move |app, e| match e.id().as_ref() {
-                    "allow-quit" => {
-                        let on = allow.is_checked().unwrap_or(false);
-                        ALLOW_QUIT.store(on, Ordering::Relaxed);
-                        let mut settings: Value = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({}));
-                        settings["allowQuit"] = json!(on);
-                        let _ = fs::create_dir_all(&dir);
-                        let _ = fs::write(&path, settings.to_string());
-                    }
-                    "quit" if ALLOW_QUIT.load(Ordering::Relaxed) => app.exit(0),
-                    "quit" => { let _ = app.hide(); }
-                    _ => {}
-                });
-            }
             app.set_menu(menu)?;
             // Full screen height (menu bar and Dock aside), at the configured width.
             if let Some(w) = app.get_webview_window("main") {
@@ -506,8 +534,7 @@ fn main() {
                     w.set_size(tauri::PhysicalSize::new(w.outer_size()?.width, area.size.height))?;
                     w.set_position(tauri::PhysicalPosition::new(area.position.x, area.position.y))?;
                 }
-                // Close, minimize and zoom: the window never closes (it hides), and the buttons sat astride the
-                // floating sidebar's corner.
+                // Close, minimize and zoom sat astride the floating sidebar's corner.
                 let ns = w.ns_window()? as *mut objc2::runtime::AnyObject;
                 for kind in 0usize..3 {
                     unsafe {
@@ -516,26 +543,18 @@ fn main() {
                     }
                 }
                 // wry turns on element fullscreen; off, videos lose their fullscreen button. The setting
-                // reaches a page only on its next load, hence the reload.
+                // reaches a page only on its next load, so the window starts blank and opens the real page here.
                 w.with_webview(|wv| unsafe {
                     use objc2::{msg_send, runtime::AnyObject};
                     let view = wv.inner() as *mut AnyObject;
                     let config: *mut AnyObject = msg_send![view, configuration];
                     let prefs: *mut AnyObject = msg_send![config, preferences];
                     let _: () = msg_send![prefs, setElementFullscreenEnabled: false];
-                    let _: *mut AnyObject = msg_send![view, reload];
                 })?;
+                w.navigate(PAGE.parse()?)?;
             }
             reset_page_hourly(app.handle().clone());
             Ok(())
-        })
-        .on_window_event(|w, e| {
-            if let WindowEvent::CloseRequested { api, .. } = e {
-                if !ALLOW_QUIT.load(Ordering::Relaxed) {
-                    api.prevent_close();
-                    let _ = w.app_handle().hide();
-                }
-            }
         })
         // <img src="beeper://localhost/asset?url=mxc://…">: avatars and media need the token, which an <img> cannot send.
         .register_asynchronous_uri_scheme_protocol("beeper", |ctx, request, responder| {
@@ -560,7 +579,7 @@ fn main() {
                 });
             });
         })
-        .invoke_handler(tauri::generate_handler![api, people, overrides, set_overrides, open_url, update_build, send_failures])
+        .invoke_handler(tauri::generate_handler![api, people, last_people, overrides, set_overrides, open_url, update_build, send_failures])
         .run(tauri::generate_context!())
         .expect("error while running one-text");
 }

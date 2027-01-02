@@ -9,6 +9,7 @@
     "windows": [
       {
         "label": "main",
+        "url": "about:blank",
         "title": "One Text",
         "width": 1100,
         "height": 720,

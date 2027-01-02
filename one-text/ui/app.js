@@ -556,54 +556,59 @@ search.addEventListener('keydown', e => {
 });
 palette.addEventListener('pointerdown', e => { if (e.target === palette) closePalette(); });
 
+// `live` is false for the last run's list, drawn at launch until Beeper answers.
+function drawList({ people, groups }, live) {
+  people.forEach(p => (p.kind = 'person'));
+  groups.forEach(g => (g.kind = 'group'));
+  [...people, ...groups].forEach(i => applySeen(i, live));
+  state.byId = new Map([...people, ...groups].map(i => [i.id, i]));
+  // Groups sit among the people, by their latest message.
+  state.all = [...people, ...groups].sort((a, b) => (b.last || '').localeCompare(a.last || ''));
+  showLists();
+  // At launch, on the first list that loads: the conversation open last (by a chat id), else Eliot Gourdoux.
+  if (!state.launched) {
+    state.launched = true;
+    const all = [...state.byId.values()];
+    const launch = all.find(i => i.chats.some(c => c.id === localStorage.lastChat)) || all.find(i => fold(i.name) === 'eliot gourdoux');
+    if (launch && !state.cur) select(launch.id);
+  }
+  if (state.cur) {
+    // A merge or a split gives the person a new id: follow the chat we had open.
+    const first = state.cur.chats[0].id;
+    const now = state.byId.get(state.cur.id) || [...state.byId.values()].find(i => i.chats.some(c => c.id === first));
+    if (now) {
+      const changed = now.id !== state.cur.id || now.chats.length !== state.cur.chats.length;
+      state.cur = now;
+      if (changed) {
+        // A split takes its chat's messages out of the thread, and the reply target if it was that chat.
+        const ids = new Set(now.chats.map(c => c.id));
+        if (state.msgs.some(m => !ids.has(m.chatID))) {
+          state.msgs = state.msgs.filter(m => ids.has(m.chatID));
+          state.pool = state.pool.filter(m => ids.has(m.chatID));
+          drawThread(false, true);
+        }
+        if (state.target && !ids.has(state.target.chat.id)) pickTarget();
+        drawHeader();
+      }
+    }
+  }
+  // The open profile follows a merge or a split the same way, showing the apps it now has.
+  const shown = !profile.box.hidden && profile.view?.chats && profile.view;
+  if (shown) {
+    const now = [...state.byId.values()].find(i => i.chats.some(c => c.id === shown.chats[0].id));
+    if (now && (now.id !== shown.id || now.chats.length !== shown.chats.length)) showProfile(now);
+  }
+  requestAnimationFrame(() => movePill(300));
+}
+
 let loading = false;
 async function refreshList() {
   if (loading) return;
   loading = true;
   try {
-    const { people, groups } = await invoke('people');
-    people.forEach(p => (p.kind = 'person'));
-    groups.forEach(g => (g.kind = 'group'));
-    [...people, ...groups].forEach(applySeen);
-    state.byId = new Map([...people, ...groups].map(i => [i.id, i]));
+    drawList(await invoke('people'), true);
+    state.fresh = true;
     $('#banner').hidden = true;
-    // Groups sit among the people, by their latest message.
-    state.all = [...people, ...groups].sort((a, b) => (b.last || '').localeCompare(a.last || ''));
-    showLists();
-    // At launch, on the first list that loads: the conversation open last (by a chat id), else Eliot Gourdoux.
-    if (!state.launched) {
-      state.launched = true;
-      const all = [...state.byId.values()];
-      const launch = all.find(i => i.chats.some(c => c.id === localStorage.lastChat)) || all.find(i => fold(i.name) === 'eliot gourdoux');
-      if (launch && !state.cur) select(launch.id);
-    }
-    if (state.cur) {
-      // A merge or a split gives the person a new id: follow the chat we had open.
-      const first = state.cur.chats[0].id;
-      const now = state.byId.get(state.cur.id) || [...state.byId.values()].find(i => i.chats.some(c => c.id === first));
-      if (now) {
-        const changed = now.id !== state.cur.id || now.chats.length !== state.cur.chats.length;
-        state.cur = now;
-        if (changed) {
-          // A split takes its chat's messages out of the thread, and the reply target if it was that chat.
-          const ids = new Set(now.chats.map(c => c.id));
-          if (state.msgs.some(m => !ids.has(m.chatID))) {
-            state.msgs = state.msgs.filter(m => ids.has(m.chatID));
-            state.pool = state.pool.filter(m => ids.has(m.chatID));
-            drawThread(false, true);
-          }
-          if (state.target && !ids.has(state.target.chat.id)) pickTarget();
-          drawHeader();
-        }
-      }
-    }
-    // The open profile follows a merge or a split the same way, showing the apps it now has.
-    const shown = !profile.box.hidden && profile.view?.chats && profile.view;
-    if (shown) {
-      const now = [...state.byId.values()].find(i => i.chats.some(c => c.id === shown.chats[0].id));
-      if (now && (now.id !== shown.id || now.chats.length !== shown.chats.length)) showProfile(now);
-    }
-    requestAnimationFrame(() => movePill(300));
     if (!myIDs.size) loadMyIDs();
     seedReactions();
   } catch (e) {
@@ -1531,10 +1536,10 @@ async function pollThread() {
 const seen = JSON.parse(localStorage.seen || '{}');
 // What I marked seen tells Beeper too, so the sender gets the read receipt; a chat still unread there is sent again.
 const sendRead = c => api('POST', `/v1/chats/${enc(c.id)}/read`, {}).catch(() => {});
-function applySeen(item) {
+function applySeen(item, live) {
   // An answer on another network of the same person (Teams question, reply on Matrix) answers this chat too.
   const answered = Math.max(0, ...item.chats.filter(c => c.preview?.isSender).map(c => Date.parse(c.last) || 0));
-  for (const c of item.chats) if (c.unread && (Date.parse(seen[c.id]) >= Date.parse(c.last) || answered > Date.parse(c.last))) { c.unread = 0; sendRead(c); }
+  for (const c of item.chats) if (c.unread && (Date.parse(seen[c.id]) >= Date.parse(c.last) || answered > Date.parse(c.last))) { c.unread = 0; if (live) sendRead(c); }
   item.unread = item.chats.reduce((s, c) => s + c.unread, 0);
 }
 function markRead(item) {
@@ -2299,6 +2304,7 @@ invoke('overrides').then(o => {
   state.pictures = o.pictures;
   refreshList();
 });
+invoke('last_people').then(list => { if (list && !state.fresh) drawList(list, false); });
 // The update auto-update.sh is building, under the list: its words and a line that fills at the pace of the last install.
 const updateBox = $('#update');
 let building = null;

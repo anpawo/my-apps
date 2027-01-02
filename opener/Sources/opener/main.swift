@@ -171,7 +171,7 @@ final class App: NSObject, NSApplicationDelegate {
                 let task = vcxWindow()
                 do { try task.run() } catch { NSLog("opener: vcx not started: \(error)") }
             }),
-            // Launches One Text, or unhides and brings up the running one (its close button only hides it).
+            // Launches One Text, or brings up the running one.
             (kVK_ANSI_O, cmdKey | optionKey, "⌥⌘O", {
                 NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: NSHomeDirectory() + "/Applications/One Text.app"), configuration: .init())
             }),

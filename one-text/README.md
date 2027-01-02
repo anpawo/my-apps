@@ -66,7 +66,7 @@ Settings is the gear above the list, or ⌘,. It lists every shortcut:
 | esc | Close what is open: menu, search, profile, picture, reply |
 | ⌘, | Settings |
 
-It opens at login, has no close, minimize or zoom buttons, and ⌘Q only hides it, unless Allow Quitting is ticked in the One Text menu.
+It opens at login and has no close, minimize or zoom buttons: ⌘Q or ⌘W quits it. The next start draws the list as you left it at once, then brings it up to date.
 
 ## Privacy and encryption
 
@@ -80,7 +80,7 @@ One Text is a window on Beeper: it talks only to Beeper Server on this Mac (`127
 What One Text itself does:
 
 - **Sends nothing on its own.** Opening a conversation sends no read receipt and no typing notice. A read receipt goes out only when you answer, react, or press ⌘K (or Escape at the end of the thread).
-- **Keeps no messages.** The thread is fetched from Beeper each time. What it stores stays on this Mac: favorites, groups, drafts, what you marked seen and your reaction counts in its WebKit storage; merges, aliases and your pictures in `~/Library/Application Support/com.mr.one-text/overrides.json`, profile-picture fingerprints beside it in `pictures.json`.
+- **Keeps no messages.** The thread is fetched from Beeper each time. What it stores stays on this Mac: favorites, groups, drafts, what you marked seen and your reaction counts in its WebKit storage; merges, aliases and your pictures in `~/Library/Application Support/com.mr.one-text/overrides.json`, profile-picture fingerprints beside it in `pictures.json`, and the list for the next start (names, times and unread counts, no message text) in `list.json`.
 - **No outside calls.** Links, shared reels included, open in your browser.
 
 ## Build
