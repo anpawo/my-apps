@@ -90,6 +90,7 @@ let apps: [(dir: String, draw: () -> Void)] = [
     ("desks", { glyph("square.split.2x1", box: 500) }),
     ("scribe", scribeJ),
     ("screen-link", { glyph("display.2", box: 540) }),
+    ("tally", { glyph("eurosign", box: 440, weight: .semibold) }),
     ("pc-monitor", { glyph("desktopcomputer", box: 520) }),
 ]
 
