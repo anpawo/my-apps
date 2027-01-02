@@ -875,11 +875,13 @@ check(named === 'You, Hugo R\nRemove your reaction', `hovering a reaction names 
 await page.evaluate(() => { __msgs['ig-hugo'].splice(-1); state.msgs = state.msgs.filter(m => m.id !== 'w1'); document.querySelector('#thread .msg[data-id="w1"]')?.remove(); });
 
 // A reply under a long quote: its hover bar sits beside its bubble, not past the quote; Beeper's &gt; shows as >.
-await page.evaluate(() => { const h = __msgs['ig-hugo']; h.push({ ...h[0], id: 'h2', text: 'a =&gt; b', linkedMessageID: 'h1', timestamp: new Date().toISOString(), sortKey: '1999999999' }); h[0].text = 'a long message that makes the quote much wider than the short reply under it'; return pollThread(); });
-await page.waitForSelector('#thread .msg[data-id="h2"] .quote');
-await rightEdge('#thread .msg[data-id="h2"]');
+await page.evaluate(() => { const h = __msgs['ig-hugo']; h.push({ ...h[0], id: 'h3', text: 'a =&gt; b', linkedMessageID: 'h1', timestamp: new Date().toISOString(), sortKey: '1999999999' }); h[0].text = 'a long message that makes the quote much wider than the short reply under it'; return pollThread(); });
+await page.waitForSelector('#thread .msg[data-id="h3"] .quote');
+// The row slides open as it arrives: the pointer aims once it stands still.
+await page.waitForFunction(() => !document.querySelector('#thread .msg[data-id="h3"]')._anim);
+await rightEdge('#thread .msg[data-id="h3"]');
 await page.waitForTimeout(250);
-const beside = await page.$eval('#thread .msg[data-id="h2"]', m => { const q = m.querySelector('.quick').getBoundingClientRect(), b = m.querySelector('.bubble').getBoundingClientRect(); return [m.querySelector('.bubble').textContent, Math.round(q.left - b.right)]; });
+const beside = await page.$eval('#thread .msg[data-id="h3"]', m => { const q = m.querySelector('.quick').getBoundingClientRect(), b = m.querySelector('.bubble').getBoundingClientRect(); return [m.querySelector('.bubble').textContent, Math.round(q.left - b.right)]; });
 check(beside[0] === 'a => b' && beside[1] >= 0 && beside[1] <= 10, `a reply's hover bar sits beside its bubble and shows > decoded (${beside})`);
 
 // The + at the end of the hover bar opens every emoji, 5 to a row, searchable by name.
